@@ -584,7 +584,10 @@ Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c, 2026-11-29; test-only, nev
   box_filters.h (whole declarations header) with the box_filters.cc mean
   path (compiled as C++17 like upstream), imagebuf.c
   (dt_iop_alloc_image_buffers), darktable.h (thread count/number,
-  per-thread alloc, dt_get_perthread).
+  per-thread alloc, dt_get_perthread); plus wave B3-2d: no new extraction
+  (the B3-2b hlreconstruct/inpaint.c copy now runs; the temperature chroma
+  fill reuses the already-extracted _find_coeffs and
+  _calculate_bogus_daylight_wb).
   Unmodified; compiled into the test-only oracle static libs beside
   Lightamer-written glue (csrc/chain.c, stubs/, build.rs) and distributed
   as part of the GPL-3.0-or-later whole, same as darktable. GUI, OpenCL,

@@ -998,3 +998,154 @@ fn true_tiles_laplacian_match_oracle() {
         }
     }
 }
+
+/// Inpaint over synthetic Bayer/X-Trans tiles: single-channel, two-channel,
+/// and full overexposure plus unclipped passthrough, at four Bayer phases,
+/// two X-Trans origins, and two thresholds. Only `+`/`-`/`*`/`/` run here
+/// (IEEE-exact on both sides), so every gate asserts bitwise equality. The
+/// flat base sits below the effective line at each threshold (0.5 under
+/// 0.987, 0.2 under 0.4935), so the ratio legs see unclipped sensels.
+#[test]
+fn inpaint_synth_patterns_match_oracle_bitwise() {
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let bayer = rggb();
+    let xtrans = CfaPattern::XTrans(xtrans_cells());
+    let layouts: Vec<(CfaPattern, Vec<(i32, i32)>)> = vec![
+        (bayer, vec![(0, 0), (1, 0), (0, 1), (1, 1)]),
+        (xtrans, vec![(0, 0), (1, 3)]),
+    ];
+    for (clip, base) in [(0.5f32, 0.2f32), (1.0, 0.5)] {
+        let case = CaseParams::new(2, clip);
+        let ours_params = case.json();
+        let oracle_params = case.oracle();
+        for (cfa, origins) in &layouts {
+            let name = match cfa {
+                CfaPattern::Bayer(_) => "bayer",
+                _ => "xtrans",
+            };
+            for (ox, oy) in origins {
+                let edge = 32u32;
+                let image = synth_image(*cfa, edge);
+                let facts = facts_for_oracle(&image);
+                let eux = usize::try_from(*ox).expect("ox");
+                let euy = usize::try_from(*oy).expect("oy");
+                let color_of: Box<dyn Fn(usize, usize) -> usize> = match cfa {
+                    CfaPattern::Bayer(cells) => {
+                        let lane = bayer_lane_of(*cells, eux, euy);
+                        Box::new(lane)
+                    }
+                    CfaPattern::XTrans(cells) => {
+                        let table = *cells;
+                        Box::new(move |r, c| {
+                            let cell = table[((r + euy) % 6) * 6 + (c + eux) % 6];
+                            match cell {
+                                CfaColor::Red => 0,
+                                CfaColor::Blue => 2,
+                                _ => 1,
+                            }
+                        })
+                    }
+                    CfaPattern::None => unreachable!("synth layouts are mosaic"),
+                };
+                let patterns: Vec<(&str, Vec<usize>)> = vec![
+                    ("single-r", vec![0]),
+                    ("two-rb", vec![0, 2]),
+                    ("full", vec![0, 1, 2]),
+                    ("unclipped", vec![]),
+                ];
+                for (pattern, lanes) in &patterns {
+                    let mut tile = vec![base; 32 * 32];
+                    if pattern != &"unclipped" {
+                        paint_block(&mut tile, 32, (8, 8), 8, 5.0, lanes, &color_of);
+                    }
+                    let rin = Roi::new(*ox, *oy, 32, 32, 1.0);
+                    let (ours, our_state, _) =
+                        run_ours(&module, &ours_params, &image, &tile, rin, PipeKind::Full);
+                    let (theirs, their_state) = run_oracle(
+                        &facts,
+                        &oracle_params,
+                        &tile,
+                        to_oracle_roi(rin),
+                        oracle::PipeType::Full,
+                    );
+                    let label = format!("inpaint {name} ({ox},{oy}) {pattern} c{clip}");
+                    assert_gate_bitwise(&label, &ours, &theirs);
+                    if *pattern == "unclipped" {
+                        assert_eq!(ours, tile, "{label}: pixels pass through bitwise");
+                    }
+                    assert_eq!(
+                        our_state.processed_maximum, their_state.processed_maximum,
+                        "{label}: maxima"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Inpaint over four true ARW tiles at two thresholds, two carrying an
+/// artificial overexposed block (twice the white point). Raw sensor words
+/// ride both sides unnormalized (single-module runs skip rawprepare), so
+/// every sensel sits past the threshold and the full rebuild runs
+/// everywhere. Maxima update on both sides but unit maxima stay unit.
+#[test]
+fn true_tiles_inpaint_match_oracle() {
+    let Some(sample) = RawSample::open(SAMPLE) else {
+        skip!(Corpus, "missing {SAMPLE}");
+        return;
+    };
+    let Some(full) = sample.facts() else {
+        skip!(Corpus, "no pipe facts for {SAMPLE}");
+        return;
+    };
+    assert!(sample.stored_is_u16(), "ARW mosaic is u16 words");
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let image = tile_image(&full, TILE);
+    let facts = facts_for_oracle(&image);
+    let white =
+        f32::from(u16::try_from(full.raw.expect("mosaic facts").white).expect("white fits u16"));
+    for clip in [0.5f32, 1.0] {
+        let case = CaseParams::new(2, clip);
+        let ours_params = case.json();
+        let oracle_params = case.oracle();
+        for (label, x, y) in tile_regions(&sample) {
+            let extent = FrameExtent::new(
+                i32::try_from(x).expect("tile x"),
+                i32::try_from(y).expect("tile y"),
+                TILE,
+                TILE,
+            );
+            let (frame, _) = sample.region(extent).expect("region converts");
+            let mut tile = frame.as_slice().to_vec();
+            if label == "brightest" || label == "darkest" {
+                let edge = usize::try_from(TILE).expect("tile edge");
+                for r in 100..108 {
+                    for c in 100..108 {
+                        tile[r * edge + c] = 2.0 * white;
+                    }
+                }
+            }
+            let w = i32::try_from(TILE).expect("tile fits");
+            let rin = Roi::new(extent.x, extent.y, w, w, 1.0);
+            let (ours, our_state, our_rout) =
+                run_ours(&module, &ours_params, &image, &tile, rin, PipeKind::Full);
+            let (theirs, their_state) = run_oracle(
+                &facts,
+                &oracle_params,
+                &tile,
+                to_oracle_roi(rin),
+                oracle::PipeType::Full,
+            );
+            let tag = format!("single true inpaint {label} c{clip}");
+            assert_eq!((our_rout.width, our_rout.height), (w, w), "{tag}: roi");
+            assert_gate_bitwise(&tag, &ours, &theirs);
+            assert_eq!(our_state.processed_maximum, [1.0; 4], "{tag}: ours stay");
+            assert_eq!(
+                our_state.processed_maximum, their_state.processed_maximum,
+                "{tag}: maxima"
+            );
+            assert!(!their_state.temp_enabled, "{tag}: oracle unpublished");
+            assert!(!our_state.temperature.enabled, "{tag}: ours unpublished");
+        }
+    }
+}

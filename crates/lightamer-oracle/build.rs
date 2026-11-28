@@ -119,6 +119,11 @@ fn main() {
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
         .flag("-w")
+        // Release assert policy, like upstream's own Release builds: the
+        // X-Trans inpaint leg legitimately reaches `roff[f0][f0]` (uniform
+        // diagonal neighborhood) and sails through with the unit ratio, so a
+        // debug-assert build would abort where upstream computes.
+        .define("NDEBUG", None)
         .includes([
             "upstream",
             "stubs",

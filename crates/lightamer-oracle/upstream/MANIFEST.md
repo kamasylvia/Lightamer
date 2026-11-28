@@ -112,7 +112,7 @@ its SSE header chain in.
 | `highlights_pipe.inc` | `src/iop/highlights.c` | `01ab23ad` | 1103-1112 (`init_pipe`/`cleanup_pipe`) |
 | `highlights_lch.inc` | `src/iop/hlreconstruct/lch.c` | `c4853478` | 1-270 (whole file: both LCH legs) |
 | `highlights_opposed.inc` | `src/iop/hlreconstruct/opposed.c` | `be7566a1` | 1-588 (whole file: opposed reconstruction; the OpenCL leg compiles out) |
-| `highlights_inpaint.inc` | `src/iop/hlreconstruct/inpaint.c` | `a3ec401b` | 1-287 (whole file: inpaint interpolators, linked but never run) |
+| `highlights_inpaint.inc` | `src/iop/hlreconstruct/inpaint.c` | `a3ec401b` | 1-287 (whole file: both inpaint legs, run since B3-2d) |
 | `highlights_refavg.inc` | `src/iop/hlreconstruct/segbased.c` | `62545f63` | 186-222 (`_calc_refavg`, opposed's only segment-file dependency) |
 | `highlights_fcn.inc` | `src/develop/imageop_math.h` | `8bc306cc` | 154-172 (`FC`, channel defines, processed max/min), 195-207 (`FCNxtrans`), 210-217 (`fcol`) |
 | `highlights_simd.inc` | `src/common/dttypes.h` | `f875f6a6` | 43-51 (cacheline sizes), 56-57 (align defines), 68-72 (SIMD lanes), 94-114 (channel loops), 266-274 (`max3f`/`min3f`) |

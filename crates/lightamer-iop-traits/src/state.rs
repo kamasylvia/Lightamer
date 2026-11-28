@@ -42,8 +42,8 @@ pub enum BufferDataType {
 
 /// White-balance facts the temperature module publishes and the highlights
 /// module reads (`dsc.temperature`, `format.h:52-56`); the late-correction
-/// flag rides from `dev->chroma` (`develop.h:154-163`), where temperature's
-/// commit and processing both write it.
+/// flag and both chroma pairs ride from `dev->chroma` (`develop.h:154-163`),
+/// where temperature's commit and processing write them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TemperatureState {
     /// Whether a temperature module published these values.
@@ -53,6 +53,14 @@ pub struct TemperatureState {
     /// Whether white balance defers full adaptation downstream (the D65
     /// late preset): commit writes it, highlights reads it.
     pub late_correction: bool,
+    /// As-shot chroma pair (`chroma.as_shot`, green-normalized EXIF white
+    /// balance or the `_find_coeffs` fallback chain): temperature's commit
+    /// always publishes it, highlights' clip leg reads it under late
+    /// correction. Doubles, like upstream.
+    pub as_shot: [f64; 4],
+    /// D65 chroma pair (`chroma.D65coeffs`, bogus daylight from the camera
+    /// matrix or ones): same publication, read beside [`Self::as_shot`].
+    pub d65_coeffs: [f64; 4],
 }
 
 /// Facts modules pass along the chain: plain data, stack-resident,
@@ -95,6 +103,9 @@ impl PipeState {
                 enabled: false,
                 coeffs: [1.0; 4],
                 late_correction: false,
+                // `dt_dev_init_chroma` (`develop.c`): unit pairs, flag clear.
+                as_shot: [1.0; 4],
+                d65_coeffs: [1.0; 4],
             },
         }
     }
@@ -173,6 +184,6 @@ mod tests {
 
     #[test]
     fn stays_stack_sized() {
-        assert!(size_of::<PipeState>() <= 96);
+        assert!(size_of::<PipeState>() <= 152);
     }
 }

@@ -30,7 +30,7 @@ use rayon::prelude::*;
 
 use lightamer_iop_traits::{PipeError, PipeState};
 
-use super::ShiftedCfa;
+use super::{ShiftedCfa, narrow};
 
 /// Downsampled-map cell of raw `(row, col)` (`_raw_to_cmap`, `:57-60`).
 fn raw_to_cmap(width: usize, row: usize, col: usize) -> usize {
@@ -107,9 +107,8 @@ fn mask_dilated(plane: &[i8], row: usize, col: usize, stride: usize) -> bool {
 /// Opposing-channels reference average at one sensel (`_calc_refavg`,
 /// `segbased.c:186-222`): per-channel means over the clamped 3x3 window,
 /// cube-rooted after the late-correction scaling, then the mean of the two
-/// opposing channels, cubed back to linear. `correction` is unit here
-/// (commit refuses the late-correction chain); it stays a parameter so the
-/// transcription keeps upstream's shape.
+/// opposing channels, cubed back to linear. `correction` is the caller-
+/// computed D65/as-shot scale (unit without late correction).
 #[allow(clippy::too_many_arguments)]
 fn calc_refavg(
     src: &[f32],
@@ -251,6 +250,7 @@ fn accumulate_chroma(
     msize: usize,
     clips: &[f32; 4],
     cfa: ShiftedCfa,
+    correction: [f32; 4],
 ) -> [f32; 4] {
     let mut sums = [0.0f32; 4];
     let mut counts = [0.0f32; 4];
@@ -266,7 +266,7 @@ fn accumulate_chroma(
                 .unwrap_or(0)
                 != 0;
             if inval < cut && inval > 0.2 * cut && marked {
-                let refr = calc_refavg(src, stride, rows, width, row, col, cfa, [1.0; 4]);
+                let refr = calc_refavg(src, stride, rows, width, row, col, cfa, correction);
                 if let (Some(s), Some(k)) = (sums.get_mut(color), counts.get_mut(color)) {
                     *s += inval - refr;
                     *k += 1.0;
@@ -318,6 +318,18 @@ pub(super) fn run(
             }
     };
     let clips = [cut_of(0), cut_of(1), cut_of(2), 0.0];
+    // Late-correction scaling for the reference average (`:239-243`): D65
+    // over as-shot per lane (the double ratio narrowed once, like upstream's
+    // float cast), unit without late correction. The gate reads the late flag
+    // alone, like upstream.
+    let correction = if temp.late_correction {
+        let [s0, s1, s2, _] = temp.as_shot;
+        let [d0, d1, d2, _] = temp.d65_coeffs;
+        let scaled = |d: f64, s: f64| narrow(d / s);
+        [scaled(d0, s0), scaled(d1, s1), scaled(d2, s2), 1.0]
+    } else {
+        [1.0; 4]
+    };
     let map_w = width / 3;
     let map_h = rows / 3;
     let round4 = |v: usize| -> usize { v.div_ceil(4) * 4 };
@@ -338,7 +350,7 @@ pub(super) fn run(
     if map_w > 0 && map_h > 0 && build_masks(&mut mask, src, src_stride, map_w, map_h, msize, &clips, cfa) {
         dilate_masks(&mut mask, map_w, map_h, msize);
         chrominance = accumulate_chroma(
-            &mask, src, src_stride, rows, width, map_w, msize, &clips, cfa,
+            &mask, src, src_stride, rows, width, map_w, msize, &clips, cfa, correction,
         );
     }
     dst.par_chunks_exact_mut(dst_stride)
@@ -350,7 +362,7 @@ pub(super) fn run(
                 let color = cfa.color_at(r, c);
                 let cut = clips.get(color).copied().unwrap_or(0.0);
                 *slot = if inval >= cut {
-                    let refr = calc_refavg(src, src_stride, rows, width, r, c, cfa, [1.0; 4]);
+                    let refr = calc_refavg(src, src_stride, rows, width, r, c, cfa, correction);
                     let cand = refr + chrominance.get(color).copied().unwrap_or(0.0);
                     // glib `MAX`: the taken arm decides NaN.
                     if inval > cand { inval } else { cand }

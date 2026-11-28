@@ -130,13 +130,17 @@ pub fn create() -> SharedModule {
 #[derive(Debug)]
 pub struct TemperatureModule;
 
-/// Sealed commit product: four multipliers, the preset tag, applicability.
-/// Fixed-size stack data; the [`CommitData`] `Arc` is its only heap.
+/// Sealed commit product: four multipliers, the preset tag, applicability,
+/// and the as-shot/D65 chroma pairs (computed from the capture once, like
+/// `reload_defaults`, and published at process time). Fixed-size stack data;
+/// the [`CommitData`] `Arc` is its only heap.
 #[derive(Debug, Clone, Copy)]
 struct TemperatureCommit {
     coeffs: [f32; 4],
     preset: i32,
     applies: bool,
+    as_shot: [f64; 4],
+    d65_coeffs: [f64; 4],
 }
 
 /// Upstream's multiplier domain (`$MIN: 0.0 $MAX: 8.0` on all four sliders).
@@ -602,11 +606,13 @@ pub fn coeffs_to_temp_tint(
 /// Resolves commit data: explicit multipliers win per key, absent keys read
 /// the green-normalized as-shot defaults (`reload_defaults`,
 /// `temperature.c:1633-1636`); the tag defaults to as-shot. Commit reads no
-/// chain state and no render kind, but writes the late-correction flag:
-/// upstream's `commit_params` sets `chr->late_correction` (`:725`) for every
-/// piece but the true-monochrome hide early-return (the oracle's hide is
-/// always false, so it always writes there, like here). Non-RAW captures
-/// and monochrome RAWs stay disabled (see [`matrix_supported`]).
+/// chain state and no render kind, but writes the late-correction flag plus
+/// the as-shot/D65 chroma pairs: upstream's `commit_params` sets
+/// `chr->late_correction` (`:725`) for every piece but the true-monochrome
+/// hide early-return (the oracle's hide is always false, so it always writes
+/// there, like here), and `reload_defaults` fills the pairs (`:1548-1595`)
+/// in all cases to keep them in `dev->chroma`. Non-RAW captures and
+/// monochrome RAWs stay disabled (see [`matrix_supported`]).
 fn resolve_commit(
     params: &Map<String, Value>,
     image: &ImageInfo,
@@ -632,25 +638,44 @@ fn resolve_commit(
     }
     let preset = get_opt_preset(params)?.unwrap_or(PRESET_AS_SHOT);
     state.temperature.late_correction = preset == PRESET_D65_LATE;
+    // Chroma pairs (`reload_defaults`, `:1548-1595`): as-shot is
+    // `_find_coeffs` green-normalized, D65 is bogus daylight from the camera
+    // matrix. Both read ones without matrix-supported facts; D65 keeps its
+    // ones init when the matrix leg fails (the Daylight-preset search loops
+    // under the oracle's zero-count stub, like `default_coeffs`).
+    let mut as_shot = [1.0; 4];
+    let mut daylights = [1.0; 4];
+    if let Some(facts) = raw {
+        let [f0, f1, f2, f3] = default_coeffs(&facts);
+        as_shot = [f0 / f1, 1.0, f2 / f1, f3 / f1];
+        if let Some(bogus) = bogus_daylight_wb(&facts) {
+            daylights = bogus;
+        }
+    }
+    state.temperature.as_shot = as_shot;
+    state.temperature.d65_coeffs = daylights;
     Ok(TemperatureCommit {
         coeffs,
         preset,
         applies: raw.is_some(),
+        as_shot,
+        d65_coeffs: daylights,
     })
 }
 
 /// Copies input to output unchanged: the disabled piece upstream skips.
-/// Only the late flag lands (upstream's commit wrote it even though the
-/// piece never publishes); everything else stays untouched, like the
-/// skipped piece. (Sibling copy of hotpixels' helper plus the flag:
-/// same-layer crates cannot share code.)
+/// Only the late flag and the chroma pairs land (upstream's commit wrote the
+/// flag and `reload_defaults` filled the pairs even though the piece never
+/// publishes); everything else stays untouched, like the skipped piece.
+/// (Sibling copy of hotpixels' helper plus the flag and pairs: same-layer
+/// crates cannot share code.)
 fn passthrough(
     input: &Plane<'_>,
     output: &mut PlaneMut<'_>,
     rin: Roi,
     rout: Roi,
     state: &mut PipeState,
-    late_correction: bool,
+    commit: &TemperatureCommit,
 ) -> Result<(), PipeError> {
     if rin.width != rout.width || rin.height != rout.height {
         return Err(PipeError::RoiMismatch(format!(
@@ -694,7 +719,9 @@ fn passthrough(
         row_len,
         |src, dst| dst.copy_from_slice(src),
     )?;
-    state.temperature.late_correction = late_correction;
+    state.temperature.late_correction = commit.preset == PRESET_D65_LATE;
+    state.temperature.as_shot = commit.as_shot;
+    state.temperature.d65_coeffs = commit.d65_coeffs;
     Ok(())
 }
 
@@ -793,8 +820,7 @@ impl IopModule for TemperatureModule {
             ));
         };
         if !commit.applies {
-            let late = commit.preset == PRESET_D65_LATE;
-            return passthrough(input, output, rin, rout, state, late);
+            return passthrough(input, output, rin, rout, state, commit);
         }
         let dims = process_dims(input, output, rin, rout, state.cfa)?;
         match state.cfa {
@@ -833,10 +859,13 @@ impl IopModule for TemperatureModule {
         // `_publish_chroma` (`:515-530`): enabled, per-channel coeffs, and
         // the maxima scaled by the coeffs (upstream multiplies coeffs-first;
         // `f32` multiplication commutes bitwise), plus the late-correction
-        // flag the commit wrote to `dev->chroma` beside it (`:725`).
+        // flag the commit wrote to `dev->chroma` beside it (`:725`) and the
+        // as-shot/D65 pairs `reload_defaults` filled there (`:1548-1595`).
         state.temperature.enabled = true;
         state.temperature.coeffs = commit.coeffs;
         state.temperature.late_correction = commit.preset == PRESET_D65_LATE;
+        state.temperature.as_shot = commit.as_shot;
+        state.temperature.d65_coeffs = commit.d65_coeffs;
         for (lane, slot) in state.processed_maximum.iter_mut().enumerate() {
             if let Some(coeff) = commit.coeffs.get(lane) {
                 *slot *= coeff;
@@ -1312,6 +1341,27 @@ mod tests {
         .expect("commit");
         assert!(!commit.applies);
         assert!(state.temperature.late_correction);
+    }
+
+    #[test]
+    fn commit_publishes_chroma_pairs() {
+        // Sane as-shot wb, no matrix: as-shot is green-normalized
+        // `_find_coeffs`; D65 keeps its ones init (matrix leg fails, and no
+        // preset table lives here — like the oracle's zero-count stub).
+        let image = raw_image();
+        let mut state = PipeState::from_image(&image);
+        resolve_commit(&Map::new(), &image, &mut state, PipeKind::Full).expect("commit");
+        assert_eq!(
+            state.temperature.as_shot,
+            [f64::from(2.5273f32), 1.0, f64::from(1.7344f32), 0.0]
+        );
+        assert_eq!(state.temperature.d65_coeffs, [1.0; 4]);
+        // Non-RAW captures read ones on both pairs.
+        let plain = ImageInfo::new(2, 2, ColorSpace::Rgb);
+        let mut state = PipeState::from_image(&plain);
+        resolve_commit(&Map::new(), &plain, &mut state, PipeKind::Full).expect("commit");
+        assert_eq!(state.temperature.as_shot, [1.0; 4]);
+        assert_eq!(state.temperature.d65_coeffs, [1.0; 4]);
     }
 
     #[test]

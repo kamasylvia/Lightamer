@@ -255,10 +255,11 @@ typedef struct dt_dev_pixelpipe_iop_t
 } dt_dev_pixelpipe_iop_t;
 
 // White-balance summary (`src/develop/develop.h:154-163`): only the fields
-// temperature's commit and processing write (the D65/as-shot doubles live
-// in `reload_defaults`, which the oracle never runs) plus the two doubles
-// highlights' opposed and clip legs read (`develop.h:160-161`, always zero
-// here; oracle runs never take the late-correction leg).
+// temperature's commit and processing write, plus the two doubles
+// highlights' opposed and clip legs read (`develop.h:160-161`). The chain
+// starts them at `dt_dev_init_chroma` ones and publishes temperature's
+// `reload_defaults` fill when the chain holds a temperature stage, so
+// D65-late temperature chains run their late legs here too.
 typedef struct dt_dev_chroma_t
 {
   struct dt_iop_module_t *temperature;

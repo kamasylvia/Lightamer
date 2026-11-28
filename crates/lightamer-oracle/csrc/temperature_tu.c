@@ -144,3 +144,37 @@ int oracle_temperature_tint_xyz(double temp, double tint, double xyz_out[3])
   xyz_out[2] = xyz.Z;
   return 0;
 }
+// --- chroma publication (glue over file-static upstream functions): mirrors
+// the `reload_defaults` chroma fill (`temperature.c:1548-1595`) minus the GUI
+// and preset-table parts. `daylights` starts from `_temp_array_from_params`
+// over default params whose coeffs are ones (`:1521-1522` sets them first),
+// i.e. ones; the bogus-daylight leg overwrites all four lanes on success,
+// and the Daylight-preset search loops under the zero-count stub, so nothing
+// lands on failure. `as_shot` is `_find_coeffs` green-normalized on
+// matrix-supported captures, ones elsewhere. chain.c calls this when the
+// chain holds a temperature stage, before the process phase. ---
+void oracle_temperature_publish_chroma(dt_develop_t *dev)
+{
+  dt_iop_module_t module;
+  memset(&module, 0, sizeof(module));
+  module.dev = dev;
+  double daylights[4] = { 1.0, 1.0, 1.0, 1.0 };
+  if(_calculate_bogus_daylight_wb(&module, daylights))
+  {
+    // No matrix and no Daylight preset (zero-count stub): daylights stay ones.
+  }
+  double as_shot[4] = { 1.0, 1.0, 1.0, 1.0 };
+  if(dt_image_is_matrix_correction_supported(&dev->image_storage))
+  {
+    _find_coeffs(&module, as_shot);
+    as_shot[0] /= as_shot[1];
+    as_shot[2] /= as_shot[1];
+    as_shot[3] /= as_shot[1];
+    as_shot[1] = 1.0;
+  }
+  for(int k = 0; k < 4; k++)
+  {
+    dev->chroma.as_shot[k] = as_shot[k];
+    dev->chroma.D65coeffs[k] = daylights[k];
+  }
+}

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // C ABI of the oracle chain: plain-old-data structs the Rust side mirrors
-// with #[repr(C)]. Sizes are asserted on both sides (100/20/92/156).
+// with #[repr(C)]. Sizes are asserted on both sides (100/20/160/156).
 #pragma once
 
 #include <stddef.h>
@@ -39,6 +39,8 @@ typedef struct oracle_state_out
   int32_t temp_enabled; // dsc.temperature.enabled (`_publish_chroma`)
   float temp_coeffs[4]; // dsc.temperature.coeffs (zero when unpublished)
   int32_t temp_late; // dev.chroma.late_correction (commit + process agree)
+  double temp_as_shot[4]; // dev.chroma.as_shot (`reload_defaults` fill)
+  double temp_d65[4]; // dev.chroma.D65coeffs (same fill)
 } oracle_state_out;
 
 // Temperature-run facts: the base facts plus what `_find_coeffs` and the

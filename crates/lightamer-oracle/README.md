@@ -59,7 +59,7 @@ observed in this oracle's runs:
 | `dng_gain_maps = NULL` | DNG opcodes from EXIF | always empty | ARW carries none; flat-field stays off in every run |
 | `dt_iop_image_copy_by_size` | copy, parallel past a threshold | serial `memcpy` | bytes out equal bytes in either way |
 | hotpixels roi pair | inherited identity defaults | identity glue | byte-equal to `_iop_modify_roi_out/in` (`imageop.c`) |
-| temperature roi pair + `reload_defaults` | inherited identity defaults; heavy GUI/dev/history defaults | identity glue + empty default-fill | byte-equal roi; callers always pass explicit params, so defaults never run |
+| temperature roi pair + `reload_defaults` | inherited identity defaults; heavy GUI/dev/history defaults | identity glue + chroma-only default-fill (verbatim `_find_coeffs` / `_calculate_bogus_daylight_wb` over the already-extracted legs; GUI/preset-table parts stay out) | byte-equal roi; callers always pass explicit params, so only the chroma fill runs — and only when the chain holds a temperature stage |
 | module colorspace callbacks | per-module `input/default_colorspace` | always `IOP_CS_RAW` | hotpixels answers RAW on both upstream; rawprepare never reads piece CFA (no reference in its fragments); temperature's CFA read goes through the derived piece table either way |
 | `dt_wb_presets_count` / `dt_wb_preset` | rows in the WB preset store | count 0; lookup `abort()`s | the store is GUI menu data; the one extracted caller (`_find_coeffs`) loops under the count, so the preset leg is empty and falls through to the hardcoded fallback, compared exactly |
 | `d65_color_matrix` invalid | DNG-embedded 3x3 when present | always invalid | ARW carries none; the matrix legs take the adobe branch on both sides |
@@ -80,6 +80,8 @@ observed in this oracle's runs:
 | `dt_mipmap_size_t` | upstream enum | oracle-local `int` | only compared on the unreachable thumbnail branch |
 | `dt_unreachable_codepath` | log-and-trap marker | `abort()` | the box-mean dispatcher only calls it for unsupported channel counts, which never arrive |
 | `darktable.dump_pfm_module` + `dt_dump_pfm` | debug PFM dumps | NULL switch + `abort()` | the switch stays NULL, so the dump legs never run |
+| `NDEBUG` on verbatim TUs | asserts live in debug builds | defined (release policy) | upstream ships Release; the X-Trans inpaint leg legitimately reaches `roff[f0][f0]` (uniform diagonal neighborhood) and computes through with the unit ratio there |
+| chroma without a temperature stage | open-time reload values | `dt_dev_init_chroma` ones | the late flag stays clear on those chains, so the pair is unread either way |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|

@@ -89,6 +89,7 @@ void temperature_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *p
 void temperature_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
                                const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
 size_t oracle_temperature_params_size(void);
+void oracle_temperature_publish_chroma(dt_develop_t *dev);
 
 // --- highlights row (renamed in highlights_tu.c, same collision as
 // hotpixels; the roi pair is verbatim — highlights implements its own —
@@ -182,7 +183,7 @@ static const oracle_vtab_t *find_module(const char *name)
 // ABI layout guard: the Rust side asserts the same four sizes.
 _Static_assert(sizeof(oracle_facts) == 100, "oracle_facts size");
 _Static_assert(sizeof(oracle_roi) == 20, "oracle_roi size");
-_Static_assert(sizeof(oracle_state_out) == 92, "oracle_state_out size");
+_Static_assert(sizeof(oracle_state_out) == 160, "oracle_state_out size");
 _Static_assert(sizeof(oracle_temp_facts) == 156, "oracle_temp_facts size");
 
 static void fill_image(dt_image_t *img, const oracle_facts *facts)
@@ -395,6 +396,13 @@ static int run_impl(const char **names, const void **params_list, int count,
   memcpy(pipe.dsc.xtrans, facts->xtrans, sizeof(pipe.dsc.xtrans));
   for(int k = 0; k < 4; k++) pipe.dsc.processed_maximum[k] = 1.0f;
   oracle_active_image = &dev.image_storage;
+  // Chroma starts like `dt_dev_init_chroma` (`develop.c`): unit as-shot/D65
+  // with the late flag clear; a temperature stage overwrites the pair below.
+  for(int k = 0; k < 4; k++)
+  {
+    dev.chroma.as_shot[k] = 1.0;
+    dev.chroma.D65coeffs[k] = 1.0;
+  }
 
   // Build phase: every stage inits and commits against the snapshot above.
   for(int i = 0; i < count; i++)
@@ -416,6 +424,17 @@ static int run_impl(const char **names, const void **params_list, int count,
     st->vtab->reload_defaults(&st->module);
     st->vtab->commit(&st->module, (dt_iop_params_t *)st->params, &pipe, &st->piece);
   }
+  // Chroma publication (temperature's `reload_defaults` fill, which upstream
+  // runs at open for every darkroom): a chain holding temperature publishes
+  // its as-shot/D65 pair before pixels run. Chains without one keep the init
+  // ones above; their late flag stays clear, so the pair is unread there.
+  const oracle_vtab_t *temp_vtab = find_module("temperature");
+  for(int i = 0; i < count; i++)
+    if(stages[i].vtab == temp_vtab)
+    {
+      oracle_temperature_publish_chroma(&dev);
+      break;
+    }
 
   // Geometry phase: thread rois forward; disabled stages pass geometry
   // through untouched (upstream skips a disabled piece whole).
@@ -504,6 +523,8 @@ static int run_impl(const char **names, const void **params_list, int count,
   memcpy(state->temp_coeffs, pipe.dsc.temperature.coeffs, sizeof(state->temp_coeffs));
   // Late correction rides `dev->chroma` (commit `:725` and process agree).
   state->temp_late = dev.chroma.late_correction;
+  memcpy(state->temp_as_shot, dev.chroma.as_shot, sizeof(state->temp_as_shot));
+  memcpy(state->temp_d65, dev.chroma.D65coeffs, sizeof(state->temp_d65));
 
   if(bufs)
   {

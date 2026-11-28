@@ -14,6 +14,9 @@
 // Modified for Lightamer: 2026-11-29 transcribed the guided-laplacian
 // method (wavelet reconstruction with its bspline/dwt/bilinear/noise/
 // box-mean dependencies; inpaint/segmentation still refused).
+// Modified for Lightamer: 2026-11-29 transcribed color inpainting and the
+// D65-late chroma legs (clip/opposed read temperature's published pair now;
+// only segmentation still refuses).
 //! Upstream anchors (`src/iop/highlights.c` @ `release-5.7.0`): `process`
 //! `:814-1009`, `process_clip` `:707-757`, `commit_params` `:1011-1047`,
 //! `modify_roi_out` `:342-351`, `modify_roi_in` `:356-389`, `tiling_callback`
@@ -21,8 +24,10 @@
 //! from `src/iop/hlreconstruct/lch.c`, the opposed leg from
 //! `src/iop/hlreconstruct/opposed.c` (`_process_opposed`), the laplacian leg
 //! from `src/iop/hlreconstruct/laplacian.c` (see `laplacian.rs` for its
-//! header dependencies), and the opposed reference average from
-//! `src/iop/hlreconstruct/segbased.c:186-222`.
+//! header dependencies), the inpaint legs from
+//! `src/iop/hlreconstruct/inpaint.c` (see `inpaint.rs`), and the opposed
+//! reference average from `src/iop/hlreconstruct/segbased.c:186-222`.
+mod inpaint;
 mod laplacian;
 mod lch;
 mod opposed;
@@ -42,7 +47,7 @@ use serde_json::{Map, Value};
 pub const MODE_CLIP: i32 = 0;
 /// LCH reconstruction (`DT_IOP_HIGHLIGHTS_LCH`).
 pub const MODE_LCH: i32 = 1;
-/// Inpaint reconstruction (`DT_IOP_HIGHLIGHTS_INPAINT`): refused, not transcribed.
+/// Inpaint reconstruction (`DT_IOP_HIGHLIGHTS_INPAINT`), "reconstruct color".
 pub const MODE_INPAINT: i32 = 2;
 /// Guided laplacians (`DT_IOP_HIGHLIGHTS_LAPLACIAN`): Bayer only (upstream
 /// falls back to opposed off Bayer, so X-Trans refuses typed here).
@@ -373,13 +378,9 @@ fn parse_params(params: &Map<String, Value>, image: &ImageInfo) -> Result<Parsed
 ///
 /// [`PipeError::InvalidParams`] for malformed parameters;
 /// [`PipeError::UnsupportedFormat`] for non-mosaic input;
-/// [`PipeError::Backend`] for untranscribed methods (inpaint, segmentation),
+/// [`PipeError::Backend`] for the segmentation method (not transcribed) and
 /// for laplacian on X-Trans (upstream falls back to opposed off Bayer, so
-/// this pipe refuses instead of silently switching methods), and for
-/// D65-late chains on the legs that read the as-shot/D65 chroma pair (clip
-/// when published, opposed always; LCH and laplacian never read it): the
-/// pair has no channel in this pipe yet, so those legs refuse loudly
-/// instead of rendering with a wrong correction.
+/// this pipe refuses instead of silently switching methods).
 fn resolve_commit(
     params: &Map<String, Value>,
     image: &ImageInfo,
@@ -399,7 +400,7 @@ fn resolve_commit(
                 .to_owned(),
         ));
     }
-    if matches!(mode, MODE_INPAINT | MODE_SEGMENTS) {
+    if mode == MODE_SEGMENTS {
         return Err(PipeError::Backend(format!(
             "highlights method {mode} is not transcribed; refusing instead of silently clipping"
         )));
@@ -413,24 +414,8 @@ fn resolve_commit(
             "highlights laplacian needs Bayer input; X-Trans falls back to opposed upstream".to_owned(),
         ));
     }
-    // The clip and opposed legs scale by the as-shot/D65 chroma pair when
-    // temperature deferred adaptation, but that pair has no channel in this
-    // pipe — temperature cannot publish it without its own wave — so the
-    // affected chains refuse loudly. Per-leg conditions, like upstream: clip
-    // scales only when white balance published (`:731-736` reads
-    // `temperature.enabled && late_correction`), opposed scales on the late
-    // flag alone (`opposed.c:239-242`); LCH and laplacian never read the pair.
-    let temp = state.temperature;
-    let late_refused = match mode {
-        MODE_CLIP => temp.enabled && temp.late_correction,
-        MODE_OPPOSED => temp.late_correction,
-        _ => false,
-    };
-    if late_refused {
-        return Err(PipeError::Backend(
-            "highlights needs D65-late chroma factors the chain does not carry".to_owned(),
-        ));
-    }
+    // No D65-late gate: the clip and opposed legs read temperature's published
+    // as-shot/D65 pair at process time (per-leg conditions, like upstream).
     let frame_width = i32::try_from(image.width).map_err(|_| {
         PipeError::InvalidParams(format!("highlights frame width {} overflows", image.width))
     })?;
@@ -652,8 +637,8 @@ impl IopModule for HighlightsModule {
             PipeError::UnsupportedFormat("highlights needs mosaic input".to_owned())
         })?;
         // Effective clip line (`process` `:887`: `clipper = d->clip *
-        // highlights_clip_magics[dmode]`): laplacian scales by 0.995 and
-        // opposed by 0.987 below the UI threshold, clip and LCH pass
+        // highlights_clip_magics[dmode]`): inpaint and opposed scale by 0.987
+        // and laplacian by 0.995 below the UI threshold, clip and LCH pass
         // through (x1.0, exact).
         let magic = usize::try_from(commit.mode)
             .ok()
@@ -661,15 +646,29 @@ impl IopModule for HighlightsModule {
             .copied()
             .unwrap_or(1.0);
         let clipper = commit.clip * magic;
+        // Per-lane lines for the clip leg (`process_clip`, `:731-736`): under
+        // D65-late correction each lane scales by as-shot/D65 (the double
+        // ratio narrowed once, like upstream's float `*=`); else all lanes
+        // read the clip value, and the fourth always does.
+        let temp = state.temperature;
+        let clip_lanes = if temp.enabled && temp.late_correction {
+            let [s0, s1, s2, _] = temp.as_shot;
+            let [d0, d1, d2, _] = temp.d65_coeffs;
+            let scaled = |s: f64, d: f64| narrow(f64::from(clipper) * (s / d));
+            [scaled(s0, d0), scaled(s1, d1), scaled(s2, d2), clipper]
+        } else {
+            [clipper; 4]
+        };
         match commit.mode {
             MODE_CLIP => run_clip(
-                clipper,
+                clip_lanes,
                 input.as_slice(),
                 output.as_mut_slice(),
                 dims.rows,
                 dims.width,
                 dims.src_stride,
                 dims.dst_stride,
+                cfa,
             ),
             MODE_LCH => match state.cfa {
                 CfaPattern::XTrans(_) => lch::run_xtrans(
@@ -705,6 +704,7 @@ impl IopModule for HighlightsModule {
                 state,
             )?,
             MODE_LAPLACIAN => run_laplacian_leg(commit, input, output, &dims, cfa, clipper, rin.scale, state)?,
+            MODE_INPAINT => run_inpaint_leg(clipper, input, output, &dims, cfa, state),
             _ => {
                 return Err(PipeError::Backend(format!(
                     "highlights method {} is not transcribed",
@@ -712,11 +712,11 @@ impl IopModule for HighlightsModule {
                 )));
             }
         }
-        // The clip and LCH modes clip to scene white and say so
-        // (`process` `:1001-1008`): opposed/inpaint/laplacian/segments keep
+        // The clip, LCH, and inpaint modes clip to scene white and say so
+        // (`process` `:1001-1008`): opposed/laplacian/segments keep
         // the signal scene-referred and leave the maxima alone. `max3f` reads
         // the first three lanes; the fourth is untouched.
-        if matches!(commit.mode, MODE_CLIP | MODE_LCH) {
+        if matches!(commit.mode, MODE_CLIP | MODE_LCH | MODE_INPAINT) {
             let [a, b, c, _] = state.processed_maximum;
             let peak = 1.0f32.max(a.max(b).max(c));
             for slot in state.processed_maximum.iter_mut().take(3) {
@@ -772,6 +772,52 @@ fn run_laplacian_leg(
     )
 }
 
+/// One rounding into `f32`: the C `float` lvalue stores round once
+/// (temperature's `narrow` is the sibling copy; same-layer crates cannot
+/// share code).
+#[expect(clippy::cast_possible_truncation)]
+fn narrow(value: f64) -> f32 {
+    value as f32
+}
+
+/// Runs the inpaint leg: per-lane clip lines from the threshold times the
+/// process-time maxima (`process` inpaint arm, `:915-917`, fourth lane 1.0),
+/// then the directional interpolation. Split out so `process` stays under the
+/// line cap.
+fn run_inpaint_leg(
+    clipper: f32,
+    input: &Plane<'_>,
+    output: &mut PlaneMut<'_>,
+    dims: &ProcessDims,
+    cfa: ShiftedCfa,
+    state: &PipeState,
+) {
+    let [m0, m1, m2, _] = state.processed_maximum;
+    let lanes = [clipper * m0, clipper * m1, clipper * m2, 1.0];
+    match state.cfa {
+        CfaPattern::XTrans(_) => inpaint::run_xtrans(
+            lanes,
+            input.as_slice(),
+            output.as_mut_slice(),
+            dims.rows,
+            dims.width,
+            dims.src_stride,
+            dims.dst_stride,
+            cfa,
+        ),
+        _ => inpaint::run_bayer(
+            lanes,
+            input.as_slice(),
+            output.as_mut_slice(),
+            dims.rows,
+            dims.width,
+            dims.src_stride,
+            dims.dst_stride,
+            cfa,
+        ),
+    }
+}
+
 /// Checked process geometry: tile shape, strides, and CFA origin shift.
 struct ProcessDims {
     rows: usize,
@@ -783,9 +829,9 @@ struct ProcessDims {
 }
 
 /// Checks the process call: single-channel mosaic planes, identity geometry
-/// for clip/LCH (both legs index the input with the output shape, like
-/// upstream), and the whole frame for opposed (its `roi_in` leg promises
-/// it). Whole-row bounds before a lane spawns (same discipline as
+/// for clip/LCH/inpaint (all three legs index the input with the output
+/// shape, like upstream), and the whole frame for opposed (its `roi_in` leg
+/// promises it). Whole-row bounds before a lane spawns (same discipline as
 /// temperature: strided planes with a short tail refuse instead of leaving
 /// zeros there).
 fn process_dims(
@@ -889,28 +935,27 @@ fn process_dims(
     })
 }
 
-/// Renders the clip leg row-parallel (rayon): per-sensel minimum against
-/// the clip value (`process_clip`, `highlights.c:707-757`, mosaic arm).
+/// Renders the clip leg row-parallel (rayon): per-sensel minimum against the
+/// sensel's lane line (`process_clip`, `highlights.c:707-757`, mosaic arm).
 /// Upstream reads the input with an out-of-region zero-fill, which is dead
 /// under the identity geometry checked above, so pixels map one to one.
-/// Rows are independent.
+/// Rows are independent. `clips` is the caller-computed per-lane line (under
+/// D65-late correction each lane carries its as-shot/D65 scale, `:731-736`).
 #[allow(clippy::too_many_arguments)]
 fn run_clip(
-    clip: f32,
+    clips: [f32; 4],
     src: &[f32],
     dst: &mut [f32],
     rows: usize,
     width: usize,
     src_stride: usize,
     dst_stride: usize,
+    cfa: ShiftedCfa,
 ) {
     if rows == 0 || width == 0 {
         return; // empty loops upstream, plus a zero stride would panic below
     }
-    // `process_clip` scales the four clip lanes by the as-shot/D65 chroma
-    // pair under late correction (`:731-736`); commit refuses that chain,
-    // so every lane reads the clip value and the per-sensel color lookup
-    // upstream does to index its uniform lanes is dead here.
+    let [c0, c1, c2, c3] = clips;
     dst.par_chunks_exact_mut(dst_stride)
         .take(rows)
         .enumerate()
@@ -918,7 +963,13 @@ fn run_clip(
             let s_row = src.get(r * src_stride..(r + 1) * src_stride).unwrap_or(&[]);
             for (c, slot) in d_row.iter_mut().take(width).enumerate() {
                 let input = s_row.get(c).copied().unwrap_or(0.0);
-                *slot = input.min(clip);
+                let cut = match cfa.color_at(r, c) {
+                    0 => c0,
+                    1 => c1,
+                    2 => c2,
+                    _ => c3,
+                };
+                *slot = input.min(cut);
             }
         });
 }
@@ -1077,13 +1128,11 @@ mod tests {
     #[test]
     fn untranscribed_modes_refuse_instead_of_clipping() {
         let image = raw_image();
-        for mode in [MODE_INPAINT, MODE_SEGMENTS] {
-            let mut params = Map::new();
-            params.insert("mode".to_owned(), int_cell(mode.into()));
-            let mut state = PipeState::from_image(&image);
-            let err = resolve_commit(&params, &image, &mut state).expect_err("mode refuses");
-            assert!(matches!(err, PipeError::Backend(_)), "mode {mode}: {err}");
-        }
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_SEGMENTS.into()));
+        let mut state = PipeState::from_image(&image);
+        let err = resolve_commit(&params, &image, &mut state).expect_err("mode refuses");
+        assert!(matches!(err, PipeError::Backend(_)), "segments: {err}");
     }
 
     #[test]
@@ -1107,32 +1156,22 @@ mod tests {
     }
 
     #[test]
-    fn d65_late_chain_refuses_typed() {
+    fn d65_late_chain_commits_on_every_transcribed_leg() {
+        // Temperature publishes the as-shot/D65 pair now, so no leg refuses
+        // late chains anymore: clip scales per lane, opposed corrects its
+        // reference average, and LCH/laplacian/inpaint never read the pair.
         let image = raw_image();
-        // Per-leg refusal matrix (see `resolve_commit`): opposed refuses on
-        // the late flag alone, clip only when published, LCH never.
-        let cases = [
-            (MODE_OPPOSED, false, true, true),
-            (MODE_OPPOSED, true, true, true),
-            (MODE_OPPOSED, false, false, false),
-            (MODE_CLIP, true, true, true),
-            (MODE_CLIP, false, true, false),
-            (MODE_CLIP, false, false, false),
-            (MODE_LCH, true, true, false),
-            (MODE_LCH, false, false, false),
-        ];
-        for (mode, enabled, late, refuses) in cases {
-            let mut params = Map::new();
-            params.insert("mode".to_owned(), int_cell(mode.into()));
-            let mut state = PipeState::from_image(&image);
-            state.temperature.enabled = enabled;
-            state.temperature.late_correction = late;
-            let outcome = resolve_commit(&params, &image, &mut state);
-            assert_eq!(
-                matches!(outcome, Err(PipeError::Backend(_))),
-                refuses,
-                "mode {mode} enabled={enabled} late={late}"
-            );
+        for mode in [MODE_CLIP, MODE_LCH, MODE_INPAINT, MODE_LAPLACIAN, MODE_OPPOSED] {
+            for (enabled, late) in [(false, false), (true, false), (false, true), (true, true)] {
+                let mut params = Map::new();
+                params.insert("mode".to_owned(), int_cell(mode.into()));
+                let mut state = PipeState::from_image(&image);
+                state.temperature.enabled = enabled;
+                state.temperature.late_correction = late;
+                let outcome = resolve_commit(&params, &image, &mut state);
+                assert!(outcome.is_ok(), "mode {mode} enabled={enabled} late={late}");
+                assert_eq!(outcome.expect("checked").mode, mode);
+            }
         }
     }
 
@@ -1159,6 +1198,75 @@ mod tests {
             .process(&data, &input_plane, &mut output_plane, roi, roi, &mut state)
             .expect("process");
         assert_eq!(output, vec![0.5, 1.0, 1.0, 0.25]);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn clip_leg_scales_per_lane_under_late_correction() {
+        // Lanes read 1.0 * as-shot/D65 (`:731-736`): R 1/2, G 1, B 1/1.5.
+        let module = create();
+        let image = raw_image();
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_CLIP.into()));
+        params.insert("clip".to_owned(), float_cell(1.0));
+        let mut commit_state = PipeState::from_image(&image);
+        commit_state.temperature.enabled = true;
+        commit_state.temperature.late_correction = true;
+        let data = module
+            .commit(&params, &image, &mut commit_state, PipeKind::Full)
+            .expect("commit");
+        // RGGB 2x2: R and B overexposed, both greens quiet.
+        let input = vec![1.5f32, 0.5, 0.5, 1.5];
+        let mut output = vec![0.0f32; 4];
+        let roi = Roi::new(0, 0, 2, 2, 1.0);
+        let input_plane =
+            Plane::from_slice_channels(&input, 2, 2, 2, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 2, 2, 2, 1).expect("output plane");
+        let mut state = PipeState::from_image(&image);
+        state.temperature.enabled = true;
+        state.temperature.late_correction = true;
+        state.temperature.as_shot = [1.0, 1.0, 1.0, 1.0];
+        state.temperature.d65_coeffs = [2.0, 1.0, 1.5, 1.0];
+        module
+            .process(&data, &input_plane, &mut output_plane, roi, roi, &mut state)
+            .expect("process");
+        let blue = super::narrow(1.0 / 1.5);
+        assert_eq!(output, vec![0.5, 0.5, 0.5, blue]);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn inpaint_commits_tiles_base_and_passes_unclipped_through() {
+        let module = create();
+        let image = raw_image();
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_INPAINT.into()));
+        let mut state = PipeState::from_image(&image);
+        let data = module
+            .commit(&params, &image, &mut state, PipeKind::Full)
+            .expect("commit");
+        // Identity roi, base tiling (no overlap arm upstream).
+        let tile = Roi::new(8, 8, 16, 16, 1.0);
+        assert_eq!(module.roi_out(&data, tile), tile);
+        assert_eq!(module.roi_in(&data, tile), tile);
+        let req = module.tiling(&data, &tile, &tile);
+        assert_eq!((req.factor, req.maxbuf, req.overlap, req.align), (2.0, 1.0, 0, 1));
+        assert_eq!(req.overhead, 0);
+        // Unclipped pixels land on pass 3 untouched; the maxima update runs
+        // (`:1001-1008` covers inpaint) but unit maxima stay unit.
+        let input = vec![0.5f32; 32 * 32];
+        let mut output = vec![0.0f32; 32 * 32];
+        let roi = Roi::new(0, 0, 32, 32, 1.0);
+        let input_plane =
+            Plane::from_slice_channels(&input, 32, 32, 32, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 32, 32, 32, 1).expect("output plane");
+        let mut state = PipeState::from_image(&image);
+        module
+            .process(&data, &input_plane, &mut output_plane, roi, roi, &mut state)
+            .expect("process");
+        assert_eq!(output, input);
         assert_eq!(state.processed_maximum, [1.0; 4]);
     }
 

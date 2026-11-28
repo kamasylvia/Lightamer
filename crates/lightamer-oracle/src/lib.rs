@@ -62,6 +62,8 @@ struct CStateOut {
     temp_enabled: i32,
     temp_coeffs: [f32; 4],
     temp_late: i32,
+    temp_as_shot: [f64; 4],
+    temp_d65: [f64; 4],
 }
 
 // Mirrors `oracle_temp_facts`: base facts plus white-balance facts.
@@ -76,7 +78,7 @@ struct CTempFacts {
 // The C side asserts the same four sizes (chain.c `_Static_assert`).
 const _: () = assert!(size_of::<CFacts>() == 100);
 const _: () = assert!(size_of::<CRoi>() == 20);
-const _: () = assert!(size_of::<CStateOut>() == 92);
+const _: () = assert!(size_of::<CStateOut>() == 160);
 const _: () = assert!(size_of::<CTempFacts>() == 156);
 
 // The chain entry points plus the params fill/read pairs. Argument
@@ -374,12 +376,12 @@ pub struct TempParams {
 }
 
 /// highlights parameters: the twelve upstream settings in struct order
-/// (`highlights.c:104-122`). Modes 2/4 (inpaint, segmentation) link but
-/// never run here: their legs abort, and callers never commit them.
+/// (`highlights.c:104-122`). Mode 4 (segmentation) links but never runs
+/// here: its leg aborts, and callers never commit it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HlParams {
-    /// Reconstruction method: 0 clip, 1 LCH, 3 laplacian, 5 opposed
-    /// (2/4 abort here).
+    /// Reconstruction method: 0 clip, 1 LCH, 2 inpaint, 3 laplacian,
+    /// 5 opposed (4 aborts here).
     pub mode: i32,
     /// Unused blend weight, kept for history compatibility.
     pub blend_l: f32,
@@ -464,6 +466,11 @@ pub struct StateOut {
     pub temp_coeffs: [f32; 4],
     /// Late-correction flag (`dev->chroma`, written by commit and process).
     pub temp_late: bool,
+    /// As-shot chroma pair (`dev->chroma.as_shot`, unit when the chain
+    /// holds no temperature stage).
+    pub temp_as_shot: [f64; 4],
+    /// D65 chroma pair (`dev->chroma.D65coeffs`, same fill).
+    pub temp_d65: [f64; 4],
 }
 
 /// What can go wrong across the oracle boundary.
@@ -713,6 +720,8 @@ fn read_state(state: &CStateOut) -> StateOut {
         temp_enabled: state.temp_enabled != 0,
         temp_coeffs: state.temp_coeffs,
         temp_late: state.temp_late != 0,
+        temp_as_shot: state.temp_as_shot,
+        temp_d65: state.temp_d65,
     }
 }
 
@@ -752,6 +761,8 @@ fn run_chain(
         temp_enabled: 0,
         temp_coeffs: [0.0; 4],
         temp_late: 0,
+        temp_as_shot: [0.0; 4],
+        temp_d65: [0.0; 4],
     };
     let count = c_int::try_from(names.len()).map_err(|_| OracleError::Chain(1))?;
     let rc = unsafe {
@@ -808,6 +819,8 @@ fn run_temp_chain(
         temp_enabled: 0,
         temp_coeffs: [0.0; 4],
         temp_late: 0,
+        temp_as_shot: [0.0; 4],
+        temp_d65: [0.0; 4],
     };
     let count = c_int::try_from(names.len()).map_err(|_| OracleError::Chain(1))?;
     let rc = unsafe {
@@ -1793,6 +1806,48 @@ mod tests {
         // Per-pixel splitmix32/xoshiro seeds: the noise leg recomputes
         // identically per run, so the transcription can match it bitwise.
         assert_eq!(first, second, "laplacian recomputes identically per run");
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn highlights_inpaint_passes_an_unclipped_tile_through() {
+        let facts = argb_facts();
+        let input = vec![0.5f32; 64];
+        let roi = small_roi();
+        let (output, state) =
+            run_highlights(&facts, &hl_params(2, 1.0), PipeType::Full, &input, roi, roi)
+                .expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(output, input);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn highlights_inpaint_rebuilds_a_clipped_block_deterministically() {
+        let facts = argb_facts();
+        let mut input = vec![0.5f32; 64];
+        for row in 2..6 {
+            for col in 2..6 {
+                input[row * 8 + col] = 5.0;
+            }
+        }
+        let roi = small_roi();
+        let inpaint = hl_params(2, 1.0);
+        let (first, state) = run_highlights(&facts, &inpaint, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs");
+        assert!(state.enabled);
+        let (second, _) = run_highlights(&facts, &inpaint, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs again");
+        // No random source anywhere in the leg: ratio state walks each line
+        // deterministically, so the transcription can match it bitwise.
+        assert_eq!(first, second, "inpaint recomputes identically per run");
+        // Unclipped sensels pass through; a block-edge sensel rebuilds from
+        // neighbour ratios instead of clamping to the threshold (the block
+        // centre has clipped neighbours in all four directions, so it lands
+        // exactly on the threshold instead — no assertion there).
+        assert_eq!(first[0], 0.5);
+        assert_ne!(first[2 * 8 + 2], 1.0);
+        assert!(first[2 * 8 + 2] < 5.0);
         assert_eq!(state.processed_maximum, [1.0; 4]);
     }
 }

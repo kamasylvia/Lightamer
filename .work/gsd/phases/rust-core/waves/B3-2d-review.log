@@ -1,0 +1,8 @@
+PASS / 1 error + 6 minor
+[E1] crates/lightamer-testkit/tests/highlights_chain_late.rs:248 — assert_gate仅断言mean_abs/in_tol，未断言max_abs==0，报告§4/§8称晚校正链8门max_abs全0/逐位1.0（含opposed cbrt逐位）无门对应 — 依据门名late_chain_matches_oracle_on_four_tiles_times_two_methods vs REPORT §4表/§8
+[M1] crates/lightamer-iop-display/src/modules/highlights/inpaint.rs:7 — 多处上游锚行号漂移（interp :26-59实20-46，xtrans :61-173实48-175，Bayer :175-276实177-281，roff :81-83实70-72，clip1 :214-215实237-238，decay :221-226实248-252，对角:145-150实149-157，inpaint臂:917-919/933-953/921-931实915-917/937-950/919-933），逻辑逐行相符 — 依据上游inpaint.c/highlights.c实际行
+[M2] crates/lightamer-iop-display/src/modules/highlights/mod.rs:783 — 补绘clips锚:917-919漂移，实际915-917，公式[clipper*m0,m1,m2,1.0]正确 — 依据上游highlights.c:915-917
+[M3] .work/gsd/phases/rust-core/waves/B3-2d-REPORT.md:22 — “尾部4字节对齐填充”实为temp_late后中部填充（92→96对齐double），160总数正确 — 依据oracle_abi.h:41-43/chain.c:186
+[M4] .work/gsd/phases/rust-core/waves/B3-2d-REPORT.md:109 — D65范围:1548-1574截断，预设搜索至1576/拷贝至1594 — 依据上游temperature.c:1560-1594
+[M5] .work/gsd/phases/rust-core/waves/B3-2d-REPORT.md:104 — inpaint maxima“链门双边相等自证”实为单模块对照门，链门仅clip/opposed — 依据门名inpaint_synth_patterns_match_oracle_bitwise/true_tiles_inpaint_match_oracle
+[M6] .work/gsd/phases/rust-core/waves/B3-2d-REPORT.md:26 — “glue侧断言保留”仅GLUE_SOURCES，verbatim TU内glue（temperature_tu.c发布函数）同NDEBUG — 依据build.rs:108-134
