@@ -6,7 +6,7 @@ B3 这一波转写 darktable 的 raw 头段四个模块。对照架 `crates/ligh
 
 钉住的 `release-5.7.0` 里 `highlights` 有六个处理方法：剪切、LCH 外推、小波重建、补绘、基于分割、对向（缺省）。这一段转写**剪切、LCH 外推、对向**三个。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是上一段（B3-2a）的提交，先亲核（工作树里 `waves/VERIFY.md` 有塔台没提交的改动，不是你的，别碰）。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD = `09b47fd0`（B3-2a 的代码提交 `82aae9a1` 之后，只有塔台的记账提交；先亲核）。工作树应该是干净的。全程中文，代码注释和标识符英文，commit message 英文。
 
 **先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
@@ -19,7 +19,8 @@ B3 这一波转写 darktable 的 raw 头段四个模块。对照架 `crates/ligh
 
 ## 先读
 
-- `crates/lightamer-oracle/README.md` 和前两段的报告（`waves/B3-1c-REPORT.md`、`waves/B3-2a-REPORT.md`）：第四个模块怎么加进对照架、逐像素查 CFA 的写法、三模块链的入口。
+- `crates/lightamer-oracle/README.md` 和前两段的报告（`waves/B3-1c-REPORT.md`、`waves/B3-2a-REPORT.md`）：第四个模块怎么加进对照架、逐像素查 CFA 的写法。对照架现有的链入口：`run_rawprepare`、`run_hotpixels`、`run_rawprepare_hotpixels`、`run_temperature`、`run_rawprepare_temperature`、`run_rawprepare_temperature_hotpixels`。
+- `crates/lightamer-testkit/tests/temperature_chain_oracle.rs`：多模块链的对照测试住在这里，因为几个 iop crate 同层不能互相依赖。
 - `crates/lightamer-iop-traits/src/{module,state,image,kind,stats}.rs`：`IopModule` 现在的签名（`commit` 带链上状态和渲染种类，`process` 带链上状态）、`roi_out / roi_in / tiling`、`stats()` 和整图需求的表达方式。
 - `crates/lightamer-pipeline/src/{render,stream}.rs`：模块要求的输入区域盖不住时怎么拒绝（分了类型的拒绝、分配之前）；模块的临时平面怎么从预算里领（仓库里现成的领法）。
 - 上游 `src/iop/highlights.c`：参数和枚举（40–165 行）、`modify_roi_out / modify_roi_in`（342–389）、`tiling_callback`（390–462）、`process_clip`（707）、`process`（814–1010）、`commit_params`（1011）、`init_pipe / cleanup_pipe`（1103）、`reload_defaults`（1201）；它include 的算法文件 `src/iop/hlreconstruct/lch.c`（270 行）和 `opposed.c`（588 行）；它们用的纯头文件 `src/common/box_filters.h`、`bspline.h`、`fast_guided_filter.h`。
@@ -42,11 +43,11 @@ B3 这一波转写 darktable 的 raw 头段四个模块。对照架 `crates/ligh
 - 参数描述用 `ParamsDesc`；枚举参数照仓库里已有的做法；校验在 `commit` 里，错误类型手写。
 - `commit`、`process` 的剪切路（拜耳和 X-Trans）、LCH 路（拜耳和 X-Trans）、对向路（拜耳和 X-Trans）逐行转写。浮点一步一步算，不许合并或换序；逐像素的 CFA 颜色按区域偏移查链上状态里的图案；逐行用 rayon，归约照上游。
 - `roi_in / roi_out / tiling`：对向法要整张图，照上游表达；剪切和 LCH 照上游（余量为 0）。
-- 临时平面**从预算里领**，不许裸分配；领不到是分了类型的失败，不许悄悄少开。
+- **临时平面照仓库现有的做法**：模块在 `tiling()` 里声明内存系数（`TilingReq` 的 `factor` / `maxbuf` / `overhead`，对应上游 `tiling_callback` 的同名字段），规划器据此把块切到预算之内；`process` 里按上游的方式开临时缓冲。模块现在拿不到预算句柄，不要为此新造一套分配器；分配失败尽量走分了类型的失败（比如 `try_reserve`），做不到的写明。量出来的峰值要能对上你声明的系数——对不上就以量出来的为准改声明，并在报告里写明。
 - 这一段不做的输入：非马赛克的输入（普通图片、线性 RAW）——遇到时返回分了类型的拒绝。上游对这类输入走的是另一条路，留给普通图片的输入来源那一波。
 - 不做：图形界面；蒙版；OpenCL；可视化的数据广播；小波重建、补绘、基于分割三个方法的转写。
 
-**3. 测试**（`crates/lightamer-iop-display/tests/`）：
+**3. 测试**：模块自己的对照测试放 `crates/lightamer-iop-display/tests/`；**多模块链的对照测试放 `crates/lightamer-testkit/tests/`**（`lightamer-iop-display` 和 `lightamer-iop-raw`、`lightamer-iop-color` 同层不能互相依赖，照 `temperature_chain_oracle.rs` 的先例）。
 
 - 三模块链对上游。对向法要整张图，所以每块瓦片都当成「一整张图」来比。真样张取 4 块（居中、左上角、最亮、最暗，各 256×256），其中两块人为做出过曝（把一小块的像素设到白点）。剪切、LCH、对向三个方法各比一遍，缺省参数加几组改过的（剪切阈值 0.5 / 1.0 / 2.0、强度 0 / 0.5 / 1.0）。
 - 合成：单通道过曝、两通道过曝、三通道全过曝、不过曝时逐位不变、拜耳和 X-Trans 各一套、`solid_color` 开和关。
@@ -73,7 +74,7 @@ B3 这一波转写 darktable 的 raw 头段四个模块。对照架 `crates/ligh
 - `LIGHTAMER_DT_REF=<参考克隆> tools/extract.sh highlights --check` 逐字节一致；前三个模块的 `--check` 照旧一致。
 - 全部瓦片过门；最大绝对差和逐位相等的比例写进报告。
 - `lightamer-iop-display::lookup_implemented("highlights")` 查得到，描述表和 registry 里都有。
-- `git show --name-only HEAD` 只含「纪律」里允许的路径；不新增依赖，`Cargo.lock` 不变。
+- `git show --name-only HEAD` 只含「纪律」里允许的路径；不新增外部依赖，`Cargo.lock` 只许因测试依赖多出工作区内部的边。
 
 ## 产物先落盘，再收尾
 
