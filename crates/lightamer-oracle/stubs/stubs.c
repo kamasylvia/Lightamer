@@ -135,3 +135,82 @@ int g_str_has_suffix(const char *str, const char *suffix)
   if(suffix_len > str_len) return FALSE;
   return strcmp(str + str_len - suffix_len, suffix) == 0 ? TRUE : FALSE;
 }
+// Upstream dt_dev_pixelpipe_piece_hash: cache key over the pipe history.
+// Oracle: the opposed cache resets before every run (see
+// `oracle_highlights_reset_opp_cache`), so the recompute path always runs
+// and this value never surfaces; constant 0 keeps the hash well-defined.
+dt_hash_t dt_dev_pixelpipe_piece_hash(dt_dev_pixelpipe_iop_t *piece, const dt_iop_roi_t *roi,
+                                      gboolean include)
+{
+  (void)piece;
+  (void)roi;
+  (void)include;
+  return 0;
+}
+
+// Upstream dt_iop_clip_and_zoom_roi: ROI zoom for non-mosaic buffers.
+// Oracle: unreachable (mosaic runs only; the three call sites all sit on
+// `filters == 0` legs).
+void dt_iop_clip_and_zoom_roi(float *out, const float *const in,
+                              const struct dt_iop_roi_t *const roi_out,
+                              const struct dt_iop_roi_t *const roi_in)
+{
+  (void)out;
+  (void)in;
+  (void)roi_out;
+  (void)roi_in;
+  fprintf(stderr, "oracle: roi zoom requested, runs must stay mosaic\n");
+  abort();
+}
+
+// Upstream dt_iop_piece_is_raster_mask_used: mask-broadcast gate. Oracle:
+// always FALSE (no blending here), so the mask legs never run.
+gboolean dt_iop_piece_is_raster_mask_used(const struct dt_dev_pixelpipe_iop_t *piece,
+                                          const dt_mask_id_t id)
+{
+  (void)piece;
+  (void)id;
+  return FALSE;
+}
+
+// Upstream dt_iop_piece_set_raster / dt_iop_piece_clear_raster: mask
+// broadcast. Oracle: no-ops (paired with the FALSE gate above).
+void dt_iop_piece_set_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask,
+                             const dt_iop_roi_t *const roi_in,
+                             const dt_iop_roi_t *const roi_out)
+{
+  (void)piece;
+  (void)mask;
+  (void)roi_in;
+  (void)roi_out;
+}
+
+void dt_iop_piece_clear_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask)
+{
+  (void)piece;
+  (void)mask;
+}
+
+// Upstream mipmap/config trio: thumbnail quality branch. Oracle: unreachable
+// (runs are full/export/preview; `dt_pipe_is_thumb` stays false).
+dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height)
+{
+  (void)width;
+  (void)height;
+  fprintf(stderr, "oracle: mipmap query requested, runs must stay off-thumbnail\n");
+  abort();
+}
+
+dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value)
+{
+  (void)value;
+  fprintf(stderr, "oracle: mipmap pref requested, runs must stay off-thumbnail\n");
+  abort();
+}
+
+const char *dt_conf_get_string_const(const char *name)
+{
+  (void)name;
+  fprintf(stderr, "oracle: config read requested, runs must stay off-thumbnail\n");
+  abort();
+}

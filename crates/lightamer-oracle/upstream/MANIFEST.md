@@ -97,3 +97,40 @@ not pixels), the `wb_presets` table (GUI menu data; the count stub reads 0).
 symbol to the extracted functions (verified by grep: the spectrum legs use
 only `D65xyY`, taken above), so it stays out as a whole rather than dragging
 its SSE header chain in.
+
+## highlights
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `highlights_magics.inc` | `src/iop/highlights.c` | `01ab23ad` | 55 (per-mode clip scale) |
+| `highlights_types.inc` | `src/iop/highlights.c` | `01ab23ad` | 57-102 (mode/scales/recovery/mask enums), 104-122 (params struct), 124-139 (gui-data struct, type only: `process` names it; data typedef) |
+| `highlights_oppstate.inc` | `src/iop/highlights.c` | `01ab23ad` | 315-317 (opposed cache globals, reset per run) |
+| `highlights_roi.inc` | `src/iop/highlights.c` | `01ab23ad` | 342-389 (`modify_roi_out`/`modify_roi_in`) |
+| `highlights_clip.inc` | `src/iop/highlights.c` | `01ab23ad` | 707-757 (`process_clip`) |
+| `highlights_process.inc` | `src/iop/highlights.c` | `01ab23ad` | 814-1009 (`process`) |
+| `highlights_commit.inc` | `src/iop/highlights.c` | `01ab23ad` | 1011-1047 (`commit_params`) |
+| `highlights_pipe.inc` | `src/iop/highlights.c` | `01ab23ad` | 1103-1112 (`init_pipe`/`cleanup_pipe`) |
+| `highlights_lch.inc` | `src/iop/hlreconstruct/lch.c` | `c4853478` | 1-270 (whole file: both LCH legs) |
+| `highlights_opposed.inc` | `src/iop/hlreconstruct/opposed.c` | `be7566a1` | 1-588 (whole file: opposed reconstruction; the OpenCL leg compiles out) |
+| `highlights_inpaint.inc` | `src/iop/hlreconstruct/inpaint.c` | `a3ec401b` | 1-287 (whole file: inpaint interpolators, linked but never run) |
+| `highlights_refavg.inc` | `src/iop/hlreconstruct/segbased.c` | `62545f63` | 186-222 (`_calc_refavg`, opposed's only segment-file dependency) |
+| `highlights_fcn.inc` | `src/develop/imageop_math.h` | `8bc306cc` | 154-172 (`FC`, channel defines, processed max/min), 195-207 (`FCNxtrans`), 210-217 (`fcol`) |
+| `highlights_simd.inc` | `src/common/dttypes.h` | `f875f6a6` | 43-51 (cacheline sizes), 56-57 (align defines), 68-72 (SIMD lanes), 94-114 (channel loops), 266-274 (`max3f`/`min3f`) |
+| `highlights_alloc.inc` | `src/common/darktable.h` | `e5987b8b` | 579-644 (aligned alloc family, free macro) |
+| `highlights_hash.inc` | `src/common/darktable.h` | `e5987b8b` | 806-807, 809-819 (`dt_hash`; the `dt_hash_t` typedef at 808 lives in the shim, which the stubs share) |
+| `highlights_aligned.inc` | `src/common/darktable.c` | `0d9d15a4` | 2353-2381 (`dt_alloc_aligned`, `dt_round_size`) |
+| `highlights_copy.inc` | `src/common/imagebuf.c` | `f2621b7e` | 143-238 (`dt_iop_image_copy`, `dt_iop_copy_image_roi`) |
+| `highlights_fast_pred.inc` | `src/develop/pixelpipe_hb.h` | `0c0acea0` | 268-271 (`dt_pipe_is_fast`) |
+| `highlights_math.inc` | `src/common/math.h` | `689dc106` | 290-298 (`sqf`, `fcube`) |
+
+Deliberately not extracted for highlights: GUI functions and state,
+`reload_defaults` (needs GUI/dev/history; callers pass explicit params and
+the glue default-fill is empty), `process_cl`/`init_global`/`cleanup_global`,
+`legacy_params`, `distort_mask`, `tiling_callback` (the oracle never tiles),
+`name`/`description`/`default_group`/`flags`/`default_colorspace` (metadata,
+not pixels), `_provide_raster_mask` and `process_visualize` (mask/GUI legs;
+TU-local aborting stubs stand in, unreachable by construction),
+`_process_segmentation` and `process_laplacian_bayer` (untranscribed modes;
+same stub treatment), `box_filters.h`/`bspline.h`/`fast_guided_filter.h`
+(only the unextracted legs above reference them — verified by grep over the
+extracted fragments — so they stay out as wholes).

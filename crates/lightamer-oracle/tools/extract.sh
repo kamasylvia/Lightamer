@@ -81,6 +81,30 @@ dt|release-5.7.0|src/develop/pixelpipe_hb.h|0c0acea088195aa313d410cc76b2ce88157e
 dt|release-5.7.0|src/external/cie_colorimetric_tables.c|051340d06de32e69f2609496dc42cef33f51675d|1-230|temperature_cie_tables.inc
 EOF
       ;;
+    highlights)
+      cat <<'EOF'
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|55-55|highlights_magics.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|57-102,104-122,124-139|highlights_types.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|315-317|highlights_oppstate.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|342-389|highlights_roi.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|707-757|highlights_clip.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|814-1009|highlights_process.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|1011-1047|highlights_commit.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|1103-1112|highlights_pipe.inc
+dt|release-5.7.0|src/iop/hlreconstruct/lch.c|c48534785541bc320a22241f1f190595bbddc21f|1-270|highlights_lch.inc
+dt|release-5.7.0|src/iop/hlreconstruct/opposed.c|be7566a1724fc60bdff4f7c43c6e39cb76930b2e|1-588|highlights_opposed.inc
+dt|release-5.7.0|src/iop/hlreconstruct/inpaint.c|a3ec401bbd6d100209e18e516c10d016a0e3c38b|1-287|highlights_inpaint.inc
+dt|release-5.7.0|src/iop/hlreconstruct/segbased.c|62545f631cb74bc2bf831346766eadc4c94611c5|186-222|highlights_refavg.inc
+dt|release-5.7.0|src/develop/imageop_math.h|8bc306cc396ee25ae5b9eb5c38fb6ddafadba96f|154-172,195-207,210-217|highlights_fcn.inc
+dt|release-5.7.0|src/common/dttypes.h|f875f6a6f1ee1f07c30dc8d970b0d7ede5af0ab1|43-51,56-57,68-72,94-114,266-274|highlights_simd.inc
+dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f|579-644|highlights_alloc.inc
+dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f|806-807,809-819|highlights_hash.inc
+dt|release-5.7.0|src/common/darktable.c|0d9d15a4b936858001e9552129e6c6e0e561a47f|2353-2381|highlights_aligned.inc
+dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|143-238|highlights_copy.inc
+dt|release-5.7.0|src/develop/pixelpipe_hb.h|0c0acea088195aa313d410cc76b2ce88157ec044|268-271|highlights_fast_pred.inc
+dt|release-5.7.0|src/common/math.h|689dc1061abd42553ac066fffc3dd6645011ae7c|290-298|highlights_math.inc
+EOF
+      ;;
     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }

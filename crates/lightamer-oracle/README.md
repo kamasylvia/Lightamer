@@ -67,7 +67,15 @@ observed in this oracle's runs:
 | `DT_OMP_DECLARE_SIMD` | OpenMP SIMD hint | empty | matches a no-OpenMP upstream build, like `DT_OMP_FOR` |
 | lcms2 | system library | same system library (`/opt/homebrew/opt/lcms2`) | the Rust side links it dynamically too, so `cmsWhitePointFromTemp` computes identically |
 | disabled stage (chain behavior, not a stub) | piece skipped whole (pixels + geometry pass through) | float tiles pass through incl. nonzero crop; `rc=2` refuses u16 input | float runs match upstream exactly (tested); u16 passthrough is inexpressible in the f32-only ABI, so it errors loudly instead of diverging |
-
+| `dt_dev_pixelpipe_piece_hash` | cache key over the pipe history | constant 0 | the opposed cache resets before every highlights run, so the recompute path always runs and the value never surfaces |
+| `dt_iop_clip_and_zoom_roi` | ROI zoom for non-mosaic buffers | `abort()` | mosaic runs only; all three call sites sit on `filters == 0` legs |
+| `dt_iop_piece_is_raster_mask_used` + `set/clear_raster` | mask broadcast | FALSE + no-ops | no blending here; the mask legs never run |
+| mipmap/config trio (`dt_mipmap_cache_*`, `dt_conf_get_string_const`) | thumbnail quality branch | `abort()` | every run is full/export/preview; `dt_pipe_is_thumb` stays false |
+| `_provide_raster_mask`, `process_visualize` (TU-local) | mask/GUI legs of `process` | `abort()` | `gui_data` is NULL and the raster gate reads FALSE |
+| `_process_segmentation`, `process_laplacian_bayer` (TU-local) | untranscribed modes | `abort()` | modes 2/3/4 never commit here |
+| `dt_print_pipe` | leveled pipe log | silent macro | like `dt_print` |
+| opposed `img_opp*` globals | per-process chrominance cache | reset per run under a Rust-side lock | each run recomputes from its own tile like a fresh upstream process; the lock keeps reset-plus-run atomic across test threads |
+| `dt_mipmap_size_t` | upstream enum | oracle-local `int` | only compared on the unreachable thumbnail branch |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|

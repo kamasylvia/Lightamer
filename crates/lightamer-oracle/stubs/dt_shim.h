@@ -89,6 +89,22 @@ typedef enum
   IOP_CS_RAW = 0,
 } dt_colorspace_subset_t;
 
+// --- highlights vocabulary (values from upstream, citations each) ---
+typedef uint64_t dt_hash_t; // src/common/darktable.h:808
+typedef int32_t dt_mask_id_t; // src/common/darktable.h:181
+#define BLEND_RASTER_ID (0) // src/common/darktable.h:184
+// Display-passthrough bit (src/develop/pixelpipe.h:89): the oracle pipe
+// never sets it (`mask_display` stays 0), so `process` never takes the
+// passthrough leg.
+#define DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU (16 << 3)
+// Oracle-local int for `dt_mipmap_size_t` (`src/common/mipmap_cache.h:28-47`):
+// only the thumbnail quality branch compares these, which oracle runs never
+// reach (all runs are full/export/preview; the three config stubs abort).
+typedef int dt_mipmap_size_t;
+// Upstream `dt_print_pipe` is a logging macro (`src/common/darktable.h:531-532`):
+// silent here, like `dt_print`.
+#define dt_print_pipe(...) ((void)0)
+
 // --- buffer types (order from src/develop/format.h dt_iop_buffer_type_t) ---
 typedef enum
 {
@@ -185,6 +201,8 @@ typedef struct dt_dev_pixelpipe_t
   dt_iop_buffer_dsc_t dsc;
   gboolean want_detail_mask;
   int type; // dt_dev_pixelpipe_type_t bits (pipe_type_enum.inc, included by its readers)
+  int mask_display; // always 0 here; the passthrough leg never runs (highlights)
+  int32_t final_width, final_height; // read only on the thumbnail branch (highlights)
 } dt_dev_pixelpipe_t;
 
 typedef struct dt_dev_pixelpipe_iop_t
@@ -205,11 +223,15 @@ typedef struct dt_dev_pixelpipe_iop_t
 
 // White-balance summary (`src/develop/develop.h:154-163`): only the fields
 // temperature's commit and processing write (the D65/as-shot doubles live
-// in `reload_defaults`, which the oracle never runs).
+// in `reload_defaults`, which the oracle never runs) plus the two doubles
+// highlights' opposed and clip legs read (`develop.h:160-161`, always zero
+// here; oracle runs never take the late-correction leg).
 typedef struct dt_dev_chroma_t
 {
   struct dt_iop_module_t *temperature;
   dt_aligned_pixel_t wb_coeffs;
+  double D65coeffs[4];
+  double as_shot[4];
   gboolean late_correction;
 } dt_dev_chroma_t;
 
@@ -259,3 +281,23 @@ int dt_dev_write_scharr_mask(dt_dev_pixelpipe_iop_t *piece, float *out,
 unsigned int g_list_length(GList *list);
 void *g_list_nth_data(GList *list, unsigned int n);
 void gtk_stack_set_visible_child_name(void *stack, const char *name);
+// --- highlights decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
+// Piece hash feeding the opposed cache key; the chain resets that cache
+// before every run, so the returned value is unobservable (see README).
+dt_hash_t dt_dev_pixelpipe_piece_hash(dt_dev_pixelpipe_iop_t *piece, const dt_iop_roi_t *roi,
+                                      gboolean include);
+// ROI zoom for the non-mosaic legs; mosaic runs never reach it.
+void dt_iop_clip_and_zoom_roi(float *out, const float *const in,
+                              const struct dt_iop_roi_t *const roi_out,
+                              const struct dt_iop_roi_t *const roi_in);
+// Raster-mask broadcast; stubbed off so the mask legs never run.
+gboolean dt_iop_piece_is_raster_mask_used(const struct dt_dev_pixelpipe_iop_t *piece,
+                                          const dt_mask_id_t id);
+void dt_iop_piece_set_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask,
+                             const dt_iop_roi_t *const roi_in,
+                             const dt_iop_roi_t *const roi_out);
+void dt_iop_piece_clear_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask);
+// Thumbnail quality config; only the thumbnail branch reads it.
+dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height);
+dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value);
+const char *dt_conf_get_string_const(const char *name);

@@ -1,0 +1,32 @@
+PASS / 0 error + 3 minor
+
+**Minor 1：D65-late 门少判 `enabled`，与上游两腿条件不一致**
+- 证据：`crates/lightamer-iop-display/src/modules/highlights/mod.rs:398` 仅判 `state.temperature.late_correction`；上游 `src/iop/highlights.c:731-736`（`process_clip` 马赛克臂）与 `src/iop/hlreconstruct/opposed.c:239-242`（`_process_opposed`）均判 `dsc.temperature.enabled && chr->late_correction`。
+- 影响：标准 Bayer/XTrans 下不可达（`enabled` 与 `late` 同起落）；monochrome Bayer + D65-late 预设时 Rust 拒（`Backend`），上游渲染（`enabled=false` 走 unit correction，且 `temperature.c` hide 早返使 `late` 保持 false）。
+- 修复：`mod.rs:398` 改为 `if state.temperature.enabled && state.temperature.late_correction`，与上游两处逐字一致；单测 `d65_late_chain_refuses_typed` 补 `enabled=true` 前置，另加 `enabled=false+late=true` 直通断言。
+
+**Minor 2：Rust 文档行锚多含一行尾空行，与 MANIFEST 不一致**
+- 证据：`crates/lightamer-iop-display/src/modules/highlights/mod.rs:11-14` 写 `process :814-1010`、`tiling_callback :390-462`、`modify_roi_out :342-352`；上游实际 `process 814-1009`（`1010` 空行，`1011` 起 `commit_params`）、`tiling 390-461`（`462` 空行）、`modify_roi_out 342-351`（`352` 空行），`MANIFEST.md` 与 `extract.sh` 均用不含空行的精确范围。
+- 修复：三处锚改为 `:814-1009`、`:390-461`、`:342-351`（`lch.rs` `:31-130`/`:132-261` 与 `opposed.rs` `:217-409` 已精确，不动）。
+
+**Minor 3：报告 README 行数误记**
+- 证据：`.work/gsd/phases/rust-core/waves/B3-2b-REPORT.md:45` 写“README 同步加 10 行”；`git show 2ded227bcc -- crates/lightamer-oracle/README.md` 实际新增 9 个替身表行（`piece_hash`、`clip_and_zoom`、光栅三件、mipmap/config 三件、TU 内双 abort 对 ×2、`dt_print_pipe`、`img_opp*`、`dt_mipmap_size_t`）。
+- 修复：报告 `:45` 改为 9 行。
+
+**逐项核对（无算术偏差）**
+- 范围：`git show 2ded227bcc --stat/--name-only` 共 43 文件，全在纪律内（`oracle`、`iop-display`、`testkit`、`Cargo.lock`、`NOTICE`、`docs/PIPELINE.md`、waves 报告），无他 lane 文件；`Cargo.lock` 仅加工作区内部边（`rayon`/`serde_json` 为既有包的新边，零新 `[[package]]`）。
+- 抽取：`LIGHTAMER_DT_REF=<ref-clone> tools/extract.sh <mod> --check` 复跑得 `rawprepare 15 OK`、`hotpixels 12 OK`、`temperature 19 OK`、`highlights 20 OK`；17 个 highlights 范围片段与 `git show release-5.7.0:<path>` 逐字节一致，`lch.c 270`、`opposed.c 588`、`inpaint.c 287` 整文件逐字节一致。
+- `commit`：十二参数序/域/缺省与 `highlights.c:104-122` 及 `$MIN/$MAX/$DEFAULT` 一致（`mode 0-5` 缺省 5、`clip` 缺省 glib-`MIN(1.0,limit)`、`scales 0-11` 缺省 6 等）；`memcpy` 同构为结构体字面量，非 RAW 强制剪切保留于马赛克拒绝之前（恒死，仅保序）；`2/3/4` 判 `Backend` 不悄剪；`frame_width/height` 与 `is_xtrans` 随数据走。
+- `roi/tiling`：`roi_out` 恒等 + 原点钳零；`roi_in` 非对向恒等、对向返 `(0,0,W,H,1.0)`（线性分支因非马赛克已拒而死）；`tiling` 基 `2.0/1.0/0/0/1`、对向 `2.5`、LCH 按 XTrans 取 `2/1`，光栅/小波/分割臂不可达已注记。
+- `clip` 腿：`fminf` 对 `f32::min`（NaN 取非 NaN 臂一致），四 lane 全等时 per-sensel 查色死代码摘除正确（late 已拒）。
+- `lch.rs`：`SQRT3/SQRT12` 全 digits 十进制 `f64` 常量，`r-g` 等先 `f32` 减后升维、`as f32` 单次舍入，与 ARM64 `long double==f64` 的上游一致；`MIN/MAX` 全 glib 三目式（含 `MIN(clip,in)` 序与 `NaN` 走被选臂）；bayer `2x2` 采样/`Gmin/Gmax`/`R!=Gmax&&Gmax!=B`/`RGB[FC]`、xtrans ring `（cl<<1)&6`/`r>=2&&r+3<=rows`/`c<2||c+3>width` 边界、慢扫 `if(clipped)` 早停、`mean/cnt/RGBmax`/`mean/cnt`（`0/0=NaN` 经 `gmin` 得 `clip`）全逐字。
+- `opposed.rs`：`clips=clipper*icoeffs`（四 lane 补零同上游部分初始化）、`correction=[1.0;4]`（late 已拒）、`msize=round4(w/3)*round4(h/3)`（`dt_round_size` 同构）、掩码 `6*msize` 并行建（`mheight-1/mwidth-1`  exclusion 与零初值一致，OR 归约序无关）、扩张 36 偏移与 `safe=col>=3&&row>=3&&col+4<mw&&row+4<mh`（与上游 wrapping 比较在可达域等价，全读界内）、`sums/cnts` 串行行主序（与无 OpenMP 上游同序，`0.2*cut` 预计算等价）、`cnts>100` 门、`_calc_refavg` 窗口 `row+2` 开区间/`for_each_channel` 走满 4 lane/`cbrt` 后 `0.5*(a+b)`（禁 `midpoint`）/`fcube=(o*o)*o`、输出 `MAX` 三目式与 `(0,0)` 整帧门（含偏置拒绝）全一致；`raw_to_cmap` 越界进 slack/邻平面读与上游连续内存一致，仅双边 `round4` 无 slack 时末平面尾越界读零代替上游 OOB（已披露，无测试尺寸命中）。
+- 报告 §6 六处：`magics[5]=0.987`（`highlights.c:55` 第 6 项，转写表一致）、三方法裁切线（`clip`/`clip`/`clip*coeffs`，读 `processed_maximum` 者为补绘/小波/蒙版广播，已验 `_provide_raster_mask` 确读）、D65-late 拒、绝对坐标 `opposed.c:386-388` 与原点门、64 位中间值、`box/bspline/fast_guided` 零引用（`grep` 抽出片段零命中）全属实。
+- 测试断言：门限 `MEAN_ABS_GATE=1/65535`、`IN_TOLERANCE_GATE=0.9999`；合成 `24/16/48`、真瓦片 `8/4`、链 `60` 门数与代码循环一致；链逐门断发布系数/四路最大值/late 标志，单模块断两侧皆未发布；`unclipped` 直通、`opposed maxima==[1.0;4]`、`2/3/4` 拒、非马赛克双形拒、D65-late 拒、子帧 + 偏置拒、缩略图 `==` 整帧、流式对向 `GeometryChange` 拒且预算/轨迹原样、clip/LCH 多块逐位等、全 `max_abs` 另打逐位比例（clip 另断逐位），`highlights_mem` 唯一 `#[ignore]` 探针（15MP `5000x3000`）全在位。
+
+**字节/计数事实**
+- 提交：43 文件，`6350 insertions(+), 24 deletions(-)`；`NOTICE` 片段数 `46→66`（+20）。
+- 抽取：`15/12/19/20 OK`；整文件 `270/588/287` 行逐字节等；`refavg 186-222`、`fcn 154-172,195-207,210-217`、`simd 43-51,56-57,68-72,94-114,266-274`、`alloc 579-644`、`hash 806-807,809-819`、`aligned 2353-2381`、`copy 143-238`、`fast 268-271`、`math 290-298` 全 `cmp` 通过。
+- 门：合成 `24+16+48=88`，单模块真 `8+4=12`，链 `4×3×5=60`，合计 `160`；新增测试 `3+13+6+1+3=26` + `ignored 1`。
+- 内存：`msize=round4(w/3)*round4(h/3)`，掩码 `6*msize` 字节；15MP `1668×1000×6≈10MB`，输入输出各 `60MB`，`2.5×60=150MB` 覆盖 `≈130MB`；A7R5 `3168×2112×6≈40MB`，`244×2+40=528MB`，`2.5×244=610MB` 覆盖。
+

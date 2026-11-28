@@ -3996,6 +3996,11 @@ name = "lightamer-iop-display"
 version = "0.1.0"
 dependencies = [
  "lightamer-iop-traits",
+ "lightamer-oracle",
+ "lightamer-raster",
+ "lightamer-testkit",
+ "rayon",
+ "serde_json",
 ]
 
 [[package]]
@@ -4094,10 +4099,13 @@ name = "lightamer-testkit"
 version = "0.1.0"
 dependencies = [
  "lightamer-decode",
+ "lightamer-geom",
  "lightamer-iop-color",
+ "lightamer-iop-display",
  "lightamer-iop-raw",
  "lightamer-iop-traits",
  "lightamer-oracle",
+ "lightamer-pipeline",
  "lightamer-raster",
  "serde_json",
 ]

@@ -90,6 +90,26 @@ void temperature_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *pi
                                const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
 size_t oracle_temperature_params_size(void);
 
+// --- highlights row (renamed in highlights_tu.c, same collision as
+// hotpixels; the roi pair is verbatim — highlights implements its own —
+// and `reload_defaults` is glue, like temperature's) ---
+void highlights_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                          dt_dev_pixelpipe_iop_t *piece);
+void highlights_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                             dt_dev_pixelpipe_iop_t *piece);
+void highlights_reload_defaults(dt_iop_module_t *self);
+void highlights_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                              dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void highlights_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                        const void *const ivoid, void *const ovoid,
+                        const dt_iop_roi_t *const roi_in,
+                        const dt_iop_roi_t *const roi_out);
+void highlights_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                               dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void highlights_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                              const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_highlights_params_size(void);
+
 // rawprepare always emits mono float (the u16 leg converts on the way out).
 static void rawprepare_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
 {
@@ -112,11 +132,20 @@ static void temperature_output_dsc(unsigned int *channels, dt_iop_buffer_type_t 
   (void)datatype;
 }
 
+// highlights leaves channels/datatype alone (its process only rewrites
+// the maxima, which the state report reads).
+static void highlights_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
+{
+  (void)channels;
+  (void)datatype;
+}
+
 // Colorspace gate for dt_dev_prepare_piece_cfa: hotpixels answers RAW on
 // both callbacks upstream (default_colorspace returns IOP_CS_RAW, input
 // falls back to it), so the per-piece CFA always derives there; rawprepare
 // reads neither piece->filters nor piece->xtrans (verified: no reference in
-// its fragments), so deriving for it too is unobservable.
+// its fragments), so deriving for it too is unobservable. Highlights
+// answers RAW the same way on RAW captures (every oracle run is one).
 static int oracle_raw_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
                                  dt_dev_pixelpipe_iop_t *piece)
 {
@@ -136,6 +165,10 @@ static const oracle_vtab_t MODULES[] = {
     temperature_cleanup_pipe, temperature_reload_defaults, temperature_commit_params,
     temperature_process, temperature_modify_roi_out, temperature_modify_roi_in,
     temperature_output_dsc },
+  { "highlights", oracle_highlights_params_size, highlights_init_pipe,
+    highlights_cleanup_pipe, highlights_reload_defaults, highlights_commit_params,
+    highlights_process, highlights_modify_roi_out, highlights_modify_roi_in,
+    highlights_output_dsc },
   { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
 };
 

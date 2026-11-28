@@ -1,16 +1,1230 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Auto-generated stub for darktable module `highlights` (baseline 679d594f5d).
-//! Only `id` and `order` are set; later waves fill the rest.
+// Transcribed from darktable src/iop/highlights.c,
+// src/iop/hlreconstruct/lch.c, src/iop/hlreconstruct/opposed.c, and
+// _calc_refavg from src/iop/hlreconstruct/segbased.c @ release-5.7.0
+// (Copyright (C) 2010-2026 darktable developers).
+// Modified for Lightamer: 2026-11-28 transcribed to Rust (clip/LCH/opposed
+// methods incl. commit, roi pair, tiling; inpaint/laplacian/segmentation
+// refused, GUI/masks/OpenCL not transcribed).
+//! Upstream anchors (`src/iop/highlights.c` @ `release-5.7.0`): `process`
+//! `:814-1009`, `process_clip` `:707-757`, `commit_params` `:1011-1047`,
+//! `modify_roi_out` `:342-351`, `modify_roi_in` `:356-389`, `tiling_callback`
+//! `:390-461`, `init_pipe`/`cleanup_pipe` `:1103-1112`. The LCH legs come
+//! from `src/iop/hlreconstruct/lch.c`, the opposed leg from
+//! `src/iop/hlreconstruct/opposed.c` (`_process_opposed`), and the opposed
+//! reference average from `src/iop/hlreconstruct/segbased.c:186-222`.
+mod lch;
+mod opposed;
 
-/// Module descriptor stub. See `lightamer_iop_traits::ModuleDesc`.
-pub static DESC: ::lightamer_iop_traits::ModuleDesc = ::lightamer_iop_traits::ModuleDesc::stub(
-    "highlights",
-    ::lightamer_iop_traits::OrderKey {
-        priority: 4.0,
-        tie: 4,
+use std::sync::Arc;
+
+use lightamer_iop_traits::{
+    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
+    IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
+    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, Roi, SharedModule, TilingReq,
+    get_float, get_int,
+};
+use rayon::prelude::*;
+use serde_json::{Map, Value};
+
+/// Clip method (`DT_IOP_HIGHLIGHTS_CLIP`).
+pub const MODE_CLIP: i32 = 0;
+/// LCH reconstruction (`DT_IOP_HIGHLIGHTS_LCH`).
+pub const MODE_LCH: i32 = 1;
+/// Inpaint reconstruction (`DT_IOP_HIGHLIGHTS_INPAINT`): refused, not transcribed.
+pub const MODE_INPAINT: i32 = 2;
+/// Guided laplacians (`DT_IOP_HIGHLIGHTS_LAPLACIAN`): refused, next wave.
+pub const MODE_LAPLACIAN: i32 = 3;
+/// Segmentation based (`DT_IOP_HIGHLIGHTS_SEGMENTS`): refused, undecided.
+pub const MODE_SEGMENTS: i32 = 4;
+/// Inpaint opposed (`DT_IOP_HIGHLIGHTS_OPPOSED`), the default.
+pub const MODE_OPPOSED: i32 = 5;
+
+/// Per-method clip scale (`highlights_clip_magics`, `highlights.c:55`):
+/// some algorithms clip below the UI threshold. Indexed by method tag.
+const CLIP_MAGICS: [f32; 6] = [1.0, 1.0, 0.987, 0.995, 0.987, 0.987];
+
+/// Settings: the twelve upstream parameters in struct order (`highlights.c:104-122`).
+static FIELDS: &[ParamField] = &[
+    ParamField {
+        name: "mode",
+        ty: ParamType::Int,
     },
-    ::lightamer_iop_traits::OrderKey {
-        priority: 4.0,
-        tie: 4,
+    ParamField {
+        name: "blendL",
+        ty: ParamType::Float,
     },
-);
+    ParamField {
+        name: "blendC",
+        ty: ParamType::Float,
+    },
+    ParamField {
+        name: "strength",
+        ty: ParamType::Float,
+    },
+    ParamField {
+        name: "clip",
+        ty: ParamType::Float,
+    },
+    ParamField {
+        name: "noise_level",
+        ty: ParamType::Float,
+    },
+    ParamField {
+        name: "iterations",
+        ty: ParamType::Int,
+    },
+    ParamField {
+        name: "scales",
+        ty: ParamType::Int,
+    },
+    ParamField {
+        name: "candidating",
+        ty: ParamType::Float,
+    },
+    ParamField {
+        name: "combine",
+        ty: ParamType::Float,
+    },
+    ParamField {
+        name: "recovery",
+        ty: ParamType::Int,
+    },
+    ParamField {
+        name: "solid_color",
+        ty: ParamType::Float,
+    },
+];
+
+/// Module descriptor: id + orders from the A3 stub, everything else filled
+/// from upstream (`default_group()` BASIC first, `flags()` blending +
+/// tiling, single instance, RAW on both sides — the module refuses
+/// non-mosaic input, so RGB never reaches it).
+pub static DESC: ModuleDesc = ModuleDesc {
+    id: "highlights",
+    display_key: None,
+    group: Some(ModuleGroup::Base),
+    order: OrderKeys {
+        raw: OrderKey {
+            priority: 4.0,
+            tie: 4,
+        },
+        jpg: OrderKey {
+            priority: 4.0,
+            tie: 4,
+        },
+    },
+    params: ParamsDesc {
+        fields: Some(FIELDS),
+    },
+    flags: Some(ModuleFlags::TILING.union(ModuleFlags::BLEND)),
+    colorspaces: Some(ColorRequirement {
+        default_space: ColorSpace::Raw,
+        input: ColorSpace::Raw,
+        output: ColorSpace::Raw,
+    }),
+    panel: None,
+    history: Some(HistoryKeys {
+        aliases: &[],
+        multi_instance: false,
+        doc_level: false,
+    }),
+};
+
+/// Builds the module behind a shared pointer (auto-discovery entry).
+#[must_use]
+pub fn create() -> SharedModule {
+    Arc::new(HighlightsModule)
+}
+
+/// The highlights module: stateless, everything flows through commit data.
+#[derive(Debug)]
+pub struct HighlightsModule;
+
+/// Sealed commit product: the twelve parameters plus the full-frame size
+/// (the opposed `roi_in` leg needs it) and the mosaic kind (the LCH tiling
+/// overlap needs it). Fixed-size stack data; the [`CommitData`] `Arc` is its
+/// only heap.
+#[allow(dead_code)]
+// The nine stored-but-unread settings mirror upstream's `memcpy` of params
+// into data; the three transcribed legs only read `mode`/`clip`, so the
+// rest wait for their methods without a second commit shape.
+#[derive(Debug, Clone, Copy)]
+struct HighlightsCommit {
+    mode: i32,
+    blend_l: f32,
+    blend_c: f32,
+    strength: f32,
+    clip: f32,
+    noise_level: f32,
+    iterations: i32,
+    scales: i32,
+    candidating: f32,
+    combine: f32,
+    recovery: i32,
+    solid_color: f32,
+    frame_width: i32,
+    frame_height: i32,
+    is_xtrans: bool,
+}
+
+/// Reads an optional tagged float: strict shape when present, [`None`] when
+/// the key is absent (the caller falls back to the upstream default).
+fn get_opt_float(params: &Map<String, Value>, name: &str) -> Result<Option<f64>, PipeError> {
+    if params.get(name).is_none() {
+        return Ok(None);
+    }
+    get_float(params, name).map(Some)
+}
+
+/// Reads an optional tagged int: strict shape when present, [`None`] when
+/// the key is absent.
+fn get_opt_int(params: &Map<String, Value>, name: &str) -> Result<Option<i64>, PipeError> {
+    if params.get(name).is_none() {
+        return Ok(None);
+    }
+    get_int(params, name).map(Some)
+}
+
+/// Checks one float parameter against its upstream `$MIN..=$MAX` domain.
+/// A range check also rejects NaN and infinities, like the GUI sliders that
+/// cannot produce them.
+fn check_float(name: &str, value: f64, min: f64, max: f64) -> Result<f32, PipeError> {
+    if !(min..=max).contains(&value) {
+        return Err(PipeError::InvalidParams(format!(
+            "highlights '{name}' wants {min}..={max}, found {value}"
+        )));
+    }
+    #[expect(clippy::cast_possible_truncation)]
+    // Narrowing a small finite double to float rounds once, like the C
+    // params the GUI sliders produce.
+    Ok(value as f32)
+}
+
+/// Checks one int parameter against its upstream domain.
+fn check_int(name: &str, value: i64, min: i64, max: i64) -> Result<i32, PipeError> {
+    if !(min..=max).contains(&value) {
+        return Err(PipeError::InvalidParams(format!(
+            "highlights '{name}' wants {min}..={max}, found {value}"
+        )));
+    }
+    i32::try_from(value).map_err(|_| {
+        PipeError::InvalidParams(format!("highlights '{name}' out of range: {value}"))
+    })
+}
+
+/// Parses the method tag: one of the six upstream values, opposed by default.
+///
+/// # Errors
+///
+/// [`PipeError::InvalidParams`] for a mistyped or out-of-domain tag.
+fn parse_mode(params: &Map<String, Value>) -> Result<i32, PipeError> {
+    let Some(v) = get_opt_int(params, "mode")? else {
+        return Ok(MODE_OPPOSED);
+    };
+    if !(0..=5).contains(&v) {
+        return Err(PipeError::InvalidParams(format!(
+            "highlights 'mode' wants 0..=5, found {v}"
+        )));
+    }
+    i32::try_from(v)
+        .map_err(|_| PipeError::InvalidParams(format!("highlights 'mode' out of range: {v}")))
+}
+
+/// Parses an unused blend weight: any finite float (upstream puts no domain
+/// on them), defaulted when absent.
+///
+/// # Errors
+///
+/// [`PipeError::InvalidParams`] for a mistyped or non-finite value.
+fn parse_blend(params: &Map<String, Value>, name: &str, default: f32) -> Result<f32, PipeError> {
+    let Some(v) = get_opt_float(params, name)? else {
+        return Ok(default);
+    };
+    if !v.is_finite() {
+        return Err(PipeError::InvalidParams(format!(
+            "highlights '{name}' wants a finite float, found {v}"
+        )));
+    }
+    #[expect(clippy::cast_possible_truncation)]
+    // Finite doubles narrow by rounding once (see `check_float`).
+    let narrowed = v as f32;
+    Ok(narrowed)
+}
+/// The twelve parsed parameters, before the commit-time gates.
+struct ParsedParams {
+    mode: i32,
+    blend_l: f32,
+    blend_c: f32,
+    strength: f32,
+    clip: f32,
+    noise_level: f32,
+    iterations: i32,
+    scales: i32,
+    candidating: f32,
+    combine: f32,
+    recovery: i32,
+    solid_color: f32,
+}
+
+/// Parses and validates the twelve parameters: strict shape, upstream
+/// domains, absent keys read upstream defaults.
+///
+/// # Errors
+///
+/// [`PipeError::InvalidParams`] for malformed parameters.
+fn parse_params(params: &Map<String, Value>, image: &ImageInfo) -> Result<ParsedParams, PipeError> {
+    let mode = parse_mode(params)?;
+    let blend_l = parse_blend(params, "blendL", 1.0)?;
+    let blend_c = parse_blend(params, "blendC", 0.0)?;
+    let strength = check_float(
+        "strength",
+        get_opt_float(params, "strength")?.unwrap_or(0.0),
+        0.0,
+        1.0,
+    )?;
+    // Default clip is the UI default clamped by the sensor ceiling
+    // (`reload_defaults`, `highlights.c:1235`): glib-`MIN` semantics, kept
+    // verbatim (a NaN ceiling yields NaN there, unlike `f32::min`).
+    let limit = image.raw.map_or(1.0, |raw| raw.linear_response_limit);
+    let default_clip = f64::from(if 1.0f32 < limit { 1.0 } else { limit });
+    let clip = check_float(
+        "clip",
+        get_opt_float(params, "clip")?.unwrap_or(default_clip),
+        0.0,
+        2.0,
+    )?;
+    let noise_level = check_float(
+        "noise_level",
+        get_opt_float(params, "noise_level")?.unwrap_or(0.0),
+        0.0,
+        0.5,
+    )?;
+    let iterations = check_int(
+        "iterations",
+        get_opt_int(params, "iterations")?.unwrap_or(30),
+        1,
+        256,
+    )?;
+    let scales = check_int("scales", get_opt_int(params, "scales")?.unwrap_or(6), 0, 11)?;
+    let candidating = check_float(
+        "candidating",
+        get_opt_float(params, "candidating")?.unwrap_or(0.4),
+        0.0,
+        1.0,
+    )?;
+    let combine = check_float(
+        "combine",
+        get_opt_float(params, "combine")?.unwrap_or(2.0),
+        0.0,
+        8.0,
+    )?;
+    let recovery = check_int(
+        "recovery",
+        get_opt_int(params, "recovery")?.unwrap_or(0),
+        0,
+        6,
+    )?;
+    let solid_color = check_float(
+        "solid_color",
+        get_opt_float(params, "solid_color")?.unwrap_or(0.0),
+        0.0,
+        1.0,
+    )?;
+    Ok(ParsedParams {
+        mode,
+        blend_l,
+        blend_c,
+        strength,
+        clip,
+        noise_level,
+        iterations,
+        scales,
+        candidating,
+        combine,
+        recovery,
+        solid_color,
+    })
+}
+
+/// Resolves commit data: parses the twelve parameters, then applies the
+/// commit-time gates (`commit_params`, `highlights.c:1011-1047`).
+///
+/// Upstream copies the params verbatim (`memcpy`), forces clip mode for
+/// non-RAW input, and marks the tiling/OpenCL readiness. Here the copy is
+/// the struct literal below; the non-RAW leg is dead (the mosaic refusal
+/// below fires first) but kept in upstream order; readiness has no channel
+/// in this pipe (tiling refusal for opposed arrives via `roi_in` + `tiling`
+/// + the whole-frame `process` gate instead).
+///
+/// # Errors
+///
+/// [`PipeError::InvalidParams`] for malformed parameters;
+/// [`PipeError::UnsupportedFormat`] for non-mosaic input;
+/// [`PipeError::Backend`] for untranscribed methods (inpaint, laplacian,
+/// segmentation) and for D65-late chains on the legs that read the
+/// as-shot/D65 chroma pair (clip when published, opposed always; LCH never
+/// reads it): the pair has no channel in this pipe yet, so those legs refuse
+/// loudly instead of rendering with a wrong correction.
+fn resolve_commit(
+    params: &Map<String, Value>,
+    image: &ImageInfo,
+    state: &mut PipeState,
+) -> Result<HighlightsCommit, PipeError> {
+    let parsed = parse_params(params, image)?;
+    let raw_prep = image.is_raw();
+    let mut mode = parsed.mode;
+    // For non-RAWs always use clip (`:1031-1032`): dead below the mosaic
+    // refusal (mosaic implies RAW here), kept for upstream order.
+    if !raw_prep {
+        mode = MODE_CLIP;
+    }
+    if !matches!(state.cfa, CfaPattern::Bayer(_) | CfaPattern::XTrans(_)) {
+        return Err(PipeError::UnsupportedFormat(
+            "highlights needs mosaic input; plain and linear-RAW legs land with the RGB input wave"
+                .to_owned(),
+        ));
+    }
+    if matches!(mode, MODE_INPAINT | MODE_LAPLACIAN | MODE_SEGMENTS) {
+        return Err(PipeError::Backend(format!(
+            "highlights method {mode} is not transcribed; refusing instead of silently clipping"
+        )));
+    }
+    // The clip and opposed legs scale by the as-shot/D65 chroma pair when
+    // temperature deferred adaptation, but that pair has no channel in this
+    // pipe — temperature cannot publish it without its own wave — so the
+    // affected chains refuse loudly. Per-leg conditions, like upstream: clip
+    // scales only when white balance published (`:731-736` reads
+    // `temperature.enabled && late_correction`), opposed scales on the late
+    // flag alone (`opposed.c:239-242`), and LCH never reads the pair.
+    let temp = state.temperature;
+    let late_refused = match mode {
+        MODE_CLIP => temp.enabled && temp.late_correction,
+        MODE_OPPOSED => temp.late_correction,
+        _ => false,
+    };
+    if late_refused {
+        return Err(PipeError::Backend(
+            "highlights needs D65-late chroma factors the chain does not carry".to_owned(),
+        ));
+    }
+    let frame_width = i32::try_from(image.width).map_err(|_| {
+        PipeError::InvalidParams(format!("highlights frame width {} overflows", image.width))
+    })?;
+    let frame_height = i32::try_from(image.height).map_err(|_| {
+        PipeError::InvalidParams(format!("highlights frame height {} overflows", image.height))
+    })?;
+    Ok(HighlightsCommit {
+        mode,
+        blend_l: parsed.blend_l,
+        blend_c: parsed.blend_c,
+        strength: parsed.strength,
+        clip: parsed.clip,
+        noise_level: parsed.noise_level,
+        iterations: parsed.iterations,
+        scales: parsed.scales,
+        candidating: parsed.candidating,
+        combine: parsed.combine,
+        recovery: parsed.recovery,
+        solid_color: parsed.solid_color,
+        frame_width,
+        frame_height,
+        is_xtrans: matches!(state.cfa, CfaPattern::XTrans(_)),
+    })
+}
+
+/// Bayer color number of one cell (R=0, G=1, B=2); non-RGB cells read green
+/// (upstream tables hold Bayer colors only).
+fn bayer_number(cell: CfaColor) -> u32 {
+    match cell {
+        CfaColor::Red => 0,
+        CfaColor::Blue => 2,
+        CfaColor::Green
+        | CfaColor::Cyan
+        | CfaColor::Magenta
+        | CfaColor::Yellow
+        | CfaColor::White
+        | CfaColor::FujiGreen
+        | CfaColor::Unknown => 1,
+    }
+}
+
+/// Encodes four Bayer cells as a dcraw filter word (2x2 block repeated),
+/// the `filters` word upstream's `FC` reads.
+fn bayer_filters(cells: [CfaColor; 4]) -> u32 {
+    let [a, b, c, d] = cells;
+    let low =
+        bayer_number(a) | bayer_number(b) << 2 | bayer_number(c) << 4 | bayer_number(d) << 6;
+    low | low << 8 | low << 16 | low << 24
+}
+
+/// Shifts a Bayer pattern by the tile origin: upstream derives
+/// `piece->filters` per tile (`dt_dev_prepare_piece_cfa` shifts the word
+/// by `roi.x`/`roi.y`), so tile-local `FC` reads the shifted pattern.
+/// Sibling copy of rawprepare's `shift_bayer` (same-layer crates cannot
+/// share code): parity match, exact for the uniform words `bayer_filters`
+/// encodes.
+fn shift_bayer_cells(cells: [CfaColor; 4], ox: usize, oy: usize) -> [CfaColor; 4] {
+    let [a, b, c, d] = cells;
+    match (ox & 1, oy & 1) {
+        (0, 0) => cells,
+        (1, 0) => [b, a, d, c],
+        (0, 1) => [c, d, a, b],
+        _ => [d, c, b, a],
+    }
+}
+
+/// Bayer color at tile `(row, col)`: upstream `FC`
+/// (`imageop_math.h:154-157`), same shift shape.
+fn bayer_color(row: usize, col: usize, filters: u32) -> usize {
+    // `0xE` is upstream's decimal `14`, same value (`FC` masks row parity).
+    let shift = (((row << 1) & 0xE) + (col & 1)) << 1;
+    usize::try_from((filters >> shift) & 3).unwrap_or(0)
+}
+
+/// Lane number of one X-Trans cell: R/G/B to 0/1/2 (upstream tables hold
+/// those only; anything else reads green).
+fn xtrans_lane(cell: CfaColor) -> u8 {
+    match cell {
+        CfaColor::Red => 0,
+        CfaColor::Blue => 2,
+        CfaColor::Green
+        | CfaColor::Cyan
+        | CfaColor::Magenta
+        | CfaColor::Yellow
+        | CfaColor::White
+        | CfaColor::FujiGreen
+        | CfaColor::Unknown => 1,
+    }
+}
+
+/// Tile-local CFA lookup: upstream `fcol` (`imageop_math.h:210-217`) over the
+/// region-shifted table (`dt_dev_prepare_piece_cfa` derives it per tile, so
+/// tile pixel `(r, c)` sees `cells[((r + oy) % 6, (c + ox) % 6)]`). Built
+/// once per `process` call from the process-time pattern plus the tile origin.
+#[derive(Debug, Clone, Copy)]
+enum ShiftedCfa {
+    Bayer(u32),
+    XTrans([[u8; 6]; 6]),
+}
+
+impl ShiftedCfa {
+    /// Derives the tile-local table from the process-time pattern and origin.
+    fn derive(cfa: CfaPattern, ox: usize, oy: usize) -> Option<Self> {
+        match cfa {
+            CfaPattern::Bayer(cells) => {
+                Some(Self::Bayer(bayer_filters(shift_bayer_cells(cells, ox, oy))))
+            }
+            CfaPattern::XTrans(cells) => {
+                let mut table = [[1u8; 6]; 6];
+                for (j, row) in table.iter_mut().enumerate() {
+                    for (i, slot) in row.iter_mut().enumerate() {
+                        if let Some(cell) = cells.get(((j + oy) % 6) * 6 + (i + ox) % 6) {
+                            *slot = xtrans_lane(*cell);
+                        }
+                    }
+                }
+                Some(Self::XTrans(table))
+            }
+            CfaPattern::None => None,
+        }
+    }
+
+    /// Color number at tile `(row, col)`: 0/1/2.
+    fn color_at(self, row: usize, col: usize) -> usize {
+        match self {
+            Self::Bayer(filters) => bayer_color(row, col, filters),
+            Self::XTrans(table) => table
+                .get(row % 6)
+                .and_then(|r| r.get(col % 6))
+                .copied()
+                .unwrap_or(1)
+                .into(),
+        }
+    }
+}
+
+impl IopModule for HighlightsModule {
+    fn desc(&self) -> &ModuleDesc {
+        &DESC
+    }
+
+    fn commit(
+        &self,
+        params: &Map<String, Value>,
+        image: &ImageInfo,
+        state: &mut PipeState,
+        _kind: PipeKind,
+    ) -> Result<CommitData, PipeError> {
+        Ok(Arc::new(resolve_commit(params, image, state)?))
+    }
+
+    fn roi_out(&self, data: &CommitData, rin: Roi) -> Roi {
+        let _ = data;
+        // Identity, clamped non-negative (`modify_roi_out`, `:342-351`).
+        Roi::new(rin.x.max(0), rin.y.max(0), rin.width, rin.height, rin.scale)
+    }
+
+    fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
+        // Identity except opposed, which wants the whole image at scale 1
+        // (`modify_roi_in`, `:356-389`); the linear-RAW branch there is dead
+        // here (commit refuses non-mosaic input).
+        let Some(commit) = data.downcast_ref::<HighlightsCommit>() else {
+            return rout;
+        };
+        if commit.mode == MODE_OPPOSED {
+            Roi::new(0, 0, commit.frame_width, commit.frame_height, 1.0)
+        } else {
+            rout
+        }
+    }
+
+    fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {
+        let _ = (rin, rout);
+        // Base 2.0/1.0/zero (`tiling_callback`, `:390-461`): the raster-mask
+        // leg has no counterpart (no blending in this pipe), and the
+        // laplacian/segments arms are unreachable (commit refuses them).
+        let mut req = TilingReq {
+            factor: 2.0,
+            maxbuf: 1.0,
+            overhead: 0,
+            overlap: 0,
+            align: 1,
+        };
+        let Some(commit) = data.downcast_ref::<HighlightsCommit>() else {
+            return req;
+        };
+        if commit.mode == MODE_OPPOSED {
+            req.factor = 2.5;
+        } else if commit.mode == MODE_LCH {
+            req.overlap = u32::from(commit.is_xtrans) + 1;
+        }
+        req
+    }
+
+    fn process(
+        &self,
+        data: &CommitData,
+        input: &Plane<'_>,
+        output: &mut PlaneMut<'_>,
+        rin: Roi,
+        rout: Roi,
+        state: &mut PipeState,
+    ) -> Result<(), PipeError> {
+        let Some(commit) = data.downcast_ref::<HighlightsCommit>() else {
+            return Err(PipeError::Backend(
+                "highlights opened a foreign commit".to_owned(),
+            ));
+        };
+        let dims = process_dims(commit, input, output, rin, rout, state.cfa)?;
+        let cfa = ShiftedCfa::derive(state.cfa, dims.ox, dims.oy).ok_or_else(|| {
+            PipeError::UnsupportedFormat("highlights needs mosaic input".to_owned())
+        })?;
+        // Effective clip line (`process` `:883`: `clipper = d->clip *
+        // highlights_clip_magics[dmode]`): opposed scales below the UI
+        // threshold (0.987), clip and LCH pass through (x1.0, exact).
+        let magic = usize::try_from(commit.mode)
+            .ok()
+            .and_then(|m| CLIP_MAGICS.get(m))
+            .copied()
+            .unwrap_or(1.0);
+        let clipper = commit.clip * magic;
+        match commit.mode {
+            MODE_CLIP => run_clip(
+                clipper,
+                input.as_slice(),
+                output.as_mut_slice(),
+                dims.rows,
+                dims.width,
+                dims.src_stride,
+                dims.dst_stride,
+            ),
+            MODE_LCH => match state.cfa {
+                CfaPattern::XTrans(_) => lch::run_xtrans(
+                    clipper,
+                    input.as_slice(),
+                    output.as_mut_slice(),
+                    dims.rows,
+                    dims.width,
+                    dims.src_stride,
+                    dims.dst_stride,
+                    cfa,
+                ),
+                _ => lch::run_bayer(
+                    clipper,
+                    input.as_slice(),
+                    output.as_mut_slice(),
+                    dims.rows,
+                    dims.width,
+                    dims.src_stride,
+                    dims.dst_stride,
+                    cfa,
+                ),
+            },
+            MODE_OPPOSED => opposed::run(
+                clipper,
+                input.as_slice(),
+                output.as_mut_slice(),
+                dims.rows,
+                dims.width,
+                dims.src_stride,
+                dims.dst_stride,
+                cfa,
+                state,
+            )?,
+            _ => {
+                return Err(PipeError::Backend(format!(
+                    "highlights method {} is not transcribed",
+                    commit.mode
+                )));
+            }
+        }
+        // The clip and LCH modes clip to scene white and say so
+        // (`process` `:1001-1008`): opposed/inpaint/laplacian/segments keep
+        // the signal scene-referred and leave the maxima alone. `max3f` reads
+        // the first three lanes; the fourth is untouched.
+        if matches!(commit.mode, MODE_CLIP | MODE_LCH) {
+            let [a, b, c, _] = state.processed_maximum;
+            let peak = 1.0f32.max(a.max(b).max(c));
+            for slot in state.processed_maximum.iter_mut().take(3) {
+                *slot = peak;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Checked process geometry: tile shape, strides, and CFA origin shift.
+struct ProcessDims {
+    rows: usize,
+    width: usize,
+    src_stride: usize,
+    dst_stride: usize,
+    ox: usize,
+    oy: usize,
+}
+
+/// Checks the process call: single-channel mosaic planes, identity geometry
+/// for clip/LCH (both legs index the input with the output shape, like
+/// upstream), and the whole frame for opposed (its `roi_in` leg promises
+/// it). Whole-row bounds before a lane spawns (same discipline as
+/// temperature: strided planes with a short tail refuse instead of leaving
+/// zeros there).
+fn process_dims(
+    commit: &HighlightsCommit,
+    input: &Plane<'_>,
+    output: &mut PlaneMut<'_>,
+    rin: Roi,
+    rout: Roi,
+    cfa: CfaPattern,
+) -> Result<ProcessDims, PipeError> {
+    if matches!(cfa, CfaPattern::None) {
+        return Err(PipeError::UnsupportedFormat(
+            "highlights needs mosaic input".to_owned(),
+        ));
+    }
+    if commit.mode == MODE_OPPOSED {
+        // Whole-frame gate (upstream's `process_tiling_ready = FALSE` for
+        // opposed, `:1042-1043`): a tiled call refuses here, typed, instead
+        // of computing per-tile chrominance and rendering seams. The origin
+        // must be zero too: upstream's output loop addresses the input with
+        // absolute `row + roi_out->y` coordinates (`opposed.c:386-388`),
+        // which only matches tile-local reads at the origin (in-pipe the
+        // `roi_in` leg always yields exactly this frame).
+        if rin.x != 0
+            || rin.y != 0
+            || rin.width != commit.frame_width
+            || rin.height != commit.frame_height
+        {
+            return Err(PipeError::RoiMismatch(format!(
+                "highlights opposed needs the whole frame {}x{} at the origin, got ({},{}) {}x{}",
+                commit.frame_width,
+                commit.frame_height,
+                rin.x,
+                rin.y,
+                rin.width,
+                rin.height
+            )));
+        }
+    }
+    // Shapes match or the caller miswired. Origins match too: the CFA legs
+    // map the tile origin onto the pattern, so a split origin would
+    // silently read the wrong phase.
+    if rin.width != rout.width || rin.height != rout.height {
+        return Err(PipeError::RoiMismatch(format!(
+            "highlights needs equal shapes, got {}x{} in and {}x{} out",
+            rin.width, rin.height, rout.width, rout.height
+        )));
+    }
+    if rin.x != rout.x || rin.y != rout.y {
+        return Err(PipeError::RoiMismatch(format!(
+            "highlights needs equal origins, got ({},{}) in and ({},{}) out",
+            rin.x, rin.y, rout.x, rout.y
+        )));
+    }
+    if input.channels() != output.channels() {
+        return Err(PipeError::RoiMismatch(format!(
+            "highlights channels differ: {} vs {}",
+            input.channels(),
+            output.channels()
+        )));
+    }
+    if input.channels() != 1 {
+        return Err(PipeError::UnsupportedFormat(format!(
+            "highlights needs 1 channel, got {}",
+            input.channels()
+        )));
+    }
+    let rows = usize::try_from(rout.height.max(0)).map_err(|_| {
+        PipeError::RoiMismatch(format!("highlights height {} overflows", rout.height))
+    })?;
+    let width = usize::try_from(rout.width.max(0)).map_err(|_| {
+        PipeError::RoiMismatch(format!("highlights width {} overflows", rout.width))
+    })?;
+    let row_len = width;
+    let src_stride = input.stride();
+    let dst_stride = output.stride();
+    let fits = |stride: usize, len: usize| -> bool {
+        row_len <= stride && rows.checked_mul(stride).is_some_and(|need| need <= len)
+    };
+    if !fits(src_stride, input.as_slice().len())
+        || !fits(dst_stride, output.as_mut_slice().len())
+    {
+        return Err(PipeError::RoiMismatch(
+            "highlights tile overruns its planes".to_owned(),
+        ));
+    }
+    // Tile-origin phase for the CFA lookup: 2 for Bayer, 6 for X-Trans.
+    let period = match cfa {
+        CfaPattern::Bayer(_) => 2,
+        _ => 6,
+    };
+    let ox = usize::try_from(rin.x.rem_euclid(period)).unwrap_or(0);
+    let oy = usize::try_from(rin.y.rem_euclid(period)).unwrap_or(0);
+    Ok(ProcessDims {
+        rows,
+        width,
+        src_stride,
+        dst_stride,
+        ox,
+        oy,
+    })
+}
+
+/// Renders the clip leg row-parallel (rayon): per-sensel minimum against
+/// the clip value (`process_clip`, `highlights.c:707-757`, mosaic arm).
+/// Upstream reads the input with an out-of-region zero-fill, which is dead
+/// under the identity geometry checked above, so pixels map one to one.
+/// Rows are independent.
+#[allow(clippy::too_many_arguments)]
+fn run_clip(
+    clip: f32,
+    src: &[f32],
+    dst: &mut [f32],
+    rows: usize,
+    width: usize,
+    src_stride: usize,
+    dst_stride: usize,
+) {
+    if rows == 0 || width == 0 {
+        return; // empty loops upstream, plus a zero stride would panic below
+    }
+    // `process_clip` scales the four clip lanes by the as-shot/D65 chroma
+    // pair under late correction (`:731-736`); commit refuses that chain,
+    // so every lane reads the clip value and the per-sensel color lookup
+    // upstream does to index its uniform lanes is dead here.
+    dst.par_chunks_exact_mut(dst_stride)
+        .take(rows)
+        .enumerate()
+        .for_each(|(r, d_row)| {
+            let s_row = src.get(r * src_stride..(r + 1) * src_stride).unwrap_or(&[]);
+            for (c, slot) in d_row.iter_mut().take(width).enumerate() {
+                let input = s_row.get(c).copied().unwrap_or(0.0);
+                *slot = input.min(clip);
+            }
+        });
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
+    use super::{
+        HighlightsCommit, MODE_CLIP, MODE_INPAINT, MODE_LAPLACIAN, MODE_LCH, MODE_OPPOSED,
+        MODE_SEGMENTS, create, resolve_commit,
+    };
+    use lightamer_iop_traits::{
+        CfaColor, CfaPattern, ColorSpace, ImageInfo, ModuleGroup, PipeError, PipeKind, PipeState,
+        Plane, PlaneMut, RawFacts, Roi,
+    };
+    use serde_json::{Map, Value, json};
+
+    fn raw_facts() -> RawFacts {
+        RawFacts {
+            black: [512, 512, 512, 512],
+            white: 15360,
+            wb: [2.5273, 1.0, 1.7344, 0.0],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([
+                CfaColor::Red,
+                CfaColor::Green,
+                CfaColor::Green,
+                CfaColor::Blue,
+            ]),
+            crop_x: 0,
+            crop_y: 0,
+            p_width: 64,
+            p_height: 64,
+            linear_response_limit: 1.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        }
+    }
+
+    fn raw_image() -> ImageInfo {
+        ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(raw_facts())
+    }
+
+    fn commit_of(params: &Map<String, Value>, image: &ImageInfo) -> HighlightsCommit {
+        let mut state = PipeState::from_image(image);
+        resolve_commit(params, image, &mut state).expect("commit")
+    }
+
+    fn float_cell(value: f64) -> Value {
+        json!({"type": "float", "value": value})
+    }
+
+    fn int_cell(value: i64) -> Value {
+        json!({"type": "int", "value": value})
+    }
+
+    #[test]
+    fn absent_keys_read_upstream_defaults() {
+        let commit = commit_of(&Map::new(), &raw_image());
+        assert_eq!(commit.mode, MODE_OPPOSED);
+        assert_eq!(commit.blend_l, 1.0);
+        assert_eq!(commit.blend_c, 0.0);
+        assert_eq!(commit.strength, 0.0);
+        assert_eq!(commit.clip, 1.0);
+        assert_eq!(commit.noise_level, 0.0);
+        assert_eq!(commit.iterations, 30);
+        assert_eq!(commit.scales, 6);
+        assert_eq!(commit.candidating, 0.4);
+        assert_eq!(commit.combine, 2.0);
+        assert_eq!(commit.recovery, 0);
+        assert_eq!(commit.solid_color, 0.0);
+        assert_eq!((commit.frame_width, commit.frame_height), (64, 64));
+        assert!(!commit.is_xtrans);
+    }
+
+    #[test]
+    fn default_clip_clamps_to_the_sensor_ceiling() {
+        let mut facts = raw_facts();
+        facts.linear_response_limit = 0.8;
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        assert_eq!(commit_of(&Map::new(), &image).clip, 0.8);
+    }
+
+    #[test]
+    fn explicit_params_round_trip_verbatim() {
+        let params = json!({
+            "mode": int_cell(1),
+            "blendL": float_cell(0.5),
+            "blendC": float_cell(0.25),
+            "strength": float_cell(0.75),
+            "clip": float_cell(1.5),
+            "noise_level": float_cell(0.1),
+            "iterations": int_cell(7),
+            "scales": int_cell(3),
+            "candidating": float_cell(0.9),
+            "combine": float_cell(4.0),
+            "recovery": int_cell(2),
+            "solid_color": float_cell(0.3),
+        });
+        let commit = commit_of(params.as_object().unwrap(), &raw_image());
+        assert_eq!(commit.mode, MODE_LCH);
+        assert_eq!(commit.blend_l, 0.5);
+        assert_eq!(commit.blend_c, 0.25);
+        assert_eq!(commit.strength, 0.75);
+        assert_eq!(commit.clip, 1.5);
+        assert_eq!(commit.noise_level, 0.1);
+        assert_eq!(commit.iterations, 7);
+        assert_eq!(commit.scales, 3);
+        assert_eq!(commit.candidating, 0.9);
+        assert_eq!(commit.combine, 4.0);
+        assert_eq!(commit.recovery, 2);
+        assert_eq!(commit.solid_color, 0.3);
+    }
+
+    #[test]
+    fn out_of_domain_params_refuse_typed() {
+        let image = raw_image();
+        let cases: Vec<(&str, Value)> = vec![
+            ("mode", int_cell(6)),
+            ("mode", int_cell(-1)),
+            ("blendL", float_cell(f64::NAN)),
+            ("blendC", float_cell(f64::INFINITY)),
+            ("strength", float_cell(1.5)),
+            ("clip", float_cell(2.5)),
+            ("clip", float_cell(f64::NAN)),
+            ("noise_level", float_cell(0.6)),
+            ("iterations", int_cell(0)),
+            ("iterations", int_cell(257)),
+            ("scales", int_cell(12)),
+            ("candidating", float_cell(-0.1)),
+            ("combine", float_cell(8.5)),
+            ("recovery", int_cell(7)),
+            ("solid_color", float_cell(1.1)),
+        ];
+        for (key, cell) in cases {
+            let mut params = Map::new();
+            params.insert(key.to_owned(), cell);
+            let mut state = PipeState::from_image(&image);
+            assert!(
+                matches!(
+                    resolve_commit(&params, &image, &mut state),
+                    Err(PipeError::InvalidParams(_))
+                ),
+                "{key} refuses typed"
+            );
+        }
+    }
+
+    #[test]
+    fn untranscribed_modes_refuse_instead_of_clipping() {
+        let image = raw_image();
+        for mode in [MODE_INPAINT, MODE_LAPLACIAN, MODE_SEGMENTS] {
+            let mut params = Map::new();
+            params.insert("mode".to_owned(), int_cell(mode.into()));
+            let mut state = PipeState::from_image(&image);
+            let err = resolve_commit(&params, &image, &mut state).expect_err("mode refuses");
+            assert!(matches!(err, PipeError::Backend(_)), "mode {mode}: {err}");
+        }
+    }
+
+    #[test]
+    fn non_mosaic_input_refuses_typed() {
+        // Plain RGB render (no sensor facts at all).
+        let plain = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        let mut state = PipeState::from_image(&plain);
+        assert!(matches!(
+            resolve_commit(&Map::new(), &plain, &mut state),
+            Err(PipeError::UnsupportedFormat(_))
+        ));
+        // RAW capture that already lost its mosaic (linear sRAW shape).
+        let mut facts = raw_facts();
+        facts.cfa = CfaPattern::None;
+        let linear = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        let mut state = PipeState::from_image(&linear);
+        assert!(matches!(
+            resolve_commit(&Map::new(), &linear, &mut state),
+            Err(PipeError::UnsupportedFormat(_))
+        ));
+    }
+
+    #[test]
+    fn d65_late_chain_refuses_typed() {
+        let image = raw_image();
+        // Per-leg refusal matrix (see `resolve_commit`): opposed refuses on
+        // the late flag alone, clip only when published, LCH never.
+        let cases = [
+            (MODE_OPPOSED, false, true, true),
+            (MODE_OPPOSED, true, true, true),
+            (MODE_OPPOSED, false, false, false),
+            (MODE_CLIP, true, true, true),
+            (MODE_CLIP, false, true, false),
+            (MODE_CLIP, false, false, false),
+            (MODE_LCH, true, true, false),
+            (MODE_LCH, false, false, false),
+        ];
+        for (mode, enabled, late, refuses) in cases {
+            let mut params = Map::new();
+            params.insert("mode".to_owned(), int_cell(mode.into()));
+            let mut state = PipeState::from_image(&image);
+            state.temperature.enabled = enabled;
+            state.temperature.late_correction = late;
+            let outcome = resolve_commit(&params, &image, &mut state);
+            assert_eq!(
+                matches!(outcome, Err(PipeError::Backend(_))),
+                refuses,
+                "mode {mode} enabled={enabled} late={late}"
+            );
+        }
+    }
+
+    #[test]
+    fn clip_leg_clamps_and_reports_the_maximum() {
+        let module = create();
+        let image = raw_image();
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_CLIP.into()));
+        params.insert("clip".to_owned(), float_cell(1.0));
+        let mut commit_state = PipeState::from_image(&image);
+        let data = module
+            .commit(&params, &image, &mut commit_state, PipeKind::Full)
+            .expect("commit");
+        let input = vec![0.5f32, 1.5, 2.5, 0.25];
+        let mut output = vec![0.0f32; 4];
+        let roi = Roi::new(0, 0, 2, 2, 1.0);
+        let input_plane =
+            Plane::from_slice_channels(&input, 2, 2, 2, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 2, 2, 2, 1).expect("output plane");
+        let mut state = PipeState::from_image(&image);
+        module
+            .process(&data, &input_plane, &mut output_plane, roi, roi, &mut state)
+            .expect("process");
+        assert_eq!(output, vec![0.5, 1.0, 1.0, 0.25]);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn roi_pair_is_identity_for_clip_and_whole_frame_for_opposed() {
+        let module = create();
+        let image = raw_image();
+        let tile = Roi::new(8, 8, 16, 16, 1.0);
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_CLIP.into()));
+        let mut state = PipeState::from_image(&image);
+        let clip = module
+            .commit(&params, &image, &mut state, PipeKind::Full)
+            .expect("clip commit");
+        assert_eq!(module.roi_out(&clip, tile), tile);
+        assert_eq!(module.roi_in(&clip, tile), tile);
+        params.insert("mode".to_owned(), int_cell(MODE_OPPOSED.into()));
+        let opposed = module
+            .commit(&params, &image, &mut state, PipeKind::Full)
+            .expect("opposed commit");
+        assert_eq!(module.roi_out(&opposed, tile), tile);
+        assert_eq!(
+            module.roi_in(&opposed, tile),
+            Roi::new(0, 0, 64, 64, 1.0)
+        );
+    }
+
+    #[test]
+    fn tiling_matches_upstream_per_mode() {
+        let module = create();
+        let image = raw_image();
+        let roi = Roi::new(0, 0, 64, 64, 1.0);
+        let req_for = |mode: i32| {
+            let mut params = Map::new();
+            params.insert("mode".to_owned(), int_cell(mode.into()));
+            let mut state = PipeState::from_image(&image);
+            let data = module
+                .commit(&params, &image, &mut state, PipeKind::Full)
+                .expect("commit");
+            module.tiling(&data, &roi, &roi)
+        };
+        let clip = req_for(MODE_CLIP);
+        assert_eq!((clip.factor, clip.maxbuf, clip.overlap, clip.align), (2.0, 1.0, 0, 1));
+        assert_eq!(clip.overhead, 0);
+        let opposed = req_for(MODE_OPPOSED);
+        assert_eq!(opposed.factor, 2.5);
+        assert_eq!(opposed.overlap, 0);
+        let lch = req_for(MODE_LCH);
+        assert_eq!(lch.overlap, 1);
+        assert_eq!(lch.factor, 2.0);
+    }
+
+    #[test]
+    fn opposed_refuses_a_sub_frame_call() {
+        let module = create();
+        let image = raw_image();
+        let mut state = PipeState::from_image(&image);
+        let data = module
+            .commit(&Map::new(), &image, &mut state, PipeKind::Full)
+            .expect("opposed commit");
+        // Smaller than the frame refuses.
+        let input = vec![0.5f32; 256];
+        let mut output = vec![0.0f32; 256];
+        let tile = Roi::new(0, 0, 16, 16, 1.0);
+        let input_plane =
+            Plane::from_slice_channels(&input, 16, 16, 16, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 16, 16, 16, 1).expect("output plane");
+        let mut run_state = PipeState::from_image(&image);
+        assert!(matches!(
+            module.process(&data, &input_plane, &mut output_plane, tile, tile, &mut run_state),
+            Err(PipeError::RoiMismatch(_))
+        ));
+        // Full size but shifted off the origin refuses too (upstream's
+        // output loop addresses the input absolutely).
+        let input = vec![0.5f32; 64 * 64];
+        let mut output = vec![0.0f32; 64 * 64];
+        let shifted = Roi::new(4, 4, 64, 64, 1.0);
+        let input_plane =
+            Plane::from_slice_channels(&input, 64, 64, 64, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 64, 64, 64, 1).expect("output plane");
+        assert!(matches!(
+            module.process(
+                &data,
+                &input_plane,
+                &mut output_plane,
+                shifted,
+                shifted,
+                &mut run_state
+            ),
+            Err(PipeError::RoiMismatch(_))
+        ));
+    }
+
+    #[test]
+    fn thumbnail_matches_full_bitwise() {
+        // The thumbnail fast path reads a GUI config with no counterpart in
+        // this pipe, so every kind renders full quality (see opposed docs).
+        let module = create();
+        let image = raw_image();
+        let run = |kind: PipeKind| {
+            let mut params = Map::new();
+            params.insert("mode".to_owned(), int_cell(MODE_OPPOSED.into()));
+            let mut commit_state = PipeState::from_image(&image);
+            let data = module
+                .commit(&params, &image, &mut commit_state, kind)
+                .expect("commit");
+            let mut input = vec![0.5f32; 64 * 64];
+            for row in 20..30 {
+                for col in 20..30 {
+                    input[row * 64 + col] = 5.0;
+                }
+            }
+            let mut output = vec![0.0f32; 64 * 64];
+            let roi = Roi::new(0, 0, 64, 64, 1.0);
+            let input_plane =
+                Plane::from_slice_channels(&input, 64, 64, 64, 1).expect("input plane");
+            let mut output_plane =
+                PlaneMut::from_slice_channels(&mut output, 64, 64, 64, 1).expect("output plane");
+            let mut state = PipeState::from_image(&image);
+            module
+                .process(&data, &input_plane, &mut output_plane, roi, roi, &mut state)
+                .expect("process");
+            output
+        };
+        assert_eq!(run(PipeKind::Thumbnail), run(PipeKind::Full));
+    }
+
+    #[test]
+    fn descriptor_matches_upstream_metadata() {
+        use lightamer_iop_traits::{ColorSpace as Cs, ModuleFlags};
+        let module = create();
+        let desc = module.desc();
+        assert_eq!(desc.id, "highlights");
+        assert_eq!(desc.group, Some(ModuleGroup::Base));
+        let flags = desc.flags.expect("flags");
+        assert!(flags.contains(ModuleFlags::TILING));
+        assert!(flags.contains(ModuleFlags::BLEND));
+        let spaces = desc.colorspaces.expect("colorspaces");
+        assert_eq!((spaces.input, spaces.output), (Cs::Raw, Cs::Raw));
+        let history = desc.history.expect("history");
+        assert!(!history.multi_instance);
+        let fields = desc.params.fields.expect("fields");
+        assert_eq!(fields.len(), 12);
+        assert_eq!(module.colorspaces(), (Cs::Raw, Cs::Raw));
+    }
+}

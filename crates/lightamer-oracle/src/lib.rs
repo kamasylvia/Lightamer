@@ -175,6 +175,22 @@ unsafe extern "C" {
         tint_out: *mut f32,
     ) -> c_int;
     fn oracle_temperature_tint_xyz(temp: f64, tint: f64, xyz_out: *mut f64) -> c_int;
+    fn oracle_highlights_fill(
+        out: *mut c_void,
+        mode: c_int,
+        blend_l: f32,
+        blend_c: f32,
+        strength: f32,
+        clip: f32,
+        noise_level: f32,
+        iterations: c_int,
+        scales: c_int,
+        candidating: f32,
+        combine: f32,
+        recovery: c_int,
+        solid_color: f32,
+    );
+    fn oracle_highlights_reset_opp_cache();
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -357,6 +373,37 @@ pub struct TempParams {
     pub preset: i32,
 }
 
+/// highlights parameters: the twelve upstream settings in struct order
+/// (`highlights.c:104-122`). Modes 2/3/4 (inpaint, laplacian, segmentation)
+/// link but never run here: their legs abort, and callers never commit them.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct HlParams {
+    /// Reconstruction method: 0 clip, 1 LCH, 5 opposed (2/3/4 abort here).
+    pub mode: i32,
+    /// Unused blend weight, kept for history compatibility.
+    pub blend_l: f32,
+    /// Unused blend weight, kept for history compatibility.
+    pub blend_c: f32,
+    /// Rebuild strength, 0..=1 (segmentation only; stored, unread here).
+    pub strength: f32,
+    /// Clipping threshold, 0..=2.
+    pub clip: f32,
+    /// Blend noise, 0..=0.5 (laplacian/segmentation only; stored, unread).
+    pub noise_level: f32,
+    /// Diffusion iterations, 1..=256 (laplacian only; stored, unread here).
+    pub iterations: i32,
+    /// Wavelet diameter, 0..=11 (laplacian only; stored, unread here).
+    pub scales: i32,
+    /// Candidating weight, 0..=1 (segmentation only; stored, unread here).
+    pub candidating: f32,
+    /// Segment combine radius, 0..=8 (segmentation only; stored, unread).
+    pub combine: f32,
+    /// Rebuild mode, 0..=6 (segmentation only; stored, unread here).
+    pub recovery: i32,
+    /// Flat-color inpaint, 0..=1 (laplacian only; stored, unread here).
+    pub solid_color: f32,
+}
+
 /// White-balance facts for temperature runs: base facts plus as-shot
 /// multipliers and the optional rawspeed XYZ-to-camera matrix. Separate
 /// from [`Facts`] so the base struct (and its tests) stays frozen.
@@ -447,6 +494,9 @@ pub const HOTPPIXELS: &CStr = c"hotpixels";
 
 /// Module table name of the third transcribed module.
 pub const TEMPERATURE: &CStr = c"temperature";
+
+/// Module table name of the fourth transcribed module.
+pub const HIGHLIGHTS: &CStr = c"highlights";
 
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
@@ -547,6 +597,58 @@ fn fill_tempparams(params: &TempParams) -> Result<Vec<u8>, OracleError> {
         );
     }
     Ok(blob)
+}
+
+/// Fills one highlights params blob through the C helper.
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes; the fill helper writes
+// that struct and nothing else.
+fn fill_hlparams(params: &HlParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(HIGHLIGHTS.as_ptr()) };
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    if size == 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_highlights_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            c_int::from(params.mode),
+            params.blend_l,
+            params.blend_c,
+            params.strength,
+            params.clip,
+            params.noise_level,
+            c_int::from(params.iterations),
+            c_int::from(params.scales),
+            params.candidating,
+            params.combine,
+            c_int::from(params.recovery),
+            params.solid_color,
+        );
+    }
+    Ok(blob)
+}
+
+/// Serializes highlights runs: the opposed leg caches one chrominance in
+/// file-static C globals, so two parallel runs sharing clip and
+/// late-correction would collide on the stub piece hash. The lock wraps the
+/// cache reset plus the run atomically; each run then recomputes from its
+/// own tile like a fresh upstream process.
+static OPP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// Runs `run` under the opposed lock with a fresh opposed cache.
+#[expect(unsafe_code)]
+// The reset touches only the highlights TU's three cache globals; the lock
+// makes reset-plus-run atomic across test threads.
+fn with_fresh_opp_cache<T>(run: impl FnOnce() -> Result<T, OracleError>) -> Result<T, OracleError> {
+    let _guard = OPP_LOCK
+        .lock()
+        .map_err(|_| OracleError::BadInput("oracle opposed lock poisoned"))?;
+    unsafe {
+        oracle_highlights_reset_opp_cache();
+    }
+    run()
 }
 
 /// Floats per pixel hotpixels reads and writes: 4 for a monochrome
@@ -943,6 +1045,84 @@ pub fn run_rawprepare_temperature_hotpixels(
     Ok((output, state, rout))
 }
 
+/// Runs verbatim `highlights` over one tile: commit against the image
+/// snapshot (the kind decides nothing here; the thumbnail quality branch
+/// never runs), then process; the evolved state comes back beside the
+/// pixels. Float mosaic input only, 1-wide: upstream reads the `TYPE_FLOAT`
+/// buffer unconditionally and the non-mosaic legs stay out of this wave.
+/// Runs under the opposed lock with a fresh opposed cache, so parallel
+/// test threads share nothing observable.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_highlights(
+    facts: &Facts,
+    params: &HlParams,
+    kind: PipeType,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_hlparams(params)?;
+    let names = [HIGHLIGHTS.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    with_fresh_opp_cache(|| {
+        run_chain(
+            &names,
+            &blobs,
+            facts,
+            TileInput::F32(input),
+            1,
+            rin,
+            rout,
+            kind,
+            1,
+        )
+    })
+}
+
+/// Runs verbatim `rawprepare` into `temperature` into `highlights` over one
+/// tile: the RAW-head chain prefix in upstream order. Geometry threads
+/// through rawprepare's roi (both followers are identity on these modes);
+/// the caller passes `rin` only. Mosaic runs only. Runs under the opposed
+/// lock with a fresh opposed cache (see [`run_highlights`]).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_rawprepare_temperature_highlights(
+    facts: &TempFacts,
+    rawprepare: &Params,
+    temperature: &TempParams,
+    highlights: &HlParams,
+    kind: PipeType,
+    input: TileInput<'_>,
+    rin: Roi,
+) -> Result<(Vec<f32>, StateOut, Roi), OracleError> {
+    let rp_blob = fill_params(rawprepare)?;
+    let tp_blob = fill_tempparams(temperature)?;
+    let hl_blob = fill_hlparams(highlights)?;
+    let rout = rawprepare_roi_out(&facts.base, rawprepare, rin)?;
+    let names = [
+        RAWPREPARE.as_ptr(),
+        TEMPERATURE.as_ptr(),
+        HIGHLIGHTS.as_ptr(),
+    ];
+    let blobs = [
+        rp_blob.as_ptr().cast::<c_void>(),
+        tp_blob.as_ptr().cast::<c_void>(),
+        hl_blob.as_ptr().cast::<c_void>(),
+    ];
+    with_fresh_opp_cache(|| run_temp_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 1))
+        .map(|(output, state)| (output, state, rout))
+}
+
 /// Runs verbatim `modify_roi_out` for committed `params` over `rin`.
 ///
 /// # Errors
@@ -1187,10 +1367,10 @@ pub fn temperature_tint_xyz(temp_kelvin: f64, tint: f64) -> Result<[f64; 3], Ora
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
-        BufferType, DT_IMAGE_MONOCHROME, DT_IMAGE_S_RAW, Facts, HotParams, OracleError, Params,
-        PipeType, Roi, TempFacts, TempParams, TileInput, rawprepare_defaults, run_hotpixels,
-        run_rawprepare, run_rawprepare_hotpixels, run_temperature, temperature_bogus,
-        temperature_find_coeffs, temperature_tint_xyz,
+        BufferType, DT_IMAGE_MONOCHROME, DT_IMAGE_S_RAW, Facts, HlParams, HotParams, OracleError,
+        Params, PipeType, Roi, TempFacts, TempParams, TileInput, rawprepare_defaults,
+        run_highlights, run_hotpixels, run_rawprepare, run_rawprepare_hotpixels, run_temperature,
+        temperature_bogus, temperature_find_coeffs, temperature_tint_xyz,
     };
 
     // ARW-shaped facts: RGGB Bayer, black 512, white 15360, no loader crop.
@@ -1487,5 +1667,91 @@ mod tests {
             xyz.iter().all(|v| v.is_finite() && *v > 0.0),
             "positive finite XYZ: {xyz:?}"
         );
+    }
+
+    fn hl_params(mode: i32, clip: f32) -> HlParams {
+        HlParams {
+            mode,
+            blend_l: 1.0,
+            blend_c: 0.0,
+            strength: 0.0,
+            clip,
+            noise_level: 0.0,
+            iterations: 30,
+            scales: 6,
+            candidating: 0.4,
+            combine: 2.0,
+            recovery: 0,
+            solid_color: 0.0,
+        }
+    }
+
+    fn small_roi() -> Roi {
+        Roi {
+            x: 0,
+            y: 0,
+            width: 8,
+            height: 8,
+            scale: 1.0,
+        }
+    }
+
+    #[test]
+    fn highlights_clip_clamps_a_flat_overexposed_tile() {
+        let facts = argb_facts();
+        let input = vec![5.0f32; 64];
+        let roi = small_roi();
+        let (output, state) =
+            run_highlights(&facts, &hl_params(0, 1.0), PipeType::Full, &input, roi, roi)
+                .expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(output, vec![1.0f32; 64]);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn highlights_lch_passes_an_unclipped_tile_through() {
+        let facts = argb_facts();
+        let input = vec![0.5f32; 64];
+        let roi = small_roi();
+        let (output, state) =
+            run_highlights(&facts, &hl_params(1, 1.0), PipeType::Full, &input, roi, roi)
+                .expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(output, input);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn highlights_opposed_is_deterministic_and_not_clip() {
+        let facts = argb_facts();
+        let mut input = vec![0.5f32; 64];
+        for row in 3..5 {
+            for col in 3..5 {
+                input[row * 8 + col] = 5.0;
+            }
+        }
+        let roi = small_roi();
+        let opposed = hl_params(5, 1.0);
+        let (first, state) = run_highlights(&facts, &opposed, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs");
+        assert!(state.enabled);
+        let (second, _) = run_highlights(&facts, &opposed, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs again");
+        assert_eq!(first, second, "opposed recomputes identically per run");
+        // Clipped sensels keep scene-referred values (>= input), never 1.0.
+        for row in 3..5 {
+            for col in 3..5 {
+                assert!(
+                    first[row * 8 + col] >= 5.0,
+                    "opposed holds the highlight: {}",
+                    first[row * 8 + col]
+                );
+            }
+        }
+        let (clipped, _) =
+            run_highlights(&facts, &hl_params(0, 1.0), PipeType::Full, &input, roi, roi)
+                .expect("clip runs");
+        assert_ne!(first, clipped, "opposed is not clip");
     }
 }
