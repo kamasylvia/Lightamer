@@ -28,8 +28,8 @@
 
 // --- Unreachable-leg stubs (glue, aborting): `process` names these but no
 // oracle run reaches them — the GUI struct stays NULL, the raster gate
-// reads FALSE, and untranscribed modes are never committed here. Each
-// signature copies the upstream one it stands in for. ---
+// reads FALSE, and the segmentation mode never commits here. Each signature
+// copies the upstream one it stands in for. ---
 static float *_provide_raster_mask(const dt_iop_roi_t *const roi_in,
                                    const dt_iop_roi_t *const roi_out,
                                    const float *in,
@@ -84,29 +84,19 @@ static void _process_segmentation(dt_dev_pixelpipe_iop_t *piece,
   abort();
 }
 
-static void process_laplacian_bayer(dt_iop_module_t *self,
-                                    dt_dev_pixelpipe_iop_t *piece,
-                                    const void *const restrict ivoid,
-                                    void *const restrict ovoid,
-                                    const dt_iop_roi_t *const roi_in,
-                                    const dt_iop_roi_t *const roi_out,
-                                    const dt_aligned_pixel_t clips)
-{
-  (void)self;
-  (void)piece;
-  (void)ivoid;
-  (void)ovoid;
-  (void)roi_in;
-  (void)roi_out;
-  (void)clips;
-  fprintf(stderr, "oracle: laplacian requested, that mode never commits here\n");
-  abort();
-}
-
+#include "highlights_ds.inc"
+#include "highlights_thread.inc"
+#include "highlights_dwt.inc"
+#include "highlights_bspline.inc"
+#include "highlights_bilinear.inc"
+#include "highlights_noise.inc"
+#include "highlights_boxfilters.inc"
+#include "highlights_imgbuf.inc"
 #include "highlights_refavg.inc"
 #include "highlights_inpaint.inc"
 #include "highlights_opposed.inc"
 #include "highlights_lch.inc"
+#include "highlights_laplacian.inc"
 
 #define process highlights_process
 #define commit_params highlights_commit_params

@@ -37,6 +37,17 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/highlights_hash.inc",
     "upstream/highlights_inpaint.inc",
     "upstream/highlights_lch.inc",
+    "upstream/highlights_bilinear.inc",
+    "upstream/highlights_boxfilters.inc",
+    "upstream/highlights_boxmean.inc",
+    "upstream/highlights_boxmean_tpl.inc",
+    "upstream/highlights_bspline.inc",
+    "upstream/highlights_ds.inc",
+    "upstream/highlights_dwt.inc",
+    "upstream/highlights_imgbuf.inc",
+    "upstream/highlights_laplacian.inc",
+    "upstream/highlights_noise.inc",
+    "upstream/highlights_thread.inc",
     "upstream/highlights_magics.inc",
     "upstream/highlights_math.inc",
     "upstream/highlights_opposed.inc",
@@ -125,6 +136,7 @@ fn main() {
         .flag("-w") // verbatim rawspeed bytes (shift_dcraw.inc), same policy
         .includes(["upstream", "stubs", "csrc"])
         .file("csrc/crop_tu.cpp")
+        .file("csrc/boxmean_tu.cpp")
         .compile("lightamer_oracle_cpp");
     // System lcms2: the temperature spectrum calls `cmsWhitePointFromTemp`
     // (Homebrew 2.19, same library the `lcms2` Rust crate links dynamically,
@@ -136,7 +148,15 @@ fn main() {
         .iter()
         .chain(VERBATIM_TUS)
         .chain(UPSTREAM_SOURCES)
-        .chain(["csrc/crop_tu.cpp", "csrc/oracle_abi.h", "stubs/dt_shim.h"].iter())
+        .chain(
+            [
+                "csrc/crop_tu.cpp",
+                "csrc/boxmean_tu.cpp",
+                "csrc/oracle_abi.h",
+                "stubs/dt_shim.h",
+            ]
+            .iter(),
+        )
     {
         println!("cargo:rerun-if-changed={source}");
     }

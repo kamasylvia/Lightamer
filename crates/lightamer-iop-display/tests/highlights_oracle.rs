@@ -826,3 +826,175 @@ fn true_tiles_opposed_match_oracle() {
         );
     }
 }
+/// Laplacian over synthetic Bayer tiles: overexposure plus unclipped
+/// passthrough at two origins, sweeping wavelet diameters (1 to 4 computed
+/// scales), iterations, noise levels, and thresholds. The noise leg runs
+/// deterministically on both sides (per-pixel fixed seeds), and the
+/// `pow`/`exp`/`log` legs need not agree on the last bit, so gates stay
+/// non-bitwise and the report carries `max_abs` plus the bitwise share.
+/// X-Trans refuses typed (see the commit unit test), so only Bayer runs.
+#[test]
+fn laplacian_synth_sweep_matches_oracle() {
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let bayer = rggb();
+    for (ox, oy) in [(0i32, 0i32), (1, 1)] {
+        let edge = 32u32;
+        let image = synth_image(bayer, edge);
+        let facts = facts_for_oracle(&image);
+        let eux = usize::try_from(ox).expect("ox");
+        let euy = usize::try_from(oy).expect("oy");
+        let CfaPattern::Bayer(cells) = bayer else {
+            unreachable!("bayer layout");
+        };
+        let lane = bayer_lane_of(cells, eux, euy);
+        let color_of: Box<dyn Fn(usize, usize) -> usize> = Box::new(lane);
+        let patterns: Vec<(&str, Vec<usize>, f32)> =
+            vec![("full", vec![0, 1, 2], 5.0), ("unclipped", vec![], 0.5)];
+        for (pattern, lanes, level) in &patterns {
+            let mut tile = vec![0.5f32; 32 * 32];
+            if pattern != &"unclipped" {
+                paint_block(&mut tile, 32, (8, 8), 8, *level, lanes, &color_of);
+            }
+            let rin = Roi::new(ox, oy, 32, 32, 1.0);
+            for scales in [0, 4, 5, 6] {
+                for iterations in [1, 5, 30] {
+                    for noise_level in [0.0f32, 0.1] {
+                        for clip in [0.5f32, 1.0] {
+                            for solid in [0.0f32, 0.5] {
+                                // The solid-color (heat first-order) leg only
+                                // varies on one origin/pattern; elsewhere it
+                                // rides the default.
+                                if solid > 0.0 && (ox, oy, *pattern) != (0, 0, "full") {
+                                    continue;
+                                }
+                                let mut case = CaseParams::new(3, clip);
+                                case.scales = scales;
+                                case.iterations = iterations;
+                                case.noise_level = noise_level;
+                                case.solid_color = solid;
+                                let ours_params = case.json();
+                                let oracle_params = case.oracle();
+                                let (ours, our_state, _) = run_ours(
+                                    &module,
+                                    &ours_params,
+                                    &image,
+                                    &tile,
+                                    rin,
+                                    PipeKind::Full,
+                                );
+                                let (theirs, their_state) = run_oracle(
+                                    &facts,
+                                    &oracle_params,
+                                    &tile,
+                                    to_oracle_roi(rin),
+                                    oracle::PipeType::Full,
+                                );
+                                let label = format!(
+                                    "laplacian ({ox},{oy}) {pattern} s{scales} i{iterations} n{noise_level} c{clip} f{solid}"
+                                );
+                                assert_gate(&label, &ours, &theirs);
+                                // At clip 1.0 the flat background sits below
+                                // the line and passes through bitwise; at
+                                // clip 0.5 it clips (0.5 > 0.4975), so only
+                                // the gate above applies there.
+                                if *pattern == "unclipped" && clip.to_bits() == 1.0f32.to_bits() {
+                                    assert_eq!(ours, tile, "{label}: pixels pass through bitwise");
+                                }
+                                assert_eq!(
+                                    our_state.processed_maximum, [1.0; 4],
+                                    "{label}: ours stay"
+                                );
+                                assert_eq!(
+                                    our_state.processed_maximum, their_state.processed_maximum,
+                                    "{label}: maxima"
+                                );
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// Laplacian over four true ARW tiles: two carry an artificial overexposed
+/// block (twice the white point). Raw sensor words ride both sides
+/// unnormalized (single-module runs skip rawprepare), so every sensel sits
+/// past the threshold and the full reconstruction runs everywhere — a
+/// stress sweep over iterations, noise, thresholds, and two diameters.
+#[test]
+fn true_tiles_laplacian_match_oracle() {
+    let Some(sample) = RawSample::open(SAMPLE) else {
+        skip!(Corpus, "missing {SAMPLE}");
+        return;
+    };
+    let Some(full) = sample.facts() else {
+        skip!(Corpus, "no pipe facts for {SAMPLE}");
+        return;
+    };
+    assert!(sample.stored_is_u16(), "ARW mosaic is u16 words");
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let image = tile_image(&full, TILE);
+    let facts = facts_for_oracle(&image);
+    let white =
+        f32::from(u16::try_from(full.raw.expect("mosaic facts").white).expect("white fits u16"));
+    // (iterations, noise, clip, scales).
+    let mut sets: Vec<(i32, f32, f32, i32)> = Vec::new();
+    for iterations in [1, 5, 30] {
+        for noise in [0.0f32, 0.1] {
+            for clip in [0.5f32, 1.0] {
+                sets.push((iterations, noise, clip, 6));
+            }
+        }
+    }
+    sets.push((5, 0.1, 0.5, 4));
+    sets.push((5, 0.1, 0.5, 5));
+    for (label, x, y) in tile_regions(&sample) {
+        let extent = FrameExtent::new(
+            i32::try_from(x).expect("tile x"),
+            i32::try_from(y).expect("tile y"),
+            TILE,
+            TILE,
+        );
+        let (frame, _) = sample.region(extent).expect("region converts");
+        let mut tile = frame.as_slice().to_vec();
+        if label == "brightest" || label == "darkest" {
+            let edge = usize::try_from(TILE).expect("tile edge");
+            for r in 100..108 {
+                for c in 100..108 {
+                    tile[r * edge + c] = 2.0 * white;
+                }
+            }
+        }
+        let w = i32::try_from(TILE).expect("tile fits");
+        let rin = Roi::new(extent.x, extent.y, w, w, 1.0);
+        for (iterations, noise, clip, scales) in &sets {
+            let mut case = CaseParams::new(3, *clip);
+            case.iterations = *iterations;
+            case.noise_level = *noise;
+            case.scales = *scales;
+            let ours_params = case.json();
+            let oracle_params = case.oracle();
+            let (ours, our_state, our_rout) =
+                run_ours(&module, &ours_params, &image, &tile, rin, PipeKind::Full);
+            let (theirs, their_state) = run_oracle(
+                &facts,
+                &oracle_params,
+                &tile,
+                to_oracle_roi(rin),
+                oracle::PipeType::Full,
+            );
+            let tag =
+                format!("single true laplacian {label} i{iterations} n{noise} c{clip} s{scales}");
+            assert_eq!((our_rout.width, our_rout.height), (w, w), "{tag}: roi");
+            assert_gate(&tag, &ours, &theirs);
+            assert_eq!(our_state.processed_maximum, [1.0; 4], "{tag}: ours stay");
+            assert_eq!(
+                our_state.processed_maximum, their_state.processed_maximum,
+                "{tag}: maxima"
+            );
+            assert!(!their_state.temp_enabled, "{tag}: oracle unpublished");
+            assert!(!our_state.temperature.enabled, "{tag}: ours unpublished");
+        }
+    }
+}

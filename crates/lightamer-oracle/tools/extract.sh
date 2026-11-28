@@ -102,6 +102,17 @@ dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f
 dt|release-5.7.0|src/common/darktable.c|0d9d15a4b936858001e9552129e6c6e0e561a47f|2353-2381|highlights_aligned.inc
 dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|143-238|highlights_copy.inc
 dt|release-5.7.0|src/develop/pixelpipe_hb.h|0c0acea088195aa313d410cc76b2ce88157ec044|268-271|highlights_fast_pred.inc
+dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|45-47|highlights_ds.inc
+dt|release-5.7.0|src/iop/hlreconstruct/laplacian.c|c1e17dbd2df8268746bb814db724a81542c3c40c|1-686|highlights_laplacian.inc
+dt|release-5.7.0|src/common/bspline.h|6f70b239d1421ae420a97698068357f07cdd5165|28-52,69-139,178-220|highlights_bspline.inc
+dt|release-5.7.0|src/common/dwt.h|c8c88b45ed3c1b406553492c4de46a0800e2a04c|78-98|highlights_dwt.inc
+dt|release-5.7.0|src/common/fast_guided_filter.h|fd4efb175f390626d1a2087190e913becb7baab6|93-152|highlights_bilinear.inc
+dt|release-5.7.0|src/develop/noise_generator.h|b3451f1a45ead25b75d193ea3a45b4f4c1913bb5|22-27,30-66,135-267|highlights_noise.inc
+dt|release-5.7.0|src/common/box_filters.h|8df4d1166318b2aa5131de3351c0eef595a75abb|1-57|highlights_boxfilters.inc
+dt|release-5.7.0|src/common/box_filters.cc|34f4cc9ef97a1ac3d6d6e5a73af1e2eec73c14bf|19-25,33-43,48-132,184-387|highlights_boxmean_tpl.inc
+dt|release-5.7.0|src/common/box_filters.cc|34f4cc9ef97a1ac3d6d6e5a73af1e2eec73c14bf|603-632|highlights_boxmean.inc
+dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|28-140|highlights_imgbuf.inc
+dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f|779-786,797-804,828-837,847-851,867-868|highlights_thread.inc
 dt|release-5.7.0|src/common/math.h|689dc1061abd42553ac066fffc3dd6645011ae7c|290-298|highlights_math.inc
 EOF
       ;;

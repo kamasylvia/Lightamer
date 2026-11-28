@@ -374,11 +374,12 @@ pub struct TempParams {
 }
 
 /// highlights parameters: the twelve upstream settings in struct order
-/// (`highlights.c:104-122`). Modes 2/3/4 (inpaint, laplacian, segmentation)
-/// link but never run here: their legs abort, and callers never commit them.
+/// (`highlights.c:104-122`). Modes 2/4 (inpaint, segmentation) link but
+/// never run here: their legs abort, and callers never commit them.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HlParams {
-    /// Reconstruction method: 0 clip, 1 LCH, 5 opposed (2/3/4 abort here).
+    /// Reconstruction method: 0 clip, 1 LCH, 3 laplacian, 5 opposed
+    /// (2/4 abort here).
     pub mode: i32,
     /// Unused blend weight, kept for history compatibility.
     pub blend_l: f32,
@@ -388,11 +389,11 @@ pub struct HlParams {
     pub strength: f32,
     /// Clipping threshold, 0..=2.
     pub clip: f32,
-    /// Blend noise, 0..=0.5 (laplacian/segmentation only; stored, unread).
+    /// Blend noise, 0..=0.5 (laplacian/segmentation only).
     pub noise_level: f32,
-    /// Diffusion iterations, 1..=256 (laplacian only; stored, unread here).
+    /// Diffusion iterations, 1..=256 (laplacian only).
     pub iterations: i32,
-    /// Wavelet diameter, 0..=11 (laplacian only; stored, unread here).
+    /// Wavelet diameter, 0..=11 (laplacian only).
     pub scales: i32,
     /// Candidating weight, 0..=1 (segmentation only; stored, unread here).
     pub candidating: f32,
@@ -400,7 +401,7 @@ pub struct HlParams {
     pub combine: f32,
     /// Rebuild mode, 0..=6 (segmentation only; stored, unread here).
     pub recovery: i32,
-    /// Flat-color inpaint, 0..=1 (laplacian only; stored, unread here).
+    /// Flat-color inpaint, 0..=1 (laplacian only).
     pub solid_color: f32,
 }
 
@@ -1753,5 +1754,45 @@ mod tests {
             run_highlights(&facts, &hl_params(0, 1.0), PipeType::Full, &input, roi, roi)
                 .expect("clip runs");
         assert_ne!(first, clipped, "opposed is not clip");
+    }
+
+    #[test]
+    fn highlights_laplacian_passes_an_unclipped_tile_through() {
+        let facts = argb_facts();
+        let input = vec![0.5f32; 64];
+        let roi = small_roi();
+        let (output, state) =
+            run_highlights(&facts, &hl_params(3, 1.0), PipeType::Full, &input, roi, roi)
+                .expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(output, input);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn highlights_laplacian_is_deterministic_with_noise() {
+        let facts = argb_facts();
+        let mut input = vec![0.5f32; 64];
+        for row in 2..6 {
+            for col in 2..6 {
+                input[row * 8 + col] = 5.0;
+            }
+        }
+        let roi = small_roi();
+        let laplacian = HlParams {
+            noise_level: 0.1,
+            iterations: 2,
+            scales: 2,
+            ..hl_params(3, 0.5)
+        };
+        let (first, state) = run_highlights(&facts, &laplacian, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs");
+        assert!(state.enabled);
+        let (second, _) = run_highlights(&facts, &laplacian, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs again");
+        // Per-pixel splitmix32/xoshiro seeds: the noise leg recomputes
+        // identically per run, so the transcription can match it bitwise.
+        assert_eq!(first, second, "laplacian recomputes identically per run");
+        assert_eq!(state.processed_maximum, [1.0; 4]);
     }
 }

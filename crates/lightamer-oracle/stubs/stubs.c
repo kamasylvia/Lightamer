@@ -214,3 +214,29 @@ const char *dt_conf_get_string_const(const char *name)
   fprintf(stderr, "oracle: config read requested, runs must stay off-thumbnail\n");
   abort();
 }
+// Debug-dump switch: NULL, so the laplacian PFM-dump legs never run.
+dt_darktable_t darktable = { NULL };
+
+// Upstream dt_unreachable_codepath: log-and-trap marker. Oracle: abort
+// (the box-mean dispatcher only calls it for unsupported channel counts,
+// which never arrive here).
+void dt_unreachable_codepath(void)
+{
+  fprintf(stderr, "oracle: unreachable codepath hit\n");
+  abort();
+}
+
+// Upstream dt_dump_pfm: debug image dump. Oracle: unreachable (the dump
+// switch above stays NULL).
+void dt_dump_pfm(const char *filename, const void *data, const int width, const int height,
+                 const int bpp, const char *modname)
+{
+  (void)filename;
+  (void)data;
+  (void)width;
+  (void)height;
+  (void)bpp;
+  (void)modname;
+  fprintf(stderr, "oracle: PFM dump requested, dumps stay off\n");
+  abort();
+}

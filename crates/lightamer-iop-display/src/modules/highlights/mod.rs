@@ -1,18 +1,29 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Transcribed from darktable src/iop/highlights.c,
-// src/iop/hlreconstruct/lch.c, src/iop/hlreconstruct/opposed.c, and
-// _calc_refavg from src/iop/hlreconstruct/segbased.c @ release-5.7.0
+// src/iop/hlreconstruct/lch.c, src/iop/hlreconstruct/opposed.c,
+// src/iop/hlreconstruct/laplacian.c, decompose_2D_Bspline et al from
+// src/common/bspline.h, dwt_interleave_rows from src/common/dwt.h,
+// interpolate_bilinear from src/common/fast_guided_filter.h, the poisson
+// noise leg from src/develop/noise_generator.h, dt_box_mean from
+// src/common/box_filters.cc, and _calc_refavg from
+// src/iop/hlreconstruct/segbased.c @ release-5.7.0
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (clip/LCH/opposed
 // methods incl. commit, roi pair, tiling; inpaint/laplacian/segmentation
 // refused, GUI/masks/OpenCL not transcribed).
+// Modified for Lightamer: 2026-11-29 transcribed the guided-laplacian
+// method (wavelet reconstruction with its bspline/dwt/bilinear/noise/
+// box-mean dependencies; inpaint/segmentation still refused).
 //! Upstream anchors (`src/iop/highlights.c` @ `release-5.7.0`): `process`
 //! `:814-1009`, `process_clip` `:707-757`, `commit_params` `:1011-1047`,
 //! `modify_roi_out` `:342-351`, `modify_roi_in` `:356-389`, `tiling_callback`
 //! `:390-461`, `init_pipe`/`cleanup_pipe` `:1103-1112`. The LCH legs come
 //! from `src/iop/hlreconstruct/lch.c`, the opposed leg from
-//! `src/iop/hlreconstruct/opposed.c` (`_process_opposed`), and the opposed
-//! reference average from `src/iop/hlreconstruct/segbased.c:186-222`.
+//! `src/iop/hlreconstruct/opposed.c` (`_process_opposed`), the laplacian leg
+//! from `src/iop/hlreconstruct/laplacian.c` (see `laplacian.rs` for its
+//! header dependencies), and the opposed reference average from
+//! `src/iop/hlreconstruct/segbased.c:186-222`.
+mod laplacian;
 mod lch;
 mod opposed;
 
@@ -33,7 +44,8 @@ pub const MODE_CLIP: i32 = 0;
 pub const MODE_LCH: i32 = 1;
 /// Inpaint reconstruction (`DT_IOP_HIGHLIGHTS_INPAINT`): refused, not transcribed.
 pub const MODE_INPAINT: i32 = 2;
-/// Guided laplacians (`DT_IOP_HIGHLIGHTS_LAPLACIAN`): refused, next wave.
+/// Guided laplacians (`DT_IOP_HIGHLIGHTS_LAPLACIAN`): Bayer only (upstream
+/// falls back to opposed off Bayer, so X-Trans refuses typed here).
 pub const MODE_LAPLACIAN: i32 = 3;
 /// Segmentation based (`DT_IOP_HIGHLIGHTS_SEGMENTS`): refused, undecided.
 pub const MODE_SEGMENTS: i32 = 4;
@@ -146,9 +158,9 @@ pub struct HighlightsModule;
 /// overlap needs it). Fixed-size stack data; the [`CommitData`] `Arc` is its
 /// only heap.
 #[allow(dead_code)]
-// The nine stored-but-unread settings mirror upstream's `memcpy` of params
-// into data; the three transcribed legs only read `mode`/`clip`, so the
-// rest wait for their methods without a second commit shape.
+// The stored-but-unread settings mirror upstream's `memcpy` of params into
+// data; the segmentation-only settings wait for their method without a
+// second commit shape.
 #[derive(Debug, Clone, Copy)]
 struct HighlightsCommit {
     mode: i32,
@@ -361,11 +373,13 @@ fn parse_params(params: &Map<String, Value>, image: &ImageInfo) -> Result<Parsed
 ///
 /// [`PipeError::InvalidParams`] for malformed parameters;
 /// [`PipeError::UnsupportedFormat`] for non-mosaic input;
-/// [`PipeError::Backend`] for untranscribed methods (inpaint, laplacian,
-/// segmentation) and for D65-late chains on the legs that read the
-/// as-shot/D65 chroma pair (clip when published, opposed always; LCH never
-/// reads it): the pair has no channel in this pipe yet, so those legs refuse
-/// loudly instead of rendering with a wrong correction.
+/// [`PipeError::Backend`] for untranscribed methods (inpaint, segmentation),
+/// for laplacian on X-Trans (upstream falls back to opposed off Bayer, so
+/// this pipe refuses instead of silently switching methods), and for
+/// D65-late chains on the legs that read the as-shot/D65 chroma pair (clip
+/// when published, opposed always; LCH and laplacian never read it): the
+/// pair has no channel in this pipe yet, so those legs refuse loudly
+/// instead of rendering with a wrong correction.
 fn resolve_commit(
     params: &Map<String, Value>,
     image: &ImageInfo,
@@ -385,10 +399,19 @@ fn resolve_commit(
                 .to_owned(),
         ));
     }
-    if matches!(mode, MODE_INPAINT | MODE_LAPLACIAN | MODE_SEGMENTS) {
+    if matches!(mode, MODE_INPAINT | MODE_SEGMENTS) {
         return Err(PipeError::Backend(format!(
             "highlights method {mode} is not transcribed; refusing instead of silently clipping"
         )));
+    }
+    // Laplacian runs Bayer only: upstream's GUI falls back to opposed off
+    // Bayer (`gui_changed`, `highlights.c:1149-1157`) and the tiling arm
+    // requires it (`:418`), so X-Trans refuses typed here instead of
+    // silently rendering another method.
+    if mode == MODE_LAPLACIAN && matches!(state.cfa, CfaPattern::XTrans(_)) {
+        return Err(PipeError::Backend(
+            "highlights laplacian needs Bayer input; X-Trans falls back to opposed upstream".to_owned(),
+        ));
     }
     // The clip and opposed legs scale by the as-shot/D65 chroma pair when
     // temperature deferred adaptation, but that pair has no channel in this
@@ -396,7 +419,7 @@ fn resolve_commit(
     // affected chains refuse loudly. Per-leg conditions, like upstream: clip
     // scales only when white balance published (`:731-736` reads
     // `temperature.enabled && late_correction`), opposed scales on the late
-    // flag alone (`opposed.c:239-242`), and LCH never reads the pair.
+    // flag alone (`opposed.c:239-242`); LCH and laplacian never read the pair.
     let temp = state.temperature;
     let late_refused = match mode {
         MODE_CLIP => temp.enabled && temp.late_correction,
@@ -580,10 +603,10 @@ impl IopModule for HighlightsModule {
     }
 
     fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {
-        let _ = (rin, rout);
+        let _ = rout;
         // Base 2.0/1.0/zero (`tiling_callback`, `:390-461`): the raster-mask
         // leg has no counterpart (no blending in this pipe), and the
-        // laplacian/segments arms are unreachable (commit refuses them).
+        // segments arm is unreachable (commit refuses it).
         let mut req = TilingReq {
             factor: 2.0,
             maxbuf: 1.0,
@@ -598,6 +621,14 @@ impl IopModule for HighlightsModule {
             req.factor = 2.5;
         } else if commit.mode == MODE_LCH {
             req.overlap = u32::from(commit.is_xtrans) + 1;
+        } else if commit.mode == MODE_LAPLACIAN && !commit.is_xtrans {
+            // Wavelet arm (`:418-439`): two full-res plus six quarter-res
+            // planes, the per-thread decompose row, and the wavelet-radius
+            // overlap. Commit already refused X-Trans, so the Bayer gate
+            // below only defends direct `tiling` calls.
+            req.factor = 2.0 + 2.0 * 4.0 + 6.0 * 4.0 / (4.0 * 4.0);
+            req.maxbuf = laplacian::tiling_maxbuf(rin.height, rayon::current_num_threads());
+            req.overlap = laplacian::tiling_overlap(commit.scales, rin.scale);
         }
         req
     }
@@ -620,9 +651,10 @@ impl IopModule for HighlightsModule {
         let cfa = ShiftedCfa::derive(state.cfa, dims.ox, dims.oy).ok_or_else(|| {
             PipeError::UnsupportedFormat("highlights needs mosaic input".to_owned())
         })?;
-        // Effective clip line (`process` `:883`: `clipper = d->clip *
-        // highlights_clip_magics[dmode]`): opposed scales below the UI
-        // threshold (0.987), clip and LCH pass through (x1.0, exact).
+        // Effective clip line (`process` `:887`: `clipper = d->clip *
+        // highlights_clip_magics[dmode]`): laplacian scales by 0.995 and
+        // opposed by 0.987 below the UI threshold, clip and LCH pass
+        // through (x1.0, exact).
         let magic = usize::try_from(commit.mode)
             .ok()
             .and_then(|m| CLIP_MAGICS.get(m))
@@ -672,6 +704,7 @@ impl IopModule for HighlightsModule {
                 cfa,
                 state,
             )?,
+            MODE_LAPLACIAN => run_laplacian_leg(commit, input, output, &dims, cfa, clipper, rin.scale, state)?,
             _ => {
                 return Err(PipeError::Backend(format!(
                     "highlights method {} is not transcribed",
@@ -692,6 +725,51 @@ impl IopModule for HighlightsModule {
         }
         Ok(())
     }
+}
+
+/// Runs the laplacian leg: per-lane clip lines from the threshold times the
+/// process-time maxima (`process` laplacian arm, `:981-986`, alpha unity),
+/// then the wavelet reconstruction. Split out so `process` stays under the
+/// line cap.
+#[allow(clippy::too_many_arguments)]
+// One method leg with its geometry, CFA, clip line, and state; splitting
+// further would scatter the dispatch.
+fn run_laplacian_leg(
+    commit: &HighlightsCommit,
+    input: &Plane<'_>,
+    output: &mut PlaneMut<'_>,
+    dims: &ProcessDims,
+    cfa: ShiftedCfa,
+    clipper: f32,
+    tile_scale: f32,
+    state: &PipeState,
+) -> Result<(), PipeError> {
+    let maxima = state.processed_maximum;
+    let clips = [
+        clipper * maxima.first().copied().unwrap_or(1.0),
+        clipper * maxima.get(1).copied().unwrap_or(1.0),
+        clipper * maxima.get(2).copied().unwrap_or(1.0),
+        clipper,
+    ];
+    let tune = laplacian::LaplacianTune {
+        scales: commit.scales,
+        iterations: commit.iterations,
+        noise_level: commit.noise_level,
+        solid_color: commit.solid_color,
+    };
+    laplacian::run(
+        clips,
+        input.as_slice(),
+        output.as_mut_slice(),
+        dims.rows,
+        dims.width,
+        dims.src_stride,
+        dims.dst_stride,
+        cfa,
+        tune,
+        tile_scale,
+        state,
+    )
 }
 
 /// Checked process geometry: tile shape, strides, and CFA origin shift.
@@ -848,6 +926,7 @@ fn run_clip(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
+    #![allow(clippy::cast_precision_loss)]
     use super::{
         HighlightsCommit, MODE_CLIP, MODE_INPAINT, MODE_LAPLACIAN, MODE_LCH, MODE_OPPOSED,
         MODE_SEGMENTS, create, resolve_commit,
@@ -998,7 +1077,7 @@ mod tests {
     #[test]
     fn untranscribed_modes_refuse_instead_of_clipping() {
         let image = raw_image();
-        for mode in [MODE_INPAINT, MODE_LAPLACIAN, MODE_SEGMENTS] {
+        for mode in [MODE_INPAINT, MODE_SEGMENTS] {
             let mut params = Map::new();
             params.insert("mode".to_owned(), int_cell(mode.into()));
             let mut state = PipeState::from_image(&image);
@@ -1226,5 +1305,107 @@ mod tests {
         let fields = desc.params.fields.expect("fields");
         assert_eq!(fields.len(), 12);
         assert_eq!(module.colorspaces(), (Cs::Raw, Cs::Raw));
+    }
+    #[test]
+    fn laplacian_commits_on_bayer_and_refuses_on_xtrans() {
+        let image = raw_image();
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_LAPLACIAN.into()));
+        // Bayer commits, even on a D65-late published chain (this leg never
+        // reads the as-shot/D65 pair, only the published multipliers).
+        let mut state = PipeState::from_image(&image);
+        state.temperature.enabled = true;
+        state.temperature.late_correction = true;
+        let commit = resolve_commit(&params, &image, &mut state).expect("bayer commits");
+        assert_eq!(commit.mode, MODE_LAPLACIAN);
+        assert!(!commit.is_xtrans);
+        // X-Trans refuses typed (upstream falls back to opposed off Bayer).
+        let mut facts = raw_facts();
+        facts.cfa = CfaPattern::XTrans([CfaColor::Green; 36]);
+        let xtrans = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        let mut state = PipeState::from_image(&xtrans);
+        let err = resolve_commit(&params, &xtrans, &mut state).expect_err("xtrans refuses");
+        assert!(matches!(err, PipeError::Backend(_)), "xtrans: {err}");
+    }
+
+    #[test]
+    fn laplacian_tiling_matches_upstream_wavelet_arm() {
+        let module = create();
+        let image = raw_image();
+        let roi = Roi::new(0, 0, 64, 64, 1.0);
+        let req_for = |scales: i64| {
+            let mut params = Map::new();
+            params.insert("mode".to_owned(), int_cell(MODE_LAPLACIAN.into()));
+            params.insert("scales".to_owned(), int_cell(scales));
+            let mut state = PipeState::from_image(&image);
+            let data = module
+                .commit(&params, &image, &mut state, PipeKind::Full)
+                .expect("commit");
+            module.tiling(&data, &roi, &roi)
+        };
+        // Diameter 0 collapses to one wavelet scale: overlap truncates to 0.
+        let narrow = req_for(0);
+        assert_eq!(narrow.factor, 2.0 + 2.0 * 4.0 + 6.0 * 4.0 / (4.0 * 4.0));
+        assert_eq!(narrow.overlap, 0);
+        assert_eq!((narrow.overhead, narrow.align), (0, 1));
+        // Default diameter 6 reaches 4 scales: overlap 6.
+        let default = req_for(6);
+        assert_eq!(default.factor, 11.5);
+        assert_eq!(default.overlap, 6);
+        // Widest diameter 11 reaches 9 scales: overlap 192.
+        assert_eq!(req_for(11).overlap, 192);
+        // Largest temp buffer: one decompose row per thread over the height.
+        let threads = rayon::current_num_threads() as f32;
+        assert_eq!(default.maxbuf, 1.0 / 64.0 * threads * 4.0 / 4.0);
+    }
+
+    #[test]
+    fn laplacian_refuses_sub_4px_tiles() {
+        let module = create();
+        let image = raw_image();
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_LAPLACIAN.into()));
+        let mut commit_state = PipeState::from_image(&image);
+        let data = module
+            .commit(&params, &image, &mut commit_state, PipeKind::Full)
+            .expect("commit");
+        let input = vec![0.5f32; 4];
+        let mut output = vec![0.0f32; 4];
+        let roi = Roi::new(0, 0, 2, 2, 1.0);
+        let input_plane = Plane::from_slice_channels(&input, 2, 2, 2, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 2, 2, 2, 1).expect("output plane");
+        let mut state = PipeState::from_image(&image);
+        assert!(matches!(
+            module.process(&data, &input_plane, &mut output_plane, roi, roi, &mut state),
+            Err(PipeError::RoiMismatch(_))
+        ));
+    }
+
+    #[test]
+    fn laplacian_unclipped_tile_passes_through_and_keeps_maxima() {
+        let module = create();
+        let image = raw_image();
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_LAPLACIAN.into()));
+        params.insert("iterations".to_owned(), int_cell(1));
+        params.insert("scales".to_owned(), int_cell(0));
+        let mut commit_state = PipeState::from_image(&image);
+        let data = module
+            .commit(&params, &image, &mut commit_state, PipeKind::Full)
+            .expect("commit");
+        let input = vec![0.5f32; 32 * 32];
+        let mut output = vec![0.0f32; 32 * 32];
+        let roi = Roi::new(0, 0, 32, 32, 1.0);
+        let input_plane =
+            Plane::from_slice_channels(&input, 32, 32, 32, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 32, 32, 32, 1).expect("output plane");
+        let mut state = PipeState::from_image(&image);
+        module
+            .process(&data, &input_plane, &mut output_plane, roi, roi, &mut state)
+            .expect("process");
+        assert_eq!(output, input);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
     }
 }

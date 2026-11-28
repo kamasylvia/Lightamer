@@ -1,0 +1,39 @@
+`PASS / 1 error + 9 minor`
+
+## Error
+
+**E1（门错 + 事实错）：白平衡门比上游多一个 `enabled` 合取，注释却称原样**——`crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:1344-1346` 写 `temp.enabled && temp.coeffs[0] != 0.0`，注释称 "Verbatim upstream gate (`coeffs[0] != 0.f`)"。上游 `laplacian.c:594-599` 只有 `if(piece->pipe->dsc.temperature.coeffs[0] != 0.f)`，无 `enabled` 检查。`enabled=false && coeffs[0]!=0`（非幺）输入下转写与上游分叉。现管线内不可达（默认态 `enabled=false,coeffs=[1;4]`（`state.rs:94`）两边都得白=1；temperature 发布时恒成对写 `enabled=true+coeffs`（`temperature/mod.rs:837-838`）），故修法安全：删 `temp.enabled && ` 即真原样，且不改任何可达像素；或保留但重写注释论证收窄。
+
+## Minor（代码注释/行号）
+
+**M1** `laplacian.rs:12-16` 模块锚点 5 处错位（`grep -n ^static` 实测）：`_interpolate_and_mask :44-180`→43-177；`_remosaic_and_replace :182-204`→179-200（182 是形参行）；`guide_laplacians :206-376`→202-376（与本文件 `guide_laplacians` 函数 doc `:202-376` 自相矛盾）；`heat_PDE_diffusion :378-511`→379-511；`scale_type :36-42`→35-41。同错另见 `interpolate_and_mask` 函数 doc（`:795` 起 `:44-180`），一并改。
+
+**M2** `laplacian.rs:75` 小波标志 `:24-28`→29-31（`ANY/FIRST/LAST` 在 `enum wavelets_scale_t:27-32` 内；24 是另一 enum 尾）。
+
+**M3** `laplacian.rs:698/723/761` 三采样器范围错：`:100-115/:117-141/:143-167`，实测 `if(c==GREEN/RED/BLUE)` 在 97/109/137，块约 97-108/109-135/137-165。117 落红分支体内、141 落蓝块内。
+
+**M4** `mod.rs:654` clipper 引用 `:883`→887（`process` 内 `const float clipper` 唯二命中 555/887，883 无此行；本提交改了该注释文本故在 scope 内）。
+
+**M5** `dt_shim.h:77` `BOXFILTER_KAHAN_SUM` 引用 `box_filters.h:31`→29（31 是 `#ifdef __cplusplus`；值 `0x1000000` 本身对）。
+
+## Minor（报告行号/措辞，`.work/gsd/phases/rust-core/waves/B3-2c-REPORT.md`）
+
+**M6** §3（`:84`）salt 引用 `:640`→660（640 是 OOM 块的 `}`；`const int salt` 在 660，686 行外另有一处 856 属 OpenCL 尾）。
+
+**M7** §7.4（`:206`）noise-level 除法 `:641`→646（641 空行；`noise_level/.../scale` 在 646；scale 三行 642-644，代码 `scale_and_count` doc `:642-646` 是对的）。
+
+**M8** §2（`:61`）"48-132（moving-sum 四原语）"→五模板（`_load_add/_sub/_set/_store/_store_scaled`；blur 循环只用其三，`_set/_store` 随段取出未用）。
+
+**M9** §4（`:128`）tiling 小波臂 `:418-441`→418-439（439 是臂右 brace，441 已是 SEGMENTS 臂首行；代码注释 `:418-439` 是对的）。
+
+## 七项逐项结论
+
+1. **抽取钉住**：过。实跑 `--check` 得 OK 数 31/15/12/19（非 OK 零行），与报告一致；`extract.sh:86-116` 的 blob 前缀/行号段与 `MANIFEST.md:105-135` 逐行对上（含新增 11 件 `ds/laplacian/bspline/dwt/bilinear/noise/boxfilters/boxmean_tpl/boxmean/imgbuf/thread`）。
+2. **对照架**：过。`highlights_tu.c:87-99` 含序正确（ds→thread→dwt→bspline→bilinear→noise→boxfilters→imgbuf→…→laplacian 在 lch 后；laplacian 用到的 11 件全在前；新老 `.inc` 除 box 两件系统头外零 `#include`）。`boxmean_tu.cpp`：shim 在 `extern "C"` 内仅声明/宏/typedef（+1 extern 变量声明，安全）；`dt_box_mean` 经 verbatim 头 `extern "C"` 声明继承 C 链接（`box_filters.h:31-34` 守卫内声明在先）；`dt_free_align→free` 与 C TU 走中分支（`darktable.h:640-643` 非 Win 非 debug 臂）同。shim 值逐字对：`CLIP`（`:73`）、`DT_2PI_F`（`:60`）、11 个 `DT_IMGSZ_*`、`DT_IS_ALIGNED`（`:189`）、`__DT_CLONE_TARGETS__` 空（`:155` 非 x86 臂）、`DT_OMP_SIMD` 空（`:129` 无 OpenMP 折叠）、`gint=int`、`dt_alloc_aligned`（`:579`，C TU 与 `alloc.inc` 首行重复声明合法）、`dt_dump_pfm`（`:556-561`）、`dump_pfm_module`（`:477`，laplacian 只碰此一成员，dump 腿被 NULL 开关杀死）。删掉的 laplacian abort 替身全仓除 verbatim 外零残留引用；README 替身表三行与代码一致。
+3. **转写逐行对**：除 E1 外过。浮点/循环序逐段核对无误：`equivalence_sigma` 递推与 C 递归同序；`sparse_scalar_product` 求和（首项 `0.0+` 经归纳证明不可观察：decompose 输入恒经 `fmaxf(·,0)/MAX(0,·)` 钳制、`-0.0` 不可达，poisson lane-3 NaN 在 guide 末 scale 经 `fmaxf` 洗成 0 后才进 chroma 遍 decompose）；`CLIP` 显式三目 NaN→0；bspline `MAX(0,·)` 显式三目 NaN 走和臂；`for_each_channel` 恒 4（`simd.inc:12-16`，`DT_NO_VECTORIZATION` 未定义）；guide lane 就地顺序更新与无 OpenMP 串行上游同；poisson 交错取数/暖机 4 次/`flip={T,F,T,F}`/Anscombe 序全同；种子 `(j+1)*(i+3)` 的 int 语义在可达尺寸（61MP≈2^26<2^31）下与 u64 直算等值（注释已论证）；物理序 vs 交错序等价（`dwt_interleave_rows` 是置换，种子只读物理行号，各遍写 disjoint 行）；`scale_and_count` 的 `log2/ceil/(int)` 截断与 C 同（含 `CLAMP`→`.clamp`）；`tiling_overlap` 的 f32 序与 C 赋值截断同（0/6/192 三点已验算）。
+4. **接线**：过。commit 门：X-Trans+小波 `Backend` 拒（上游 CPU `process` 无门、`gui_changed:1149-1156` 回退对向，转写大声拒绝代替静默换方法，报告 §7.1 已披露）；2/4 拒、3 收；late 不设门（本路只读发布系数）。tiling 小波臂：factor `2+8+1.5=11.5`、maxbuf `1/h·n·4/4`（`h≤0` 钳 1、`n`=rayon 池，报告 §7.5 已披露）、overlap 公式与 `:418-439` 对。`run_laplacian_leg` clips 四元 = `:983-985`（任务书写的 `:977-981` 是 CLIP 臂行号，代码注释 `:981-986` 才对）。maxima 不更新（`:1001-1008` 排除表，`mod.rs:719` 仅 CLIP|LCH 更新，单测钉死）。
+5. **测试**：过。11+1 清单与 §8 一致（oracle 自测 2＋单测 4＋display 集成 2＋链 1＋分块/流式 2＋ignored 探针 1）；旧测试只动拒绝表 `[2,3,4]→[2,4]` 一行（`mod.rs` diff 其余 `-` 行全是注释/门控；`highlights_oracle.rs` diff 零删除；`lib.rs` 删除全是 doc）。门数结构性复核：合成 2×2×4×3×2×2=192＋单点 solid 48=240；真瓦片 4×(12+2)=56；链 4×6=24。分块/流式闭环自洽：纯复算网格断言（tile 数/piece 数与实跑一致）＋oracle 逐块仿真＋`identical<len` 反向断言（缝必须同时出现在上游仿真中）；CFA 相位经 verbatim `dt_dev_prepare_piece_cfa` 随 roi 原点移（`piece_cfa.inc`），与 `ShiftedCfa::derive` 同源。门限即共享常量 `1/65535`/`0.9999`（`compare.rs:9-12`）。
+6. **范围纪律**：过。28 文件无 `Cargo.toml/lock`（外部零新依赖）；新文件 SPDX 头齐（`laplacian.rs/boxmean_tu.cpp`/两 testkit 测试；`.inc` 为上游 verbatim 沿用上游头）；NOTICE 66→77 件、B3-2c 描述覆盖 11 片段；PIPELINE 增 2 行属实。
+7. **报告诚实性**：除 M6-M9 外过。§5 门结构（240/56/24）由循环计数支撑；`assert_gate`/`seam_report`/探针三处 `eprintln` 格式与所称数字对应（`max:.3e` 下 2.8e-1/2.77、包围盒、`sampled sum=%.6e pixels=4194304`）。§6 算术全对（16+16+64+64+24=184=11.5×16；60.2MP→241MB→2.77GB；4MP/40s→10 分钟/帧线性外推）。"未做"项 grep 为零（laplacian.rs 无 OpenCL/GUI/mask/thumbnail/inpaint/segment；无 `interpolation/distance_transform/openmp_maths`、`num_steps/blur_2D`、`box_min/max`）。§9 的通过数/时长/RSS 系手动跑产物，无在仓佐证且禁跑测试无法复核，机制可信、数值按未验证处理。
+
+跳过/未验：§9 全套/lint/编构建类声明（禁跑测试，无独立证据）；§5 观测值（max_abs 全 0、68457/68642、39.65s、RSS）未重跑复核。风险：E1 修法单字删除，已证可达像素零影响。

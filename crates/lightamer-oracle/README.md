@@ -26,7 +26,9 @@ refuses it as a normal dependency).
   order. Upstream callback names collide across modules (every iop defines
   `process`), so each TU after the first macro-renames them
   (`hotpixels_process`, …) before the verbatim includes; the `.inc` bytes
-  stay untouched. `*_glue.c` holds the scalar params fill/read pair so
+  stay untouched. The box-mean TU (`boxmean_tu.cpp`) compiles the C++
+  fragment as C++17 like upstream, with the shim under `extern "C"`.
+  `*_glue.c` holds the scalar params fill/read pair so
   Rust never mirrors the C struct layout. Test-only conversions that call
   file-static upstream functions (temperature's temp/tint legs) live as a
   marked section at the end of their TU, since no other TU can see them.
@@ -72,10 +74,12 @@ observed in this oracle's runs:
 | `dt_iop_piece_is_raster_mask_used` + `set/clear_raster` | mask broadcast | FALSE + no-ops | no blending here; the mask legs never run |
 | mipmap/config trio (`dt_mipmap_cache_*`, `dt_conf_get_string_const`) | thumbnail quality branch | `abort()` | every run is full/export/preview; `dt_pipe_is_thumb` stays false |
 | `_provide_raster_mask`, `process_visualize` (TU-local) | mask/GUI legs of `process` | `abort()` | `gui_data` is NULL and the raster gate reads FALSE |
-| `_process_segmentation`, `process_laplacian_bayer` (TU-local) | untranscribed modes | `abort()` | modes 2/3/4 never commit here |
+| `_process_segmentation` (TU-local) | untranscribed mode | `abort()` | mode 4 never commits here |
 | `dt_print_pipe` | leveled pipe log | silent macro | like `dt_print` |
 | opposed `img_opp*` globals | per-process chrominance cache | reset per run under a Rust-side lock | each run recomputes from its own tile like a fresh upstream process; the lock keeps reset-plus-run atomic across test threads |
 | `dt_mipmap_size_t` | upstream enum | oracle-local `int` | only compared on the unreachable thumbnail branch |
+| `dt_unreachable_codepath` | log-and-trap marker | `abort()` | the box-mean dispatcher only calls it for unsupported channel counts, which never arrive |
+| `darktable.dump_pfm_module` + `dt_dump_pfm` | debug PFM dumps | NULL switch + `abort()` | the switch stays NULL, so the dump legs never run |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|

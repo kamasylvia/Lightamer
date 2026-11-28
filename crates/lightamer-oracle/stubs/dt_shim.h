@@ -12,10 +12,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include <stdarg.h>
 // --- glib vocabulary (values match glib; only these are used) ---
 typedef int gboolean;
 #define TRUE 1
 #define FALSE 0
+typedef int gint; // glib: `gint` is `int` (the wavelets driver returns it)
 // Simple MIN/MAX/CLAMP: every extracted call site passes side-effect-free
 // arguments, so these evaluate identically to glib's statement-expression
 // forms (upstream src/common/darktable.h relies on glib.h).
@@ -43,7 +45,38 @@ struct _GList
 // Matches a no-OpenMP upstream build too (`src/common/darktable.h`): the
 // SIMD-hint macro expands to nothing, like the loop macros above.
 #define DT_OMP_DECLARE_SIMD(...)
-
+// Matches a no-OpenMP upstream build too (`src/common/darktable.h:129`):
+// `DT_OMP_SIMD` collapses to the empty `DT_OMP_PRAGMA`, like the loop
+// macros above (the box-mean templates use it).
+#define DT_OMP_SIMD(clauses)
+// Alignment hints the laplacian reconstruction passes on its buffers
+// (`src/common/darktable.h:189`); the cacheline width arrives via
+// `highlights_simd.inc`, included before any use in both TUs.
+#define DT_IS_ALIGNED(x) __builtin_assume_aligned(x, DT_CACHELINE_BYTES)
+// CPU-dispatch cloning (`src/common/darktable.h:155`): empty off x86, which
+// is the branch ARM64 macOS takes upstream (`interpolate_bilinear`).
+#define __DT_CLONE_TARGETS__
+// Clamp to unit (`src/common/math.h:73`); the one call site passes a
+// side-effect-free argument.
+#define CLIP(x) (((x) >= 0) ? ((x) <= 1 ? (x) : 1) : 0)
+// 2π float (`src/common/math.h:60`, all digits).
+#define DT_2PI_F 6.28318530717958647693f
+// Image-buffer size vocabulary (`src/common/imagebuf.h:46-60`): what
+// `dt_iop_alloc_image_buffers` decodes. Values copied, comments trimmed.
+#define DT_IMGSZ_CH_MASK 0x000FFFF
+#define DT_IMGSZ_ROI_MASK 0x0100000
+#define DT_IMGSZ_OUTPUT 0x0000000
+#define DT_IMGSZ_INPUT 0x0100000
+#define DT_IMGSZ_PERTHREAD 0x0200000
+#define DT_IMGSZ_CLEARBUF 0x0400000
+#define DT_IMGSZ_DIM_MASK 0x00F0000
+#define DT_IMGSZ_FULL 0x0000000
+#define DT_IMGSZ_HEIGHT 0x0010000
+#define DT_IMGSZ_WIDTH 0x0020000
+#define DT_IMGSZ_LONGEST 0x0030000
+// Kahan-summation request bit (`src/common/box_filters.h:29`): the
+// laplacian path never sets it (`dt_box_mean` runs plain).
+#define BOXFILTER_KAHAN_SUM 0x1000000
 // --- gtk vocabulary: widget is always NULL, guarded by `if(self->widget)` ---
 typedef void GtkWidget;
 typedef void GtkToggleButton;
@@ -301,3 +334,27 @@ void dt_iop_piece_clear_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask
 dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height);
 dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value);
 const char *dt_conf_get_string_const(const char *name);
+// --- laplacian decls (stubs/stubs.c unless noted): pure interfaces ---
+// Unreachable-marker (`src/common/darktable.h:980`): the box-mean
+// dispatcher calls it for unsupported channel counts, which never arrive.
+void dt_unreachable_codepath(void);
+// Debug-dump switch (`src/common/darktable.h:477`): the only
+// `dt_darktable_t` member any fragment touches. Always NULL here, so the
+// PFM-dump legs never run.
+typedef struct
+{
+  char *dump_pfm_module;
+} dt_darktable_t;
+extern dt_darktable_t darktable;
+// PFM dump (`src/common/darktable.h:556-561`): dead behind the NULL switch.
+void dt_dump_pfm(const char *filename, const void *data, const int width, const int height,
+                 const int bpp, const char *modname);
+// Aligned allocation (`src/common/darktable.h:579`): defined verbatim in
+// the highlights C TU; the C++ box-mean TU calls through this declaration
+// (with C linkage there).
+void *dt_alloc_aligned(const size_t size);
+// Image-buffer allocator (`src/common/imagebuf.h:41-43`): defined verbatim
+// in the highlights C TU (`highlights_imgbuf.inc`).
+gboolean dt_iop_alloc_image_buffers(struct dt_iop_module_t *const module,
+                                    const struct dt_iop_roi_t *const roi_in,
+                                    const struct dt_iop_roi_t *const roi_out, ...);

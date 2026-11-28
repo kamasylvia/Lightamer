@@ -535,12 +535,12 @@ Lumen RAW derivation (wave B1d-a, 2026-11-28):
   MIT permits this use; this attribution preserves the notice. These files
   are GPL-3.0-or-later as part of Lightamer.
 
-Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b, 2026-11-28; test-only, never shipped):
+Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c, 2026-11-29; test-only, never shipped):
 
   Upstream: darktable release-5.7.0 (GPL-3.0-or-later, Copyright (C)
   2009-2026 darktable developers) and rawspeed @ 0c16fee7
   (LGPL-2.1-or-later, see the rawspeed entry above).
-  Verbatim fragments in crates/lightamer-oracle/upstream/*.inc (66 files;
+  Verbatim fragments in crates/lightamer-oracle/upstream/*.inc (77 files;
   per-file path, tag, blob hash, and line ranges in upstream/MANIFEST.md;
   re-extractable via crates/lightamer-oracle/tools/extract.sh):
   rawprepare.c (params/data structs, _compute_proper_crop, modify_roi
@@ -574,7 +574,17 @@ Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b, 2026-11-28; test-only, never shi
   loops, max3f/min3f), darktable.h (aligned alloc family, dt_hash),
   darktable.c (dt_alloc_aligned, dt_round_size), imagebuf.c
   (dt_iop_image_copy, dt_iop_copy_image_roi), pixelpipe_hb.h
-  (dt_pipe_is_fast), math.h (sqf, fcube).
+  (dt_pipe_is_fast), math.h (sqf, fcube); plus wave B3-2c:
+  highlights.c (DS_FACTOR, MAX_NUM_SCALES),
+  hlreconstruct/laplacian.c (CPU path: interpolate/mask, remosaic, guided
+  laplacians, heat diffusion, wavelet driver, process_laplacian_bayer),
+  bspline.h (B-spline defines, separable blur passes, decompose), dwt.h
+  (dwt_interleave_rows), fast_guided_filter.h (interpolate_bilinear),
+  noise_generator.h (noise enum, splitmix32/xoshiro, SIMD noise legs),
+  box_filters.h (whole declarations header) with the box_filters.cc mean
+  path (compiled as C++17 like upstream), imagebuf.c
+  (dt_iop_alloc_image_buffers), darktable.h (thread count/number,
+  per-thread alloc, dt_get_perthread).
   Unmodified; compiled into the test-only oracle static libs beside
   Lightamer-written glue (csrc/chain.c, stubs/, build.rs) and distributed
   as part of the GPL-3.0-or-later whole, same as darktable. GUI, OpenCL,

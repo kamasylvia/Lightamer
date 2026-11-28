@@ -122,6 +122,17 @@ its SSE header chain in.
 | `highlights_copy.inc` | `src/common/imagebuf.c` | `f2621b7e` | 143-238 (`dt_iop_image_copy`, `dt_iop_copy_image_roi`) |
 | `highlights_fast_pred.inc` | `src/develop/pixelpipe_hb.h` | `0c0acea0` | 268-271 (`dt_pipe_is_fast`) |
 | `highlights_math.inc` | `src/common/math.h` | `689dc106` | 290-298 (`sqf`, `fcube`) |
+| `highlights_ds.inc` | `src/iop/highlights.c` | `01ab23ad` | 45-47 (`DS_FACTOR`, `MAX_NUM_SCALES`) |
+| `highlights_laplacian.inc` | `src/iop/hlreconstruct/laplacian.c` | `c1e17dbd` | 1-686 (CPU path: interpolate/mask, remosaic, guided laplacians, heat diffusion, wavelet driver, `process_laplacian_bayer`; the OpenCL tail compiles out) |
+| `highlights_bspline.inc` | `src/common/bspline.h` | `6f70b239` | 28-52 (B-spline defines, `equivalent_sigma_at_step`), 69-139 (separable blur passes), 178-220 (`decompose_2D_Bspline`) |
+| `highlights_dwt.inc` | `src/common/dwt.h` | `c8c88b45` | 78-98 (`dwt_interleave_rows`) |
+| `highlights_bilinear.inc` | `src/common/fast_guided_filter.h` | `fd4efb17` | 93-152 (`interpolate_bilinear`) |
+| `highlights_noise.inc` | `src/develop/noise_generator.h` | `b3451f1a` | 22-27 (noise enum), 30-66 (`splitmix32`, `rol32`, `xoshiro128plus`), 135-267 (SIMD noise legs, `dt_noise_generator_simd`) |
+| `highlights_boxfilters.inc` | `src/common/box_filters.h` | `8df4d116` | 1-57 (whole header: declarations only) |
+| `highlights_boxmean_tpl.inc` | `src/common/box_filters.cc` | `34f4cc9e` | 19-25 (fast-math pragma, system includes), 33-43 (`MAX_VECT`), 48-132 (moving-sum primitives), 184-387 (horizontal/vertical blur, `_box_mean`) |
+| `highlights_boxmean.inc` | `src/common/box_filters.cc` | `34f4cc9e` | 603-632 (`dt_box_mean` dispatcher) |
+| `highlights_imgbuf.inc` | `src/common/imagebuf.c` | `f2621b7e` | 28-140 (`dt_iop_alloc_image_buffers`) |
+| `highlights_thread.inc` | `src/common/darktable.h` | `e5987b8b` | 779-786, 797-804 (thread count/number), 828-837, 847-851 (per-thread alloc), 867-868 (`dt_get_perthread`) |
 
 Deliberately not extracted for highlights: GUI functions and state,
 `reload_defaults` (needs GUI/dev/history; callers pass explicit params and
@@ -130,7 +141,13 @@ the glue default-fill is empty), `process_cl`/`init_global`/`cleanup_global`,
 `name`/`description`/`default_group`/`flags`/`default_colorspace` (metadata,
 not pixels), `_provide_raster_mask` and `process_visualize` (mask/GUI legs;
 TU-local aborting stubs stand in, unreachable by construction),
-`_process_segmentation` and `process_laplacian_bayer` (untranscribed modes;
-same stub treatment), `box_filters.h`/`bspline.h`/`fast_guided_filter.h`
-(only the unextracted legs above reference them — verified by grep over the
-extracted fragments — so they stay out as wholes).
+`_process_segmentation` (untranscribed mode; same stub treatment).
+Wave B3-2c takes the three headers B3-2b left out, by need: `bspline.h`
+(decompose path only — `num_steps_to_reach_equivalent_sigma` and
+`blur_2D_Bspline` stay out), `box_filters.h` (whole declarations-only
+header) with the `box_filters.cc` mean path compiled as C++ like upstream,
+and `fast_guided_filter.h` (`interpolate_bilinear` only). The C++ fragment
+needs no SSE/C++-only headers beyond the standard library: the feared
+header chain never materializes. `distance_transform.h` and the guided
+filter legs stay out (the laplacian CPU path never calls them — verified
+by grep).
