@@ -535,6 +535,12 @@ Lumen RAW derivation (wave B1d-a, 2026-11-28):
   MIT permits this use; this attribution preserves the notice. These files
   are GPL-3.0-or-later as part of Lightamer.
 
+Language boundary (2026-11-29): Lightamer's own feature code is Rust.
+C and C++ appear only as external libraries linked into the product
+(rawspeed, lcms2, SQLite) and as the test-only upstream oracle below,
+which is never shipped. No upstream C is compiled into any product
+binary; every darktable module the product runs is transcribed to Rust.
+
 Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c, 2026-11-29; test-only, never shipped):
 
   Upstream: darktable release-5.7.0 (GPL-3.0-or-later, Copyright (C)
