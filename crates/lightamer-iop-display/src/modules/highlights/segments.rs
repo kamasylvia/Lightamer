@@ -4,23 +4,27 @@
 // (dt_gaussian_fast_blur + _calc_9x9_gauss_coeffs + _fast_9x9_kernel_1)
 // from src/common/gaussian.c, the scalar poisson leg from
 // src/develop/noise_generator.h, and scharr/feqf/sqrf/CLAMPF/a faster
-// hypot from src/common/math.h @ release-5.7.0
+// hypot from src/common/math.h @ 679d594f5d
 // (Copyright (C) 2022-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to safe Rust (the opposed
 // pre-pass reuses opposed::run_keep; the GUI mask arms are dead without a
 // GUI and stay out; allocation failures refuse typed).
+// Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (corrected
+// cube coefficients, stepped populate grid, normalized candidate weights,
+// pipe->wb late correction; the candidate-mark bit is written but only the
+// GUI mask arm reads it).
 //! Segmentation-based highlight reconstruction: the verbatim driver.
 //!
-//! Anchors (`src/iop/hlreconstruct/segbased.c` @ `release-5.7.0` unless
-//! noted): `_process_segmentation` `:449-757`, `_calc_plane_candidates`
-//! `:121-184`, `_calc_weight` `:108-119`, `_local_std_deviation` `:91-106`,
-//! `_initial_gradients` `:224-242`, `_segment_maxdistance` `:244-265`,
-//! `_segment_attenuation` `:267-277`, `_segment_correction` `:279-286`,
-//! `_calc_distance_ring` `:288-328`, `_segment_gradients` `:330-384`,
-//! `_add_poisson_noise` `:386-412`, `_raw_to_plane` `:414-417`,
-//! `_masks_extend_border` `:419-447`, the distance transform
+//! Anchors (`src/iop/hlreconstruct/segbased.c` @ `679d594f5d` unless
+//! noted): `_process_segmentation` `:459-776`, `_calc_plane_candidates`
+//! `:130-194`, `_calc_weight` `:108-128`, `_local_std_deviation` `:91-106`,
+//! `_initial_gradients` `:234-252`, `_segment_maxdistance` `:254-275`,
+//! `_segment_attenuation` `:277-287`, `_segment_correction` `:289-296`,
+//! `_calc_distance_ring` `:298-338`, `_segment_gradients` `:340-394`,
+//! `_add_poisson_noise` `:396-422`, `_raw_to_plane` `:424-427`,
+//! `_masks_extend_border` `:429-457`, the distance transform
 //! (`src/common/distance_transform.c:59-155`), the fast gaussian
-//! (`src/common/gaussian.c:90-125,514-585,750-774`), the scalar poisson
+//! (`src/common/gaussian.c:90-125,550-622,787-811`), the scalar poisson
 //! leg (`src/develop/noise_generator.h:95-108`), and the 1-wide box mean
 //! (`src/common/box_filters.cc`, `_box_mean<1>` route).
 //!
@@ -33,10 +37,10 @@
 //! write, so they run serially too; the Poisson state chains row-major per
 //! segment, also serial.
 //!
-//! The GUI mask arms (`do_masking`, `:703-745`) are dead: `vmode` is
+//! The GUI mask arms (`do_masking`, `:716-764`) are dead: `vmode` is
 //! `DT_HIGHLIGHTS_MASK_OFF` without a GUI, so the final loop copies the
 //! kept buffer and the `luminance`/`gradient` mask reads stay out. The
-//! `goto finish` early bail (`:569-570`) copies the opposed pre-pass
+//! `goto finish` early bail (`:581-582`) copies the opposed pre-pass
 //! through, like upstream's pre-pass output loop does.
 
 use rayon::prelude::*;
@@ -44,11 +48,11 @@ use rayon::prelude::*;
 use lightamer_iop_traits::{PipeError, PipeState};
 
 use super::opposed;
-use super::segmentation::{SEG_ID_MASK, Segmentation};
+use super::segmentation::{SEG_ID_CANDIDATE, SEG_ID_MASK, Segmentation};
 use super::{ShiftedCfa, narrow};
 
 /// Segments tiling factor: upstream declares 3.0x (`tiling_callback`,
-/// `highlights.c:441-448`) for the pipe's memory check, but the measured
+/// `highlights.c:470-477`) for the pipe's memory check, but the measured
 /// peak runs at 5.04x the plane (kept buffer + masks + 8 float planes + 4
 /// segment tables, B3-2e 2048px probe), so the declaration covers the
 /// measured planes with headroom instead.
@@ -56,7 +60,7 @@ pub(super) fn tiling_factor() -> f32 {
     5.5
 }
 
-/// Segments tiling overhead (`:444-445`): 100 bytes per 4000 output
+/// Segments tiling overhead (`:473-474`): 100 bytes per 4000 output
 /// pixels for the segment tables, verbatim.
 pub(super) fn tiling_overhead(width: i32, height: i32) -> u64 {
     let pixels = i64::from(width.max(0)) * i64::from(height.max(0));
@@ -65,10 +69,10 @@ pub(super) fn tiling_overhead(width: i32, height: i32) -> u64 {
 
 /// Plane border (`HL_BORDER`, `segbased.c:89`).
 const HL_BORDER: i32 = 8;
-/// Per-mode closing radius (`recovery_closing`, `:476`), indexed by the
+/// Per-mode closing radius (`recovery_closing`, `:488`), indexed by the
 /// validated rebuild mode 0..=6.
 const RECOVERY_CLOSE: [i32; 7] = [0, 0, 0, 2, 2, 0, 2];
-/// Per-mode gradient attenuation (`attenuate`, `:269`).
+/// Per-mode gradient attenuation (`attenuate`, `:279`).
 const ATTENUATE: [f32; 7] = [0.0, 1.7, 1.0, 1.7, 1.0, 1.0, 1.0];
 /// Distance marker (`DT_DISTANCE_TRANSFORM_MAX`).
 const DISTANCE_MAX: f32 = 1e20;
@@ -152,9 +156,9 @@ fn poisson_noise(mu: f32, sigma: f32, flip: i32, state: &mut [u32; 4]) -> f32 {
     (r * r - sigma * sigma) / 4.0 - 3.0 / 8.0
 }
 
-/// Scharr gradient magnitude (`scharr_gradient`, `math.h:405-412`) with the
-/// non-fast-math hypot (`dt_fast_hypotf`, `math.h:398-401`: the oracle
-/// build defines no `__FAST_MATH__`, like upstream without fast math).
+/// Scharr gradient magnitude (`scharr_gradient`, `math.h:425-438`) with the
+/// plain hypot (`math.h:419-422`: the oracle build defines no
+/// `_DARKTABLE_RELEASE`, like upstream without fast math).
 fn scharr_gradient(luminance: &[f32], width: i32, row: i32, col: i32) -> f32 {
     let at = |dy: i32, dx: i32| plane_at(luminance, width, row + dy, col + dx);
     let gx = 47.0 / 255.0 * (at(-1, -1) - at(-1, 1) + at(1, -1) - at(1, 1))
@@ -165,7 +169,7 @@ fn scharr_gradient(luminance: &[f32], width: i32, row: i32, col: i32) -> f32 {
 }
 
 /// Extends the border band from the interior (`_masks_extend_border`,
-/// `:419-447`): the sideways loop runs over disjoint rows in parallel,
+/// `:429-457`): the sideways loop runs over disjoint rows in parallel,
 /// the top/bottom loop serially (strided shares, same values either way).
 fn masks_extend_border(mask: &mut [f32], width: i32, height: i32, border: i32) {
     if border <= 0 {
@@ -261,23 +265,25 @@ fn local_std_deviation(cells: &[f32], width: i32, row: i32, col: i32) -> f32 {
         .sqrt()
 }
 
-/// Candidate weight (`_calc_weight`, `:108-119`): smoothness from the local
-/// deviation times the squared 3x3 mean ratio (floored at 1). The square
-/// stays a libm `powf(2.0)`: folding it to a multiply could round the last
-/// bit differently than upstream's call.
+/// Candidate weight (`_calc_weight`, `:108-128`): smoothness from the local
+/// deviation times the squared normalized 3x3 medium (zero past the clip
+/// line: over-clip cells can never win). The square stays a multiply:
+/// upstream calls `sqrf` there.
 fn calc_weight(cells: &[f32], width: i32, row: i32, col: i32, clipval: f32) -> f32 {
     let smoothness = (1.0 - 10.0 * local_std_deviation(cells, width, row, col).sqrt()).max(0.0);
     let mut val = 0.0f32;
     for dy in -1..2 {
         for dx in -1..2 {
-            val += plane_at(cells, width, row + dy, col + dx) / 9.0;
+            val += plane_at(cells, width, row + dy, col + dx);
         }
     }
-    (clipval.min(val) / clipval).powf(2.0).max(1.0) * smoothness
+    let medium = val / (9.0 * clipval);
+    let sval = if medium < 1.0 { medium * medium } else { 0.0 };
+    sval * smoothness
 }
 
 /// Searches every segment's best candidate (`_calc_plane_candidates`,
-/// `:121-184`), serially over ids (upstream's dynamic schedule feeds
+/// `:130-194`), serially over ids (upstream's dynamic schedule feeds
 /// disjoint ids, so any order matches; serial is simplest).
 fn calc_plane_candidates(
     plane: &[f32],
@@ -353,19 +359,25 @@ fn calc_plane_candidates(
                     if let Some(cell) = seg.val2.get_mut(slot) {
                         *cell = plane_at(refavg, width, trow, tcol);
                     }
+                    // Candidate-mark bit (`:189`): only the GUI mask arm
+                    // reads it back, but the table stays verbatim.
+                    let mark = offset(width, trow, tcol);
+                    if let Some(cell) = seg.data.get_mut(mark) {
+                        *cell |= SEG_ID_CANDIDATE;
+                    }
                 }
             }
         }
     }
 }
 
-/// Raw cell to plane cell (`_raw_to_plane`, `:414-417`).
+/// Raw cell to plane cell (`_raw_to_plane`, `:424-427`).
 fn raw_to_plane(pwidth: usize, row: usize, col: usize) -> usize {
     (HL_BORDER as usize + row / 3) * pwidth + col / 3 + HL_BORDER as usize
 }
 
 /// Seed gradients from the luminance Scharr response (`_initial_gradients`,
-/// `:224-242`): disjoint cells, row-parallel.
+/// `:234-252`): disjoint cells, row-parallel.
 fn initial_gradients(
     luminance: &[f32],
     distance: &[f32],
@@ -401,7 +413,7 @@ fn initial_gradients(
         });
 }
 
-/// Largest distance inside one segment (`_segment_maxdistance`, `:244-265`),
+/// Largest distance inside one segment (`_segment_maxdistance`, `:254-275`),
 /// serial (upstream's max reduction is order-free, so any order matches).
 fn segment_maxdistance(distance: &[f32], seg: &Segmentation, id: i32) -> f32 {
     let slot = usize::try_from(id).unwrap_or(usize::MAX);
@@ -423,7 +435,7 @@ fn segment_maxdistance(distance: &[f32], seg: &Segmentation, id: i32) -> f32 {
     peak
 }
 
-/// Gradient attenuation for one segment (`_segment_attenuation`, `:267-277`):
+/// Gradient attenuation for one segment (`_segment_attenuation`, `:277-287`):
 /// the table below `ADAPT` (mode 5), the size-adaptive form at/above it.
 fn segment_attenuation(seg: &Segmentation, id: i32, mode: i32) -> f32 {
     if mode < 5 {
@@ -435,7 +447,7 @@ fn segment_attenuation(seg: &Segmentation, id: i32, mode: i32) -> f32 {
     }
 }
 
-/// Gradient strength (`_segment_correction`, `:279-286`).
+/// Gradient strength (`_segment_correction`, `:289-296`).
 fn segment_correction(seg: &Segmentation, id: i32, mode: i32, recovery_close: i32) -> f32 {
     #[expect(clippy::cast_precision_loss)]
     // Closing radii stay single-digit.
@@ -443,7 +455,7 @@ fn segment_correction(seg: &Segmentation, id: i32, mode: i32, recovery_close: i3
     segment_attenuation(seg, id, mode) - 0.1 * close
 }
 
-/// Propagates one distance ring (`_calc_distance_ring`, `:288-328`),
+/// Propagates one distance ring (`_calc_distance_ring`, `:298-338`),
 /// serially in row-major order: the ring reads the plane it writes
 /// (previous-ring values), so only the serial order is defined.
 #[allow(clippy::too_many_arguments)]
@@ -627,7 +639,7 @@ fn box_mean_1ch(buf: &mut [f32], height: usize, width: usize, radius: usize, ite
 }
 
 /// Reconstructs one all-clipped segment's gradients (`_segment_gradients`,
-/// `:330-384`): ring propagation, the size-dependent box blur suppressing
+/// `:340-394`): ring propagation, the size-dependent box blur suppressing
 /// ridges, then the strength scaling.
 #[allow(clippy::too_many_arguments)]
 fn segment_gradients(
@@ -719,7 +731,7 @@ fn segment_gradients(
         });
 }
 
-/// Adds Poisson noise over one segment (`_add_poisson_noise`, `:386-412`):
+/// Adds Poisson noise over one segment (`_add_poisson_noise`, `:396-422`):
 /// the generator state chains in row-major order, so the loop is serial.
 /// The seeds are the box origin plus the two constants — deterministic.
 fn add_poisson_noise(luminance: &mut [f32], seg: &Segmentation, id: i32, noise_level: f32) {
@@ -925,7 +937,7 @@ fn gauss_coeffs(sigma: f32) -> [f32; 25] {
     coeffs
 }
 
-/// 1-wide 9x9 fast blur (`_fast_9x9_kernel_1`, `gaussian.c:514-585`):
+/// 1-wide 9x9 fast blur (`_fast_9x9_kernel_1`, `gaussian.c:550-622`):
 /// interior cells run the folded 13-term sum, edge cells the clamped
 /// triple loop; disjoint rows run parallel.
 fn fast_blur_1ch(
@@ -1030,8 +1042,8 @@ fn fast_blur_1ch(
     });
 }
 
-/// Copies the kept buffer to the output tile (`:703-745` with `do_masking`
-/// false: the copy at `:717` reads `tmpout[idx]`, the mask arms stay out):
+/// Copies the kept buffer to the output tile (`:716-764` with `do_masking`
+/// false: the copy at `:729` reads `tmpout[idx]`, the mask arms stay out):
 /// whole-frame origins make the mapping one to one.
 fn write_output(dst: &mut [f32], dst_stride: usize, kept: &[f32], rows: usize, width: usize) {
     for (d_row, s_row) in dst.chunks_mut(dst_stride.max(1)).take(rows).zip(kept.chunks_exact(width.max(1))) {
@@ -1043,7 +1055,7 @@ fn write_output(dst: &mut [f32], dst_stride: usize, kept: &[f32], rows: usize, w
     }
 }
 
-/// Populates the third-size planes and clip masks (`:518-567`), serially in
+/// Populates the third-size planes and clip masks (`:527-579`), serially in
 /// row-major order like the no-OpenMP build (the integer reductions are
 /// order-free, so any order matches; serial is simplest). Returns the
 /// clipped-lane count plus whether any cell clips in all lanes.
@@ -1065,89 +1077,95 @@ fn populate(
     cfa: ShiftedCfa,
     correction: &[f32; 4],
     cube_coeffs: &[f32; 3],
-    xshifter: usize,
+    is_bayer: bool,
     pwidth: usize,
 ) -> (i32, bool) {
-    let mut anyclipped = 0i32;
+    let mut cntclipped = 0i32;
     let mut has_allclipped = false;
-    for row in 1..rows.saturating_sub(1) {
-        for col in 1..width.saturating_sub(1) {
-            if col % 3 == xshifter && row % 3 == 1 {
-                let mut mean = [0.0f32; 4];
-                let mut count = [0.0f32; 4];
-                for dy in row.saturating_sub(1)..row + 2 {
-                    for dx in col.saturating_sub(1)..col + 2 {
+    for row in (0..rows).step_by(3) {
+        // Bayer boxes align to a green left edge so the 3x3 holds a 5:2:2
+        // ratio (`:537`); X-Trans starts at 0 like upstream.
+        let col_start = usize::from(is_bayer && cfa.color_at(row, 0) != 1);
+        for col in (col_start..width).step_by(3) {
+            let mut mean = [0.0f32; 4];
+            let mut count = [0u32; 4];
+            for dy in row..row + 3 {
+                for dx in col..col + 3 {
+                    if dx < width && dy < rows {
                         let val = tmpout.get(dy * width + dx).copied().unwrap_or(0.0);
                         let lane = cfa.color_at(dy, dx);
                         if let (Some(m), Some(k)) = (mean.get_mut(lane), count.get_mut(lane)) {
                             *m += val;
-                            *k += 1.0;
+                            *k += 1;
                         }
                     }
                 }
-                for ((m, k), f) in mean.iter_mut().zip(count.iter()).zip(correction.iter()) {
-                    *m = if *k > 0.0 { (f * *m / *k).cbrt() } else { 0.0 };
+            }
+            for ((m, k), f) in mean.iter_mut().zip(count.iter()).zip(correction.iter()) {
+                #[allow(clippy::cast_precision_loss)]
+                // Sensel counts below 2^24 convert exactly.
+                let lanes = *k as f32;
+                *m = if *k > 0 { (f * *m / lanes).cbrt() } else { 0.0 };
+            }
+            #[allow(clippy::manual_midpoint)]
+            // Upstream adds then halves; `midpoint` would round
+            // differently (opposed's sibling closure).
+            let opp = |a: usize, b: usize| -> f32 {
+                0.5 * (mean.get(a).copied().unwrap_or(0.0) + mean.get(b).copied().unwrap_or(0.0))
+            };
+            let cube_refavg = [opp(1, 2), opp(0, 2), opp(0, 1)];
+            let o = raw_to_plane(pwidth, row, col);
+            let mut allclipped = 0;
+            for lane in 0..3 {
+                let value = mean.get(lane).copied().unwrap_or(0.0);
+                if lane == 0 {
+                    if let Some(slot) = red.get_mut(o) {
+                        *slot = value;
+                    }
+                    if let Some(slot) = ref_red.get_mut(o) {
+                        *slot = cube_refavg.get(lane).copied().unwrap_or(0.0);
+                    }
+                } else if lane == 1 {
+                    if let Some(slot) = green.get_mut(o) {
+                        *slot = value;
+                    }
+                    if let Some(slot) = ref_green.get_mut(o) {
+                        *slot = cube_refavg.get(lane).copied().unwrap_or(0.0);
+                    }
+                } else {
+                    if let Some(slot) = blue.get_mut(o) {
+                        *slot = value;
+                    }
+                    if let Some(slot) = ref_blue.get_mut(o) {
+                        *slot = cube_refavg.get(lane).copied().unwrap_or(0.0);
+                    }
                 }
-                #[allow(clippy::manual_midpoint)]
-                // Upstream adds then halves; `midpoint` would round
-                // differently (opposed's sibling closure).
-                let opp = |a: usize, b: usize| -> f32 {
-                    0.5 * (mean.get(a).copied().unwrap_or(0.0) + mean.get(b).copied().unwrap_or(0.0))
-                };
-                let cube_refavg = [opp(1, 2), opp(0, 2), opp(0, 1)];
-                let o = raw_to_plane(pwidth, row, col);
-                let mut allclipped = 0;
-                for lane in 0..3 {
-                    let value = mean.get(lane).copied().unwrap_or(0.0);
+                if value > cube_coeffs.get(lane).copied().unwrap_or(0.0) {
+                    allclipped += 1;
                     if lane == 0 {
-                        if let Some(slot) = red.get_mut(o) {
-                            *slot = value;
-                        }
-                        if let Some(slot) = ref_red.get_mut(o) {
-                            *slot = cube_refavg.get(lane).copied().unwrap_or(0.0);
-                        }
-                    } else if lane == 1 {
-                        if let Some(slot) = green.get_mut(o) {
-                            *slot = value;
-                        }
-                        if let Some(slot) = ref_green.get_mut(o) {
-                            *slot = cube_refavg.get(lane).copied().unwrap_or(0.0);
-                        }
-                    } else {
-                        if let Some(slot) = blue.get_mut(o) {
-                            *slot = value;
-                        }
-                        if let Some(slot) = ref_blue.get_mut(o) {
-                            *slot = cube_refavg.get(lane).copied().unwrap_or(0.0);
-                        }
-                    }
-                    if value > cube_coeffs.get(lane).copied().unwrap_or(0.0) {
-                        allclipped += 1;
-                        if lane == 0 {
-                            if let Some(slot) = seg_red.data.get_mut(o) {
-                                *slot = 1;
-                            }
-                        } else if lane == 1 {
-                            if let Some(slot) = seg_green.data.get_mut(o) {
-                                *slot = 1;
-                            }
-                        } else if let Some(slot) = seg_blue.data.get_mut(o) {
+                        if let Some(slot) = seg_red.data.get_mut(o) {
                             *slot = 1;
                         }
+                    } else if lane == 1 {
+                        if let Some(slot) = seg_green.data.get_mut(o) {
+                            *slot = 1;
+                        }
+                    } else if let Some(slot) = seg_blue.data.get_mut(o) {
+                        *slot = 1;
                     }
                 }
-                if let Some(slot) = seg_all.data.get_mut(o) {
-                    *slot = u32::from(allclipped == 3);
-                }
-                has_allclipped |= allclipped == 3;
-                anyclipped += allclipped;
             }
+            if let Some(slot) = seg_all.data.get_mut(o) {
+                *slot = u32::from(allclipped == 3);
+            }
+            has_allclipped |= allclipped == 3;
+            cntclipped += allclipped;
         }
     }
-    (anyclipped, has_allclipped)
+    (cntclipped, has_allclipped)
 }
 
-/// Candidate writeback (`:594-619`), serially in row-major order (see the
+/// Candidate writeback (`:606-631`), serially in row-major order (see the
 /// module docs): clipped sensels take the segment candidate's chrominance
 /// relative to the local reference, at least their input value — into both
 /// the kept buffer and the lane plane.
@@ -1217,7 +1235,7 @@ fn candidate_writeback(
     }
 }
 
-/// Rebuild preparation (`:632-650`): all-clipped combine, the gradient
+/// Rebuild preparation (`:644-661`): all-clipped combine, the gradient
 /// and distance fills, the luminance proxy plus distance prefill, the
 /// border extend, and the proxy blur. Split out so `rebuild` stays under
 /// the line cap.
@@ -1246,7 +1264,7 @@ fn rebuild_prepare(
     for slot in distance.iter_mut().take(area) {
         *slot = 0.0;
     }
-    // Luminance proxy plus the distance prefill (`:637-647`), disjoint
+    // Luminance proxy plus the distance prefill (`:649-659`), disjoint
     // rows in parallel.
     let border = seg_all.border;
     let stride = usize::try_from(pwidth).unwrap_or(0).max(1);
@@ -1284,7 +1302,7 @@ fn rebuild_prepare(
     fast_blur_1ch(tmp, luminance, pwidth, pheight, 1.2, 0.0, 20.0);
 }
 
-/// Sigmoid-weighted rebuild writeback (`:684-699`): disjoint sensels in
+/// Sigmoid-weighted rebuild writeback (`:694-711`): disjoint sensels in
 /// parallel, into the kept buffer. Split out so `rebuild` stays under the
 /// line cap.
 #[allow(clippy::too_many_arguments)]
@@ -1325,7 +1343,7 @@ fn rebuild_writeback(
         });
 }
 
-/// All-clipped gradient rebuild (`:621-701`): luminance proxy, distance
+/// All-clipped gradient rebuild (`:634-712`): luminance proxy, distance
 /// transform, per-segment gradients, blur, optional noise, and the
 /// sigmoid-weighted writeback into the kept buffer.
 #[allow(clippy::too_many_arguments)]
@@ -1358,7 +1376,7 @@ fn rebuild(
         red, green, blue, distance, gradient, luminance, tmp, seg_all, recovery_close,
         strength, icoeffs, pwidth, pheight,
     );
-    // Upstream enters on `max_distance > 3.0` (`:655`), so NaN skips the
+    // Upstream enters on `max_distance > 3.0` (`:689`), so NaN skips the
     // rebuild; the negated form below keeps that (unreachable: the plane
     // holds only 0/`MAX`-derived distances).
     #[allow(clippy::neg_cmp_op_on_partial_ord)]
@@ -1395,16 +1413,16 @@ fn rebuild(
     Ok(())
 }
 
-/// Clip lines and correction (`:461-472`): the floored threshold, the raw
-/// white-balance multipliers, their cube roots, and the late-correction
-/// scaling. Split out so `run` stays under the line cap.
+/// Clip lines and correction (`:472-484`): the floored threshold, the raw
+/// white-balance multipliers, the late-correction scaling, and the
+/// correction-folded cube roots. Split out so `run` stays under the line cap.
 fn setup_lines(
     clipper: f32,
     wb: &lightamer_iop_traits::TemperatureState,
 ) -> ([f32; 3], [f32; 3], [f32; 3], [f32; 4]) {
-    // Effective line (`:461`, glib `MAX` against the 0.1 floor).
+    // Effective line (`:472`, glib `MAX` against the 0.1 floor).
     let clipval = if 0.1 > clipper { 0.1 } else { clipper };
-    // Published white balance (`:463`, read raw like upstream): unpublished
+    // Published white balance (`:474`, read raw like upstream): unpublished
     // chains read the memset pipe's zeros here (single-module harness only;
     // in-pipe temperature always publishes), so the gate below mirrors the
     // C zeros instead of this pipe's unit default.
@@ -1418,21 +1436,36 @@ fn setup_lines(
         [0.0; 3]
     };
     let clips = [clipval * icoeffs[0], clipval * icoeffs[1], clipval * icoeffs[2]];
-    let cube_coeffs = [clips[0].cbrt(), clips[1].cbrt(), clips[2].cbrt()];
-    // Late-correction scaling (`:468-472`, the late flag alone gates, like
-    // opposed; the double ratio narrows once).
-    let correction = if wb.late_correction {
-        let [s0, s1, s2, _] = wb.as_shot;
+    // Late-correction scaling (`dt_dev_wb_get_rgb_correction`,
+    // `format.h:46-55`): D65 over the applied multipliers per lane (the
+    // double ratio narrows once, like upstream's float store), unit
+    // without late correction or below the 1e-6 multiplier guard. The gate
+    // is `dt_dev_wb_late_correction` (`format.h:104-108`): enabled and
+    // flag together.
+    let correction = if wb.enabled && wb.late_correction {
+        let [c0, c1, c2, _] = wb.coeffs;
         let [d0, d1, d2, _] = wb.d65_coeffs;
-        let scaled = |d: f64, s: f64| narrow(d / s);
-        [scaled(d0, s0), scaled(d1, s1), scaled(d2, s2), 1.0]
+        let lane = |c: f32, d: f64| {
+            if c > 1e-6 {
+                narrow(d / f64::from(c))
+            } else {
+                1.0
+            }
+        };
+        [lane(c0, d0), lane(c1, d1), lane(c2, d2), 1.0]
     } else {
         [1.0; 4]
     };
+    // Cube-rooted clip lines (`:481-484`), folded with the correction.
+    let cube_coeffs = [
+        (clips[0] * correction[0]).cbrt(),
+        (clips[1] * correction[1]).cbrt(),
+        (clips[2] * correction[2]).cbrt(),
+    ];
     (icoeffs, clips, cube_coeffs, correction)
 }
 
-/// Plane geometry (`:478-482`): third-size dimensions, the rounded plane
+/// Plane geometry (`:490-494`): third-size dimensions, the rounded plane
 /// size, and the slot budget (frame pixels times the scale squared over
 /// 4000, truncated like the C conversion). Split out so `run` stays under
 /// the line cap.
@@ -1465,7 +1498,7 @@ fn setup_geometry(
     Ok((pwidth, pheight, p_size, segmentation_limit))
 }
 
-/// Allocates the eight float planes (`:484-493`), typed on failure. Split
+/// Allocates the eight float planes (`:496-509`), typed on failure. Split
 /// out so `run` stays under the line cap.
 ///
 /// # Errors
@@ -1522,8 +1555,8 @@ pub(super) fn run(
     if rows == 0 || width == 0 {
         return Ok(()); // empty loops upstream
     }
-    // Opposed pre-pass (`process` `:968`, `keep = TRUE`): same clip line,
-    // full quality, kept buffer only.
+    // Opposed pre-pass (`process` `:1008`, `keep = TRUE`): same clip line,
+    // kept buffer only.
     let mut tmpout = opposed::run_keep(clipper, src, rows, width, src_stride, cfa, state)?;
     let wb = state.temperature;
     let (icoeffs, clips, cube_coeffs, correction) = setup_lines(clipper, &wb);
@@ -1536,9 +1569,7 @@ pub(super) fn run(
     let mut seg_green = Segmentation::init(pwidth, pheight, HL_BORDER + 1, segmentation_limit)?;
     let mut seg_blue = Segmentation::init(pwidth, pheight, HL_BORDER + 1, segmentation_limit)?;
     let mut seg_all = Segmentation::init(pwidth, pheight, HL_BORDER + 1, segmentation_limit)?;
-    // Bayer 3x3 alignment (`:515`): green-centred boxes hold a 5:2:2 ratio.
-    let xshifter = if !is_xtrans && cfa.color_at(0, 0) == 1 { 1 } else { 2 };
-    // The reference planes alias the auxiliary slots (`:495-497`): the
+    // The reference planes alias the auxiliary slots (`:507-509`): the
     // candidate search reads them before the rebuild reuses the slots.
     let (anyclipped, has_allclipped) = populate(
         &tmpout,
@@ -1557,11 +1588,11 @@ pub(super) fn run(
         cfa,
         &correction,
         &cube_coeffs,
-        xshifter,
+        !is_xtrans,
         usize::try_from(pwidth).unwrap_or(0),
     );
     if anyclipped < 20 {
-        // Nothing to rebuild (`:569-570`, `vmode` is always off here): the
+        // Nothing to rebuild (`:581-582`, `vmode` is always off here): the
         // output keeps the pre-pass, like upstream's pre-pass output loop.
         write_output(dst, dst_stride, &tmpout, rows, width);
         return Ok(());

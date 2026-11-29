@@ -21,13 +21,14 @@ static void process_clip(dt_iop_module_t *self,
   else
   {
     const uint8_t(*const xtrans)[6] = piece->xtrans;
-    const dt_dev_chroma_t *chr = &self->dev->chroma;
     dt_aligned_pixel_t clips = { clip, clip, clip, clip};
-    if(piece->pipe->dsc.temperature.enabled && chr->late_correction)
+    dt_dev_pixelpipe_t *pipe = piece->pipe;
+    const dt_dev_wb_t *wb = &pipe->wb;
+    if(dt_dev_wb_late_correction(wb, &pipe->dsc))
     {
-      clips[0] *= chr->as_shot[0] / chr->D65coeffs[0];
-      clips[1] *= chr->as_shot[1] / chr->D65coeffs[1];
-      clips[2] *= chr->as_shot[2] / chr->D65coeffs[2];
+      clips[0] *= wb->coeffs[0] / wb->D65coeffs[0];
+      clips[1] *= wb->coeffs[1] / wb->D65coeffs[1];
+      clips[2] *= wb->coeffs[2] / wb->D65coeffs[2];
     }
     for(int row = 0; row < roi_out->height; row++)
     {

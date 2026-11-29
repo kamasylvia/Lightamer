@@ -28,7 +28,8 @@ trap 'rm -rf "$tmp"' EXIT
 # moves them; --pincheck asserts every other dt line is at NEW_PIN.
 # Re-pin rule (see README): a fragment moves only when its bytes are
 # identical at both pins, or every module consuming it moves in the same wave.
-# Current re-pin target (UP1-a..UP1-c keep this; the next re-pin updates it).
+# UP1-c retired every wait, so --pincheck now asserts all dt lines at
+# NEW_PIN with zero pending markers (the next re-pin reuses the mechanism).
 NEW_PIN=679d594f5d
 manifest_for() {
   case "$1" in
@@ -64,7 +65,7 @@ dt|679d594f5d|src/iop/hotpixels.c|1e0a9a975a0615ed54b9e8d1ad376eb7055cd3ea|493-5
 dt|679d594f5d|src/develop/imageop_math.h|5a44a62e16cffa7b3be4015679499751d7f55370|203-215|hotpixels_fcn.inc
 dt|679d594f5d|src/develop/pixelpipe_hb.c|ee2e1eab84ce298033214f542e905656bc01bf13|1682-1697|piece_cfa.inc
 dt|679d594f5d|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|369-380|pipe_predicates.inc
-dt|release-5.7.0|src/develop/pixelpipe.h|e0dce53737eeba5bf6ee8d61bb3ce111cdccde6b|41-57|pipe_type_enum.inc|pending=UP1-c
+dt|679d594f5d|src/develop/pixelpipe.h|104e17760cb9232b1c5056581da0a2a850f2bb9d|41-60|pipe_type_enum.inc
 EOF
       ;;
     temperature)
@@ -96,46 +97,47 @@ EOF
       ;;
     highlights)
       cat <<'EOF'
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|55-55|highlights_magics.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|57-102,104-122,124-139|highlights_types.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|315-317|highlights_oppstate.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|342-389|highlights_roi.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|707-757|highlights_clip.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|814-1009|highlights_process.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|1011-1047|highlights_commit.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|1103-1112|highlights_pipe.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/lch.c|c48534785541bc320a22241f1f190595bbddc21f|1-270|highlights_lch.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/opposed.c|be7566a1724fc60bdff4f7c43c6e39cb76930b2e|1-588|highlights_opposed.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/inpaint.c|a3ec401bbd6d100209e18e516c10d016a0e3c38b|1-287|highlights_inpaint.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/segbased.c|62545f631cb74bc2bf831346766eadc4c94611c5|186-222|highlights_refavg.inc|pending=UP1-c
-dt|release-5.7.0|src/develop/imageop_math.h|8bc306cc396ee25ae5b9eb5c38fb6ddafadba96f|154-172,195-207,210-217|highlights_fcn.inc|pending=UP1-c
-dt|release-5.7.0|src/common/dttypes.h|f875f6a6f1ee1f07c30dc8d970b0d7ede5af0ab1|43-51,56-57,68-72,94-114,266-274|highlights_simd.inc|pending=UP1-c
-dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f|579-644|highlights_alloc.inc|pending=UP1-c
-dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f|806-807,809-819|highlights_hash.inc|pending=UP1-c
-dt|release-5.7.0|src/common/darktable.c|0d9d15a4b936858001e9552129e6c6e0e561a47f|2353-2381|highlights_aligned.inc|pending=UP1-c
-dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|143-238|highlights_copy.inc|pending=UP1-c
-dt|release-5.7.0|src/develop/pixelpipe_hb.h|0c0acea088195aa313d410cc76b2ce88157ec044|268-271|highlights_fast_pred.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/highlights.c|01ab23ad8bf02bc0976c35330dde07e79af135c5|45-47|highlights_ds.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/laplacian.c|c1e17dbd2df8268746bb814db724a81542c3c40c|1-686|highlights_laplacian.inc|pending=UP1-c
-dt|release-5.7.0|src/common/bspline.h|6f70b239d1421ae420a97698068357f07cdd5165|28-52,69-139,178-220|highlights_bspline.inc|pending=UP1-c
-dt|release-5.7.0|src/common/dwt.h|c8c88b45ed3c1b406553492c4de46a0800e2a04c|78-98|highlights_dwt.inc|pending=UP1-c
-dt|release-5.7.0|src/common/fast_guided_filter.h|fd4efb175f390626d1a2087190e913becb7baab6|93-152|highlights_bilinear.inc|pending=UP1-c
-dt|release-5.7.0|src/develop/noise_generator.h|b3451f1a45ead25b75d193ea3a45b4f4c1913bb5|22-27,30-66,135-267|highlights_noise.inc|pending=UP1-c
-dt|release-5.7.0|src/common/box_filters.h|8df4d1166318b2aa5131de3351c0eef595a75abb|1-57|highlights_boxfilters.inc|pending=UP1-c
-dt|release-5.7.0|src/common/box_filters.cc|34f4cc9ef97a1ac3d6d6e5a73af1e2eec73c14bf|19-25,33-43,48-132,184-387|highlights_boxmean_tpl.inc|pending=UP1-c
-dt|release-5.7.0|src/common/box_filters.cc|34f4cc9ef97a1ac3d6d6e5a73af1e2eec73c14bf|603-632|highlights_boxmean.inc|pending=UP1-c
-dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|28-140|highlights_imgbuf.inc|pending=UP1-c
-dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f|779-786,797-804,828-837,847-851,867-868|highlights_thread.inc|pending=UP1-c
-dt|release-5.7.0|src/common/math.h|689dc1061abd42553ac066fffc3dd6645011ae7c|290-298|highlights_math.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/segmentation.c|51fb5456d47c1e6a56004ead31c85ff6b6ed7d37|1-664|highlights_segmentation.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/segbased.c|62545f631cb74bc2bf831346766eadc4c94611c5|62-184|highlights_segcand.inc|pending=UP1-c
-dt|release-5.7.0|src/iop/hlreconstruct/segbased.c|62545f631cb74bc2bf831346766eadc4c94611c5|224-758|highlights_segbased.inc|pending=UP1-c
-dt|release-5.7.0|src/common/distance_transform.h|bda4b16ad7cb9c340b463735b7c64bc94b36037e|1-38|highlights_distance_h.inc|pending=UP1-c
-dt|release-5.7.0|src/common/distance_transform.c|76798b44185a612ce55ca716e54d7501ca06761f|59-155|highlights_distance.inc|pending=UP1-c
-dt|release-5.7.0|src/common/gaussian.c|43fc05e681613619346c312d3e5b343834b6a71b|90-125,513-585,588-667,669-748,750-774|highlights_gauss.inc|pending=UP1-c
-dt|release-5.7.0|src/develop/noise_generator.h|b3451f1a45ead25b75d193ea3a45b4f4c1913bb5|95-108|highlights_poisson.inc|pending=UP1-c
-dt|release-5.7.0|src/common/math.h|689dc1061abd42553ac066fffc3dd6645011ae7c|80-80,127-132,135-138,386-403,405-412|highlights_segmath.inc|pending=UP1-c
-dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|269-309|highlights_fill.inc|pending=UP1-c
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|56-56|highlights_magics.inc
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|58-103,105-117,119-139|highlights_types.inc
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|371-417|highlights_roi.inc
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|751-802|highlights_clip.inc
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|859-1049|highlights_process.inc
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|1051-1099|highlights_commit.inc
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|1182-1191|highlights_pipe.inc
+dt|679d594f5d|src/iop/hlreconstruct/lch.c|c48534785541bc320a22241f1f190595bbddc21f|1-270|highlights_lch.inc
+dt|679d594f5d|src/iop/hlreconstruct/opposed.c|3593faccc05a756d1d275f991919860b7d260201|1-822|highlights_opposed.inc
+dt|679d594f5d|src/iop/hlreconstruct/inpaint.c|a3ec401bbd6d100209e18e516c10d016a0e3c38b|1-287|highlights_inpaint.inc
+dt|679d594f5d|src/iop/hlreconstruct/segbased.c|907a527d98ecc313dac8339124ac8fc3dc6a8bc5|196-232|highlights_refavg.inc
+dt|679d594f5d|src/develop/imageop_math.h|5a44a62e16cffa7b3be4015679499751d7f55370|162-180,203-215,218-225|highlights_fcn.inc
+dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|43-51,56-57,65-67,89-109,261-269|highlights_simd.inc
+dt|679d594f5d|src/common/darktable.h|03c428c23aa2216f36b7d9e029dabd59bbcd5e92|613-678|highlights_alloc.inc
+dt|679d594f5d|src/common/darktable.h|03c428c23aa2216f36b7d9e029dabd59bbcd5e92|838-839,841-851|highlights_hash.inc
+dt|679d594f5d|src/common/darktable.c|aa176b4fedcce9ade0ddc027bd20396ae9d99037|2971-2999|highlights_aligned.inc
+dt|679d594f5d|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|143-242|highlights_copy.inc
+dt|679d594f5d|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|365-368|highlights_fast_pred.inc
+dt|679d594f5d|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|46-48|highlights_ds.inc
+dt|679d594f5d|src/iop/hlreconstruct/laplacian.c|fec9f2bf1bc17e26c4362783e2cb9f0e41bfe14c|1-692|highlights_laplacian.inc
+dt|679d594f5d|src/common/bspline.h|6f70b239d1421ae420a97698068357f07cdd5165|28-52,69-139,178-220|highlights_bspline.inc
+dt|679d594f5d|src/common/dwt.h|67704f3664dffe88ffa47a73da957ececb94c908|78-98|highlights_dwt.inc
+dt|679d594f5d|src/common/fast_guided_filter.h|1419acd65267fbd4dd1a716194e14af2e3bccd6d|92-151|highlights_bilinear.inc
+dt|679d594f5d|src/develop/noise_generator.h|b3451f1a45ead25b75d193ea3a45b4f4c1913bb5|22-27,30-66,135-267|highlights_noise.inc
+dt|679d594f5d|src/common/box_filters.h|8df4d1166318b2aa5131de3351c0eef595a75abb|1-57|highlights_boxfilters.inc
+dt|679d594f5d|src/common/box_filters.cc|a3fb57b58f37e442a9882c12de512eef66486922|19-25,32-42,47-131,183-386|highlights_boxmean_tpl.inc
+dt|679d594f5d|src/common/box_filters.cc|a3fb57b58f37e442a9882c12de512eef66486922|602-631|highlights_boxmean.inc
+dt|679d594f5d|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|28-140|highlights_imgbuf.inc
+dt|679d594f5d|src/common/darktable.h|03c428c23aa2216f36b7d9e029dabd59bbcd5e92|811-818,829-836,860-869,879-883,899-900|highlights_thread.inc
+dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|314-322|highlights_math.inc
+dt|679d594f5d|src/iop/hlreconstruct/segmentation.c|770a736dc329f1b8d056f31b192e2bf81e307aa5|1-665|highlights_segmentation.inc
+dt|679d594f5d|src/iop/hlreconstruct/segbased.c|907a527d98ecc313dac8339124ac8fc3dc6a8bc5|62-194|highlights_segcand.inc
+dt|679d594f5d|src/iop/hlreconstruct/segbased.c|907a527d98ecc313dac8339124ac8fc3dc6a8bc5|234-776|highlights_segbased.inc
+dt|679d594f5d|src/common/distance_transform.h|bda4b16ad7cb9c340b463735b7c64bc94b36037e|1-38|highlights_distance_h.inc
+dt|679d594f5d|src/common/distance_transform.c|07eed9e1b820a02615a21d50759f1959750750fe|59-155|highlights_distance.inc
+dt|679d594f5d|src/common/gaussian.c|04a6e8ab50bdd09e3df943f93536bd129ebf95c6|90-125,550-622,625-704,706-785,787-811|highlights_gauss.inc
+dt|679d594f5d|src/develop/noise_generator.h|b3451f1a45ead25b75d193ea3a45b4f4c1913bb5|95-108|highlights_poisson.inc
+dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|80-80,127-132,135-138,406-423,425-438|highlights_segmath.inc
+dt|679d594f5d|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|273-313|highlights_fill.inc
+dt|679d594f5d|src/develop/format.h|71bd682bce9771853fe77b0dbbfdecca66ff2178|41-55|highlights_wb_correction.inc
+dt|679d594f5d|src/develop/format.h|71bd682bce9771853fe77b0dbbfdecca66ff2178|98-108|highlights_wb_late.inc
 EOF
       ;;
     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
@@ -158,7 +160,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "90" ]; then echo "extract.sh: manifest has $n lines, want 90" >&2; exit 1; fi
+  if [ "$n" != "91" ]; then echo "extract.sh: manifest has $n lines, want 91" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'
@@ -169,17 +171,18 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   fail=0
   while IFS='|' read -r m repo rev _path _blob _ranges dest pending; do
     if [ "$repo" != "dt" ]; then continue; fi
-    case "$pending" in
-      pending=UP1-b|pending=UP1-c) continue;;
-      pending=*) echo "PINCHECK FAIL: $m/$dest has unknown wait marker '$pending'" >&2; fail=1; continue;;
-    esac
+    if [ -n "$pending" ]; then
+      echo "PINCHECK FAIL: $m/$dest still waits on '$pending' (UP1-c retired all waits)" >&2
+      fail=1
+      continue
+    fi
     if [ "$rev" != "$NEW_PIN" ]; then
-      echo "PINCHECK FAIL: $m/$dest pinned at $rev, want $NEW_PIN (or pending=<wave>)" >&2
+      echo "PINCHECK FAIL: $m/$dest pinned at $rev, want $NEW_PIN" >&2
       fail=1
     fi
   done <"$tmp/all.txt"
   if [ "$fail" != "0" ]; then exit 1; fi
-  echo "PINCHECK OK: all non-waiting dt fragments at $NEW_PIN"
+  echo "PINCHECK OK: all dt fragments at $NEW_PIN"
   exit 0
 fi
 manifest_for "$mod" >"$tmp/manifest.txt"

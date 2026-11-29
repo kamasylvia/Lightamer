@@ -443,12 +443,6 @@ static int run_impl(const char **names, const void **params_list, int count,
     st->vtab->reload_defaults(&st->module);
     st->vtab->commit(&st->module, (dt_iop_params_t *)st->params, &pipe, &st->piece);
   }
-  // Late-flag bridge: the new temperature commit publishes to `pipe->wb`,
-  // but 5.7.0 highlights still reads `dev->chroma.late_correction`, so the
-  // chain copies it back after the build phase (UP1-c retires this with old
-  // highlights). Chains without temperature keep neutral (clear) either way.
-  dev.chroma.late_correction = pipe.wb.late_correction;
-
   // Geometry phase: thread rois forward; disabled stages pass geometry
   // through untouched (upstream skips a disabled piece whole).
   dt_iop_roi_t cur;
@@ -534,9 +528,10 @@ static int run_impl(const char **names, const void **params_list, int count,
   // temperature stage report disabled with zero coeffs (the memset pipe).
   state->temp_enabled = pipe.dsc.temperature.enabled;
   memcpy(state->temp_coeffs, pipe.dsc.temperature.coeffs, sizeof(state->temp_coeffs));
-  // Late correction rides `pipe->wb` (commit `:795-813`), bridged back onto
-  // `dev->chroma` above for old highlights; both read the same flag here.
-  state->temp_late = dev.chroma.late_correction;
+  // Late correction rides `pipe->wb` (commit `:795-813`); the as-shot/D65
+  // pair still reports from `dev->chroma`, where the publication above
+  // wrote it.
+  state->temp_late = pipe.wb.late_correction;
   memcpy(state->temp_as_shot, dev.chroma.as_shot, sizeof(state->temp_as_shot));
   memcpy(state->temp_d65, dev.chroma.D65coeffs, sizeof(state->temp_d65));
 

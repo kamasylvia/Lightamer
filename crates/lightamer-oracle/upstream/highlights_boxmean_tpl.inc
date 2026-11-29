@@ -2,9 +2,9 @@
 #pragma GCC optimize ("finite-math-only", "no-math-errno", "fp-contract=fast", "fast-math")
 #endif
 
-#include <assert.h>
 #include <math.h>
 #include <stdlib.h>
+
 // specify the maximum number of channels (floats) to process at once in vectorizing.
 // depends on the number and size of vector registers, and snould ideally be large
 // enough to cover a full cache line

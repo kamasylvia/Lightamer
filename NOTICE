@@ -542,14 +542,13 @@ C and C++ appear only as external libraries linked into the product
 which is never shipped. No upstream C is compiled into any product
 binary; every darktable module the product runs is transcribed to Rust.
 
-Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b, 2026-11-29; test-only, never shipped):
+Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b/UP1-c, 2026-11-29; test-only, never shipped):
 
   Upstream: darktable (GPL-3.0-or-later, Copyright (C) 2009-2026 darktable
-  developers), pinned per module: rawprepare + hotpixels + temperature at
-  679d594f5d (except pipe_type_enum.inc, still release-5.7.0 pending UP1-c),
-  highlights still at release-5.7.0 (pending UP1-c);
+  developers), pinned per module: rawprepare + hotpixels + temperature +
+  highlights, every fragment at 679d594f5d (UP1-c retired the last waits);
   and rawspeed @ 0c16fee7 (LGPL-2.1-or-later, see the rawspeed entry above).
-  Verbatim fragments in crates/lightamer-oracle/upstream/*.inc (90 files;
+  Verbatim fragments in crates/lightamer-oracle/upstream/*.inc (91 files;
   per-file path, pin, blob hash, and line ranges in upstream/MANIFEST.md;
   re-extractable via crates/lightamer-oracle/tools/extract.sh):
   rawprepare.c (params/data structs, _compute_proper_crop, modify_roi
@@ -606,7 +605,9 @@ Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b, 2026-11
   _own_coeffs, _params_mode, _wb_from_params; the B3-2a functions re-pinned,
   _publish_chroma retired), math.h (feqf, second copy for the temperature
   TU), develop.c (dt_dev_equal_chroma, dt_dev_wb_set_neutral), format.h
-  (dt_dev_wb_t).
+  (dt_dev_wb_t); plus wave UP1-c: format.h
+  (dt_dev_wb_get_rgb_correction, dt_dev_wb_late_correction); the B3-2b
+  opposed cache globals retired with their upstream deletion.
   Unmodified; compiled into the test-only oracle static libs beside
   Lightamer-written glue (csrc/chain.c, stubs/, build.rs) and distributed
   as part of the GPL-3.0-or-later whole, same as darktable. GUI, OpenCL,

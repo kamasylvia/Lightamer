@@ -488,8 +488,9 @@ B1d-b 的引擎路先整帧取输入再试整帧入口，流式峰值跟着帧�
 标量类型（`channels`/`datatype`，管线按格式 threading 写入，模块只读）、
 四路最大值（`processed_maximum`）、白平衡事实（`temperature` 的 `enabled` +
 `coeffs` + 晚校正 `late_correction` + 机内/D65 两组双精度系数 `as_shot` /
-`d65_coeffs`，后三者 `commit` 与 `process` 都写，下游 `highlights` 读；
-晚校正取自参数 v5 的复选框，相机参考模式与关断件恒为假）。
+`d65_coeffs`，后三者 `commit` 与 `process` 都写；下游 `highlights` 的晚校正腿
+读其中已应用系数与 D65 系数，外加启用门（`dt_dev_wb_late_correction` 语义），
+机内系数只留给对照门；晚校正取自参数 v5 的复选框，相机参考模式与关断件恒为假）。
 `rawprepare` 子记录只有曝光类模块读、`cst` 已有色彩声明通道，
 两处都不收。
 

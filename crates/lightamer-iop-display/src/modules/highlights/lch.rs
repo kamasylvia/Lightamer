@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/hlreconstruct/lch.c @ release-5.7.0
+// Transcribed from darktable src/iop/hlreconstruct/lch.c @ 679d594f5d
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (both LCH legs).
+// Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (verbatim
+// bytes, pin label only: the file is identical at both pins).
 //! LCH highlight reconstruction: both upstream legs, verbatim arithmetic.
 //!
-//! Anchors (`src/iop/hlreconstruct/lch.c` @ `release-5.7.0`):
+//! Anchors (`src/iop/hlreconstruct/lch.c` @ `679d594f5d`):
 //! `process_lch_bayer` `:31-130`, `process_lch_xtrans` `:132-261`.
 //!
 //! Precision notes (ARM64, where C `long double` is 64-bit, like `f64`):

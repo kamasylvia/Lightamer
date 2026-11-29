@@ -1,31 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Transcribed from darktable src/iop/hlreconstruct/opposed.c and
-// _calc_refavg from src/iop/hlreconstruct/segbased.c:186-222 @
-// release-5.7.0 (Copyright (C) 2022-2026 darktable developers).
+// _calc_refavg from src/iop/hlreconstruct/segbased.c:196-232 @
+// 679d594f5d (Copyright (C) 2022-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (mosaic opposed
 // leg; the linear-RAW leg is refused with non-mosaic input).
+// Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (clamped
+// cmap, full-map initial masks, separate dilate buffer, double chrominance
+// sums, pipe->wb late correction; the GUI chrominance cache is gone).
 //! Inpaint-opposed reconstruction: the mosaic leg, verbatim arithmetic.
 //!
-//! Anchors (`src/iop/hlreconstruct/opposed.c` @ `release-5.7.0`):
-//! `_process_opposed` `:217-409` (`run` renders the `keep = FALSE` arm,
+//! Anchors (`src/iop/hlreconstruct/opposed.c` @ `679d594f5d`):
+//! `_process_opposed` `:238-461` (`run` renders the `keep = FALSE` arm,
 //! `run_keep` the kept buffer of the `TRUE` arm for the segmentation
-//! driver), `_mask_dilated` `:62-79`, `_raw_to_cmap` `:57-60`,
-//! and `_calc_refavg` (`src/iop/hlreconstruct/segbased.c:186-222`).
+//! driver), `_mask_dilated` `:61-78`, `_raw_to_cmap` `:56-59`,
+//! and `_calc_refavg` (`src/iop/hlreconstruct/segbased.c:196-232`).
 //!
 //! Scheduling mirrors the oracle build (no OpenMP there): the mask build,
 //! dilation, and output loops run row-parallel (rayon, disjoint rows), while
 //! the chrominance sums accumulate serially in row-major order, like the
-//! upstream serial build — a parallel reduction would reorder the float sum
-//! and break the bitwise match. Quality is always full here: the thumbnail
-//! fast path reads a GUI config with no counterpart in this pipe, so
-//! thumbnails render full quality and stay bitwise consistent across kinds.
-//!
-//! Upstream edge quirk (kept byte-identical where defined): `_raw_to_cmap`
-//! can address past a mask plane's nominal `mwidth * mheight` cells into
-//! the round-up slack (or a neighboring plane) when a side is not a multiple
-//! of 3. Out-of-allocation reads (only when both map sides are multiples of
-//! 4 with a ragged edge — no test size hits this) read zero here instead of
-//! upstream's out-of-bounds bytes.
+//! upstream serial build — a parallel reduction would reorder the double sum
+//! and break the bitwise match. The GUI chrominance cache has no counterpart
+//! here (no GUI struct), so every run recomputes, like a fresh upstream
+//! process.
 
 use rayon::prelude::*;
 
@@ -33,12 +29,13 @@ use lightamer_iop_traits::{PipeError, PipeState};
 
 use super::{ShiftedCfa, narrow};
 
-/// Downsampled-map cell of raw `(row, col)` (`_raw_to_cmap`, `:57-60`).
-fn raw_to_cmap(width: usize, row: usize, col: usize) -> usize {
-    (row / 3) * width + (col / 3)
+/// Downsampled-map cell of raw `(row, col)` (`_raw_to_cmap`, `:56-59`):
+/// clamped, so ragged edges land on the last cell instead of past the plane.
+fn raw_to_cmap(width: usize, height: usize, row: usize, col: usize) -> usize {
+    (row / 3).min(height.saturating_sub(1)) * width + (col / 3).min(width.saturating_sub(1))
 }
 
-/// Outer dilation ring offsets (`_mask_dilated`, `:72-78`), as `(row, col)`
+/// Outer dilation ring offsets (`_mask_dilated`, `:71-77`), as `(row, col)`
 /// pairs: the 7x7 square minus its four corners.
 const RING: [(isize, isize); 36] = [
     (-3, -2),
@@ -80,7 +77,7 @@ const RING: [(isize, isize); 36] = [
 ];
 
 /// Whether the dilated neighborhood around a mask cell holds any clipped
-/// mark (`_mask_dilated`, `:62-79`): the center, its 3x3 ring, then the
+/// mark (`_mask_dilated`, `:61-78`): the center, its 3x3 ring, then the
 /// 36-offset outer ring, as `(row, col)` pairs. Values are 0/1, so the OR
 /// decides; out-of-plane reads (upstream is out of bounds there) read zero.
 fn mask_dilated(plane: &[i8], row: usize, col: usize, stride: usize) -> bool {
@@ -106,11 +103,11 @@ fn mask_dilated(plane: &[i8], row: usize, col: usize, stride: usize) -> bool {
 }
 
 /// Opposing-channels reference average at one sensel (`_calc_refavg`,
-/// `segbased.c:186-222`): per-channel means over the clamped 3x3 window,
+/// `segbased.c:196-232`): per-channel means over the clamped 3x3 window,
 /// cube-rooted after the late-correction scaling, then the mean of the two
 /// opposing channels, cubed back to linear unless `linear` is false (the
 /// segmentation driver reads the cube-root form). `correction` is the
-/// caller-computed D65/as-shot scale (unit without late correction).
+/// caller-computed D65/applied-coeffs scale (unit without late correction).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn calc_refavg(
     src: &[f32],
@@ -125,8 +122,8 @@ pub(super) fn calc_refavg(
 ) -> f32 {
     let color = cfa.color_at(row, col);
     let mut mean = [0.0f32; 4];
-    let mut count = [0.0f32; 4];
-    // Clamped window, exclusive upper edge (`:199-208`): note the upper
+    let mut count = [0u32; 4];
+    // Clamped window, exclusive upper edge (`:209-216`): note the upper
     // bound is `row + 2`, not `row + 1`.
     let row_lo = row.saturating_sub(1);
     let col_lo = col.saturating_sub(1);
@@ -138,14 +135,17 @@ pub(super) fn calc_refavg(
             let lane = cfa.color_at(dy, dx);
             if let (Some(m), Some(k)) = (mean.get_mut(lane), count.get_mut(lane)) {
                 *m += val;
-                *k += 1.0;
+                *k += 1;
             }
         }
     }
     // All four lanes, like `for_each_channel` (`DT_PIXEL_SIMD_CHANNELS` is 4
     // without OpenMP); the fourth lane stays zero.
     for ((m, k), f) in mean.iter_mut().zip(count.iter()).zip(correction.iter()) {
-        *m = if *k > 0.0 { (*f * *m / *k).cbrt() } else { 0.0 };
+        #[allow(clippy::cast_precision_loss)]
+        // Sensel counts below 2^24 convert exactly.
+        let lanes = *k as f32;
+        *m = if *k > 0 { (*f * *m / lanes).cbrt() } else { 0.0 };
     }
     #[allow(clippy::manual_midpoint)]
     // Upstream adds then halves (`0.5f * (a + b)`); `midpoint` would change
@@ -159,7 +159,7 @@ pub(super) fn calc_refavg(
         2 => opp(0, 1),
         _ => 0.0,
     };
-    // `(linear) ? fcube(croot) : croot` (`:221`).
+    // `(linear) ? fcube(croot) : croot` (`:231`).
     if linear {
         opposing * opposing * opposing
     } else {
@@ -167,62 +167,69 @@ pub(super) fn calc_refavg(
     }
 }
 
-/// Builds the three clip-mask planes row-parallel (`:267-289`): one mark per
-/// 3x3 cell holding a clipped sensel of that color. Returns whether any
-/// sensel clipped. Per-plane loops are independent; the OR reduction is
-/// order-free.
+/// Builds the three clip-mask planes row-parallel (`:307-334`): one mark per
+/// 3x3 cell holding a clipped sensel of that color (ragged-edge cells scan
+/// only their in-frame sensels). Returns whether any sensel clipped. Rows
+/// are independent across the three planes; the OR reduction is order-free.
 #[allow(clippy::too_many_arguments)]
 fn build_masks(
     mask: &mut [i8],
     src: &[f32],
     stride: usize,
+    rows: usize,
+    width: usize,
     map_w: usize,
     map_h: usize,
     msize: usize,
     clips: &[f32; 4],
     cfa: ShiftedCfa,
 ) -> bool {
-    let mut any_clipped = false;
-    for (color, plane) in mask.chunks_mut(msize).take(3).enumerate() {
-        let hit = plane
-            .par_chunks_mut(map_w)
-            .enumerate()
-            .take(map_h.saturating_sub(1))
-            .map(|(mrow, row)| {
-                let mut hit = false;
-                for (mcol, slot) in row.iter_mut().take(map_w.saturating_sub(1)).enumerate() {
-                    let mut marked = 0;
-                    for y in 0..3 {
-                        for x in 0..3 {
-                            let rr = 3 * mrow + y;
-                            let cc = 3 * mcol + x;
-                            let lane = cfa.color_at(rr, cc);
-                            let val = src.get(rr * stride + cc).copied().unwrap_or(0.0);
+    let (red, rest) = mask.split_at_mut(msize);
+    let (green, blue) = rest.split_at_mut(msize);
+    red.par_chunks_mut(map_w)
+        .enumerate()
+        .take(map_h)
+        .zip(green.par_chunks_mut(map_w).enumerate().take(map_h))
+        .zip(blue.par_chunks_mut(map_w).enumerate().take(map_h))
+        .map(|(((mrow, r0), (_, r1)), (_, r2))| {
+            let mut hit = false;
+            let irow = 3 * mrow;
+            let mut planes = [r0, r1, r2];
+            for mcol in 0..map_w {
+                let icol = 3 * mcol;
+                let mut marked = [0u32; 3];
+                for y in irow..irow + 3 {
+                    for x in icol..icol + 3 {
+                        if y < rows && x < width {
+                            let lane = cfa.color_at(y, x);
+                            let val = src.get(y * stride + x).copied().unwrap_or(0.0);
                             let cut = clips.get(lane).copied().unwrap_or(0.0);
-                            if lane == color && val >= cut {
-                                marked += 1;
+                            if let Some(slot) = marked.get_mut(lane) {
+                                *slot += u32::from(val >= cut);
                             }
                         }
                     }
-                    *slot = i8::from(marked > 0);
-                    hit |= marked > 0;
                 }
-                hit
-            })
-            .reduce(|| false, |a, b| a | b);
-        any_clipped |= hit;
-    }
-    any_clipped
+                for (plane_no, row) in planes.iter_mut().enumerate() {
+                    let count = marked.get(plane_no).copied().unwrap_or(0);
+                    if let Some(slot) = row.get_mut(mcol) {
+                        *slot = i8::from(count != 0);
+                    }
+                    hit |= count != 0;
+                }
+            }
+            hit
+        })
+        .reduce(|| false, |a, b| a | b)
 }
 
-/// Dilates the three clip masks into planes 3..6 row-parallel (`:301-312`):
-/// safe cells (3-cell margins, so every dilation read lands inside the
-/// plane) dilate, edge cells copy. The margin test is overflow-free: `col +
-/// 4 < map_w` equals upstream's wrapping `col < map_w - 4` wherever the
-/// `col >= 3` guard can pass.
-fn dilate_masks(mask: &mut [i8], map_w: usize, map_h: usize, msize: usize) {
-    let (ins, outs) = mask.split_at_mut(3 * msize);
-    for (input, output) in ins.chunks(msize).zip(outs.chunks_mut(msize)) {
+/// Dilates the three clip masks into the output buffer row-parallel
+/// (`:346-356`): safe cells (3-cell margins, so every dilation read lands
+/// inside the plane) dilate, edge cells copy. The margin test is
+/// overflow-free: `col + 3 < map_w` equals upstream's wrapping
+/// `col < map_w - 3` wherever the `col >= 3` guard can pass.
+fn dilate_masks(mask: &[i8], omask: &mut [i8], map_w: usize, map_h: usize, msize: usize) {
+    for (input, output) in mask.chunks(msize).zip(omask.chunks_mut(msize)).take(3) {
         output
             .par_chunks_mut(map_w)
             .enumerate()
@@ -230,7 +237,7 @@ fn dilate_masks(mask: &mut [i8], map_w: usize, map_h: usize, msize: usize) {
             .for_each(|(mrow, row)| {
                 for (mcol, slot) in row.iter_mut().enumerate() {
                     let safe =
-                        mcol >= 3 && mrow >= 3 && mcol + 4 < map_w && mrow + 4 < map_h;
+                        mcol >= 3 && mrow >= 3 && mcol + 3 < map_w && mrow + 3 < map_h;
                     *slot = if safe && mask_dilated(input, mrow, mcol, map_w) {
                         1
                     } else if safe {
@@ -244,58 +251,69 @@ fn dilate_masks(mask: &mut [i8], map_w: usize, map_h: usize, msize: usize) {
 }
 
 /// Accumulates the chrominance sums serially in row-major order
-/// (`:316-335`): unclipped sensels above 20% of the clip line, sitting on
-/// dilated mask cells, vote `input - refavg`. Serial like the upstream
-/// serial build, so the float sums match bitwise.
+/// (`:359-382`): unclipped sensels above 20% of the clip line, sitting on
+/// dilated mask cells, vote `input - refavg` into double sums (the
+/// difference itself stays float, widened on the way in). Serial like the
+/// upstream serial build, so the sums match bitwise.
 #[allow(clippy::too_many_arguments)]
 fn accumulate_chroma(
-    mask: &[i8],
+    omask: &[i8],
     src: &[f32],
     stride: usize,
     rows: usize,
     width: usize,
     map_w: usize,
+    map_h: usize,
     msize: usize,
     clips: &[f32; 4],
     cfa: ShiftedCfa,
     correction: [f32; 4],
 ) -> [f32; 4] {
-    let mut sums = [0.0f32; 4];
-    let mut counts = [0.0f32; 4];
+    let mut sums = [0.0f64; 3];
+    let mut counts = [0u32; 3];
+    let lo = [0.2 * clips[0], 0.2 * clips[1], 0.2 * clips[2]];
     for row in 0..rows {
         for col in 0..width {
             let color = cfa.color_at(row, col);
             let inval = src.get(row * stride + col).copied().unwrap_or(0.0);
             let cut = clips.get(color).copied().unwrap_or(0.0);
-            let cell = raw_to_cmap(map_w, row, col);
-            let marked = mask
-                .get((color + 3) * msize + cell)
+            let floor = lo.get(color).copied().unwrap_or(0.0);
+            let cell = raw_to_cmap(map_w, map_h, row, col);
+            let marked = omask
+                .get(color * msize + cell)
                 .copied()
                 .unwrap_or(0)
                 != 0;
-            if inval < cut && inval > 0.2 * cut && marked {
+            if inval < cut && inval > floor && marked {
                 let refr = calc_refavg(src, stride, rows, width, row, col, cfa, correction, true);
                 if let (Some(s), Some(k)) = (sums.get_mut(color), counts.get_mut(color)) {
-                    *s += inval - refr;
-                    *k += 1.0;
+                    *s += f64::from(inval - refr);
+                    *k += 1;
                 }
             }
         }
     }
     let mut chrominance = [0.0f32; 4];
     for (slot, (sum, count)) in chrominance.iter_mut().zip(sums.iter().zip(counts.iter())) {
-        *slot = if *count > 100.0 { *sum / *count } else { 0.0 };
+        #[allow(clippy::cast_precision_loss)]
+        // Sensel counts below 2^24 convert exactly.
+        let lanes = f64::from(*count);
+        *slot = if *count > 100 {
+            narrow(*sum / lanes)
+        } else {
+            0.0
+        };
     }
     chrominance
 }
 
-/// Renders the opposed leg (`_process_opposed`, `:217-409`, `keep = FALSE`):
+/// Renders the opposed leg (`_process_opposed`, `:238-461`, `keep = FALSE`):
 /// per-channel clip masks, dilation, chrominance from near-clipped sensels,
 /// then per-sensel `max(input, refavg + chrominance)`.
 ///
 /// # Errors
 ///
-/// [`PipeError::Backend`] when the mask buffer cannot be allocated.
+/// [`PipeError::Backend`] when the mask buffers cannot be allocated.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run(
     clip: f32,
@@ -312,10 +330,10 @@ pub(super) fn run(
         return Ok(()); // empty loops upstream
     }
     // Per-channel clip lines from the process-time white balance
-    // (`:230-235`): unit multipliers when temperature published nothing.
+    // (`:245-257`): unit multipliers when temperature published nothing.
     // `clip` is the caller-computed effective line (UI value times the
-    // opposed magic 0.987). The fourth lane is zero, like upstream's
-    // partially-initialized `clips` array.
+    // opposed magic 0.987). The fourth lane reads 1.0, like upstream's
+    // fully-initialized `clips` array.
     let temp = state.temperature;
     let cut_of = |lane: usize| -> f32 {
         clip
@@ -325,40 +343,57 @@ pub(super) fn run(
                 1.0
             }
     };
-    let clips = [cut_of(0), cut_of(1), cut_of(2), 0.0];
-    // Late-correction scaling for the reference average (`:239-243`): D65
-    // over as-shot per lane (the double ratio narrowed once, like upstream's
-    // float cast), unit without late correction. The gate reads the late flag
-    // alone, like upstream.
-    let correction = if temp.late_correction {
-        let [s0, s1, s2, _] = temp.as_shot;
+    let clips = [cut_of(0), cut_of(1), cut_of(2), 1.0];
+    // Late-correction scaling for the reference average
+    // (`dt_dev_wb_get_rgb_correction`, `format.h:46-55`): D65 over the
+    // applied multipliers per lane (the double ratio narrowed once, like
+    // upstream's float store), unit without late correction or below the
+    // 1e-6 multiplier guard. The gate is `dt_dev_wb_late_correction`
+    // (`format.h:104-108`): enabled and flag together.
+    let correction = if temp.enabled && temp.late_correction {
+        let [c0, c1, c2, _] = temp.coeffs;
         let [d0, d1, d2, _] = temp.d65_coeffs;
-        let scaled = |d: f64, s: f64| narrow(d / s);
-        [scaled(d0, s0), scaled(d1, s1), scaled(d2, s2), 1.0]
+        let lane = |c: f32, d: f64| {
+            if c > 1e-6 {
+                narrow(d / f64::from(c))
+            } else {
+                1.0
+            }
+        };
+        [lane(c0, d0), lane(c1, d1), lane(c2, d2), 1.0]
     } else {
         [1.0; 4]
     };
     let map_w = width / 3;
     let map_h = rows / 3;
-    let round4 = |v: usize| -> usize { v.div_ceil(4) * 4 };
-    let msize = round4(map_w).checked_mul(round4(map_h)).ok_or_else(|| {
+    let msize = map_w.checked_mul(map_h).ok_or_else(|| {
         PipeError::Backend("highlights opposed mask size overflows".to_owned())
     })?;
-    let cells = 6usize.checked_mul(msize).ok_or_else(|| {
+    let cells = 3usize.checked_mul(msize).ok_or_else(|| {
         PipeError::Backend("highlights opposed mask size overflows".to_owned())
     })?;
     let mut mask = Vec::new();
     mask.try_reserve_exact(cells)
         .map_err(|_| PipeError::Backend("highlights opposed mask over budget".to_owned()))?;
     mask.resize(cells, 0i8);
-    // Tiles below 3 pixels hold no map cell; upstream indexes out of bounds
-    // there, so this leg skips the chrominance and reconstructs from the
-    // reference average alone.
+    let mut omask = Vec::new();
+    omask
+        .try_reserve_exact(cells)
+        .map_err(|_| PipeError::Backend("highlights opposed mask over budget".to_owned()))?;
+    omask.resize(cells, 0i8);
+    // Tiles below 3 pixels hold no map cell; upstream skips the chrominance
+    // through its `anyclipped` gate there, and this leg guards explicitly
+    // (`chunks(0)` would panic) with the same meaning: zero chrominance,
+    // reconstructed from the reference average alone.
     let mut chrominance = [0.0f32; 4];
-    if map_w > 0 && map_h > 0 && build_masks(&mut mask, src, src_stride, map_w, map_h, msize, &clips, cfa) {
-        dilate_masks(&mut mask, map_w, map_h, msize);
+    if map_w > 0
+        && map_h > 0
+        && build_masks(
+            &mut mask, src, src_stride, rows, width, map_w, map_h, msize, &clips, cfa,
+        ) {
+        dilate_masks(&mask, &mut omask, map_w, map_h, msize);
         chrominance = accumulate_chroma(
-            &mask, src, src_stride, rows, width, map_w, msize, &clips, cfa, correction,
+            &omask, src, src_stride, rows, width, map_w, map_h, msize, &clips, cfa, correction,
         );
     }
     dst.par_chunks_exact_mut(dst_stride)
@@ -383,7 +418,7 @@ pub(super) fn run(
 }
 
 /// Renders the opposed pre-pass into an owned buffer (`_process_opposed`,
-/// `:217-409`, `keep = TRUE`): the segmentation driver's input. Same
+/// `:238-461`, `keep = TRUE`): the segmentation driver's input. Same
 /// per-sensel math as [`run`]; the upstream output loop over `ovoid` only
 /// survives on the early bail (`goto finish` skips the final write), which
 /// the driver reproduces by copying this buffer — so only the kept buffer

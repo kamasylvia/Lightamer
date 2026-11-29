@@ -9,12 +9,10 @@
 #endif /* __APPLE__ && __aarch64__ */
 #define DT_ALIGNED_ARRAY __attribute__((aligned(DT_CACHELINE_BYTES)))
 #define DT_ALIGNED_PIXEL __attribute__((aligned(16)))
-#ifdef DT_NO_VECTORIZATION
-#define DT_PIXEL_SIMD_CHANNELS 3
-#else
+// To be able to vectorize per-pixel loops, we need to operate on all four channels.
+// All current compilers are able to do so.
 #define DT_PIXEL_SIMD_CHANNELS 4
-#endif
-#if defined(_OPENMP) && defined(OPENMP_SIMD_) && !defined(DT_NO_SIMD_HINTS)
+#if defined(_OPENMP) && defined(OPENMP_SIMD_)
 //https://stackoverflow.com/questions/45762357/how-to-concatenate-strings-in-the-arguments-of-pragma
 #define _DT_Pragma_(x) _Pragma(#x)
 #define _DT_Pragma(x) _DT_Pragma_(x)

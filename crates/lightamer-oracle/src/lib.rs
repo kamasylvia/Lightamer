@@ -181,8 +181,6 @@ unsafe extern "C" {
     fn oracle_highlights_fill(
         out: *mut c_void,
         mode: c_int,
-        blend_l: f32,
-        blend_c: f32,
         strength: f32,
         clip: f32,
         noise_level: f32,
@@ -193,7 +191,6 @@ unsafe extern "C" {
         recovery: c_int,
         solid_color: f32,
     );
-    fn oracle_highlights_reset_opp_cache();
     fn oracle_segmentize_probe(
         mask: *const u32,
         width: c_int,
@@ -392,18 +389,15 @@ pub struct TempParams {
     pub late_correction: bool,
 }
 
-/// highlights parameters: the twelve upstream settings in struct order
-/// (`highlights.c:104-122`). All six modes run here now (segmentation
-/// links the verbatim `segmentation.c` + `segbased.c` since B3-2e).
+/// highlights parameters: the ten upstream settings in struct order
+/// (`highlights.c:105-117`; the v4 blend weights are gone since UP1-c).
+/// All six modes run here now (segmentation links the verbatim
+/// `segmentation.c` + `segbased.c` since B3-2e).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HlParams {
     /// Reconstruction method: 0 clip, 1 LCH, 2 inpaint, 3 laplacian,
     /// 4 segmentation, 5 opposed.
     pub mode: i32,
-    /// Unused blend weight, kept for history compatibility.
-    pub blend_l: f32,
-    /// Unused blend weight, kept for history compatibility.
-    pub blend_c: f32,
     /// Rebuild strength, 0..=1 (segmentation only).
     pub strength: f32,
     /// Clipping threshold, 0..=2.
@@ -641,8 +635,6 @@ fn fill_hlparams(params: &HlParams) -> Result<Vec<u8>, OracleError> {
         oracle_highlights_fill(
             blob.as_mut_ptr().cast::<c_void>(),
             c_int::from(params.mode),
-            params.blend_l,
-            params.blend_c,
             params.strength,
             params.clip,
             params.noise_level,
@@ -655,27 +647,6 @@ fn fill_hlparams(params: &HlParams) -> Result<Vec<u8>, OracleError> {
         );
     }
     Ok(blob)
-}
-
-/// Serializes highlights runs: the opposed leg caches one chrominance in
-/// file-static C globals, so two parallel runs sharing clip and
-/// late-correction would collide on the stub piece hash. The lock wraps the
-/// cache reset plus the run atomically; each run then recomputes from its
-/// own tile like a fresh upstream process.
-static OPP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
-
-/// Runs `run` under the opposed lock with a fresh opposed cache.
-#[expect(unsafe_code)]
-// The reset touches only the highlights TU's three cache globals; the lock
-// makes reset-plus-run atomic across test threads.
-fn with_fresh_opp_cache<T>(run: impl FnOnce() -> Result<T, OracleError>) -> Result<T, OracleError> {
-    let _guard = OPP_LOCK
-        .lock()
-        .map_err(|_| OracleError::BadInput("oracle opposed lock poisoned"))?;
-    unsafe {
-        oracle_highlights_reset_opp_cache();
-    }
-    run()
 }
 
 /// Floats per pixel hotpixels reads and writes: 4 for a monochrome
@@ -1079,12 +1050,11 @@ pub fn run_rawprepare_temperature_hotpixels(
 }
 
 /// Runs verbatim `highlights` over one tile: commit against the image
-/// snapshot (the kind decides nothing here; the thumbnail quality branch
-/// never runs), then process; the evolved state comes back beside the
+/// snapshot, then process; the evolved state comes back beside the
 /// pixels. Float mosaic input only, 1-wide: upstream reads the `TYPE_FLOAT`
 /// buffer unconditionally and the non-mosaic legs stay out of this wave.
-/// Runs under the opposed lock with a fresh opposed cache, so parallel
-/// test threads share nothing observable.
+/// The opposed chrominance cache lives in the GUI struct upstream (NULL
+/// here), so every run recomputes and parallel test threads share nothing.
 ///
 /// # Errors
 ///
@@ -1102,19 +1072,17 @@ pub fn run_highlights(
     let blob = fill_hlparams(params)?;
     let names = [HIGHLIGHTS.as_ptr()];
     let blobs = [blob.as_ptr().cast::<c_void>()];
-    with_fresh_opp_cache(|| {
-        run_chain(
-            &names,
-            &blobs,
-            facts,
-            TileInput::F32(input),
-            1,
-            rin,
-            rout,
-            kind,
-            1,
-        )
-    })
+    run_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        1,
+        rin,
+        rout,
+        kind,
+        1,
+    )
 }
 
 /// Segment-table probe result: the verbatim combine + segmentize over one
@@ -1225,8 +1193,8 @@ pub fn segmentize_probe(
 /// Runs verbatim `rawprepare` into `temperature` into `highlights` over one
 /// tile: the RAW-head chain prefix in upstream order. Geometry threads
 /// through rawprepare's roi (both followers are identity on these modes);
-/// the caller passes `rin` only. Mosaic runs only. Runs under the opposed
-/// lock with a fresh opposed cache (see [`run_highlights`]).
+/// the caller passes `rin` only. Mosaic runs only (see [`run_highlights`]
+/// for the opposed-cache note).
 ///
 /// # Errors
 ///
@@ -1257,7 +1225,7 @@ pub fn run_rawprepare_temperature_highlights(
         tp_blob.as_ptr().cast::<c_void>(),
         hl_blob.as_ptr().cast::<c_void>(),
     ];
-    with_fresh_opp_cache(|| run_temp_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 1))
+    run_temp_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 1)
         .map(|(output, state)| (output, state, rout))
 }
 
@@ -1813,8 +1781,6 @@ mod tests {
     fn hl_params(mode: i32, clip: f32) -> HlParams {
         HlParams {
             mode,
-            blend_l: 1.0,
-            blend_c: 0.0,
             strength: 0.0,
             clip,
             noise_level: 0.0,

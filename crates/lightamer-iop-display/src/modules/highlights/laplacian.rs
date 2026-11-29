@@ -4,22 +4,25 @@
 // dwt_interleave_rows from src/common/dwt.h, interpolate_bilinear from
 // src/common/fast_guided_filter.h, the poisson noise leg from
 // src/develop/noise_generator.h, and dt_box_mean from
-// src/common/box_filters.cc @ release-5.7.0
+// src/common/box_filters.cc @ 679d594f5d
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (guided-laplacian
 // wavelet leg with its bspline/dwt/bilinear/noise/box-mean dependencies).
+// Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (loop-constant
+// hoist needs no code change: pure-function values, identical; the gates
+// prove it).
 //! Guided-laplacian highlight reconstruction: the Bayer wavelet leg.
 //!
-//! Anchors (`src/iop/hlreconstruct/laplacian.c` @ `release-5.7.0`):
-//! `process_laplacian_bayer` `:586-685`, `_interpolate_and_mask` `:43-177`,
-//! `_remosaic_and_replace` `:179-200`, `guide_laplacians` `:202-376`,
-//! `heat_PDE_diffusion` `:379-511`, `wavelets_process` `:513-583`,
+//! Anchors (`src/iop/hlreconstruct/laplacian.c` @ `679d594f5d`):
+//! `process_laplacian_bayer` `:592-691`, `_interpolate_and_mask` `:43-177`,
+//! `_remosaic_and_replace` `:179-200`, `guide_laplacians` `:202-382`,
+//! `heat_PDE_diffusion` `:385-517`, `wavelets_process` `:519-589`,
 //! `scale_type` `:35-41`; `decompose_2D_Bspline` et al
 //! (`src/common/bspline.h:69-139,178-220`), `dwt_interleave_rows`
 //! (`src/common/dwt.h:87-98`), `interpolate_bilinear`
-//! (`src/common/fast_guided_filter.h:94-152`), the poisson leg
+//! (`src/common/fast_guided_filter.h:93-151`), the poisson leg
 //! (`src/develop/noise_generator.h:192-267`), `dt_box_mean`
-//! (`src/common/box_filters.cc:603-632` with its templates).
+//! (`src/common/box_filters.cc:602-631` with its templates).
 //!
 //! Scheduling mirrors the oracle build (no OpenMP there): every row loop
 //! runs row-parallel (rayon, disjoint rows). One lane loop is order
@@ -67,7 +70,7 @@ const BSPLINE_TAPS: [f32; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 
 // Verbatim upstream decimals (see above); not folded to `TAU` so the text
 // matches the C header digit for digit.
 const TWO_PI: f32 = 6.28318530717958647693;
-/// Box-mean vector width (`box_filters.cc:42`): 16 on every platform (the
+/// Box-mean vector width (`box_filters.cc:41`): 16 on every platform (the
 /// Apple-32 branch stays commented out upstream).
 const MAX_VECT: usize = 16;
 /// 2^-24 (`noise_generator.h:65`, `0x1.0p-24f`): exact scaling, so the
@@ -93,7 +96,7 @@ fn scale_type(step: i32, count: i32) -> u32 {
 }
 
 /// Working scale and wavelet count for a UI diameter at a tile scale
-/// (`process_laplacian_bayer`, `:642-646`, same shape as the tiling arm):
+/// (`process_laplacian_bayer`, `:648-652`, same shape as the tiling arm):
 /// the count feeds the decompose loop, the scale feeds the noise level.
 pub(super) fn scale_and_count(diameter: i32, tile_scale: f32) -> (f32, i32) {
     let scale = (DS_FACTOR_F * ISCALE / tile_scale).max(1.0);
@@ -107,7 +110,7 @@ pub(super) fn scale_and_count(diameter: i32, tile_scale: f32) -> (f32, i32) {
 }
 
 /// Tiling overlap for a UI diameter at a tile scale
-/// (`tiling_callback`, `highlights.c:421-437`): the wavelet radius scaled
+/// (`tiling_callback`, `highlights.c:450-466`): the wavelet radius scaled
 /// back to full resolution, truncated like the C assignment.
 pub(super) fn tiling_overlap(diameter: i32, tile_scale: f32) -> u32 {
     let (_, count) = scale_and_count(diameter, tile_scale);
@@ -122,7 +125,7 @@ pub(super) fn tiling_overlap(diameter: i32, tile_scale: f32) -> u32 {
 }
 
 /// Largest temp buffer, in image buffers (`tiling_callback`,
-/// `highlights.c:430`): the per-thread decompose row over the tile height.
+/// `highlights.c:459`): the per-thread decompose row over the tile height.
 pub(super) fn tiling_maxbuf(tile_height: i32, threads: usize) -> f32 {
     #[expect(clippy::cast_precision_loss)]
     // Thread counts are single digits; the quotient needs no precision.
@@ -260,7 +263,7 @@ fn poisson_noise_simd(
 }
 
 /// Box-mean scratch floats for one thread (`_alloc_scratch_space`,
-/// `box_filters.cc:346-358`): one row plus the vertical circular window.
+/// `box_filters.cc:345-357`): one row plus the vertical circular window.
 fn box_scratch_len(channels: usize, height: usize, width: usize, radius: usize) -> usize {
     let mut effective = 2usize;
     let mut span = 2usize.saturating_mul(radius).saturating_add(1);
@@ -274,7 +277,7 @@ fn box_scratch_len(channels: usize, height: usize, width: usize, radius: usize) 
         .max(height.max(MAX_VECT.saturating_mul(effective)))
 }
 
-/// Adds one value set to the moving sum (`_load_add`, `box_filters.cc:48-78`,
+/// Adds one value set to the moving sum (`_load_add`, `box_filters.cc:47-77`,
 /// plain leg): the scratch keeps the values for the trailing subtraction.
 /// `at` is the absolute float offset into `buf`, `keep_at` the group index
 /// into `scratch` (linear for horizontal rows, circular-masked for columns).
@@ -298,7 +301,7 @@ fn blur_add<const LANES: usize>(
     }
 }
 
-/// Drops one value set from the moving sum (`_sub`, `:80-104`, plain leg).
+/// Drops one value set from the moving sum (`_sub`, `:79-103`, plain leg).
 fn blur_sub<const LANES: usize>(acc: &mut [f32; LANES], scratch: &[f32], keep_at: usize) {
     for lane in 0..LANES {
         let value = scratch
@@ -311,7 +314,7 @@ fn blur_sub<const LANES: usize>(acc: &mut [f32; LANES], scratch: &[f32], keep_at
     }
 }
 
-/// Stores the moving mean (`_store_scaled`, `:124-132`): `at` is the
+/// Stores the moving mean (`_store_scaled`, `:123-131`): `at` is the
 /// absolute float offset into `buf`.
 fn blur_store<const LANES: usize>(buf: &mut [f32], acc: &[f32; LANES], at: usize, hits: usize) {
     #[expect(clippy::cast_precision_loss)]
@@ -326,7 +329,7 @@ fn blur_store<const LANES: usize>(buf: &mut [f32], acc: &[f32; LANES], at: usize
 }
 
 /// One horizontal box pass over a row (`_blur_horizontal`,
-/// `box_filters.cc:184-239`, 4 lanes).
+/// `box_filters.cc:183-238`, 4 lanes).
 fn blur_horizontal(buf: &mut [f32], width: usize, radius: usize, scratch: &mut [f32]) {
     let mut acc = [0.0f32; 4];
     let mut hits = 0usize;
@@ -361,7 +364,7 @@ fn blur_horizontal(buf: &mut [f32], width: usize, radius: usize, scratch: &mut [
     }
 }
 /// One vertical box pass over a column group (`_blur_vertical`,
-/// `box_filters.cc:242-305`): the scratch is a power-of-two circular window
+/// `box_filters.cc:241-304`): the scratch is a power-of-two circular window
 /// (the mask keeps the index arithmetic division-free, like upstream).
 /// `buf` starts at the group's first column, `stride` is the full row width
 /// in floats.
@@ -412,7 +415,7 @@ fn blur_vertical<const LANES: usize>(
 }
 
 /// One vertical column group (`_blur_vertical_1ch` body,
-/// `box_filters.cc:307-334`, plain leg): the caller picks the lane count
+/// `box_filters.cc:306-333`, plain leg): the caller picks the lane count
 /// (16-wide groups, the ragged tail in 4s then singly).
 #[allow(clippy::too_many_arguments)]
 // One column group plus its plane geometry; splitting would scatter the
@@ -438,7 +441,7 @@ fn blur_column_group(
     });
 }
 
-/// In-place 4-lane box mean (`_box_mean<4>`, `box_filters.cc:360-387`):
+/// In-place 4-lane box mean (`_box_mean<4>`, `box_filters.cc:359-386`):
 /// one horizontal pass per row, then the vertical column groups, per
 /// iteration. Rows and column groups are disjoint, so both run parallel.
 fn box_mean_4(buf: &mut [f32], height: usize, width: usize, radius: usize, iterations: u32) {
@@ -934,7 +937,7 @@ fn remosaic_and_replace(
         });
 }
 /// Gathers the 9 high-frequency neighbors at stride `mult`, clamped to the
-/// plane (`guide_laplacians`, `:241-262`, same shape in the heat solver).
+/// plane (`guide_laplacians`, `:244-265`, same shape in the heat solver).
 fn gather_neighbors(high: &[f32], row: usize, col: usize, width: usize, height: usize, mult: usize) -> [[f32; 4]; 9] {
     let edge_h = height.saturating_sub(1);
     let edge_w = width.saturating_sub(1);
@@ -963,7 +966,7 @@ fn gather_neighbors(high: &[f32], row: usize, col: usize, width: usize, height: 
     ]
 }
 
-/// Guided chroma fit over the 9 neighbors (`guide_laplacians`, `:264-316`):
+/// Guided chroma fit over the 9 neighbors (`guide_laplacians`, `:267-319`):
 /// per-lane mean, variance, guide-lane pick (first strict maximum over RGB,
 /// alpha losing ties at zero), covariance, then the in-place lane update.
 /// Lanes update sequentially — later lanes read the already-updated guide
@@ -1013,7 +1016,7 @@ fn fit_guided_chroma(high: &mut [f32; 4], near: &[[f32; 4]; 9], alpha_ch: [f32; 
     }
 }
 
-/// Last-scale noise (`guide_laplacians`, `:340-365`): per-pixel deterministic
+/// Last-scale noise (`guide_laplacians`, `:343-371`): per-pixel deterministic
 /// seeds, four warmup draws, poisson noise, then the brighten-only blend.
 /// Upstream always passes the poissonian distribution, so the dispatcher's
 /// other arms are dead here.
@@ -1058,7 +1061,7 @@ fn apply_last_scale_noise(
         }
     }
 }
-/// Guided-laplacian reconstruction pass (`guide_laplacians`, `:202-376`):
+/// Guided-laplacian reconstruction pass (`guide_laplacians`, `:202-382`):
 /// per-pixel guided fit where the mask is open, scale accumulation, then
 /// the last-scale residual, noise, and ratio split. Rows run parallel in
 /// physical order (see [`decompose_2d_bspline`]).
@@ -1137,7 +1140,7 @@ fn guide_laplacians(
         });
 }
 
-/// Heat-diffusion reconstruction pass (`heat_PDE_diffusion`, `:379-511`):
+/// Heat-diffusion reconstruction pass (`heat_PDE_diffusion`, `:385-517`):
 /// anisotropic laplacian diffusion where the mask is open (the norm lane
 /// restores after), scale accumulation, then the last-scale residual,
 /// renormalization, and RGB rebuild.
@@ -1232,7 +1235,7 @@ fn heat_pde_diffusion(
             }
         });
 }
-/// Wavelet reconstruction driver (`wavelets_process`, `:513-583`): per
+/// Wavelet reconstruction driver (`wavelets_process`, `:519-589`): per
 /// scale, decompose into the ping-pong low buffers plus `high`, then run
 /// the guided (`rgb` true) or heat pass. The upstream `gint` success is a
 /// constant true with no reader, so this returns nothing.

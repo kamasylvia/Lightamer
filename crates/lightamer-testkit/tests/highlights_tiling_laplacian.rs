@@ -101,8 +101,6 @@ fn laplacian_node() -> PipeNode {
 fn laplacian_oracle_params() -> oracle::HlParams {
     oracle::HlParams {
         mode: 3,
-        blend_l: 1.0,
-        blend_c: 0.0,
         strength: 0.0,
         clip: 1.0,
         noise_level: 0.0,

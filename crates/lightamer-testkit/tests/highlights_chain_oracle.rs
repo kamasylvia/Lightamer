@@ -41,8 +41,6 @@ impl HlCase {
     fn json(&self) -> Map<String, Value> {
         json!({
             "mode": {"type": "int", "value": self.mode},
-            "blendL": {"type": "float", "value": 1.0},
-            "blendC": {"type": "float", "value": 0.0},
             "strength": {"type": "float", "value": self.strength},
             "clip": {"type": "float", "value": self.clip},
             "noise_level": {"type": "float", "value": 0.0},
@@ -61,8 +59,6 @@ impl HlCase {
     fn oracle(&self) -> oracle::HlParams {
         oracle::HlParams {
             mode: self.mode,
-            blend_l: 1.0,
-            blend_c: 0.0,
             strength: self.strength,
             clip: self.clip,
             noise_level: 0.0,
@@ -517,8 +513,6 @@ impl SegCase {
     fn json(&self) -> Map<String, Value> {
         json!({
             "mode": {"type": "int", "value": 4},
-            "blendL": {"type": "float", "value": 1.0},
-            "blendC": {"type": "float", "value": 0.0},
             "strength": {"type": "float", "value": self.strength},
             "clip": {"type": "float", "value": self.clip},
             "noise_level": {"type": "float", "value": self.noise_level},
@@ -537,8 +531,6 @@ impl SegCase {
     fn oracle(&self) -> oracle::HlParams {
         oracle::HlParams {
             mode: 4,
-            blend_l: 1.0,
-            blend_c: 0.0,
             strength: self.strength,
             clip: self.clip,
             noise_level: self.noise_level,

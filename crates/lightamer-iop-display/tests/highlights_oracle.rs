@@ -28,12 +28,10 @@ const TILE: u32 = 256;
 /// Synthetic segments tile edge (whole-frame gate: the tile is its image).
 const SEG_EDGE: usize = 48;
 
-/// Test-side params: the twelve settings both sides take.
+/// Test-side params: the ten settings both sides take.
 #[allow(clippy::too_many_arguments)]
 struct CaseParams {
     mode: i32,
-    blend_l: f32,
-    blend_c: f32,
     strength: f32,
     clip: f32,
     noise_level: f32,
@@ -49,8 +47,6 @@ impl CaseParams {
     fn new(mode: i32, clip: f32) -> Self {
         Self {
             mode,
-            blend_l: 1.0,
-            blend_c: 0.0,
             strength: 0.0,
             clip,
             noise_level: 0.0,
@@ -66,8 +62,6 @@ impl CaseParams {
     fn json(&self) -> Map<String, Value> {
         json!({
             "mode": {"type": "int", "value": self.mode},
-            "blendL": {"type": "float", "value": self.blend_l},
-            "blendC": {"type": "float", "value": self.blend_c},
             "strength": {"type": "float", "value": self.strength},
             "clip": {"type": "float", "value": self.clip},
             "noise_level": {"type": "float", "value": self.noise_level},
@@ -86,8 +80,6 @@ impl CaseParams {
     fn oracle(&self) -> oracle::HlParams {
         oracle::HlParams {
             mode: self.mode,
-            blend_l: self.blend_l,
-            blend_c: self.blend_c,
             strength: self.strength,
             clip: self.clip,
             noise_level: self.noise_level,
@@ -1430,4 +1422,86 @@ fn true_tiles_segments_match_oracle() {
             }
         }
     }
+}
+
+#[test]
+fn opposed_ragged_edge_matches_oracle() {
+    // `5254c02ef4` + `8dc85d38b1`: the initial mask covers the full map
+    // (bounds-checked 3x3) and `_raw_to_cmap` clamps, so clipping on the
+    // ragged edge (32 = 3*10 + 2: rows/cols 30-31 sit past the last full
+    // cell) marks and dilates instead of falling off the map.
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let CfaPattern::Bayer(cells) = rggb() else {
+        unreachable!("bayer layout");
+    };
+    let cfa = CfaPattern::Bayer(cells);
+    let color_of = bayer_lane_of(cells, 0, 0);
+    let case = CaseParams::new(5, 1.0);
+    let ours_params = case.json();
+    let oracle_params = case.oracle();
+    let image = synth_image(cfa, 32);
+    let facts = facts_for_oracle(&image);
+    // Block straddling the map edge plus single clipped sensels in three
+    // corners (all three lanes over the line).
+    let mut tile = vec![0.5f32; 32 * 32];
+    paint_block(&mut tile, 32, (26, 26), 6, 5.0, &[0, 1, 2], &color_of);
+    paint_block(&mut tile, 32, (0, 31), 1, 5.0, &[0, 1, 2], &color_of);
+    paint_block(&mut tile, 32, (31, 0), 1, 5.0, &[0, 1, 2], &color_of);
+    paint_block(&mut tile, 32, (31, 31), 1, 5.0, &[0, 1, 2], &color_of);
+    let rin = Roi::new(0, 0, 32, 32, 1.0);
+    let (ours, our_state, _) = run_ours(&module, &ours_params, &image, &tile, rin, PipeKind::Full);
+    let (theirs, their_state) = run_oracle(
+        &facts,
+        &oracle_params,
+        &tile,
+        to_oracle_roi(rin),
+        oracle::PipeType::Full,
+    );
+    assert_gate("opposed ragged edge", &ours, &theirs);
+    assert_eq!(our_state.processed_maximum, [1.0; 4], "ours stay");
+    assert_eq!(
+        our_state.processed_maximum, their_state.processed_maximum,
+        "maxima"
+    );
+}
+
+#[test]
+fn four_bayer_falls_back_to_clip_on_both_sides() {
+    // `2e1ea7c6d7`: commit forces clip on 4Bayer captures. An opposed
+    // request renders exactly like an explicit clip request here, and
+    // both sides agree bitwise.
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let CfaPattern::Bayer(cells) = rggb() else {
+        unreachable!("bayer layout");
+    };
+    let mut image = synth_image(CfaPattern::Bayer(cells), 32);
+    image.raw.as_mut().expect("raw facts").four_bayer = true;
+    let facts = facts_for_oracle(&image);
+    assert_ne!(
+        facts.flags & oracle::DT_IMAGE_4BAYER,
+        0,
+        "flag reaches the oracle"
+    );
+    let color_of = bayer_lane_of(cells, 0, 0);
+    let mut tile = vec![0.5f32; 32 * 32];
+    paint_block(&mut tile, 32, (8, 8), 8, 5.0, &[0, 1, 2], &color_of);
+    let rin = Roi::new(0, 0, 32, 32, 1.0);
+    let opposed = CaseParams::new(5, 1.0);
+    let (ours, our_state, _) =
+        run_ours(&module, &opposed.json(), &image, &tile, rin, PipeKind::Full);
+    let (theirs, their_state) = run_oracle(
+        &facts,
+        &opposed.oracle(),
+        &tile,
+        to_oracle_roi(rin),
+        oracle::PipeType::Full,
+    );
+    assert_gate("4bayer opposed-request", &ours, &theirs);
+    let clip = CaseParams::new(0, 1.0);
+    let (as_clip, _, _) = run_ours(&module, &clip.json(), &image, &tile, rin, PipeKind::Full);
+    assert_eq!(ours, as_clip, "opposed request renders as clip");
+    assert_eq!(
+        our_state.processed_maximum, their_state.processed_maximum,
+        "maxima"
+    );
 }

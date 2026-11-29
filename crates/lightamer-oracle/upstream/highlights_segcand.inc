@@ -13,8 +13,8 @@
      By doing so we avoid direction problems.
   2. Do a box-blur to suppress ridges, the radius depends on segment size.
   3. Possibly add some noise.
-  4. Do a sigmoid correction suppressing artefacts at the borders.
-     and write back data from this segment to the gradients plane
+  4. Do a sigmoid correction suppressing artefacts at the borders
+     and write back data from this segment to the gradients plane.
 
   The UI offers
   1. A drop down menu defining the recovery mode
@@ -51,9 +51,18 @@ static float _calc_weight(const float *s, const size_t loc, const int w, const f
   for(int y = -1; y < 2; y++)
   {
     for(int x = -1; x < 2; x++)
-      val += s[loc + y*w + x] / 9.0f;
+      val += s[loc + y*w + x];
   }
-  const float sval = fmaxf(1.0f, powf(fminf(clipval, val) / clipval, 2.0f));
+  val = val / (9.0f * clipval);
+  /** val is now the normalized medium at the tested position.
+      The weight for being the best candidate is much better if close
+      to clip level and certainly zero if above clip.
+      Why do we test smoothness at all?
+      At the borders of unclipped to clipped transitions we often have noisy signals
+      and we want the image section with a smooth hue gradient.
+      This is also very important to stabilize the segments candidate vs clip threshold.
+  */
+  const float sval = val < 1.0f ? sqrf(val) : 0.0f;
   return sval * smoothness;
 }
 
@@ -63,7 +72,7 @@ static void _calc_plane_candidates(const float *plane,
                                    const float clipval,
                                    const float badlevel)
 {
-  DT_OMP_PRAGMA(parallel for default(firstprivate) schedule(dynamic))
+  DT_OMP_PRAGMA(parallel for num_threads(darktable.num_openmp_threads) default(firstprivate) schedule(dynamic))
   for(uint32_t id = 2; id < seg->nr; id++)
   {
     seg->val1[id] = 0.0f;
@@ -107,8 +116,8 @@ static void _calc_plane_candidates(const float *plane,
           {
             const size_t pos = testref + y*seg->width + x;
             const gboolean unclipped = plane[pos] < clipval;
-            sum += (unclipped) ? plane[pos] * weights[y+2][x+2] : 0.0f;
-            pix += (unclipped) ? weights[y+2][x+2] : 0.0f;
+            sum += unclipped ? plane[pos] * weights[y+2][x+2] : 0.0f;
+            pix += unclipped ? weights[y+2][x+2] : 0.0f;
           }
         }
         const float av = sum / fmaxf(1.0f, pix);
@@ -116,6 +125,7 @@ static void _calc_plane_candidates(const float *plane,
         {
           seg->val1[id] = fminf(clipval, av);
           seg->val2[id] = refavg[testref];
+          seg->data[testref] |= DT_SEG_ID_CANDIDATE;
         }
       }
     }

@@ -11,7 +11,7 @@ void dt_iop_image_fill(float *const buf,
     const size_t nthreads = MIN(16, dt_get_num_threads());
     // determine the number of 4-float vectors to be processed by each thread
     const size_t chunksize = (((nfloats + nthreads - 1) / nthreads) + 3) / 4;
-    DT_OMP_FOR(num_threads(nthreads))
+    DT_OMP_FOR_CAP_THREADS(nthreads, )
     for(size_t chunk = 0; chunk < nthreads; chunk++)
     {
       size_t limit = MIN(4*(chunk+1)*chunksize, nfloats);

@@ -7,14 +7,12 @@
 
 #include "highlights_types.inc"
 
-void oracle_highlights_fill(void *out, int mode, float blend_l, float blend_c, float strength,
+void oracle_highlights_fill(void *out, int mode, float strength,
                             float clip, float noise_level, int iterations, int scales,
                             float candidating, float combine, int recovery, float solid_color)
 {
   dt_iop_highlights_params_t *p = (dt_iop_highlights_params_t *)out;
   p->mode = mode;
-  p->blendL = blend_l;
-  p->blendC = blend_c;
   p->strength = strength;
   p->clip = clip;
   p->noise_level = noise_level;

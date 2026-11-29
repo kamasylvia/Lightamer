@@ -57,7 +57,7 @@ observed in this oracle's runs:
 | `gtk_stack_set_visible_child_name` | panel switch | `abort()` | widget is always NULL behind `if(self->widget)` |
 | `g_list_length`, `g_list_nth_data` | glib list walk | same walk, NULL-safe | identical semantics incl. NULL input |
 | `MIN`/`MAX`/`CLAMP` | glib statement expressions | plain ternaries | every extracted call site passes side-effect-free arguments |
-| `DT_OMP_FOR(SIMD)` | OpenMP parallel loops | serial | matches a no-OpenMP upstream build; pixel math identical |
+| `DT_OMP_FOR(SIMD)` / `DT_OMP_FOR_CAP_THREADS` | OpenMP parallel loops | serial | matches a no-OpenMP upstream build; pixel math identical |
 | `dng_gain_maps = NULL` | DNG opcodes from EXIF | always empty | ARW carries none; flat-field stays off in every run |
 | `dt_iop_image_copy_by_size` | copy, parallel past a threshold | serial `memcpy` | bytes out equal bytes in either way |
 | hotpixels roi pair | inherited identity defaults | identity glue | byte-equal to `_iop_modify_roi_out/in` (`imageop.c`) |
@@ -71,16 +71,14 @@ observed in this oracle's runs:
 | `DT_OMP_DECLARE_SIMD` | OpenMP SIMD hint | empty | matches a no-OpenMP upstream build, like `DT_OMP_FOR` |
 | lcms2 | system library | same system library (`/opt/homebrew/opt/lcms2`) | the Rust side links it dynamically too, so `cmsWhitePointFromTemp` computes identically |
 | disabled stage (chain behavior, not a stub) | piece skipped whole (pixels + geometry pass through) | float tiles pass through incl. nonzero crop; `rc=2` refuses u16 input | float runs match upstream exactly (tested); u16 passthrough is inexpressible in the f32-only ABI, so it errors loudly instead of diverging |
-| `dt_dev_pixelpipe_piece_hash` | cache key over the pipe history | constant 0 | the opposed cache resets before every highlights run, so the recompute path always runs and the value never surfaces |
+| `dt_dev_pixelpipe_piece_hash` | cache key over the pipe history | constant 0 | the opposed GUI cache it keys is never read with a NULL GUI struct, so the value never surfaces |
 | `dt_iop_clip_and_zoom_roi` | ROI zoom for non-mosaic buffers | `abort()` | mosaic runs only; all three call sites sit on `filters == 0` legs |
-| `dt_iop_piece_is_raster_mask_used` + `set/clear_raster` | mask broadcast | FALSE + no-ops | no blending here; the mask legs never run |
-| mipmap/config trio (`dt_mipmap_cache_*`, `dt_conf_get_string_const`) | thumbnail quality branch | `abort()` | every run is full/export/preview; `dt_pipe_is_thumb` stays false |
+| `dt_iop_is_raster_mask_used` + `set/clear_raster` | mask broadcast | FALSE + no-ops | no blending here; the mask legs never run |
 | `_provide_raster_mask`, `process_visualize` (TU-local) | mask/GUI legs of `process` | `abort()` | `gui_data` is NULL and the raster gate reads FALSE |
 | `dt_dev_pixelpipe_type_to_str` | pipe-type name for logs | constant `"oracle"` | only feeds the silent segmentation-report `dt_print` |
 | pipe `iwidth`/`iheight`/`iscale` | input-buffer size + downscale | facts dims at scale 1 | tiles run as their own image with no downscaling, like a full pipe on that image |
 | `dt_print_pipe` | leveled pipe log | silent macro | like `dt_print` |
-| opposed `img_opp*` globals | per-process chrominance cache | reset per run under a Rust-side lock | each run recomputes from its own tile like a fresh upstream process; the lock keeps reset-plus-run atomic across test threads |
-| `dt_mipmap_size_t` | upstream enum | oracle-local `int` | only compared on the unreachable thumbnail branch |
+| opposed chrominance cache | GUI-struct slot, keyed by the piece hash | NULL GUI struct, so every run recomputes | each run computes from its own tile like a fresh upstream process; parallel test threads share nothing |
 | `dt_unreachable_codepath` | log-and-trap marker | `abort()` | the box-mean dispatcher only calls it for unsupported channel counts, which never arrive |
 | `darktable.dump_pfm_module` + `dt_dump_pfm` | debug PFM dumps | NULL switch + `abort()` | the switch stays NULL, so the dump legs never run |
 | `NDEBUG` on verbatim TUs | asserts live in debug builds | defined (release policy) | upstream ships Release; the X-Trans inpaint leg legitimately reaches `roff[f0][f0]` (uniform diagonal neighborhood) and computes through with the unit ratio there |
@@ -89,7 +87,7 @@ observed in this oracle's runs:
 | `dt_iop_gui_enter/leave_critical_section` | GUI mutex | no-op | every call site short-circuits first (detached GUI / NULL `gui_data`); linked but never called |
 | `dt_dng_gain_map_opcode3` | OpcodeList3 GainMap lookup | always NULL | ARW carries none; commit stores NULL and the map leg skips, like upstream on map-less images |
 | `dt_dng_gain_map_apply` | multiply map into float data | `abort()` | the lookup above always returns NULL, so the `if(d->gainmap_opcode3)` leg never runs |
-| `pipe->wb` late bridge (chain behavior, not a stub) | new temperature publishes late to `pipe->wb`; 5.7.0 highlights reads `dev->chroma.late_correction` | chain copies `pipe.wb.late_correction` onto `chroma.late_correction` after the build phase; chroma publishes before commits now (the new commit reads the pair) | UP1-c retires this with old highlights; both sides read the same flag, and old highlights reads at process time either way (tested) |
+| `dt_image_altered` | history-dirt flag from the DB | `abort()` | read only inside the highlights commit's GUI block, which short-circuits on the detached GUI |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|
@@ -129,12 +127,12 @@ Each manifest line carries its own `rev` (a tag or a commit:
 new pin only when its bytes are identical at both pins, or every module
 consuming it moves in the same wave. A fragment shared with modules that
 move later stays behind, marked `pending=<wave>` in the manifest naming
-the wave that moves it (UP1-a: `pipe_type_enum.inc`, whose enumerator
-*values* are unchanged but whose text was reformatted; it moves when the
-last consumer does in UP1-c). `tools/extract.sh --pins` lists every pin in
-use with fragment counts; `tools/extract.sh --pincheck` fails unless every
-non-waiting `dt` line is at `NEW_PIN` (the `rs` line pins rawspeed, not
-darktable, and is exempt).
+the wave that moves it. UP1-a..UP1-c moved all four modules to
+`679d594f5d` and retired every wait: `tools/extract.sh --pins` lists
+that single pin (plus the rawspeed `rs` line, which pins rawspeed, not
+darktable), and `--pincheck` fails on any other `rev` or any leftover
+`pending=` marker. The next re-pin sets a new `NEW_PIN` and repeats the
+wave rule above.
 
 ## License
 

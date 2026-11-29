@@ -8,8 +8,8 @@ static inline float _calc_refavg(const float *in,
                                  const gboolean linear)
 {
   const int color = fcol(row, col, filters, xtrans);
-  dt_aligned_pixel_t mean = { 0.0f, 0.0f, 0.0f, 0.0f };
-  dt_aligned_pixel_t cnt = { 0.0f, 0.0f, 0.0f, 0.0f };
+  float mean[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+  int cnt[4] = { 0, 0, 0, 0 };
 
   const int dymin = MAX(0, row - 1);
   const int dxmin = MAX(0, col - 1);
@@ -23,15 +23,15 @@ static inline float _calc_refavg(const float *in,
       const float val = fmaxf(0.0f, in[(size_t)dy * roi->width + dx]);
       const int c = fcol(dy, dx, filters, xtrans);
       mean[c] += val;
-      cnt[c] += 1.0f;
+      cnt[c] += 1;
     }
   }
-  for_each_channel(c)
-    mean[c] = (cnt[c] > 0.0f) ? cbrtf((correction[c] * mean[c]) / cnt[c]) : 0.0f;
 
-  const dt_aligned_pixel_t croot_refavg = { 0.5f * (mean[1] + mean[2]),
-                                            0.5f * (mean[0] + mean[2]),
-                                            0.5f * (mean[0] + mean[1]),
-                                            0.0f};
+  for_each_channel(c)
+    mean[c] = (cnt[c] > 0) ? cbrtf((correction[c] * mean[c]) / (float)cnt[c]) : 0.0f;
+
+  const float croot_refavg[3] = { 0.5f * (mean[1] + mean[2]),
+                                  0.5f * (mean[0] + mean[2]),
+                                  0.5f * (mean[0] + mean[1])};
   return (linear) ? fcube(croot_refavg[color]) : croot_refavg[color];
 }

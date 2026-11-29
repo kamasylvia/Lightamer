@@ -31,7 +31,7 @@ use serde_json::{Map, Value, json};
 const SAMPLE: &str = "7RM5-LosslessCompressedLarge.ARW";
 const TILE: u32 = 256;
 
-/// Test-side highlights params: the twelve settings both sides take.
+/// Test-side highlights params: the ten settings both sides take.
 struct HlCase {
     mode: i32,
     clip: f32,
@@ -41,8 +41,6 @@ impl HlCase {
     fn json(&self) -> Map<String, Value> {
         json!({
             "mode": {"type": "int", "value": self.mode},
-            "blendL": {"type": "float", "value": 1.0},
-            "blendC": {"type": "float", "value": 0.0},
             "strength": {"type": "float", "value": 0.0},
             "clip": {"type": "float", "value": self.clip},
             "noise_level": {"type": "float", "value": 0.0},
@@ -61,8 +59,6 @@ impl HlCase {
     fn oracle(&self) -> oracle::HlParams {
         oracle::HlParams {
             mode: self.mode,
-            blend_l: 1.0,
-            blend_c: 0.0,
             strength: 0.0,
             clip: self.clip,
             noise_level: 0.0,
@@ -499,9 +495,9 @@ fn late_chain_matches_oracle_on_four_tiles_times_two_methods() {
 #[test]
 fn manual_late_chain_matches_oracle_on_one_clipped_tile() {
     // Manual white balance with the flag set: temperature applies the
-    // stored multipliers while the old highlights clip leg still scales by
-    // the published as-shot/D65 pair — the new-temperature/old-highlights
-    // combination of this wave. One clipped tile, clip method only.
+    // stored multipliers while the highlights clip leg scales by the
+    // applied/D65 pair — both sides read `pipe->wb` since UP1-c.
+    // One clipped tile, clip method only.
     let Some(sample) = RawSample::open(SAMPLE) else {
         skip!(Corpus, "missing {SAMPLE}");
         return;
@@ -590,6 +586,110 @@ fn manual_late_chain_matches_oracle_on_one_clipped_tile() {
     assert_late_gate(
         0,
         "clip",
+        "brightest",
+        &ours,
+        &theirs,
+        &our_state,
+        &their_state,
+        our_rout,
+        their_rout,
+    );
+}
+
+#[test]
+fn manual_late_segments_chain_matches_oracle() {
+    // Same manual white balance through the segmentation driver: its
+    // correction and correction-folded cube coefficients read `pipe->wb`
+    // on both sides now (`fd7ddaf7cc` + `41db6dfd1a`). Recovery stays
+    // off; populate, candidating, and writeback all run.
+    let Some(sample) = RawSample::open(SAMPLE) else {
+        skip!(Corpus, "missing {SAMPLE}");
+        return;
+    };
+    let Some(full) = sample.facts() else {
+        skip!(Corpus, "no pipe facts for {SAMPLE}");
+        return;
+    };
+    assert!(sample.stored_is_u16(), "ARW mosaic is u16 words");
+    let image = tile_image(&full, TILE);
+    let facts = facts_for_oracle(&image);
+    let rawprepare = lightamer_iop_raw::lookup_implemented("rawprepare").expect("implemented");
+    let temperature = lightamer_iop_color::lookup_implemented("temperature").expect("implemented");
+    let highlights = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let raw = image.raw.expect("raw facts");
+    let tp_params = json!({
+        "red": {"type": "float", "value": 2.5},
+        "green": {"type": "float", "value": 1.0},
+        "blue": {"type": "float", "value": 1.7},
+        "various": {"type": "float", "value": 1.0},
+        "preset": {"type": "int", "value": 2},
+        "late_correction": {"type": "bool", "value": true},
+    })
+    .as_object()
+    .cloned()
+    .expect("object");
+    let tp_oracle = oracle::TempParams {
+        red: 2.5,
+        green: 1.0,
+        blue: 1.7,
+        various: 1.0,
+        preset: 2,
+        late_correction: true,
+    };
+    let rp_params = Map::new();
+    let rp_oracle = oracle::rawprepare_defaults(&facts.base).expect("oracle defaults");
+    let white = f32::from(u16::try_from(raw.white).expect("white fits u16"));
+    let case = HlCase { mode: 4, clip: 1.0 };
+    let hl_params = case.json();
+    let hl_oracle = case.oracle();
+    let regions = tile_regions(&sample);
+    let (_, x, y) = regions
+        .iter()
+        .find(|(label, _, _)| *label == "brightest")
+        .copied()
+        .expect("brightest");
+    let extent = FrameExtent::new(
+        i32::try_from(x).expect("tile x"),
+        i32::try_from(y).expect("tile y"),
+        TILE,
+        TILE,
+    );
+    let (frame, _) = sample.region(extent).expect("region converts");
+    let mut tile = frame.as_slice().to_vec();
+    let edge = usize::try_from(TILE).expect("tile edge");
+    for r in 100..108 {
+        for c in 100..108 {
+            tile[r * edge + c] = 2.0 * white;
+        }
+    }
+    let w = i32::try_from(TILE).expect("tile fits");
+    let rin = Roi::new(0, 0, w, w, 1.0);
+    let kind = PipeKind::Full;
+    let (ours, our_state, our_rout) = run_ours_chain(
+        &rawprepare,
+        &temperature,
+        &highlights,
+        &rp_params,
+        &tp_params,
+        &hl_params,
+        &image,
+        &tile,
+        rin,
+        kind,
+    );
+    let (theirs, their_state, their_rout) = oracle::run_rawprepare_temperature_highlights(
+        &facts,
+        &rp_oracle,
+        &tp_oracle,
+        &hl_oracle,
+        oracle::PipeType::Full,
+        oracle::TileInput::F32(&tile),
+        to_oracle_roi(rin),
+    )
+    .expect("oracle chain runs");
+    assert_late_gate(
+        4,
+        "segments",
         "brightest",
         &ours,
         &theirs,

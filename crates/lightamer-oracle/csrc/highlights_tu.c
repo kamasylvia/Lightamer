@@ -4,7 +4,9 @@
 // names collide across modules (every iop defines `process`), so the
 // common names are macro-renamed to highlights_* before the verbatim
 // includes; the .inc bytes stay untouched. `dt_dev_prepare_piece_cfa` is
-// NOT included here (the hotpixels TU already defines it once).
+// NOT included here (the hotpixels TU already defines it once). The opposed
+// chrominance cache lives in the GUI struct upstream now (NULL here), so
+// every run recomputes with no reset hook.
 #include "dt_shim.h"
 
 #include <float.h>
@@ -24,7 +26,8 @@
 #include "highlights_copy.inc"
 #include "highlights_types.inc"
 #include "highlights_magics.inc"
-#include "highlights_oppstate.inc"
+#include "highlights_wb_correction.inc"
+#include "highlights_wb_late.inc"
 
 // --- Unreachable-leg stubs (glue, aborting): `process` names these but no
 // oracle run reaches them — the GUI struct stays NULL and the raster gate
@@ -103,18 +106,6 @@ static void process_visualize(dt_dev_pixelpipe_iop_t *piece,
 #undef cleanup_pipe
 #undef modify_roi_out
 #undef modify_roi_in
-
-// --- opposed-cache reset (glue): the file-static `img_opp*` trio caches one
-// chrominance keyed by a whole-history hash; the Rust side calls this under
-// its opposed lock before every highlights run, so each run recomputes from
-// its own tile like a fresh upstream process. Without the reset, two tiles
-// sharing clip and late-correction would collide on the stub piece hash. ---
-void oracle_highlights_reset_opp_cache(void)
-{
-  for(int c = 0; c < 4; c++) img_oppchroma[c] = 0.0f;
-  img_oppclipped = TRUE;
-  img_opphash = ULLONG_MAX;
-}
 
 // --- segmentation probe (glue, test-only): runs the verbatim combine +
 // segmentize over a caller-supplied mask so Rust tests compare the segment

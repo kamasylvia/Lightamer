@@ -136,9 +136,9 @@ int g_str_has_suffix(const char *str, const char *suffix)
   return strcmp(str + str_len - suffix_len, suffix) == 0 ? TRUE : FALSE;
 }
 // Upstream dt_dev_pixelpipe_piece_hash: cache key over the pipe history.
-// Oracle: the opposed cache resets before every run (see
-// `oracle_highlights_reset_opp_cache`), so the recompute path always runs
-// and this value never surfaces; constant 0 keeps the hash well-defined.
+// Oracle: the opposed GUI cache it keys is never read with a NULL GUI
+// struct, so this value never surfaces; constant 0 keeps the hash
+// well-defined.
 dt_hash_t dt_dev_pixelpipe_piece_hash(dt_dev_pixelpipe_iop_t *piece, const dt_iop_roi_t *roi,
                                       gboolean include)
 {
@@ -163,12 +163,11 @@ void dt_iop_clip_and_zoom_roi(float *out, const float *const in,
   abort();
 }
 
-// Upstream dt_iop_piece_is_raster_mask_used: mask-broadcast gate. Oracle:
+// Upstream dt_iop_is_raster_mask_used: mask-broadcast gate. Oracle:
 // always FALSE (no blending here), so the mask legs never run.
-gboolean dt_iop_piece_is_raster_mask_used(const struct dt_dev_pixelpipe_iop_t *piece,
-                                          const dt_mask_id_t id)
+gboolean dt_iop_is_raster_mask_used(const dt_iop_module_t *module, const dt_mask_id_t id)
 {
-  (void)piece;
+  (void)module;
   (void)id;
   return FALSE;
 }
@@ -191,27 +190,13 @@ void dt_iop_piece_clear_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask
   (void)mask;
 }
 
-// Upstream mipmap/config trio: thumbnail quality branch. Oracle: unreachable
-// (runs are full/export/preview; `dt_pipe_is_thumb` stays false).
-dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height)
+// Upstream dt_image_altered: history-dirt flag. Oracle: unreachable (the
+// highlights commit reads it only inside its GUI block, which short-circuits
+// on the detached GUI).
+gboolean dt_image_altered(const dt_imgid_t imgid)
 {
-  (void)width;
-  (void)height;
-  fprintf(stderr, "oracle: mipmap query requested, runs must stay off-thumbnail\n");
-  abort();
-}
-
-dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value)
-{
-  (void)value;
-  fprintf(stderr, "oracle: mipmap pref requested, runs must stay off-thumbnail\n");
-  abort();
-}
-
-const char *dt_conf_get_string_const(const char *name)
-{
-  (void)name;
-  fprintf(stderr, "oracle: config read requested, runs must stay off-thumbnail\n");
+  (void)imgid;
+  fprintf(stderr, "oracle: history-dirt query requested, GUI must stay detached\n");
   abort();
 }
 // Debug-dump switch: NULL, so the laplacian PFM-dump legs never run.

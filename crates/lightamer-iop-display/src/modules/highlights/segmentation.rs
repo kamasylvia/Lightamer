@@ -1,25 +1,27 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Transcribed from darktable src/iop/hlreconstruct/segmentation.c @
-// release-5.7.0 (Copyright (C) 2022-2023 darktable developers).
+// 679d594f5d (Copyright (C) 2022-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to safe Rust (morphological
 // closing, scanline floodfill, segment table; allocation failures refuse
 // typed instead of returning partial tables).
+// Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (one comment
+// typo plus the candidate-mark bit, which only the GUI mask arm reads).
 //! Segmentation for highlight reconstruction: verbatim table semantics.
 //!
-//! Anchors (`src/iop/hlreconstruct/segmentation.c` @ `release-5.7.0`):
-//! `DT_SEG_ID_MASK` `:31`, the table `:39-55`, the floodfill `:319-545`,
-//! `dt_segmentize_plane` `:548-583`, `dt_segments_combine` `:585-603`,
-//! `dt_segmentation_init_struct` `:620-658`, dilate `:104-227`, erode
-//! `:229-298`, border fill `:300-317`.
+//! Anchors (`src/iop/hlreconstruct/segmentation.c` @ `679d594f5d`):
+//! `DT_SEG_ID_MASK` `:31`, the table `:40-56`, the floodfill `:320-546`,
+//! `dt_segmentize_plane` `:549-584`, `dt_segments_combine` `:586-604`,
+//! `dt_segmentation_init_struct` `:621-659`, dilate `:105-228`, erode
+//! `:230-299`, border fill `:301-318`.
 //!
 //! The dilate/erode rings read as `(row, col)` offset tables below
 //! (`RING_1`..`RING_8`): the same cells as the upstream OR/AND trees, so
 //! the truth values match while safe Rust never forms a raw offset. The
 //! staged gating (evaluate ring `k`, stop early on a decided value or when
-//! the radius runs out) is verbatim. Two upstream ring-8 quirks are kept
+//! the radius runs out) is verbatim. One upstream ring-8 quirk is kept
 //! byte-identical: `(-5, +6)` reads where `(-5, +7)` would mirror
-//! (`:194`), and the last `+7` term re-reads `(-7, +6)` instead of
-//! `(+7, +6)` (`:206`).
+//! (`:195`). (A second quirk, the `+7` row re-reading `(-7, +6)`, was
+//! fixed upstream after 5.7.0; the table follows the fixed form.)
 //!
 //! Out-of-table reads (upstream is out of bounds there, unreachable behind
 //! the border guards) read zero here; the oracle probe tests below pin the
@@ -32,25 +34,29 @@ use rayon::prelude::*;
 /// `MASK | id`, plain cells carry the bare id.
 pub const SEG_ID_MASK: u32 = 0x40000;
 
-/// Slot budget ceiling (`DT_SEG_ID_MASK - 2`, `:627`).
+/// Candidate-mark bit (`DT_SEG_ID_CANDIDATE`, `:32`): the driver sets it on
+/// the winning candidate cell; only the GUI mask arm reads it back.
+pub const SEG_ID_CANDIDATE: u32 = 0x80000;
+
+/// Slot budget ceiling (`DT_SEG_ID_MASK - 2`, `:628`).
 const MAX_SLOTS: u32 = SEG_ID_MASK - 2;
 
-/// Floodfill stack entry (`dt_pos_t`, `:33-37`).
+/// Floodfill stack entry (`dt_pos_t`, `:34-38`).
 #[derive(Debug, Clone, Copy, Default)]
 struct FloodPos {
     x: i32,
     y: i32,
 }
 
-/// Floodfill stack (`dt_ff_stack_t`, `:57-62`), with its push-full drop
-/// (`:64-75`: a full stack drops the push and floods on).
+/// Floodfill stack (`dt_ff_stack_t`, `:58-63`), with its push-full drop
+/// (`:65-76`: a full stack drops the push and floods on).
 struct FloodStack {
     cells: Vec<FloodPos>,
     pos: usize,
 }
 
 impl FloodStack {
-    /// Pushes unless full (`_push_stack`, `:64-75`).
+    /// Pushes unless full (`_push_stack`, `:65-76`).
     fn push(&mut self, x: i32, y: i32) {
         if self.pos < self.cells.len().saturating_sub(1) {
             if let Some(slot) = self.cells.get_mut(self.pos) {
@@ -60,7 +66,7 @@ impl FloodStack {
         }
     }
 
-    /// Pops (`_pop_stack`, `:86-93`): the driver only pops a live stack,
+    /// Pops (`_pop_stack`, `:87-94`): the driver only pops a live stack,
     /// so the empty-stack fallback never runs.
     fn pop(&mut self) -> FloodPos {
         if self.pos > 0 {
@@ -70,7 +76,7 @@ impl FloodStack {
     }
 }
 
-/// Ring 1: the 3x3 block (`:107-109`).
+/// Ring 1: the 3x3 block (`:108-110`).
 const RING_1: &[(i32, i32)] = &[
     (-1, -1),
     (-1, 0),
@@ -82,7 +88,7 @@ const RING_1: &[(i32, i32)] = &[
     (1, 0),
     (1, 1),
 ];
-/// Ring 2 (`:113-117`).
+/// Ring 2 (`:114-118`).
 const RING_2: &[(i32, i32)] = &[
     (-2, -1),
     (-2, 0),
@@ -97,7 +103,7 @@ const RING_2: &[(i32, i32)] = &[
     (2, 0),
     (2, 1),
 ];
-/// Ring 3 (`:121-127`).
+/// Ring 3 (`:122-128`).
 const RING_3: &[(i32, i32)] = &[
     (-3, -2),
     (-3, -1),
@@ -124,7 +130,7 @@ const RING_3: &[(i32, i32)] = &[
     (3, 1),
     (3, 2),
 ];
-/// Ring 4 (`:131-139`).
+/// Ring 4 (`:132-140`).
 const RING_4: &[(i32, i32)] = &[
     (-4, -2),
     (-4, -1),
@@ -151,7 +157,7 @@ const RING_4: &[(i32, i32)] = &[
     (4, 1),
     (4, 2),
 ];
-/// Ring 5 (`:143-153`).
+/// Ring 5 (`:144-154`).
 const RING_5: &[(i32, i32)] = &[
     (-5, -2),
     (-5, -1),
@@ -186,7 +192,7 @@ const RING_5: &[(i32, i32)] = &[
     (5, 1),
     (5, 2),
 ];
-/// Ring 6 (`:157-169`).
+/// Ring 6 (`:158-170`).
 const RING_6: &[(i32, i32)] = &[
     (-6, -2),
     (-6, -1),
@@ -225,7 +231,7 @@ const RING_6: &[(i32, i32)] = &[
     (6, 1),
     (6, 2),
 ];
-/// Ring 7 (`:173-187`).
+/// Ring 7 (`:174-188`).
 const RING_7: &[(i32, i32)] = &[
     (-7, -3),
     (-7, -2),
@@ -280,7 +286,7 @@ const RING_7: &[(i32, i32)] = &[
     (7, 2),
     (7, 3),
 ];
-/// Ring 8 (`:191-207`), quirks included (see the module docs).
+/// Ring 8 (`:192-208`), quirk included (see the module docs).
 const RING_8: &[(i32, i32)] = &[
     (-8, -4),
     (-8, -3),
@@ -340,7 +346,7 @@ const RING_8: &[(i32, i32)] = &[
     (7, -4),
     (7, 4),
     (7, 5),
-    (-7, 6),
+    (7, 6),
     (8, -4),
     (8, -3),
     (8, -2),
@@ -354,7 +360,7 @@ const RING_8: &[(i32, i32)] = &[
 /// Rings 1..8 in stage order.
 const RINGS: &[&[(i32, i32)]] = &[RING_1, RING_2, RING_3, RING_4, RING_5, RING_6, RING_7, RING_8];
 
-/// Segment table (`dt_iop_segmentation_t`, `:39-55`): per-cell ids plus
+/// Segment table (`dt_iop_segmentation_t`, `:40-56`): per-cell ids plus
 /// one slot per segment (size, bounding box, two caller floats).
 #[derive(Debug)]
 pub struct Segmentation {
@@ -405,7 +411,7 @@ fn poke(cells: &mut [u32], width: i32, row: i32, col: i32, value: u32) {
     }
 }
 
-/// Dilation test (`_test_dilate`, `:104-209`): whether rings `1..=radius`
+/// Dilation test (`_test_dilate`, `:105-210`): whether rings `1..=radius`
 /// (at least ring 1) hold any mark. Early-outs match the staged
 /// `if(retval || (radius < k)) return` gates truth-for-truth.
 fn test_dilate(cells: &[u32], width: i32, row: i32, col: i32, radius: i32) -> bool {
@@ -417,7 +423,7 @@ fn test_dilate(cells: &[u32], width: i32, row: i32, col: i32, radius: i32) -> bo
         .any(|ring| ring.iter().any(|&(dy, dx)| peek(cells, width, row + dy, col + dx) != 0))
 }
 
-/// Erosion test (`_test_erode`, `:229-280`): whether rings `1..=radius`
+/// Erosion test (`_test_erode`, `:230-281`): whether rings `1..=radius`
 /// (at least ring 1, at most ring 5 — upstream has no ring 6..8 here)
 /// are all marks.
 fn test_erode(cells: &[u32], width: i32, row: i32, col: i32, radius: i32) -> bool {
@@ -428,7 +434,7 @@ fn test_erode(cells: &[u32], width: i32, row: i32, col: i32, radius: i32) -> boo
     })
 }
 
-/// Dilates the scan area into the scratch plane (`_dilating`, `:211-227`),
+/// Dilates the scan area into the scratch plane (`_dilating`, `:212-228`),
 /// row-parallel over disjoint rows.
 fn dilating(src: &[u32], dst: &mut [u32], width: i32, height: i32, border: i32, radius: i32) {
     let stride = usize::try_from(width).unwrap_or(0);
@@ -452,7 +458,7 @@ fn dilating(src: &[u32], dst: &mut [u32], width: i32, height: i32, border: i32, 
         });
 }
 
-/// Erodes the scan area (`_eroding`, `:282-298`), same parallel shape.
+/// Erodes the scan area (`_eroding`, `:283-299`), same parallel shape.
 fn eroding(src: &[u32], dst: &mut [u32], width: i32, height: i32, border: i32, radius: i32) {
     let stride = usize::try_from(width).unwrap_or(0);
     dst.par_chunks_mut(stride.max(1))
@@ -475,7 +481,7 @@ fn eroding(src: &[u32], dst: &mut [u32], width: i32, height: i32, border: i32, r
         });
 }
 
-/// Fills the border bands (`_intimage_borderfill`, `:300-317`): verbatim,
+/// Fills the border bands (`_intimage_borderfill`, `:301-318`): verbatim,
 /// including the bottom band starting at `height - border - 1`.
 fn borderfill(cells: &mut [u32], width: i32, height: i32, value: u32, border: i32) {
     let stride = usize::try_from(width).unwrap_or(0);
@@ -525,7 +531,7 @@ fn slot_floats(lanes: usize) -> Result<Vec<f32>, PipeError> {
 }
 
 impl Segmentation {
-    /// Allocates a segment table (`dt_segmentation_init_struct`, `:620-658`):
+    /// Allocates a segment table (`dt_segmentation_init_struct`, `:621-659`):
     /// zeroed planes (upstream zeroes `data` via calloc; `tmp` and the slot
     /// arrays start uninitialized there but every cell the algorithms read
     /// is written first, so zeros read identically) and slots
@@ -580,7 +586,7 @@ impl Segmentation {
         Ok(table)
     }
 
-    /// Clears one slot (`_clear_segment_slot`, `:77-84`).
+    /// Clears one slot (`_clear_segment_slot`, `:78-85`).
     fn clear_slot(&mut self, id: i32) {
         if id > self.slots - 1 {
             return;
@@ -611,11 +617,11 @@ impl Segmentation {
         }
     }
 
-    /// Segment id at one cell (`_get_segment_id`, `:95-102`): 0 outside the
+    /// Segment id at one cell (`_get_segment_id`, `:96-103`): 0 outside the
     /// scan area or for the background and overflow ids.
     pub fn segment_id(&self, loc: usize) -> u32 {
         // Bit-exact C `(size_t)` conversion of the bound (wraps huge for
-        // non-positive inputs, like `segmentation.c:97`); unreachable:
+        // non-positive inputs, like `segmentation.c:98`); unreachable:
         // `init` refuses non-positive dimensions.
         #[expect(clippy::cast_sign_loss)]
         let bound = self.width.wrapping_mul(self.height - self.border) as usize;
@@ -630,7 +636,7 @@ impl Segmentation {
         }
     }
 
-    /// Morphological closing (`dt_segments_combine`, `:585-603`): dilate,
+    /// Morphological closing (`dt_segments_combine`, `:586-604`): dilate,
     /// then erode back when the radius exceeds 3, else keep the dilation.
     pub fn combine(&mut self, radius: i32) {
         let (width, height, border) = (self.width, self.height, self.border);
@@ -648,7 +654,7 @@ impl Segmentation {
     }
 
     /// Marks a segment border cell and grows the box: the shared tail of
-    /// the eight guarded mark sites (`:363-370` and siblings).
+    /// the eight guarded mark sites (`:364-371` and siblings).
     fn mark(&mut self, col: i32, row: i32, marked: u32, state: &mut FloodState) {
         if peek(&self.data, self.width, row, col) == 0 {
             state.min_x = state.min_x.min(col);
@@ -659,7 +665,7 @@ impl Segmentation {
         }
     }
 
-    /// Fills the seed's vertical arms (`:354-390`): returns the first-push
+    /// Fills the seed's vertical arms (`:355-391`): returns the first-push
     /// flags the left scan inherits. `last` flags stay local: the right
     /// scan starts them from these firsts.
     fn fill_vertical(
@@ -692,7 +698,7 @@ impl Segmentation {
         (first_up, first_down)
     }
 
-    /// Scans right from the seed (`:392-449`), pushing or marking the rows
+    /// Scans right from the seed (`:393-450`), pushing or marking the rows
     /// above and below each run cell, then marks past the run's end.
     #[allow(clippy::too_many_arguments)]
     fn scan_right(
@@ -742,9 +748,9 @@ impl Segmentation {
         }
     }
 
-    /// Scans left from the seed (`:451-512`): the mirror run (its `last`
+    /// Scans left from the seed (`:452-513`): the mirror run (its `last`
     /// flags restart from the vertical firsts), the redundant seed rewrite
-    /// (`:500`), then the mark past the run's start (`:502-512`).
+    /// (`:501`), then the mark past the run's start (`:503-513`).
     #[allow(clippy::too_many_arguments)]
     fn scan_left(
         &mut self,
@@ -794,9 +800,9 @@ impl Segmentation {
         }
     }
 
-    /// Floodfills one segment (`_floodfill_segmentize`, `:319-545`):
+    /// Floodfills one segment (`_floodfill_segmentize`, `:320-546`):
     /// scanline fill from the seed with border marking, committed only past
-    /// 3 cells (smaller runs revert to 1s and unmarked 0s, `:517-531`).
+    /// 3 cells (smaller runs revert to 1s and unmarked 0s, `:518-532`).
     fn floodfill(&mut self, yin: i32, xin: i32, id: i32, stack: &mut FloodStack) -> bool {
         if id >= self.slots - 2 {
             return false;
@@ -858,7 +864,7 @@ impl Segmentation {
         true
     }
 
-    /// Segments the plane (`dt_segmentize_plane`, `:548-583`): scanline
+    /// Segments the plane (`dt_segmentize_plane`, `:549-584`): scanline
     /// seeds in row-major order with a `width * height / 32` stack, stopping
     /// past the slot budget (the trailing log stays silent here).
     ///

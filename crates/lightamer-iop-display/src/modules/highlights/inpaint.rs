@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/hlreconstruct/inpaint.c @ release-5.7.0
+// Transcribed from darktable src/iop/hlreconstruct/inpaint.c @ 679d594f5d
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (both inpaint legs).
+// Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (verbatim
+// bytes, anchors only: the file is identical at both pins).
 //! Color inpainting: both upstream legs, verbatim arithmetic.
 //!
-//! Anchors (`src/iop/hlreconstruct/inpaint.c` @ `release-5.7.0`):
+//! Anchors (`src/iop/hlreconstruct/inpaint.c` @ `679d594f5d`):
 //! `interpolate_color` `:177-281` (Bayer), `interpolate_color_xtrans`
 //! `:48-175` with `interp_pix_xtrans` `:20-46` (X-Trans), dispatched from
-//! `process` (`src/iop/highlights.c:913-955`) with per-lane clip lines from
-//! the threshold times the process-time maxima (`:915-917`, fourth lane 1.0).
+//! `process` (`src/iop/highlights.c:953-995`) with per-lane clip lines from
+//! the threshold times the process-time maxima (`:955-957`, fourth lane 1.0).
 //!
 //! Each leg walks every row left-to-right, right-to-left, then every column
 //! top-to-bottom, bottom-to-top, carrying one color-ratio state per line and
@@ -349,7 +351,7 @@ fn xtrans_col_pass(
 }
 
 /// Renders the Bayer inpaint leg: row passes 0-1 row-parallel, column passes
-/// 2-3 serial (`process` inpaint arm, `highlights.c:937-950`). `lanes` is the
+/// 2-3 serial (`process` inpaint arm, `highlights.c:977-990`). `lanes` is the
 /// caller-computed per-lane line (threshold times process-time maxima).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_bayer(
@@ -393,7 +395,7 @@ pub(super) fn run_bayer(
 }
 
 /// Renders the X-Trans inpaint leg, same pass shape as [`run_bayer`]
-/// (`highlights.c:919-933`).
+/// (`highlights.c:959-973`).
 #[allow(clippy::too_many_arguments)]
 pub(super) fn run_xtrans(
     lanes: [f32; 4],

@@ -46,6 +46,9 @@ struct _GList
 // single-threaded.
 #define DT_OMP_FOR(clauses)
 #define DT_OMP_FOR_SIMD(clauses)
+// Capped-thread loop (`src/common/darktable.h:136-139` @ 679d594f5d): empty
+// without OpenMP, like the loop macros above (the imagebuf copies use it).
+#define DT_OMP_FOR_CAP_THREADS(max_threads, clauses)
 // Matches a no-OpenMP upstream build too (`src/common/darktable.h`): the
 // SIMD-hint macro expands to nothing, like the loop macros above.
 #define DT_OMP_DECLARE_SIMD(...)
@@ -141,10 +144,6 @@ typedef int32_t dt_mask_id_t; // src/common/darktable.h:181
 // never sets it (`mask_display` stays 0), so `process` never takes the
 // passthrough leg.
 #define DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU (16 << 3)
-// Oracle-local int for `dt_mipmap_size_t` (`src/common/mipmap_cache.h:28-47`):
-// only the thumbnail quality branch compares these, which oracle runs never
-// reach (all runs are full/export/preview; the three config stubs abort).
-typedef int dt_mipmap_size_t;
 // Upstream `dt_print_pipe` is a logging macro (`src/common/darktable.h:531-532`):
 // silent here, like `dt_print`.
 #define dt_print_pipe(...) ((void)0)
@@ -345,8 +344,8 @@ unsigned int g_list_length(GList *list);
 void *g_list_nth_data(GList *list, unsigned int n);
 void gtk_stack_set_visible_child_name(void *stack, const char *name);
 // --- highlights decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
-// Piece hash feeding the opposed cache key; the chain resets that cache
-// before every run, so the returned value is unobservable (see README).
+// Piece hash feeding the opposed GUI-cache key; the GUI struct stays NULL
+// here so the cached value is never read (see README).
 dt_hash_t dt_dev_pixelpipe_piece_hash(dt_dev_pixelpipe_iop_t *piece, const dt_iop_roi_t *roi,
                                       gboolean include);
 // ROI zoom for the non-mosaic legs; mosaic runs never reach it.
@@ -354,16 +353,14 @@ void dt_iop_clip_and_zoom_roi(float *out, const float *const in,
                               const struct dt_iop_roi_t *const roi_out,
                               const struct dt_iop_roi_t *const roi_in);
 // Raster-mask broadcast; stubbed off so the mask legs never run.
-gboolean dt_iop_piece_is_raster_mask_used(const struct dt_dev_pixelpipe_iop_t *piece,
-                                          const dt_mask_id_t id);
+gboolean dt_iop_is_raster_mask_used(const dt_iop_module_t *module, const dt_mask_id_t id);
 void dt_iop_piece_set_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask,
                              const dt_iop_roi_t *const roi_in,
                              const dt_iop_roi_t *const roi_out);
 void dt_iop_piece_clear_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask);
-// Thumbnail quality config; only the thumbnail branch reads it.
-dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height);
-dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value);
-const char *dt_conf_get_string_const(const char *name);
+// History-dirt flag (`src/common/image.h:619`): read only inside the
+// highlights commit's GUI block, which short-circuits on the detached GUI.
+gboolean dt_image_altered(const dt_imgid_t imgid);
 // --- laplacian decls (stubs/stubs.c unless noted): pure interfaces ---
 // Unreachable-marker (`src/common/darktable.h:980`): the box-mean
 // dispatcher calls it for unsupported channel counts, which never arrive.

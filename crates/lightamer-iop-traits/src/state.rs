@@ -41,12 +41,15 @@ pub enum BufferDataType {
 }
 
 /// White-balance facts the temperature module publishes and the highlights
-/// module reads (`dsc.temperature`, `format.h:80-88`); the as-shot/D65 pairs
-/// ride from `dev->chroma` (`develop.h:171-178`), where temperature's
-/// `reload_defaults` fill writes them, and the late-correction flag rides
-/// from `pipe->wb` (`pixelpipe_hb.h:247-250`), where temperature's commit
-/// publishes it. Camera reference never defers; a disabled piece applies
-/// nothing and clears the flag.
+/// module reads (`dsc.temperature`, `format.h:80-88`): the applied
+/// multipliers and the enabled flag ride `dsc.temperature` (written by
+/// temperature's processing), while the late-correction flag and the D65
+/// pair ride `pipe->wb` (`pixelpipe_hb.h:247-250`, written by its commit).
+/// The as-shot pair rides `dev->chroma` (`develop.h:171-178`), where
+/// temperature's `reload_defaults` fill writes it; highlights no longer
+/// reads it (only the applied multipliers enter the late legs now).
+/// Camera reference never defers; a disabled piece applies nothing and
+/// clears the flag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TemperatureState {
     /// Whether a temperature module published these values.
@@ -59,11 +62,12 @@ pub struct TemperatureState {
     pub late_correction: bool,
     /// As-shot chroma pair (`chroma.as_shot`, green-normalized EXIF white
     /// balance or the `_find_coeffs` fallback chain): temperature's commit
-    /// always publishes it, highlights' clip leg reads it under late
-    /// correction. Doubles, like upstream.
+    /// always publishes it for the gates; no processing leg reads it
+    /// anymore. Doubles, like upstream.
     pub as_shot: [f64; 4],
-    /// D65 chroma pair (`chroma.wb.D65coeffs`, bogus daylight from the camera
-    /// matrix or ones): same publication, read beside [`Self::as_shot`].
+    /// D65 chroma pair (`wb.D65coeffs`, bogus daylight from the camera
+    /// matrix or ones): same publication, read by highlights' late legs
+    /// beside [`Self::coeffs`].
     pub d65_coeffs: [f64; 4],
 }
 

@@ -20,7 +20,7 @@ void dt_iop_image_copy(float *const __restrict__ out,
     const int nthreads = MIN(dt_get_num_threads(), parallel_imgop_maxthreads);
     // determine the number of 4-float vectors to be processed by each thread
     const size_t chunksize = (((nfloats + nthreads - 1) / nthreads) + 3) / 4;
-    DT_OMP_FOR(num_threads(nthreads))
+    DT_OMP_FOR_CAP_THREADS(nthreads, )
     for(size_t chunk = 0; chunk < nthreads; chunk++)
     {
       const size_t limit = MIN(4*(chunk+1)*chunksize, nfloats);
@@ -61,7 +61,11 @@ void dt_iop_copy_image_roi(float *const __restrict__ out,
   const int dx = roi_out->x - roi_in->x;
 
   // we may copy data per line if data for roi_out are fully available in roi_in
-  if((roi_in->width - dx >= roi_out->width)
+  // a negative offset puts the first requested row or column before the start of
+  // the input buffer, which the checks against its width and height do not catch,
+  // so require both to be non-negative and leave the rest to the slow path
+  if(dx >= 0 && dy >= 0
+      && (roi_in->width - dx >= roi_out->width)
       && (roi_in->height - dy >= roi_out->height))
   {
     const size_t lwidth = sizeof(float) * roi_out->width * ch;

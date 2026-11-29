@@ -27,7 +27,7 @@ void process(dt_iop_module_t *self,
   const gboolean scaled = filters == 0 && dmode != DT_IOP_HIGHLIGHTS_CLIP;
 
   float *out = scaled ? dt_alloc_align_float((size_t)roi_in->width * roi_in->height * 4) : NULL;
-  const gboolean announce = dt_iop_piece_is_raster_mask_used(piece, BLEND_RASTER_ID);
+  const gboolean announce = dt_iop_is_raster_mask_used(self, BLEND_RASTER_ID);
 
   if(!out && scaled)
   {
@@ -39,12 +39,17 @@ void process(dt_iop_module_t *self,
     return;
   }
 
-  if(g && fullpipe)
+  dt_highlights_mask_t g_hlr_mask_mode = DT_HIGHLIGHTS_MASK_OFF;
+  if(self->dev->gui_attached && g && fullpipe)
   {
-    if(g->hlr_mask_mode != DT_HIGHLIGHTS_MASK_OFF)
+    dt_iop_gui_enter_critical_section(self);
+    g_hlr_mask_mode = g->hlr_mask_mode;
+    dt_iop_gui_leave_critical_section(self);
+
+    if(g_hlr_mask_mode != DT_HIGHLIGHTS_MASK_OFF)
     {
       pipe->mask_display = DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU;
-      if(g->hlr_mask_mode == DT_HIGHLIGHTS_MASK_CLIPPED)
+      if(g_hlr_mask_mode == DT_HIGHLIGHTS_MASK_CLIPPED)
       {
         if(scaled)
         {
@@ -61,16 +66,6 @@ void process(dt_iop_module_t *self,
     }
   }
 
-  /* While rendering thumnbnails we look for an acceptable lower quality */
-  gboolean high_quality = TRUE;
-  if(dt_pipe_is_thumb(pipe))
-  {
-    const dt_mipmap_size_t level = dt_mipmap_cache_get_matching_size(pipe->final_width, pipe->final_height);
-    const char *min = dt_conf_get_string_const("plugins/lighttable/thumbnail_hq_min_level");
-    const dt_mipmap_size_t min_s = dt_mipmap_cache_get_min_mip_from_pref(min);
-    high_quality = (level >= min_s);
-  }
-
   const float clipper = d->clip * highlights_clip_magics[dmode];
 
   if(filters == 0)
@@ -83,7 +78,7 @@ void process(dt_iop_module_t *self,
     }
     else
     {
-      _process_linear_opposed(self, piece, ivoid, out, roi_in, high_quality);
+      _process_linear_opposed(self, piece, ivoid, out, roi_in);
       dt_iop_clip_and_zoom_roi((float *)ovoid, out, roi_out, roi_in);
       dt_free_align(out);
     }
@@ -150,9 +145,9 @@ void process(dt_iop_module_t *self,
 
     case DT_IOP_HIGHLIGHTS_SEGMENTS:
     {
-      const dt_highlights_mask_t vmode = ((g != NULL) && fullpipe && (g->hlr_mask_mode != DT_HIGHLIGHTS_MASK_CLIPPED)) ? g->hlr_mask_mode : DT_HIGHLIGHTS_MASK_OFF;
+      const dt_highlights_mask_t vmode = g_hlr_mask_mode != DT_HIGHLIGHTS_MASK_CLIPPED ? g_hlr_mask_mode : DT_HIGHLIGHTS_MASK_OFF;
 
-      float *tmp = _process_opposed(self, piece, ivoid, ovoid, roi_in, roi_out, TRUE, TRUE, clipper);
+      float *tmp = _process_opposed(self, piece, ivoid, ovoid, roi_in, roi_out, TRUE, clipper);
       if(tmp)
         _process_segmentation(piece, ivoid, ovoid, roi_in, roi_out, d, vmode, tmp);
       dt_free_align(tmp);
@@ -176,7 +171,7 @@ void process(dt_iop_module_t *self,
 
     default:
     {
-      _process_opposed(self, piece, ivoid, ovoid, roi_in, roi_out, FALSE, high_quality, clipper);
+      _process_opposed(self, piece, ivoid, ovoid, roi_in, roi_out, FALSE, clipper);
       break;
     }
   }

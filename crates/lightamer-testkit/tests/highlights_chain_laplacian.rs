@@ -43,8 +43,6 @@ impl LapCase {
     fn json(&self) -> Map<String, Value> {
         json!({
             "mode": {"type": "int", "value": 3},
-            "blendL": {"type": "float", "value": 1.0},
-            "blendC": {"type": "float", "value": 0.0},
             "strength": {"type": "float", "value": 0.0},
             "clip": {"type": "float", "value": self.clip},
             "noise_level": {"type": "float", "value": self.noise_level},
@@ -63,8 +61,6 @@ impl LapCase {
     fn oracle(&self) -> oracle::HlParams {
         oracle::HlParams {
             mode: 3,
-            blend_l: 1.0,
-            blend_c: 0.0,
             strength: 0.0,
             clip: self.clip,
             noise_level: self.noise_level,
