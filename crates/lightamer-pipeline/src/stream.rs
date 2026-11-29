@@ -26,7 +26,8 @@
 
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
-    ImageInfo, PipeState, Plane, PlaneMut, Roi as WireRoi, StatsNeeds, check_overlap_covers,
+    ImageInfo, PipeState, PixelFormat as WireFormat, Plane, PlaneMut, Roi as WireRoi, StatsNeeds,
+    check_overlap_covers,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use std::fmt;
@@ -64,7 +65,10 @@ pub const BLOCK_MAX_SIDE: u64 = 8192;
 ///
 /// Single-channel chains reuse this figure: it overestimates their working
 /// set, which only cuts blocks smaller — safe, and re-measured when the
-/// first spatial RAW module lands.
+/// first spatial RAW module lands. Block planning takes the max of this
+/// figure and the chain's largest format bytes-per-pixel, so the figure
+/// still dominates (16 today) and any future fatter format only shrinks
+/// blocks further.
 pub const STREAM_BYTES_PER_PIXEL: u64 = 150;
 
 /// Which streaming shape a plan uses.
@@ -96,11 +100,6 @@ pub enum StreamRefusal {
         /// The claimed overlap against the measured growth.
         detail: String,
     },
-    /// The module changes pixel format mid-chain.
-    FormatChange {
-        /// The declared input vs output formats.
-        detail: String,
-    },
 }
 
 impl fmt::Display for StreamRefusal {
@@ -121,10 +120,6 @@ impl fmt::Display for StreamRefusal {
             StreamRefusal::OverlapMismatch { detail } => {
                 write!(f, "claims an overlap its roi_in contradicts ({detail})")
             }
-            StreamRefusal::FormatChange { detail } => write!(
-                f,
-                "changes pixel format ({detail}); streaming runs every node through one scratch pair"
-            ),
         }
     }
 }
@@ -652,28 +647,39 @@ struct StreamScratch {
     room: (u32, u32),
 }
 
-/// Grows the run's scratch pair to `gw` by `gh` when it does not fit already.
-/// Drops the old pair first, so its budget returns before the new pair
-/// charges. Evicts unhit cache entries like any other allocation; streaming
-/// protects none, since it never peeks the cache.
-fn ensure_stream_room(
+/// Grows segment `seg`'s scratch pair to `gw` by `gh` in `format` when it
+/// does not fit already. Drops that segment's old pair first, so its budget
+/// returns before the new pair charges; other segments' pairs stay. Evicts
+/// unhit cache entries like any other allocation; streaming protects none,
+/// since it never peeks the cache. Segments are reached in chain order, so a
+/// pair that never fits fails typed before any later segment allocates.
+fn ensure_segment_room(
     pipe: &mut Pipe,
-    scratch: &mut Option<StreamScratch>,
+    scratch: &mut Vec<Option<StreamScratch>>,
+    seg: usize,
     gw: u32,
     gh: u32,
     format: PixelFormat,
 ) -> Result<(), RenderError> {
-    let fits = scratch.as_ref().is_some_and(|pair| {
+    while scratch.len() <= seg {
+        scratch.push(None);
+    }
+    let Some(slot) = scratch.get_mut(seg) else {
+        return Err(RenderError::Frame {
+            detail: "internal: stream scratch loses its segment".to_owned(),
+        });
+    };
+    let fits = slot.as_ref().is_some_and(|pair| {
         pair.a.frame.format() == format && pair.room.0 >= gw && pair.room.1 >= gh
     });
     if fits {
         return Ok(());
     }
-    *scratch = None;
+    *slot = None;
     let extent = FrameExtent::new(0, 0, gw, gh);
     let a = pipe.stream_alloc(extent, format, "stream scratch")?;
     let b = pipe.stream_alloc(extent, format, "stream scratch")?;
-    *scratch = Some(StreamScratch {
+    *slot = Some(StreamScratch {
         a,
         b,
         room: (gw, gh),
@@ -824,13 +830,14 @@ where
     piece: &'a StreamPiecePlan,
     /// Whether the chain head needs no input.
     head_empty: bool,
-    /// Pixel format of the scratch pair and sink planes: the input format
-    /// (streaming refuses chains that change it, so one format serves all).
-    format: PixelFormat,
+    /// Wire format of every plane along the chain: the input format plus one
+    /// entry per node (`output_format` threaded). Runs of equal entries share
+    /// one scratch pair, sized in that run's own format.
+    formats: &'a [WireFormat],
     /// This piece's working chain state, seeded from the commit phase.
     state: &'a mut PipeState,
-    /// The run's reused scratch pair.
-    scratch: &'a mut Option<StreamScratch>,
+    /// The run's reused scratch pairs, one per format run.
+    scratch: &'a mut Vec<Option<StreamScratch>>,
     /// Per-node `process` call totals to bump.
     calls: &'a mut [u32],
     /// Per-node millisecond totals to bump.
@@ -880,8 +887,9 @@ impl StreamInput for WholeFrameInput<'_> {
 
 impl Pipe {
     /// Runs one piece: fetches the grown input from the source, runs the
-    /// whole chain through the reused scratch pair, crops the piece into
-    /// a sink plane, and calls the sink.
+    /// whole chain through one reused scratch pair per format run, crops the
+    /// piece into a sink plane, and calls the sink.
+    #[expect(clippy::too_many_lines)] // one piece pass (segment setup, staging, per-node loop, crop); splitting would scatter the scratch borrows
     fn run_stream_piece<F>(&mut self, job: PieceJob<'_, F>) -> Result<(), RenderError>
     where
         F: FnMut(StreamPiece) -> Result<(), RenderError>,
@@ -891,7 +899,7 @@ impl Pipe {
             chain,
             piece,
             head_empty,
-            format,
+            formats,
             state,
             scratch,
             calls,
@@ -904,57 +912,216 @@ impl Pipe {
         let gh = u32::try_from(piece.input.height)
             .map_err(|_| frame_fail("stream grown height overflows".to_owned()))?;
         let grown = FrameExtent::new(piece.input.x, piece.input.y, gw, gh);
-        ensure_stream_room(self, scratch, gw, gh, format)?;
-        let Some(pair) = scratch.as_mut() else {
-            return Err(frame_fail("internal: stream scratch missing".to_owned()));
+        // Raster format and segment id per plane: `formats` holds the input
+        // plus one entry per node, so plane `i` feeds node `i`. Runs of equal
+        // formats share one scratch pair; the node that changes format reads
+        // the previous run's head plane and writes the next run's, with no
+        // transition plane between them.
+        let mut raster: Vec<PixelFormat> = Vec::with_capacity(formats.len());
+        for wire in formats {
+            raster.push(format_from_wire(*wire));
+        }
+        let mut seg_of: Vec<usize> = Vec::with_capacity(raster.len());
+        let mut prev: Option<PixelFormat> = None;
+        let mut seg: usize = 0;
+        for format in &raster {
+            if prev.is_some_and(|held| held != *format) {
+                seg = seg.saturating_add(1);
+            }
+            prev = Some(*format);
+            seg_of.push(seg);
+        }
+        let Some(head_format) = raster.first().copied() else {
+            return Err(frame_fail(
+                "internal: stream chain reports no plane format".to_owned(),
+            ));
         };
+        // A sourceless head stages nothing: its segment pair allocates on
+        // first write below, so no idle pair ever charges the budget.
         if !head_empty {
+            ensure_segment_room(self, scratch, 0, gw, gh, head_format)?;
+            let Some(Some(head_pair)) = scratch.get_mut(0) else {
+                return Err(frame_fail("internal: stream scratch missing".to_owned()));
+            };
             let got = source.fetch_region(grown)?;
-            stage_piece_input(&got, &grown, &mut pair.a, gw, gh)?;
+            stage_piece_input(&got, &grown, &mut head_pair.a, gw, gh)?;
+        }
+        // Which plane holds each segment's latest output this piece (`true`
+        // = `a`): the staged input sits in segment 0's `a`, every other
+        // segment starts unwritten.
+        let mut head: Vec<Option<bool>> = vec![None; seg.saturating_add(1)];
+        if !head_empty && let Some(slot) = head.first_mut() {
+            *slot = Some(true);
         }
         let grown_wire = to_wire(&piece.input);
         let empty_wire = WireRoi::new(0, 0, 0, 0, piece.input.scale);
-        let channels = format.channel_count();
-        let lane_mul = usize::try_from(channels)
-            .ok()
-            .ok_or_else(|| frame_fail("stream grown width overflows".to_owned()))?;
-        let stride = usize::try_from(gw)
-            .ok()
-            .and_then(|width| width.checked_mul(lane_mul))
-            .ok_or_else(|| frame_fail("stream grown width overflows".to_owned()))?;
-        let rows = usize::try_from(gh)
-            .ok()
-            .ok_or_else(|| frame_fail("stream grown height overflows".to_owned()))?;
-        let row_len = stride
-            .checked_mul(rows)
-            .ok_or_else(|| frame_fail("stream grown rows overflow".to_owned()))?;
         let no_pixels: &[f32] = &[];
         for (index, node) in chain.iter().enumerate() {
             let started = Instant::now();
             let first_without_input = index == 0 && head_empty;
+            let (Some(s_in), Some(s_out)) = (
+                seg_of.get(index).copied(),
+                seg_of.get(index.saturating_add(1)).copied(),
+            ) else {
+                return Err(frame_fail(
+                    "internal: stream plane outnumbers its formats".to_owned(),
+                ));
+            };
+            let (Some(in_format), Some(out_format)) = (
+                raster.get(index).copied(),
+                raster.get(index.saturating_add(1)).copied(),
+            ) else {
+                return Err(frame_fail(
+                    "internal: stream plane outnumbers its formats".to_owned(),
+                ));
+            };
+            // The node reads the descriptor of the buffer it is given, like
+            // the whole-frame run (which sets this per node too).
+            let Some(in_wire) = formats.get(index).copied() else {
+                return Err(frame_fail(
+                    "internal: stream plane outnumbers its formats".to_owned(),
+                ));
+            };
+            state.set_input(in_wire);
+            if !first_without_input {
+                ensure_segment_room(self, scratch, s_in, gw, gh, in_format)?;
+            }
+            ensure_segment_room(self, scratch, s_out, gw, gh, out_format)?;
+            // Within a segment the nodes alternate planes; a format change
+            // (or a sourceless head's first node) always takes plane `a` of
+            // a segment no node has written yet this piece.
+            let read_a = if first_without_input {
+                true
+            } else {
+                match head.get(s_in).copied().flatten() {
+                    Some(current) => current,
+                    None => {
+                        return Err(frame_fail(
+                            "internal: stream segment read before its write".to_owned(),
+                        ));
+                    }
+                }
+            };
+            let write_a = if s_in == s_out && !first_without_input {
+                !read_a
+            } else {
+                true
+            };
+            let in_stride = usize::try_from(gw)
+                .ok()
+                .and_then(|width| {
+                    width.checked_mul(usize::try_from(in_format.channel_count()).ok()?)
+                })
+                .ok_or_else(|| frame_fail("stream grown width overflows".to_owned()))?;
+            let out_stride = usize::try_from(gw)
+                .ok()
+                .and_then(|width| {
+                    width.checked_mul(usize::try_from(out_format.channel_count()).ok()?)
+                })
+                .ok_or_else(|| frame_fail("stream grown width overflows".to_owned()))?;
+            let rows = usize::try_from(gh)
+                .ok()
+                .ok_or_else(|| frame_fail("stream grown height overflows".to_owned()))?;
+            let in_row_len = in_stride
+                .checked_mul(rows)
+                .ok_or_else(|| frame_fail("stream grown rows overflow".to_owned()))?;
+            let out_row_len = out_stride
+                .checked_mul(rows)
+                .ok_or_else(|| frame_fail("stream grown rows overflow".to_owned()))?;
+            let small = || frame_fail("stream scratch smaller than its piece".to_owned());
+            let (in_slice, out_slice): (&[f32], &mut [f32]) = if first_without_input {
+                let Some(Some(pair)) = scratch.get_mut(s_out) else {
+                    return Err(frame_fail("internal: stream scratch missing".to_owned()));
+                };
+                let frame = if write_a {
+                    &mut pair.a.frame
+                } else {
+                    &mut pair.b.frame
+                };
+                let out = frame
+                    .as_mut_slice()
+                    .get_mut(0..out_row_len)
+                    .ok_or_else(&small)?;
+                (no_pixels, out)
+            } else if s_in == s_out {
+                let Some(Some(pair)) = scratch.get_mut(s_in) else {
+                    return Err(frame_fail("internal: stream scratch missing".to_owned()));
+                };
+                if read_a {
+                    let sub = pair
+                        .a
+                        .frame
+                        .as_slice()
+                        .get(0..in_row_len)
+                        .ok_or_else(&small)?;
+                    let out = pair
+                        .b
+                        .frame
+                        .as_mut_slice()
+                        .get_mut(0..out_row_len)
+                        .ok_or_else(&small)?;
+                    (sub, out)
+                } else {
+                    let sub = pair
+                        .b
+                        .frame
+                        .as_slice()
+                        .get(0..in_row_len)
+                        .ok_or_else(&small)?;
+                    let out = pair
+                        .a
+                        .frame
+                        .as_mut_slice()
+                        .get_mut(0..out_row_len)
+                        .ok_or_else(&small)?;
+                    (sub, out)
+                }
+            } else {
+                if s_in >= s_out {
+                    return Err(frame_fail(
+                        "internal: stream segments run backward".to_owned(),
+                    ));
+                }
+                let (lo, hi) = scratch.split_at_mut(s_out);
+                let (Some(Some(in_pair)), Some(Some(out_pair))) =
+                    (lo.get_mut(s_in), hi.first_mut())
+                else {
+                    return Err(frame_fail("internal: stream scratch missing".to_owned()));
+                };
+                let src = if read_a {
+                    &in_pair.a.frame
+                } else {
+                    &in_pair.b.frame
+                };
+                let sub = src.as_slice().get(0..in_row_len).ok_or_else(&small)?;
+                let out = out_pair
+                    .a
+                    .frame
+                    .as_mut_slice()
+                    .get_mut(0..out_row_len)
+                    .ok_or_else(&small)?;
+                (sub, out)
+            };
+            let in_plane = if first_without_input {
+                Plane::from_slice_channels(no_pixels, 0, 0, 0, in_format.channel_count())
+                    .map_err(|err| frame_fail(format!("{err}")))?
+            } else {
+                Plane::from_slice_channels(in_slice, gw, gh, in_stride, in_format.channel_count())
+                    .map_err(|err| frame_fail(format!("{err}")))?
+            };
+            let mut out_plane = PlaneMut::from_slice_channels(
+                out_slice,
+                gw,
+                gh,
+                out_stride,
+                out_format.channel_count(),
+            )
+            .map_err(|err| frame_fail(format!("{err}")))?;
             let rin = if first_without_input {
                 empty_wire
             } else {
                 grown_wire
             };
-            let in_plane = if first_without_input {
-                Plane::from_slice_channels(no_pixels, 0, 0, 0, channels)
-                    .map_err(|err| frame_fail(format!("{err}")))?
-            } else {
-                let sub = pair.a.frame.as_slice().get(0..row_len).ok_or_else(|| {
-                    frame_fail("stream scratch smaller than its piece".to_owned())
-                })?;
-                Plane::from_slice_channels(sub, gw, gh, stride, channels)
-                    .map_err(|err| frame_fail(format!("{err}")))?
-            };
-            let out_sub = pair
-                .b
-                .frame
-                .as_mut_slice()
-                .get_mut(0..row_len)
-                .ok_or_else(|| frame_fail("stream scratch smaller than its piece".to_owned()))?;
-            let mut out_plane = PlaneMut::from_slice_channels(out_sub, gw, gh, stride, channels)
-                .map_err(|err| frame_fail(format!("{err}")))?;
             node.module
                 .process(
                     &node.data,
@@ -975,11 +1142,35 @@ impl Pipe {
             if let Some(slot) = millis.get_mut(index) {
                 *slot += started.elapsed().as_secs_f64() * 1000.0;
             }
-            std::mem::swap(&mut pair.a, &mut pair.b);
+            match head.get_mut(s_out) {
+                Some(slot) => *slot = Some(write_a),
+                None => {
+                    return Err(frame_fail(
+                        "internal: stream segment outnumbers its heads".to_owned(),
+                    ));
+                }
+            }
         }
-        // Every node reads head `a` and writes head `b`, then the pair swaps:
-        // the finished grown piece always sits in `a`.
-        self.emit_stream_piece(piece, &pair.a.frame, sink)
+        // The finished grown piece sits in the last segment's head plane.
+        let Some(last_seg) = seg_of.last().copied() else {
+            return Err(frame_fail(
+                "internal: stream piece finishes no segment".to_owned(),
+            ));
+        };
+        let Some(result_is_a) = head.get(last_seg).copied().flatten() else {
+            return Err(frame_fail(
+                "internal: stream piece finishes no plane".to_owned(),
+            ));
+        };
+        let Some(Some(pair)) = scratch.get_mut(last_seg) else {
+            return Err(frame_fail("internal: stream scratch missing".to_owned()));
+        };
+        let result = if result_is_a {
+            &pair.a.frame
+        } else {
+            &pair.b.frame
+        };
+        self.emit_stream_piece(piece, result, sink)
     }
 
     /// Crops the finished grown result into a sink plane and calls the sink.
@@ -1017,8 +1208,9 @@ impl Pipe {
     /// Order: commit → forward geometry → backward check → format plan (any
     /// conversion step is [`RenderError::ColorGap`]) → admission and planning
     /// ([`plan_stream`], refusals before anything allocates) → per piece:
-    /// cancel check, fetch the grown input, run the whole chain through two
-    /// reused scratch planes, crop the piece into a sink plane, call the sink.
+    /// cancel check, fetch the grown input, run the whole chain through one
+    /// reused scratch pair per format run, crop the piece into a sink plane,
+    /// call the sink.
     /// There is no footprint pre-check: oversized frames are why streaming
     /// exists. Every allocation still charges the budget, and a piece that
     /// does not fit fails typed ([`RenderError::OutOfBudget`]).
@@ -1066,10 +1258,10 @@ impl Pipe {
     /// conversion step is [`RenderError::ColorGap`]) → admission and planning
     /// ([`plan_stream`], refusals before anything allocates) → per piece:
     /// cancel check, fetch the grown input from `source`, run the whole
-    /// chain through two reused scratch planes, crop the piece into a sink
-    /// plane, call the sink. There is no footprint pre-check: oversized
-    /// frames are why streaming exists. Every allocation still charges the
-    /// budget, and a piece that does not fit fails typed
+    /// chain through one reused scratch pair per format run, crop the piece
+    /// into a sink plane, call the sink. There is no footprint pre-check:
+    /// oversized frames are why streaming exists. Every allocation still
+    /// charges the budget, and a piece that does not fit fails typed
     /// ([`RenderError::OutOfBudget`]).
     ///
     /// The cache sits untouched (no peeks, no inserts): streaming-size planes
@@ -1122,34 +1314,34 @@ impl Pipe {
             }
             geos
         };
-        // One scratch pair serves the whole chain, so every node must keep
-        // the input format; a node that changes it refuses here, before
-        // anything allocates.
+        // One scratch pair per format run: thread the input format through
+        // the chain's `output_format` declarations. Pure (no allocation),
+        // so every refusal below still precedes any allocation.
         let mut running = req.image.format;
+        let mut formats = Vec::with_capacity(chain.len().saturating_add(1));
+        formats.push(running);
         for node in &chain {
-            let out = node.module.output_format(running);
-            if out != running {
-                return refused(
-                    node,
-                    StreamRefusal::FormatChange {
-                        detail: format!("{running:?} in, {out:?} out"),
-                    },
-                );
-            }
-            running = out;
+            running = node.module.output_format(running);
+            formats.push(running);
         }
-        let format = format_from_wire(req.image.format);
+        // Block planning sizes against the largest bytes-per-pixel on the
+        // chain, never below the measured working-set figure: fatter pixels
+        // only cut blocks smaller.
+        let mut planning_bpp = STREAM_BYTES_PER_PIXEL;
+        for wire in &formats {
+            planning_bpp = planning_bpp.max(format_from_wire(*wire).bytes_per_pixel());
+        }
         let plan = plan_stream(
             &chain,
             &full_geos,
             self.budget().cap(),
             &req.final_out,
-            STREAM_BYTES_PER_PIXEL,
+            planning_bpp,
         )?;
         let head_empty = matches!(full_geos.first(), Some(head) if head.input.is_empty());
         let mut calls = vec![0u32; chain.len()];
         let mut millis = vec![0.0f64; chain.len()];
-        let mut scratch: Option<StreamScratch> = None;
+        let mut scratch: Vec<Option<StreamScratch>> = Vec::new();
         let mut done: u64 = 0;
         let mut outcome: Result<(), RenderError> = Ok(());
         for piece_result in plan.pieces() {
@@ -1165,15 +1357,15 @@ impl Pipe {
                 break;
             }
             // Every piece runs the whole chain from the commit phase's value:
-            // pieces never see each other's processing.
+            // pieces never see each other's processing. The piece runner sets
+            // the input format per node, like the whole-frame run.
             let mut piece_state = commit_state;
-            piece_state.set_input(req.image.format);
             let step = self.run_stream_piece(PieceJob {
                 source,
                 chain: &chain,
                 piece: &piece,
                 head_empty,
-                format,
+                formats: &formats,
                 state: &mut piece_state,
                 scratch: &mut scratch,
                 calls: &mut calls,
@@ -2376,6 +2568,11 @@ mod tests {
             .with_format(lightamer_iop_traits::PixelFormat::MonoF32)
     }
 
+    fn mono_image_sized(w: u32, h: u32) -> ImageInfo {
+        ImageInfo::new(w, h, ColorSpace::Raw)
+            .with_format(lightamer_iop_traits::PixelFormat::MonoF32)
+    }
+
     #[expect(clippy::cast_precision_loss)] // test frames are small; the conversion is exact
     fn mono_pattern_frame(w: u32, h: u32) -> Frame {
         let len = w as usize * h as usize;
@@ -2449,14 +2646,15 @@ mod tests {
         assert_eq!(streamed.as_slice(), whole.frame().as_slice());
     }
 
-    /// Test module declaring mono-in/RGBA-out: streaming must refuse it.
-    struct FormatChanger {
+    /// Test module declaring mono-in/RGBA-out: replicates each mono lane
+    /// into all four RGBA lanes.
+    struct ExpandMono {
         desc: lightamer_iop_traits::ModuleDesc,
     }
 
-    struct FormatChangerCommit;
+    struct ExpandMonoCommit;
 
-    impl lightamer_iop_traits::IopModule for FormatChanger {
+    impl lightamer_iop_traits::IopModule for ExpandMono {
         fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
             &self.desc
         }
@@ -2468,7 +2666,7 @@ mod tests {
             _state: &mut PipeState,
             _kind: lightamer_iop_traits::PipeKind,
         ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
-            Ok(Arc::new(FormatChangerCommit))
+            Ok(Arc::new(ExpandMonoCommit))
         }
 
         fn output_format(
@@ -2492,20 +2690,375 @@ mod tests {
             rout: lightamer_iop_traits::Roi,
             _state: &mut lightamer_iop_traits::PipeState,
         ) -> Result<(), lightamer_iop_traits::PipeError> {
-            FakeCopy::copy_planes(input, output, rin, rout)
+            if rin.width != rout.width || rin.height != rout.height {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "expand fake needs equal shapes, got {}x{} in and {}x{} out",
+                    rin.width, rin.height, rout.width, rout.height
+                )));
+            }
+            if input.width() != output.width() || input.height() != output.height() {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "expand fake planes differ: {}x{} vs {}x{}",
+                    input.width(),
+                    input.height(),
+                    output.width(),
+                    output.height()
+                )));
+            }
+            if input.channels() != 1 || output.channels() != 4 {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "expand fake needs 1 lane in and 4 out, got {} and {}",
+                    input.channels(),
+                    output.channels()
+                )));
+            }
+            for y in 0..rout.height.max(0).cast_unsigned() {
+                let src = input.row(y)?;
+                let dst = output.row_mut(y)?;
+                for (x, value) in src.iter().enumerate() {
+                    let base = x * 4;
+                    dst[base..base + 4].copy_from_slice(&[*value, *value, *value, *value]);
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// Test module declaring RGBA-in/mono-out: keeps each pixel's first lane.
+    struct ContractMono {
+        desc: lightamer_iop_traits::ModuleDesc,
+    }
+
+    struct ContractMonoCommit;
+
+    impl lightamer_iop_traits::IopModule for ContractMono {
+        fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
+            &self.desc
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: lightamer_iop_traits::PipeKind,
+        ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
+            Ok(Arc::new(ContractMonoCommit))
+        }
+
+        fn output_format(
+            &self,
+            input: lightamer_iop_traits::PixelFormat,
+        ) -> lightamer_iop_traits::PixelFormat {
+            match input {
+                lightamer_iop_traits::PixelFormat::RgbaF32Premul => {
+                    lightamer_iop_traits::PixelFormat::MonoF32
+                }
+                other => other,
+            }
+        }
+
+        fn process(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            input: &lightamer_iop_traits::Plane<'_>,
+            output: &mut lightamer_iop_traits::PlaneMut<'_>,
+            rin: lightamer_iop_traits::Roi,
+            rout: lightamer_iop_traits::Roi,
+            _state: &mut lightamer_iop_traits::PipeState,
+        ) -> Result<(), lightamer_iop_traits::PipeError> {
+            if rin.width != rout.width || rin.height != rout.height {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "contract fake needs equal shapes, got {}x{} in and {}x{} out",
+                    rin.width, rin.height, rout.width, rout.height
+                )));
+            }
+            if input.width() != output.width() || input.height() != output.height() {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "contract fake planes differ: {}x{} vs {}x{}",
+                    input.width(),
+                    input.height(),
+                    output.width(),
+                    output.height()
+                )));
+            }
+            if input.channels() != 4 || output.channels() != 1 {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "contract fake needs 4 lanes in and 1 out, got {} and {}",
+                    input.channels(),
+                    output.channels()
+                )));
+            }
+            for y in 0..rout.height.max(0).cast_unsigned() {
+                let src = input.row(y)?;
+                let dst = output.row_mut(y)?;
+                for (x, value) in dst.iter_mut().enumerate() {
+                    *value = src[x * 4];
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// Single-lane box blur of radius `actual`, claiming `overlap`: the mono
+    /// twin of [`FakeBlur`] for pre-change overlap. Same summation order
+    /// (rows top to bottom, pixels left to right, taps low to high).
+    struct MonoBlur {
+        desc: lightamer_iop_traits::ModuleDesc,
+        actual: u32,
+        claimed: u32,
+    }
+
+    struct MonoBlurCommit;
+
+    impl lightamer_iop_traits::IopModule for MonoBlur {
+        fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
+            &self.desc
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: lightamer_iop_traits::PipeKind,
+        ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
+            Ok(Arc::new(MonoBlurCommit))
+        }
+
+        fn tiling(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            _rin: &lightamer_iop_traits::Roi,
+            _rout: &lightamer_iop_traits::Roi,
+        ) -> lightamer_iop_traits::TilingReq {
+            lightamer_iop_traits::TilingReq {
+                factor: 2.0,
+                maxbuf: 1.0,
+                overhead: 0,
+                overlap: self.claimed,
+                align: 1,
+            }
+        }
+
+        fn process(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            input: &lightamer_iop_traits::Plane<'_>,
+            output: &mut lightamer_iop_traits::PlaneMut<'_>,
+            _rin: lightamer_iop_traits::Roi,
+            _rout: lightamer_iop_traits::Roi,
+            _state: &mut lightamer_iop_traits::PipeState,
+        ) -> Result<(), lightamer_iop_traits::PipeError> {
+            if input.width() != output.width() || input.height() != output.height() {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "mono blur fake planes differ: {}x{} vs {}x{}",
+                    input.width(),
+                    input.height(),
+                    output.width(),
+                    output.height()
+                )));
+            }
+            if input.channels() != 1 || output.channels() != 1 {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                    "mono blur fake needs 1 lane both sides, got {} and {}",
+                    input.channels(),
+                    output.channels()
+                )));
+            }
+            let width = usize::try_from(input.width()).unwrap_or(0);
+            let height = usize::try_from(input.height()).unwrap_or(0);
+            let radius = usize::try_from(self.actual).unwrap_or(0);
+            let span = radius.saturating_mul(2).saturating_add(1);
+            #[expect(clippy::cast_precision_loss)]
+            // test radii stay far below 2^24; the conversion is exact
+            let count = span as f32;
+            // Horizontal pass into a scratch plane, then vertical into output.
+            let mut tmp = vec![0.0f32; width.saturating_mul(height)];
+            for y in 0..height {
+                let src = input.row(u32::try_from(y).unwrap_or(u32::MAX))?;
+                for x in 0..width {
+                    let mut sum = 0.0f32;
+                    for tap in 0..span {
+                        let sx = x
+                            .saturating_add(tap)
+                            .saturating_sub(radius)
+                            .min(width.saturating_sub(1));
+                        sum += src[sx];
+                    }
+                    tmp[y * width + x] = sum / count;
+                }
+            }
+            for y in 0..height {
+                let dst = output.row_mut(u32::try_from(y).unwrap_or(u32::MAX))?;
+                for x in 0..width {
+                    let mut sum = 0.0f32;
+                    for tap in 0..span {
+                        let sy = y
+                            .saturating_add(tap)
+                            .saturating_sub(radius)
+                            .min(height.saturating_sub(1));
+                        sum += tmp[sy * width + x];
+                    }
+                    dst[x] = sum / count;
+                }
+            }
+            Ok(())
         }
     }
 
     #[test]
-    fn format_change_refuses_before_any_allocation() {
+    fn format_change_streams_strips_bitwise_at_200mp() {
+        // 200 MP mono through a point-only chain with one mono→RGBA module:
+        // strips, and stream-vs-whole-frame bitwise. The whole-frame side
+        // peaks at two RGBA planes (6.4 GB), so this test transiently holds
+        // ~7 GB; the streaming side holds tens of MB plus the whole output
+        // it checks against, piece by piece, with no second 3.2 GB assembly.
+        const WIDTH: u32 = 20000;
+        const HEIGHT: u32 = 10000;
         let key = lightamer_iop_traits::OrderKey {
             priority: 1.0,
             tie: 0,
         };
-        let lookup = table(vec![Arc::new(FormatChanger {
-            desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
-        })]);
-        let nodes = vec![node("mod_expand")];
+        let lookup = table(vec![
+            Arc::new(FakeGain::new("mod_g0", Arc::new(Probe::new()))),
+            Arc::new(ExpandMono {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
+            }),
+            Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+        ]);
+        let nodes = vec![
+            gain_node("mod_g0", 2.0),
+            node("mod_expand"),
+            gain_node("mod_g1", 0.5),
+        ];
+        let input = mono_pattern_frame(WIDTH, HEIGHT);
+        let image = mono_image_sized(WIDTH, HEIGHT);
+        let final_out = geom(0, 0, 20000, 10000);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 8 * GIB, 1024 * 1024);
+        let whole = pipe.render(&req).unwrap();
+        assert_eq!(whole.frame().format(), PixelFormat::RgbaF32Premul);
+        let extent = FrameExtent::new(0, 0, WIDTH, HEIGHT);
+        let lanes = usize::try_from(WIDTH).unwrap() * 4;
+        let mut seen: u64 = 0;
+        let summary = pipe
+            .render_stream(&req, |piece: StreamPiece| {
+                assert_eq!(piece.plane.frame.format(), PixelFormat::RgbaF32Premul);
+                let src = piece.plane.frame.as_slice();
+                let ox = usize::try_from(piece.extent.x - extent.x).unwrap();
+                let oy = usize::try_from(piece.extent.y - extent.y).unwrap();
+                for row in 0..piece.extent.height as usize {
+                    let seg = &src[row * piece.extent.width as usize * 4
+                        ..(row + 1) * piece.extent.width as usize * 4];
+                    let base = (oy + row) * lanes + ox * 4;
+                    assert_eq!(&whole.frame().as_slice()[base..base + seg.len()], seg);
+                }
+                seen += u64::from(piece.extent.width) * u64::from(piece.extent.height);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(summary.mode, StreamMode::Strip);
+        assert_eq!(summary.pieces, 157);
+        assert_eq!(seen, 200_000_000);
+        assert_eq!(pipe.last_trace().len(), 3);
+        for report in pipe.last_trace() {
+            assert!(!report.hit);
+            assert_eq!(report.process_calls, 157);
+        }
+    }
+
+    #[test]
+    fn format_change_streams_blocks_bitwise() {
+        // Margin from both sides of the change (mono 3x3 before, RGBA 3x3
+        // after): blocks, stream-vs-whole-frame bitwise, and the side the
+        // max-bytes-per-pixel rule plans (150 dominates the chain's 16, so
+        // isqrt(605M / 4 / 150) - 2*2 = 1004 - 4 = 1000; sizing at 16 would
+        // plan a single 3070-side block instead).
+        let key = lightamer_iop_traits::OrderKey {
+            priority: 1.0,
+            tie: 0,
+        };
+        let lookup = table(vec![
+            Arc::new(MonoBlur {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_mblur", key, key),
+                actual: 1,
+                claimed: 1,
+            }),
+            Arc::new(ExpandMono {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
+            }),
+            Arc::new(FakeBlur::new("mod_blur", Arc::new(Probe::new()), 1, 1)),
+        ]);
+        let nodes = vec![node("mod_mblur"), node("mod_expand"), node("mod_blur")];
+        let frame = geom(0, 0, 2000, 2000);
+        let (chain, geos) = committed(&lookup, &nodes, &frame);
+        let plan = plan_stream(&chain, &geos, 605_000_000, &frame, STREAM_BYTES_PER_PIXEL).unwrap();
+        assert_eq!(plan.mode, StreamMode::Block);
+        assert_eq!(plan.margin, 2);
+        assert_eq!(plan.piece_count(), 4);
+        let pieces: Vec<_> = plan.pieces().collect::<Result<_, _>>().unwrap();
+        assert_eq!(pieces[0].output, geom(0, 0, 1000, 1000));
+        assert_eq!(pieces[0].input, geom(0, 0, 1002, 1002));
+        assert_eq!(pieces[3].output, geom(1000, 1000, 1000, 1000));
+        assert_eq!(pieces[3].input, geom(998, 998, 1002, 1002));
+        let input = mono_pattern_frame(2000, 2000);
+        let image = mono_image_sized(2000, 2000);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: frame,
+            cancel: &no_cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 605_000_000, 1024 * 1024);
+        let whole = pipe.render(&req).unwrap();
+        assert_eq!(whole.frame().format(), PixelFormat::RgbaF32Premul);
+        let (summary, streamed) = stream_assembled(&mut pipe, &req);
+        assert_eq!(summary.mode, StreamMode::Block);
+        assert_eq!(summary.pieces, 4);
+        assert_eq!(streamed.as_slice(), whole.frame().as_slice());
+    }
+
+    #[test]
+    fn double_format_change_streams_bitwise() {
+        // mono → RGBA → mono: three scratch pairs, strips, bitwise.
+        let key = lightamer_iop_traits::OrderKey {
+            priority: 1.0,
+            tie: 0,
+        };
+        let lookup = table(vec![
+            Arc::new(FakeGain::new("mod_g0", Arc::new(Probe::new()))),
+            Arc::new(ExpandMono {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
+            }),
+            Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+            Arc::new(ContractMono {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_contract", key, key),
+            }),
+            Arc::new(FakeGain::new("mod_g2", Arc::new(Probe::new()))),
+        ]);
+        let nodes = vec![
+            gain_node("mod_g0", 2.0),
+            node("mod_expand"),
+            gain_node("mod_g1", 0.5),
+            node("mod_contract"),
+            gain_node("mod_g2", 3.0),
+        ];
         let input = mono_pattern_frame(200, 150);
         let final_out = geom(0, 0, 200, 150);
         let no_cancel = || false;
@@ -2519,19 +3072,255 @@ mod tests {
             final_out,
             cancel: &no_cancel,
         };
-        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+        let whole = pipe.render(&req).unwrap();
+        assert_eq!(whole.frame().format(), PixelFormat::MonoF32);
+        let (summary, streamed) = mono_stream_assembled(&mut pipe, &req);
+        assert_eq!(summary.mode, StreamMode::Strip);
+        assert_eq!(summary.pieces, 3);
+        assert_eq!(streamed.format(), PixelFormat::MonoF32);
+        assert_eq!(streamed.as_slice(), whole.frame().as_slice());
+    }
+
+    #[test]
+    fn second_segment_pair_fails_typed_before_it_allocates() {
+        // First strip grows to 200x64: the mono pair charges 2*200*64*4 =
+        // 102,400 bytes and fits; the first RGBA plane alone needs
+        // 200*64*16 = 204,800. A 204,800-byte budget fits the mono pair plus
+        // a mono-sized imaginary second pair, so OutOfBudget here proves the
+        // RGBA pair charges at 16 bytes per pixel — and the trace (one gain
+        // call, zero expand calls) proves the failure lands before any RGBA
+        // plane allocates.
+        let key = lightamer_iop_traits::OrderKey {
+            priority: 1.0,
+            tie: 0,
+        };
+        let lookup = table(vec![
+            Arc::new(FakeGain::new("mod_g0", Arc::new(Probe::new()))),
+            Arc::new(ExpandMono {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
+            }),
+            Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+        ]);
+        let nodes = vec![
+            gain_node("mod_g0", 2.0),
+            node("mod_expand"),
+            gain_node("mod_g1", 0.5),
+        ];
+        let input = mono_pattern_frame(200, 150);
+        let final_out = geom(0, 0, 200, 150);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &mono_image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 204_800, 0);
         let err = pipe
             .render_stream(&req, |_: StreamPiece| Ok(()))
             .unwrap_err();
-        assert!(matches!(
-            err,
-            RenderError::StreamRefused {
-                reason: StreamRefusal::FormatChange { .. },
-                ..
-            }
-        ));
+        assert!(matches!(err, RenderError::OutOfBudget { .. }));
         assert_eq!(pipe.budget().used(), 0);
         assert_eq!(pipe.cache_len(), 0);
+        let trace = pipe.last_trace();
+        assert_eq!(trace.len(), 3);
+        assert_eq!(trace[0].process_calls, 1);
+        assert_eq!(trace[1].process_calls, 0);
+        assert_eq!(trace[2].process_calls, 0);
+    }
+
+    #[test]
+    fn cancel_after_format_change_returns_budget_and_spill() {
+        // Three strips; the cancel lands on the second piece's check, after
+        // the first piece already crossed the format change into the spill
+        // sink. Budget and cache return to zero, and the spill directory
+        // holds no residue once the sink drops.
+        let key = lightamer_iop_traits::OrderKey {
+            priority: 1.0,
+            tie: 0,
+        };
+        let lookup = table(vec![
+            Arc::new(FakeGain::new("mod_g0", Arc::new(Probe::new()))),
+            Arc::new(ExpandMono {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
+            }),
+            Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+        ]);
+        let nodes = vec![
+            gain_node("mod_g0", 2.0),
+            node("mod_expand"),
+            gain_node("mod_g1", 0.5),
+        ];
+        let input = mono_pattern_frame(200, 150);
+        let final_out = geom(0, 0, 200, 150);
+        let dir = tempfile::tempdir().unwrap();
+        let full = FrameExtent::new(0, 0, 200, 150);
+        let mut sink = crate::spill::StreamSink::new_with_format(
+            full,
+            PixelFormat::RgbaF32Premul,
+            0,
+            GIB,
+            Some(dir.path()),
+        )
+        .unwrap();
+        assert!(sink.spilled());
+        let calls = AtomicUsize::new(0);
+        let cancel = || calls.fetch_add(1, Ordering::SeqCst) >= 2;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &mono_image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
+        let mut pushed: u32 = 0;
+        let err = pipe
+            .render_stream(&req, |emitted: StreamPiece| {
+                pushed += 1;
+                sink.push(&emitted)
+            })
+            .unwrap_err();
+        assert!(matches!(err, RenderError::Cancelled));
+        assert_eq!(pushed, 1);
+        assert_eq!(pipe.budget().used(), 0);
+        assert_eq!(pipe.cache_len(), 0);
+        drop(sink);
+        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+    }
+
+    /// Streams `req` on `pipe` into a spilling sink, asserting the mode,
+    /// piece count, and full coverage, then reports this process's peak
+    /// resident set for the mode's `label`.
+    fn stream_200mp_format_mode(
+        pipe: &mut Pipe,
+        req: &RenderRequest<'_, impl crate::chain::ModuleLookup>,
+        full: FrameExtent,
+        mode: StreamMode,
+        pieces: u32,
+        label: &str,
+    ) {
+        const PIXELS: u64 = 200_000_000;
+        const SPILL_LIMIT: u64 = 8 * 1024 * 1024 * 1024;
+        let mut sink = crate::spill::StreamSink::new_with_format(
+            full,
+            PixelFormat::RgbaF32Premul,
+            0,
+            SPILL_LIMIT,
+            None,
+        )
+        .unwrap();
+        assert!(sink.spilled());
+        let mut seen: u64 = 0;
+        let summary = pipe
+            .render_stream(req, |emitted: StreamPiece| {
+                seen += u64::from(emitted.extent.width) * u64::from(emitted.extent.height);
+                sink.push(&emitted)
+            })
+            .unwrap();
+        assert_eq!(summary.mode, mode);
+        assert_eq!(summary.pieces, pieces);
+        assert_eq!(seen, PIXELS);
+        let out = sink.finish().unwrap();
+        assert_eq!(out.extent(), full);
+        drop(out);
+        println!(
+            "stream-200mp-format {label} peak rss = {}MB",
+            peak_rss_bytes() / 1024 / 1024
+        );
+    }
+
+    /// Streaming timing across a format change: a 200 MP synthetic mono
+    /// frame through expand-then-point (strips) and expand-then-blur
+    /// (blocks) chains on the Full quota a 16 GiB machine derives, outputs
+    /// spilling to a memory-mapped sink like the engine path. Ignored by
+    /// default; run it on a quiet machine in release mode, one mode per
+    /// process for `/usr/bin/time -l` peaks (`LIGHTAMER_STREAM200MP_MODE`
+    /// `strip`, `block`, or unset for both serially):
+    /// `cargo test --release -p lightamer-pipeline --locked -- --ignored stream_200mp_format_change`.
+    #[test]
+    #[ignore = "timing bench: needs a quiet machine and a release build"]
+    fn stream_200mp_format_change_reports_peaks() {
+        const WIDTH: u32 = 20000;
+        const HEIGHT: u32 = 10000;
+        const BUDGET_16GIB_FULL: u64 = 2_748_779_069;
+        const FLOOR_16GIB_FULL: u64 = 128 * 1024 * 1024;
+        let Some(line) = quiet_line("stream 200mp format") else {
+            println!("stream-200mp-format = UNRELIABLE (machine busy; see load line) SKIP-GATE");
+            return;
+        };
+        println!("stream-200mp-format {line}");
+        let mode = std::env::var("LIGHTAMER_STREAM200MP_MODE").unwrap_or_default();
+        let run_strip = mode.is_empty() || mode == "strip";
+        let run_block = mode.is_empty() || mode == "block";
+        let input = mono_pattern_frame(WIDTH, HEIGHT);
+        let image = mono_image_sized(WIDTH, HEIGHT);
+        let final_out = geom(0, 0, 20000, 10000);
+        let full = FrameExtent::new(0, 0, WIDTH, HEIGHT);
+        let no_cancel = || false;
+        let key = lightamer_iop_traits::OrderKey {
+            priority: 1.0,
+            tie: 0,
+        };
+        let expand = || ExpandMono {
+            desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
+        };
+        let mut pipe =
+            Pipe::with_budget_and_floor(PipeKind::Full, BUDGET_16GIB_FULL, FLOOR_16GIB_FULL);
+        if run_strip {
+            let lookup = table(vec![
+                Arc::new(FakeGain::new("mod_g0", Arc::new(Probe::new()))),
+                Arc::new(expand()),
+                Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+            ]);
+            let nodes = vec![
+                gain_node("mod_g0", 2.0),
+                node("mod_expand"),
+                gain_node("mod_g1", 0.5),
+            ];
+            let req = RenderRequest {
+                nodes: &nodes,
+                lookup: &lookup,
+                image: &image,
+                input: &input,
+                input_id: 7,
+                process: 1,
+                final_out,
+                cancel: &no_cancel,
+            };
+            stream_200mp_format_mode(&mut pipe, &req, full, StreamMode::Strip, 157, "strip");
+        }
+        if run_block {
+            let lookup = table(vec![
+                Arc::new(FakeGain::new("mod_g0", Arc::new(Probe::new()))),
+                Arc::new(expand()),
+                Arc::new(FakeBlur::new("mod_blur", Arc::new(Probe::new()), 8, 8)),
+            ]);
+            let nodes = vec![
+                gain_node("mod_g0", 2.0),
+                node("mod_expand"),
+                node("mod_blur"),
+            ];
+            let req = RenderRequest {
+                nodes: &nodes,
+                lookup: &lookup,
+                image: &image,
+                input: &input,
+                input_id: 7,
+                process: 1,
+                final_out,
+                cancel: &no_cancel,
+            };
+            stream_200mp_format_mode(&mut pipe, &req, full, StreamMode::Block, 50, "block");
+        }
     }
 
     #[test]

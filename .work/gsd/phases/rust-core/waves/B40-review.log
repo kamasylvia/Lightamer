@@ -1,0 +1,18 @@
+PASS / 0 error + 2 minor
+隔离：只读四份产物+stream.rs 上下文（chain/render/budgeted/spill 同 crate 引用点）；未读 B40.log/B40-2.log/任何 prompt；未构建、未跑测试、未跑 cargo；唯一写即本文件。
+
+[minor-1] B40-REPORT.md §-1 表格行"测试：旧流式测试零改动全过"，依据列写"diff 无旧测试 hunk"——与事实和 §4 矛盾。diff 含恰一处旧测 hunk：format_change_refuses_before_any_allocation（旧 stream.rs:2501 起，单节点 FormatChanger + 断言 StreamRefused/FormatChange）被改成 format_change_streams_strips_bitwise_at_200mp，FormatChanger 更名 ExpandMono 且 process 由 FakeCopy 换成真展开实现。任务书 §3 明令"调用它的测试改成正向测试"，§4 也如实写"原拒绝测试改正向"。修法：§-1 该行依据改写为"除任务书明令转换的一处外无旧测试 hunk"。
+
+[minor-2] B40-REPORT.md §6 "路径门：git show --name-only HEAD = 4 文件……见 §7 末复核"——复审时 squash 提交尚未发生（HEAD=fe73dc52 塔台记账提交；§7 仍为占位；工作树 M stream.rs/PIPELINE.md 未提交），该条是前瞻陈述非实测。修法：改写为"待 squash 后复核：预期 4 文件"，squash 后填实测输出并填 §7。本复审可确认部分（git 实测）：crates/docs 下 diff 仅 stream.rs+PIPELINE.md 两文件，Cargo.lock 零改动，apps/ 无改动无未跟踪文件。
+
+[观察·不计数] 单节点换格式链 [expand]、头节点换格式、尾节点换格式（result_is_a=true 收尾臂）、多格式×无头输入四种链形无测试钉住；已逐臂读核正确（与已测链形同一机制：首写 a 规则 stream.rs:1005-1009、段号沿链单调、split_at_mut 双借），非缺陷。建议 B4 波顺手补一单节点换格式正向测。
+
+已核对（a–h 逐项结论+最强证据）：
+a) 跨段：seg_of 相邻等值合并切段（stream.rs:924-933，不按格式名合并）；段内 s_in==s_out 交替、头平面由 head[] 跟踪（:949-955,:1145）；跨段经 split_at_mut 双借、读旧段头平面直写新段 a（:1085-1103），零过渡平面；新段首写恒 a（:1005-1009），且段号单调保证首写前该段本块零写入；空链 formats=[input] 单段 staging 后裁剪即拷贝（旧测 empty_chain_streams_as_a_copy:1997 未动）；无头链首节点走 first_without_input 臂、段对懒分配（:939-948,:1032-1045，旧测 :2022/:2500 未动）。
+b) 预算：stream_alloc→alloc_room（render.rs:684）→alloc_shared（budgeted.rs:111）先 acquire 后 Frame::alloc，失败不占字节；预算测 204800=102400（单通道对 2·200·64·4）+余 102400<204800（首张 RGBA 面 200·64·16），trace=[1,0,0]（calls 在 process 成功后才 bump，:1139）证 expand 零调用即失败在首张 RGBA 面扣费处；used/cache 归零断言在册。
+c) 拒绝：FormatChange 变体+Display 臂+render_stream_from 内拒绝分支三处删（diff @@-96/@@-121/@@-1122）；余下 WholeImageStats/ProxyStats/GeometryChange/OverlapMismatch 全在 plan_stream←admit/probe（:488-627 纯函数），调用点（:1334）在首个 ensure_segment_room（:942）之前；落盘上限 StreamSink::new_with_format 内 total>byte_limit 先行拒绝（spill.rs:99-103），push 格式校验（:161-168）未动。
+d) set_input：stream.rs:985 逐节点 set_input(formats[i])，与整帧 render.rs:478 逐节点 set_input(in_wire) 同构（同沿 output_format 穿）；旧每块一次（old:1170）对单格式链逐位同值；块间 commit_state 克隆重置（:1362），块内沿链演进。
+e) 算术（机器验算）：isqrt(605000000/4/150)=1004-2·2=1000∈[512,8192]→4 块；按 16 得 3074-4=3070→单块，故 4 块钉住 150 规则；STRIP_ROWS=64（:46），ceil(10000/64)=157；方块：2748779069/4/150 开方=2140-16=2124，ceil(20000/2124)·ceil(10000/2124)=10·5=50；planning_bpp=max 取大（:1330-1333）+150 恒占优注释在位。
+f) 报告数字：917=913-1+5（删 1 拒绝旧测，加 5 正向）✓；ignored 9=8+1 ✓；2832416768B=2.638GB→"2.64GB"、881872088B=841.0MB、2629320704B=2.449GB→"2.45GB"、1371474248B=1307.9MB=1.277GB→"1.28GB" ✓；工作集自洽（条带~70MB/方块~255MB）；§3 块数注成立（margin==0 走 STRIP_ROWS 分支 :426-431，与预算无关）。
+g) 清零（本复审实测）：git grep -n 'FormatChange' -- crates apps 零命中 exit 1；repo 范围（除 .work）亦零命中；crates/apps 下无未跟踪文件。
+h) 测试：条带 200MP 逐行比整帧+模式/块数/每节点 157 调用；方块 margin/块数/四角输入区+逐字节；双换 pieces=3+终格式 mono+逐字节；预算 OutOfBudget+trace+归零；取消 pushed==1（首块已入 RGBA 宿证跨过换格式）+Cancelled+归零+宿目录空；peaks ignored 双模式断言模式/块数/覆盖。无弱断言。
