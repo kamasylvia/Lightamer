@@ -70,7 +70,7 @@ const TWO_PI: f32 = 6.28318530717958647693;
 /// Box-mean vector width (`box_filters.cc:42`): 16 on every platform (the
 /// Apple-32 branch stays commented out upstream).
 const MAX_VECT: usize = 16;
-/// 2^-24 (`noise_generator.h:64`, `0x1.0p-24f`): exact scaling, so the
+/// 2^-24 (`noise_generator.h:65`, `0x1.0p-24f`): exact scaling, so the
 /// quotient equals the C constant.
 const INV_2P24: f32 = 1.0 / 16_777_216.0;
 /// Wavelet scale flags (`laplacian.c:27-32`).

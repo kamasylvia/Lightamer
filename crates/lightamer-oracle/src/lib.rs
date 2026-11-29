@@ -193,6 +193,17 @@ unsafe extern "C" {
         solid_color: f32,
     );
     fn oracle_highlights_reset_opp_cache();
+    fn oracle_segmentize_probe(
+        mask: *const u32,
+        width: c_int,
+        height: c_int,
+        border: c_int,
+        radius: c_int,
+        slots: c_int,
+        data_out: *mut u32,
+        bbox_out: *mut c_int,
+        meta_out: *mut c_int,
+    ) -> c_int;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -376,18 +387,18 @@ pub struct TempParams {
 }
 
 /// highlights parameters: the twelve upstream settings in struct order
-/// (`highlights.c:104-122`). Mode 4 (segmentation) links but never runs
-/// here: its leg aborts, and callers never commit it.
+/// (`highlights.c:104-122`). All six modes run here now (segmentation
+/// links the verbatim `segmentation.c` + `segbased.c` since B3-2e).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct HlParams {
     /// Reconstruction method: 0 clip, 1 LCH, 2 inpaint, 3 laplacian,
-    /// 5 opposed (4 aborts here).
+    /// 4 segmentation, 5 opposed.
     pub mode: i32,
     /// Unused blend weight, kept for history compatibility.
     pub blend_l: f32,
     /// Unused blend weight, kept for history compatibility.
     pub blend_c: f32,
-    /// Rebuild strength, 0..=1 (segmentation only; stored, unread here).
+    /// Rebuild strength, 0..=1 (segmentation only).
     pub strength: f32,
     /// Clipping threshold, 0..=2.
     pub clip: f32,
@@ -397,11 +408,11 @@ pub struct HlParams {
     pub iterations: i32,
     /// Wavelet diameter, 0..=11 (laplacian only).
     pub scales: i32,
-    /// Candidating weight, 0..=1 (segmentation only; stored, unread here).
+    /// Candidating weight, 0..=1 (segmentation only).
     pub candidating: f32,
-    /// Segment combine radius, 0..=8 (segmentation only; stored, unread).
+    /// Segment combine radius, 0..=8 (segmentation only).
     pub combine: f32,
-    /// Rebuild mode, 0..=6 (segmentation only; stored, unread here).
+    /// Rebuild mode, 0..=6 (segmentation only).
     pub recovery: i32,
     /// Flat-color inpaint, 0..=1 (laplacian only).
     pub solid_color: f32,
@@ -1098,6 +1109,111 @@ pub fn run_highlights(
     })
 }
 
+/// Segment-table probe result: the verbatim combine + segmentize over one
+/// caller mask (see `oracle_segmentize_probe` in `highlights_tu.c`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SegmentProbe {
+    /// Per-cell ids after combine + segmentize (the `data` plane).
+    pub data: Vec<u32>,
+    /// Per-slot `(xmin, xmax, ymin, ymax, size)` (`slots` entries).
+    pub boxes: Vec<[i32; 5]>,
+    /// Next segment index (`nr`, the first free id).
+    pub nr: i32,
+    /// Slot count the C side allocated.
+    pub slots: i32,
+}
+
+/// Runs the verbatim morphological combine + segmentize over `mask` (0/1
+/// cells, row-major `width` x `height`): `border` cells stay zero, `radius`
+/// closes the mask first. `slots` is the caller's segment budget (the C
+/// side clamps it to `256..=DT_SEG_ID_MASK - 2`, like
+/// `dt_segmentation_init_struct`). The C side touches only its own
+/// allocation, so concurrent probes share nothing.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the mask size, dimensions, or slot
+/// budget misfits; [`OracleError::Chain`] when the C side fails to allocate
+/// or reports a different slot count than the clamped budget.
+#[must_use = "the oracle ran for its table"]
+#[expect(unsafe_code)]
+// Fixed shapes: the mask borrows the caller, both outputs are owned and
+// exactly the clamped slot count; the call cannot observe anything else.
+pub fn segmentize_probe(
+    mask: &[u32],
+    width: i32,
+    height: i32,
+    border: i32,
+    radius: i32,
+    slots: i32,
+) -> Result<SegmentProbe, OracleError> {
+    let area = usize::try_from(width)
+        .ok()
+        .and_then(|w| usize::try_from(height).ok().and_then(|h| w.checked_mul(h)))
+        .ok_or(OracleError::BadInput("probe dimensions overflow"))?;
+    if mask.len() != area {
+        return Err(OracleError::BadInput("probe mask misfits its dimensions"));
+    }
+    // `dt_segmentation_init_struct`: `MAX(256, MIN(slots, DT_SEG_ID_MASK-2))`.
+    let alloc = slots.clamp(256, 0x40000 - 2);
+    let cells = usize::try_from(alloc)
+        .ok()
+        .and_then(|s| s.checked_mul(5))
+        .ok_or(OracleError::BadInput("probe slot budget overflows"))?;
+    let mut data = vec![0u32; area];
+    let mut flat = vec![0 as c_int; cells];
+    let mut meta = [0 as c_int; 2];
+    let width =
+        c_int::try_from(width).map_err(|_| OracleError::BadInput("probe width overflows"))?;
+    let height =
+        c_int::try_from(height).map_err(|_| OracleError::BadInput("probe height overflows"))?;
+    let border =
+        c_int::try_from(border).map_err(|_| OracleError::BadInput("probe border overflows"))?;
+    let radius =
+        c_int::try_from(radius).map_err(|_| OracleError::BadInput("probe radius overflows"))?;
+    let slots =
+        c_int::try_from(slots).map_err(|_| OracleError::BadInput("probe slots overflow"))?;
+    let rc = unsafe {
+        oracle_segmentize_probe(
+            mask.as_ptr(),
+            width,
+            height,
+            border,
+            radius,
+            slots,
+            data.as_mut_ptr(),
+            flat.as_mut_ptr(),
+            meta.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    let alloc_c =
+        c_int::try_from(alloc).map_err(|_| OracleError::BadInput("probe slots overflow"))?;
+    if meta[1] != alloc_c {
+        return Err(OracleError::Chain(2));
+    }
+    let mut boxes = Vec::new();
+    let mut base = 0usize;
+    while let [Some(xmin), Some(xmax), Some(ymin), Some(ymax), Some(size)] = [
+        flat.get(base),
+        flat.get(base.saturating_add(1)),
+        flat.get(base.saturating_add(2)),
+        flat.get(base.saturating_add(3)),
+        flat.get(base.saturating_add(4)),
+    ] {
+        boxes.push([*xmin, *xmax, *ymin, *ymax, *size]);
+        base = base.saturating_add(5);
+    }
+    Ok(SegmentProbe {
+        data,
+        boxes,
+        nr: meta[0],
+        slots: meta[1],
+    })
+}
+
 /// Runs verbatim `rawprepare` into `temperature` into `highlights` over one
 /// tile: the RAW-head chain prefix in upstream order. Geometry threads
 /// through rawprepare's roi (both followers are identity on these modes);
@@ -1384,7 +1500,7 @@ mod tests {
         BufferType, DT_IMAGE_MONOCHROME, DT_IMAGE_S_RAW, Facts, HlParams, HotParams, OracleError,
         Params, PipeType, Roi, TempFacts, TempParams, TileInput, rawprepare_defaults,
         run_highlights, run_hotpixels, run_rawprepare, run_rawprepare_hotpixels, run_temperature,
-        temperature_bogus, temperature_find_coeffs, temperature_tint_xyz,
+        segmentize_probe, temperature_bogus, temperature_find_coeffs, temperature_tint_xyz,
     };
 
     // ARW-shaped facts: RGGB Bayer, black 512, white 15360, no loader crop.
@@ -1849,5 +1965,79 @@ mod tests {
         assert_ne!(first[2 * 8 + 2], 1.0);
         assert!(first[2 * 8 + 2] < 5.0);
         assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn highlights_segments_passes_an_unclipped_tile_through() {
+        let facts = argb_facts();
+        let input = vec![0.5f32; 64];
+        let roi = small_roi();
+        let (output, state) =
+            run_highlights(&facts, &hl_params(4, 1.0), PipeType::Full, &input, roi, roi)
+                .expect("oracle runs");
+        assert!(state.enabled);
+        // Nothing clips: the opposed pre-pass copies through and the
+        // segmentation bails before touching a plane (`anyclipped < 20`).
+        assert_eq!(output, input);
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn highlights_segments_rebuilds_a_clipped_block_deterministically() {
+        let facts = argb_facts();
+        let mut input = vec![0.5f32; 64];
+        for row in 2..6 {
+            for col in 2..6 {
+                input[row * 8 + col] = 5.0;
+            }
+        }
+        let roi = small_roi();
+        let segments = hl_params(4, 1.0);
+        let (first, state) = run_highlights(&facts, &segments, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs");
+        assert!(state.enabled);
+        let (second, _) = run_highlights(&facts, &segments, PipeType::Full, &input, roi, roi)
+            .expect("oracle runs again");
+        // The pre-pass, floodfill, and candidate search are all
+        // deterministic, so the transcription can match them bitwise.
+        assert_eq!(first, second, "segments recomputes identically per run");
+        assert_eq!(first[0], 0.5);
+        // Clipped sensels keep scene-referred values, never the threshold.
+        for row in 2..6 {
+            for col in 2..6 {
+                assert!(
+                    first[row * 8 + col] >= 5.0,
+                    "segments holds the highlight: {}",
+                    first[row * 8 + col]
+                );
+            }
+        }
+        assert_eq!(state.processed_maximum, [1.0; 4]);
+    }
+
+    #[test]
+    fn segmentize_probe_segments_a_dilated_block() {
+        // One 4x4 block in a 40x40 mask, combine radius 0 (= one 3x3
+        // dilation, no erosion): the block grows to 6x6 = 36 cells and
+        // fills segment id 2 with a marked border; slots 0/1 stay cleared.
+        let mut mask = vec![0u32; 40 * 40];
+        for row in 16..20 {
+            for col in 16..20 {
+                mask[row * 40 + col] = 1;
+            }
+        }
+        let probe = segmentize_probe(&mask, 40, 40, 9, 0, 256).expect("probe runs");
+        assert_eq!(probe.slots, 256);
+        assert_eq!(probe.nr, 3);
+        assert_eq!(probe.boxes[0], [0, 0, 0, 0, 0]);
+        assert_eq!(probe.boxes[1], [0, 0, 0, 0, 0]);
+        assert_eq!(probe.boxes[2][4], 36);
+        assert!(probe.boxes[2][0] <= 16 && probe.boxes[2][1] >= 19);
+        assert!(probe.boxes[2][2] <= 16 && probe.boxes[2][3] >= 19);
+        for row in 16..20 {
+            for col in 16..20 {
+                assert_eq!(probe.data[row * 40 + col], 2);
+            }
+        }
     }
 }

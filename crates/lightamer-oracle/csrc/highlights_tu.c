@@ -27,9 +27,9 @@
 #include "highlights_oppstate.inc"
 
 // --- Unreachable-leg stubs (glue, aborting): `process` names these but no
-// oracle run reaches them — the GUI struct stays NULL, the raster gate
-// reads FALSE, and the segmentation mode never commits here. Each signature
-// copies the upstream one it stands in for. ---
+// oracle run reaches them — the GUI struct stays NULL and the raster gate
+// reads FALSE. Each signature copies the upstream one it stands in for. ---
+
 static float *_provide_raster_mask(const dt_iop_roi_t *const roi_in,
                                    const dt_iop_roi_t *const roi_out,
                                    const float *in,
@@ -63,40 +63,28 @@ static void process_visualize(dt_dev_pixelpipe_iop_t *piece,
   abort();
 }
 
-static void _process_segmentation(dt_dev_pixelpipe_iop_t *piece,
-                                  const float *const input,
-                                  float *const output,
-                                  const dt_iop_roi_t *const roi_in,
-                                  const dt_iop_roi_t *const roi_out,
-                                  dt_iop_highlights_data_t *d,
-                                  const int vmode,
-                                  float *tmpout)
-{
-  (void)piece;
-  (void)input;
-  (void)output;
-  (void)roi_in;
-  (void)roi_out;
-  (void)d;
-  (void)vmode;
-  (void)tmpout;
-  fprintf(stderr, "oracle: segmentation requested, that mode never commits here\n");
-  abort();
-}
-
 #include "highlights_ds.inc"
 #include "highlights_thread.inc"
 #include "highlights_dwt.inc"
 #include "highlights_bspline.inc"
 #include "highlights_bilinear.inc"
 #include "highlights_noise.inc"
+#include "highlights_poisson.inc"
+#include "highlights_segmath.inc"
 #include "highlights_boxfilters.inc"
 #include "highlights_imgbuf.inc"
+#include "highlights_fill.inc"
+#include "highlights_distance_h.inc"
+#include "highlights_segmentation.inc"
+#include "highlights_distance.inc"
+#include "highlights_gauss.inc"
 #include "highlights_refavg.inc"
 #include "highlights_inpaint.inc"
 #include "highlights_opposed.inc"
 #include "highlights_lch.inc"
 #include "highlights_laplacian.inc"
+#include "highlights_segcand.inc"
+#include "highlights_segbased.inc"
 
 #define process highlights_process
 #define commit_params highlights_commit_params
@@ -126,4 +114,34 @@ void oracle_highlights_reset_opp_cache(void)
   for(int c = 0; c < 4; c++) img_oppchroma[c] = 0.0f;
   img_oppclipped = TRUE;
   img_opphash = ULLONG_MAX;
+}
+
+// --- segmentation probe (glue, test-only): runs the verbatim combine +
+// segmentize over a caller-supplied mask so Rust tests compare the segment
+// table (ids, boxes, sizes) exactly. `bbox_out` holds five ints per slot
+// (xmin, xmax, ymin, ymax, size); `meta_out` holds `nr`. Returns nonzero
+// when the struct fails to allocate. ---
+int oracle_segmentize_probe(const uint32_t *mask, int width, int height,
+                             int border, int radius, int slots,
+                             uint32_t *data_out, int *bbox_out, int *meta_out)
+{
+  dt_iop_segmentation_t seg;
+  if(dt_segmentation_init_struct(&seg, width, height, border, slots))
+    return 1;
+  memcpy(seg.data, mask, (size_t)width * height * sizeof(uint32_t));
+  dt_segments_combine(&seg, radius);
+  dt_segmentize_plane(&seg);
+  memcpy(data_out, seg.data, (size_t)width * height * sizeof(uint32_t));
+  for(int id = 0; id < seg.slots; id++)
+  {
+    bbox_out[5 * id + 0] = seg.xmin[id];
+    bbox_out[5 * id + 1] = seg.xmax[id];
+    bbox_out[5 * id + 2] = seg.ymin[id];
+    bbox_out[5 * id + 3] = seg.ymax[id];
+    bbox_out[5 * id + 4] = seg.size[id];
+  }
+  meta_out[0] = seg.nr;
+  meta_out[1] = seg.slots;
+  dt_segmentation_free_struct(&seg);
+  return 0;
 }

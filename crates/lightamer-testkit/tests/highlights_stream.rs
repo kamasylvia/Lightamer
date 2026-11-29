@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! highlights through the pipe's streaming entry: opposed refuses typed
-//! (whole-frame need) before anything allocates, while clip and LCH stream
-//! strip/block by strip/block and match the whole-frame render bitwise.
+//! highlights through the pipe's streaming entry: opposed and segments
+//! refuse typed (whole-frame need) before anything allocates, while clip
+//! and LCH stream strip/block by strip/block and match the whole-frame
+//! render bitwise.
 //!
 //! Lives here because the pipe plus the display crate meet only above L2:
 //! testkit sits at L5 and may depend on both.
@@ -108,6 +109,44 @@ fn opposed_refuses_streaming_before_any_allocation() {
     let err = pipe
         .render_stream(&req, |_piece: StreamPiece| Ok(()))
         .expect_err("opposed refuses streaming");
+    assert!(
+        matches!(
+            &err,
+            RenderError::StreamRefused { id, reason }
+                if id == "highlights"
+                    && matches!(reason, StreamRefusal::GeometryChange { .. })
+        ),
+        "whole-frame growth refuses as geometry change, got {err:?}"
+    );
+    assert_eq!(pipe.budget().remaining(), cap, "nothing allocated");
+    assert!(pipe.last_trace().is_empty(), "no piece ran");
+}
+
+/// Segments refuse streaming with their whole-frame growth, before any
+/// allocation (same gate as opposed): the budget and the trace sit exactly
+/// as found.
+#[test]
+fn segments_refuses_streaming_before_any_allocation() {
+    let mut pipe = Pipe::new(TraitsKind::Full).expect("pipe builds");
+    let image = synth_image(EDGE);
+    let input = synth_frame(EDGE);
+    let nodes = vec![node_for(4)];
+    let cancel = || false;
+    let req = RenderRequest {
+        nodes: &nodes,
+        lookup: &lookup,
+        image: &image,
+        input: &input,
+        input_id: 7,
+        process: 1,
+        final_out: GeomRoi::new(0, 0, 256, 256, 1.0).expect("frame roi"),
+        cancel: &cancel,
+    };
+    let cap = pipe.budget().cap();
+    assert_eq!(pipe.budget().remaining(), cap, "budget starts full");
+    let err = pipe
+        .render_stream(&req, |_piece: StreamPiece| Ok(()))
+        .expect_err("segments refuses streaming");
     assert!(
         matches!(
             &err,

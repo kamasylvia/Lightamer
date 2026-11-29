@@ -500,3 +500,260 @@ fn chain_matches_oracle_on_four_tiles_times_three_methods_times_five_param_sets(
         );
     }
 }
+
+/// Test-side segments params: the six settings the rebuild sweep varies.
+struct SegCase {
+    clip: f32,
+    strength: f32,
+    noise_level: f32,
+    candidating: f32,
+    combine: f32,
+    recovery: i32,
+}
+
+impl SegCase {
+    fn json(&self) -> Map<String, Value> {
+        json!({
+            "mode": {"type": "int", "value": 4},
+            "blendL": {"type": "float", "value": 1.0},
+            "blendC": {"type": "float", "value": 0.0},
+            "strength": {"type": "float", "value": self.strength},
+            "clip": {"type": "float", "value": self.clip},
+            "noise_level": {"type": "float", "value": self.noise_level},
+            "iterations": {"type": "int", "value": 30},
+            "scales": {"type": "int", "value": 6},
+            "candidating": {"type": "float", "value": self.candidating},
+            "combine": {"type": "float", "value": self.combine},
+            "recovery": {"type": "int", "value": self.recovery},
+            "solid_color": {"type": "float", "value": 0.0},
+        })
+        .as_object()
+        .cloned()
+        .expect("object literal")
+    }
+
+    fn oracle(&self) -> oracle::HlParams {
+        oracle::HlParams {
+            mode: 4,
+            blend_l: 1.0,
+            blend_c: 0.0,
+            strength: self.strength,
+            clip: self.clip,
+            noise_level: self.noise_level,
+            iterations: 30,
+            scales: 6,
+            candidating: self.candidating,
+            combine: self.combine,
+            recovery: self.recovery,
+            solid_color: 0.0,
+        }
+    }
+}
+
+/// The six segments rebuild sets the chain sweep runs.
+fn segments_chain_sets() -> [(&'static str, SegCase); 6] {
+    [
+        (
+            "default",
+            SegCase {
+                clip: 1.0,
+                strength: 0.0,
+                noise_level: 0.0,
+                candidating: 0.4,
+                combine: 2.0,
+                recovery: 0,
+            },
+        ),
+        (
+            "clip-0.5",
+            SegCase {
+                clip: 0.5,
+                strength: 0.0,
+                noise_level: 0.0,
+                candidating: 0.4,
+                combine: 2.0,
+                recovery: 0,
+            },
+        ),
+        (
+            "rebuild-small",
+            SegCase {
+                clip: 1.0,
+                strength: 0.5,
+                noise_level: 0.1,
+                candidating: 0.4,
+                combine: 2.0,
+                recovery: 1,
+            },
+        ),
+        (
+            "rebuild-large",
+            SegCase {
+                clip: 1.0,
+                strength: 0.5,
+                noise_level: 0.0,
+                candidating: 0.9,
+                combine: 2.0,
+                recovery: 2,
+            },
+        ),
+        (
+            "rebuild-generic",
+            SegCase {
+                clip: 1.0,
+                strength: 0.5,
+                noise_level: 0.1,
+                candidating: 0.9,
+                combine: 7.0,
+                recovery: 5,
+            },
+        ),
+        (
+            "rebuild-flat",
+            SegCase {
+                clip: 1.0,
+                strength: 1.0,
+                noise_level: 0.1,
+                candidating: 0.2,
+                combine: 0.0,
+                recovery: 6,
+            },
+        ),
+    ]
+}
+
+/// Runs one segments chain gate both sides and asserts pixels plus state.
+#[allow(clippy::too_many_arguments)]
+fn assert_segments_chain_gate(
+    rawprepare: &SharedModule,
+    temperature: &SharedModule,
+    highlights: &SharedModule,
+    rp_params: &Map<String, Value>,
+    rp_oracle: &oracle::Params,
+    tp_params: &Map<String, Value>,
+    tp_oracle: &oracle::TempParams,
+    image: &ImageInfo,
+    facts: &oracle::TempFacts,
+    tile: &[f32],
+    rin: Roi,
+    kind: PipeKind,
+    set: &str,
+    case: &SegCase,
+    label: &str,
+) {
+    let hl_params = case.json();
+    let hl_oracle = case.oracle();
+    let (ours, our_state, our_rout) = run_ours_chain(
+        rawprepare,
+        temperature,
+        highlights,
+        rp_params,
+        tp_params,
+        &hl_params,
+        image,
+        tile,
+        rin,
+        kind,
+    );
+    let (theirs, their_state, their_rout) = oracle::run_rawprepare_temperature_highlights(
+        facts,
+        rp_oracle,
+        tp_oracle,
+        &hl_oracle,
+        oracle::PipeType::Full,
+        oracle::TileInput::F32(tile),
+        to_oracle_roi(rin),
+    )
+    .expect("oracle chain runs");
+    let tag = format!("chain segments {set} {label}");
+    assert_eq!(
+        (our_rout.width, our_rout.height),
+        (their_rout.width, their_rout.height),
+        "{tag}: roi widths agree"
+    );
+    assert_gate(&tag, &ours, &theirs);
+    assert!(their_state.enabled, "{tag}: oracle stays enabled");
+    assert!(their_state.temp_enabled, "{tag}: oracle publishes wb");
+    assert_eq!(
+        our_state.temperature.coeffs, their_state.temp_coeffs,
+        "{tag}: published coeffs"
+    );
+    assert_eq!(
+        our_state.processed_maximum, their_state.processed_maximum,
+        "{tag}: maxima"
+    );
+    assert_eq!(
+        our_state.temperature.late_correction, their_state.temp_late,
+        "{tag}: late flag"
+    );
+}
+
+/// The chain with the segmentation method: four true tiles times six
+/// rebuild sets, both sides with white balance published (so segments
+/// reads live coefficients, unlike the zero-coefficient single-module
+/// runs). Two tiles carry the artificial overexposed block.
+#[test]
+fn chain_segments_matches_oracle_on_four_tiles_times_six_rebuild_sets() {
+    use lightamer_iop_color::modules::temperature::default_coeffs;
+    let Some(sample) = RawSample::open(SAMPLE) else {
+        skip!(Corpus, "missing {SAMPLE}");
+        return;
+    };
+    let Some(full) = sample.facts() else {
+        skip!(Corpus, "no pipe facts for {SAMPLE}");
+        return;
+    };
+    assert!(sample.stored_is_u16(), "ARW mosaic is u16 words");
+    let image = tile_image(&full, TILE);
+    let facts = facts_for_oracle(&image);
+    let rawprepare = lightamer_iop_raw::lookup_implemented("rawprepare").expect("implemented");
+    let temperature = lightamer_iop_color::lookup_implemented("temperature").expect("implemented");
+    let highlights = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let raw = image.raw.expect("raw facts");
+    let as_shot = default_coeffs(&raw);
+    let (tp_params, tp_oracle) = as_shot_case(as_shot);
+    let rp_params = Map::new();
+    let rp_oracle = oracle::rawprepare_defaults(&facts.base).expect("oracle defaults");
+    let sets = segments_chain_sets();
+    let white = f32::from(u16::try_from(raw.white).expect("white fits u16"));
+    for (label, x, y) in tile_regions(&sample) {
+        let extent = FrameExtent::new(
+            i32::try_from(x).expect("tile x"),
+            i32::try_from(y).expect("tile y"),
+            TILE,
+            TILE,
+        );
+        let (frame, _) = sample.region(extent).expect("region converts");
+        let mut tile = frame.as_slice().to_vec();
+        if label == "brightest" || label == "darkest" {
+            let edge = usize::try_from(TILE).expect("tile edge");
+            for r in 100..108 {
+                for c in 100..108 {
+                    tile[r * edge + c] = 2.0 * white;
+                }
+            }
+        }
+        let w = i32::try_from(TILE).expect("tile fits");
+        let rin = Roi::new(0, 0, w, w, 1.0);
+        let kind = PipeKind::Full;
+        for (set, case) in &sets {
+            assert_segments_chain_gate(
+                &rawprepare,
+                &temperature,
+                &highlights,
+                &rp_params,
+                &rp_oracle,
+                &tp_params,
+                &tp_oracle,
+                &image,
+                &facts,
+                &tile,
+                rin,
+                kind,
+                set,
+                case,
+                label,
+            );
+        }
+    }
+}

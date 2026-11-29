@@ -7,8 +7,9 @@
 //! Inpaint-opposed reconstruction: the mosaic leg, verbatim arithmetic.
 //!
 //! Anchors (`src/iop/hlreconstruct/opposed.c` @ `release-5.7.0`):
-//! `_process_opposed` `:217-409` (the `keep = FALSE` arm; `TRUE` serves the
-//! segmentation mode), `_mask_dilated` `:62-79`, `_raw_to_cmap` `:57-60`,
+//! `_process_opposed` `:217-409` (`run` renders the `keep = FALSE` arm,
+//! `run_keep` the kept buffer of the `TRUE` arm for the segmentation
+//! driver), `_mask_dilated` `:62-79`, `_raw_to_cmap` `:57-60`,
 //! and `_calc_refavg` (`src/iop/hlreconstruct/segbased.c:186-222`).
 //!
 //! Scheduling mirrors the oracle build (no OpenMP there): the mask build,
@@ -107,10 +108,11 @@ fn mask_dilated(plane: &[i8], row: usize, col: usize, stride: usize) -> bool {
 /// Opposing-channels reference average at one sensel (`_calc_refavg`,
 /// `segbased.c:186-222`): per-channel means over the clamped 3x3 window,
 /// cube-rooted after the late-correction scaling, then the mean of the two
-/// opposing channels, cubed back to linear. `correction` is the caller-
-/// computed D65/as-shot scale (unit without late correction).
+/// opposing channels, cubed back to linear unless `linear` is false (the
+/// segmentation driver reads the cube-root form). `correction` is the
+/// caller-computed D65/as-shot scale (unit without late correction).
 #[allow(clippy::too_many_arguments)]
-fn calc_refavg(
+pub(super) fn calc_refavg(
     src: &[f32],
     stride: usize,
     rows: usize,
@@ -119,6 +121,7 @@ fn calc_refavg(
     col: usize,
     cfa: ShiftedCfa,
     correction: [f32; 4],
+    linear: bool,
 ) -> f32 {
     let color = cfa.color_at(row, col);
     let mut mean = [0.0f32; 4];
@@ -156,7 +159,12 @@ fn calc_refavg(
         2 => opp(0, 1),
         _ => 0.0,
     };
-    opposing * opposing * opposing
+    // `(linear) ? fcube(croot) : croot` (`:221`).
+    if linear {
+        opposing * opposing * opposing
+    } else {
+        opposing
+    }
 }
 
 /// Builds the three clip-mask planes row-parallel (`:267-289`): one mark per
@@ -266,7 +274,7 @@ fn accumulate_chroma(
                 .unwrap_or(0)
                 != 0;
             if inval < cut && inval > 0.2 * cut && marked {
-                let refr = calc_refavg(src, stride, rows, width, row, col, cfa, correction);
+                let refr = calc_refavg(src, stride, rows, width, row, col, cfa, correction, true);
                 if let (Some(s), Some(k)) = (sums.get_mut(color), counts.get_mut(color)) {
                     *s += inval - refr;
                     *k += 1.0;
@@ -362,7 +370,7 @@ pub(super) fn run(
                 let color = cfa.color_at(r, c);
                 let cut = clips.get(color).copied().unwrap_or(0.0);
                 *slot = if inval >= cut {
-                    let refr = calc_refavg(src, src_stride, rows, width, r, c, cfa, correction);
+                    let refr = calc_refavg(src, src_stride, rows, width, r, c, cfa, correction, true);
                     let cand = refr + chrominance.get(color).copied().unwrap_or(0.0);
                     // glib `MAX`: the taken arm decides NaN.
                     if inval > cand { inval } else { cand }
@@ -372,4 +380,35 @@ pub(super) fn run(
             }
         });
     Ok(())
+}
+
+/// Renders the opposed pre-pass into an owned buffer (`_process_opposed`,
+/// `:217-409`, `keep = TRUE`): the segmentation driver's input. Same
+/// per-sensel math as [`run`]; the upstream output loop over `ovoid` only
+/// survives on the early bail (`goto finish` skips the final write), which
+/// the driver reproduces by copying this buffer — so only the kept buffer
+/// comes back.
+///
+/// # Errors
+///
+/// [`PipeError::Backend`] when the mask or kept buffer cannot be allocated.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn run_keep(
+    clip: f32,
+    src: &[f32],
+    rows: usize,
+    width: usize,
+    src_stride: usize,
+    cfa: ShiftedCfa,
+    state: &mut PipeState,
+) -> Result<Vec<f32>, PipeError> {
+    let cells = rows.checked_mul(width).ok_or_else(|| {
+        PipeError::Backend("highlights opposed kept buffer overflows".to_owned())
+    })?;
+    let mut kept = Vec::new();
+    kept.try_reserve_exact(cells)
+        .map_err(|_| PipeError::Backend("highlights opposed kept buffer over budget".to_owned()))?;
+    kept.resize(cells, 0.0);
+    run(clip, src, &mut kept, rows, width, src_stride, width, cfa, state)?;
+    Ok(kept)
 }

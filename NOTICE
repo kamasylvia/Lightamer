@@ -541,12 +541,12 @@ C and C++ appear only as external libraries linked into the product
 which is never shipped. No upstream C is compiled into any product
 binary; every darktable module the product runs is transcribed to Rust.
 
-Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c, 2026-11-29; test-only, never shipped):
+Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, 2026-11-29; test-only, never shipped):
 
   Upstream: darktable release-5.7.0 (GPL-3.0-or-later, Copyright (C)
   2009-2026 darktable developers) and rawspeed @ 0c16fee7
   (LGPL-2.1-or-later, see the rawspeed entry above).
-  Verbatim fragments in crates/lightamer-oracle/upstream/*.inc (77 files;
+  Verbatim fragments in crates/lightamer-oracle/upstream/*.inc (86 files;
   per-file path, tag, blob hash, and line ranges in upstream/MANIFEST.md;
   re-extractable via crates/lightamer-oracle/tools/extract.sh):
   rawprepare.c (params/data structs, _compute_proper_crop, modify_roi
@@ -593,7 +593,13 @@ Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c, 2026-11-29; test-only, nev
   per-thread alloc, dt_get_perthread); plus wave B3-2d: no new extraction
   (the B3-2b hlreconstruct/inpaint.c copy now runs; the temperature chroma
   fill reuses the already-extracted _find_coeffs and
-  _calculate_bogus_daylight_wb).
+  _calculate_bogus_daylight_wb); plus wave B3-2e:
+  hlreconstruct/segmentation.c (whole file), hlreconstruct/segbased.c
+  (candidate search through _process_segmentation, minus _calc_refavg),
+  distance_transform.h/.c, gaussian.c (9x9 coefficients, kernels,
+  dt_gaussian_fast_blur), noise_generator.h (scalar poisson_noise),
+  math.h (CLAMPF, feqf, sqrf, fast hypot, scharr_gradient), imagebuf.c
+  (dt_iop_image_fill).
   Unmodified; compiled into the test-only oracle static libs beside
   Lightamer-written glue (csrc/chain.c, stubs/, build.rs) and distributed
   as part of the GPL-3.0-or-later whole, same as darktable. GUI, OpenCL,

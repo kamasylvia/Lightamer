@@ -1,0 +1,9 @@
+PASS / 1 error + 7 minor
+[E1] crates/lightamer-iop-display/src/modules/highlights/mod.rs:907-911,719 + segments.rs:1447 — 整帧门只验 x/y/w/h 不验 scale，tile_scale 取 rin.scale；上游 slot 预算用 pipe.iscale（segbased.c:478 `(iwidth*iheight)*sqrf(iscale)/4000`），对照架恒 1.0（chain.c:395），roi_in 恒 scale 1.0（highlights.c:370）；scale≠1.0 直接调 process 时预算分叉（2048px scale0.5 得 262 vs 上游 1048，clamp 后仍差 786 槽），分段提前封顶像素错。门须加 scale==1.0 或固定 1.0。
+[M1] crates/lightamer-iop-display/src/modules/highlights/mod.rs:312 — default_clip 注 `highlights.c:1235`，实 `d->clip=MIN` 在 release-5.7.0:src/iop/highlights.c:1252（:1235 为 `}`）；默认值逻辑对，纯锚漂。
+[M2] crates/lightamer-iop-display/src/modules/highlights/mod.rs:400 — 非 RAW 强制 clip 注 `:1031-1032`，实 `if(!rawprep)` 在 release-5.7.0:src/iop/highlights.c:1027-1028（:1031-1032 为 OpenCL 注释）；顺序与语义对，纯锚漂。
+[M3] crates/lightamer-iop-display/src/modules/highlights/segments.rs:80 — `INV_2P24` 注 `noise_generator.h:64`，实 `0x1.0p-24f` 在 release-5.7.0:src/develop/noise_generator.h:65（:64 为注释）；常量值对，差一行。
+[M4] crates/lightamer-iop-display/src/modules/highlights/segments.rs:1360 — 距离门写 `<=3.0 return`，上游 segbased.c:655 为 `if(max_distance>3.0)`；NaN 时上游跳过、转写进入重建。输入无 NaN 源（距离面仅 0/MAX，cbrt 均值有限），不可达，语义应照 `>3.0` 写。
+[M5] crates/lightamer-iop-display/src/modules/highlights/segmentation.rs:619 — `segment_id` 非正尺寸 bound 取 MAX，上游 segmentation.c:97 为 `(size_t)(width*(height-border))` 回绕巨大值（如 -w 得 2^64-w）；init 已拒非正尺寸（:543-548），pwidth/pheight 恒正 border 9，不可达。
+[M6] .work/gsd/phases/rust-core/waves/B3-2e-REPORT.md:198 — 注记 6 称 recout 9/h-10 行“零初始化一致”；实两行经 populate 以 ref_blue 写入（segbased.c:554-555）后被 initial_gradients 跳过（:658，10 起）且边带只写两侧（:659），两边同留 stale ref 值而非零。200 轮毒化 + 16 门 oracle 双跑仍证确定性，结论对、机理解释偏。
+[M7] crates/lightamer-iop-display/src/modules/highlights/opposed.rs:387 — `run_keep` 注“ovoid 输出循环 dead”；早退路（segbased.c:569-570 `goto finish` 跳过终写）依赖对向预存面输出，转写以 `write_output` 拷贝复现（segments.rs:1560），语义对、“dead”略去早退分支。

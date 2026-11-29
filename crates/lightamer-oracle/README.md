@@ -31,7 +31,9 @@ refuses it as a normal dependency).
   `*_glue.c` holds the scalar params fill/read pair so
   Rust never mirrors the C struct layout. Test-only conversions that call
   file-static upstream functions (temperature's temp/tint legs) live as a
-  marked section at the end of their TU, since no other TU can see them.
+  marked section at the end of their TU, since no other TU can see them;
+  the highlights TU ends with the same kind of probe for the segment
+  table (`oracle_segmentize_probe`, reached via `segmentize_probe`).
 - `src/lib.rs` — the only `unsafe` boundary: `#[repr(C)]` mirrors (sizes
   asserted both sides), length checks before every call, owned results out.
   Thread-safe by construction: the one cross-call pointer
@@ -74,7 +76,8 @@ observed in this oracle's runs:
 | `dt_iop_piece_is_raster_mask_used` + `set/clear_raster` | mask broadcast | FALSE + no-ops | no blending here; the mask legs never run |
 | mipmap/config trio (`dt_mipmap_cache_*`, `dt_conf_get_string_const`) | thumbnail quality branch | `abort()` | every run is full/export/preview; `dt_pipe_is_thumb` stays false |
 | `_provide_raster_mask`, `process_visualize` (TU-local) | mask/GUI legs of `process` | `abort()` | `gui_data` is NULL and the raster gate reads FALSE |
-| `_process_segmentation` (TU-local) | untranscribed mode | `abort()` | mode 4 never commits here |
+| `dt_dev_pixelpipe_type_to_str` | pipe-type name for logs | constant `"oracle"` | only feeds the silent segmentation-report `dt_print` |
+| pipe `iwidth`/`iheight`/`iscale` | input-buffer size + downscale | facts dims at scale 1 | tiles run as their own image with no downscaling, like a full pipe on that image |
 | `dt_print_pipe` | leveled pipe log | silent macro | like `dt_print` |
 | opposed `img_opp*` globals | per-process chrominance cache | reset per run under a Rust-side lock | each run recomputes from its own tile like a fresh upstream process; the lock keeps reset-plus-run atomic across test threads |
 | `dt_mipmap_size_t` | upstream enum | oracle-local `int` | only compared on the unreachable thumbnail branch |

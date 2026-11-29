@@ -240,3 +240,11 @@ void dt_dump_pfm(const char *filename, const void *data, const int width, const 
   fprintf(stderr, "oracle: PFM dump requested, dumps stay off\n");
   abort();
 }
+
+// Upstream pipe-type name: only feeds the silent segmentation report log.
+// Oracle: constant (the string reaches no reader).
+const char *dt_dev_pixelpipe_type_to_str(const int pipe_type)
+{
+  (void)pipe_type;
+  return "oracle";
+}

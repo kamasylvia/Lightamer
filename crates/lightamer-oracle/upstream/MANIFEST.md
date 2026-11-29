@@ -133,6 +133,15 @@ its SSE header chain in.
 | `highlights_boxmean.inc` | `src/common/box_filters.cc` | `34f4cc9e` | 603-632 (`dt_box_mean` dispatcher) |
 | `highlights_imgbuf.inc` | `src/common/imagebuf.c` | `f2621b7e` | 28-140 (`dt_iop_alloc_image_buffers`) |
 | `highlights_thread.inc` | `src/common/darktable.h` | `e5987b8b` | 779-786, 797-804 (thread count/number), 828-837, 847-851 (per-thread alloc), 867-868 (`dt_get_perthread`) |
+| `highlights_segmentation.inc` | `src/iop/hlreconstruct/segmentation.c` | `51fb5456` | 1-664 (whole file: morphological closing, scanline floodfill, segment table) |
+| `highlights_segcand.inc` | `src/iop/hlreconstruct/segbased.c` | `62545f63` | 62-184 (rebuild overview, plane defines, std-dev/weight/candidate search; `_calc_refavg` at 186-222 stays in `highlights_refavg.inc` to avoid a duplicate definition) |
+| `highlights_segbased.inc` | `src/iop/hlreconstruct/segbased.c` | `62545f63` | 224-758 (gradients, rings, Poisson tail, border extend, `_process_segmentation`) |
+| `highlights_distance_h.inc` | `src/common/distance_transform.h` | `bda4b16a` | 1-38 (whole header: mode enum, `DT_DISTANCE_TRANSFORM_MAX`, declaration) |
+| `highlights_distance.inc` | `src/common/distance_transform.c` | `76798b44` | 59-155 (1-D pass, `dt_image_distance_transform`; the repo-relative includes stay out) |
+| `highlights_gauss.inc` | `src/common/gaussian.c` | `43fc05e6` | 90-125 (9x9 coefficients), 513-585, 588-667, 669-748 (1/2/4-wide kernels; the dispatcher names all three), 750-774 (`dt_gaussian_fast_blur`) |
+| `highlights_poisson.inc` | `src/develop/noise_generator.h` | `b3451f1a` | 95-108 (scalar `poisson_noise`) |
+| `highlights_segmath.inc` | `src/common/math.h` | `689dc106` | 80 (`CLAMPF`), 127-132 (`feqf`), 135-138 (`sqrf`), 386-403 (fast hypot, both `__FAST_MATH__` legs), 405-412 (`scharr_gradient`) |
+| `highlights_fill.inc` | `src/common/imagebuf.c` | `f2621b7e` | 269-309 (`dt_iop_image_fill`) |
 
 Deliberately not extracted for highlights: GUI functions and state,
 `reload_defaults` (needs GUI/dev/history; callers pass explicit params and
@@ -140,14 +149,16 @@ the glue default-fill is empty), `process_cl`/`init_global`/`cleanup_global`,
 `legacy_params`, `distort_mask`, `tiling_callback` (the oracle never tiles),
 `name`/`description`/`default_group`/`flags`/`default_colorspace` (metadata,
 not pixels), `_provide_raster_mask` and `process_visualize` (mask/GUI legs;
-TU-local aborting stubs stand in, unreachable by construction),
-`_process_segmentation` (untranscribed mode; same stub treatment).
+TU-local aborting stubs stand in, unreachable by construction).
+Wave B3-2e runs the segmentation mode verbatim (the old stub is gone).
 Wave B3-2c takes the three headers B3-2b left out, by need: `bspline.h`
 (decompose path only — `num_steps_to_reach_equivalent_sigma` and
 `blur_2D_Bspline` stay out), `box_filters.h` (whole declarations-only
 header) with the `box_filters.cc` mean path compiled as C++ like upstream,
 and `fast_guided_filter.h` (`interpolate_bilinear` only). The C++ fragment
 needs no SSE/C++-only headers beyond the standard library: the feared
-header chain never materializes. `distance_transform.h` and the guided
-filter legs stay out (the laplacian CPU path never calls them — verified
-by grep).
+header chain never materializes. The guided filter legs stay out (the
+laplacian CPU path never calls them — verified by grep). Wave B3-2e takes
+`distance_transform.h/.c` (whole header, code minus repo-relative includes)
+plus the gaussian 9x9 path, the scalar poisson leg, and the small `math.h`
+pieces the segmentation driver names.

@@ -17,6 +17,9 @@
 // Modified for Lightamer: 2026-11-29 transcribed color inpainting and the
 // D65-late chroma legs (clip/opposed read temperature's published pair now;
 // only segmentation still refuses).
+// Modified for Lightamer: 2026-11-29 transcribed the segmentation-based
+// method (segbased driver with its segmentation/distance/gaussian/poisson/
+// box-mean dependencies; all six methods render now).
 //! Upstream anchors (`src/iop/highlights.c` @ `release-5.7.0`): `process`
 //! `:814-1009`, `process_clip` `:707-757`, `commit_params` `:1011-1047`,
 //! `modify_roi_out` `:342-351`, `modify_roi_in` `:356-389`, `tiling_callback`
@@ -25,12 +28,16 @@
 //! `src/iop/hlreconstruct/opposed.c` (`_process_opposed`), the laplacian leg
 //! from `src/iop/hlreconstruct/laplacian.c` (see `laplacian.rs` for its
 //! header dependencies), the inpaint legs from
-//! `src/iop/hlreconstruct/inpaint.c` (see `inpaint.rs`), and the opposed
-//! reference average from `src/iop/hlreconstruct/segbased.c:186-222`.
+//! `src/iop/hlreconstruct/inpaint.c` (see `inpaint.rs`), the opposed
+//! reference average from `src/iop/hlreconstruct/segbased.c:186-222`, and
+//! the segmentation driver from `src/iop/hlreconstruct/segbased.c` plus
+//! `segmentation.c` (see `segments.rs`/`segmentation.rs`).
 mod inpaint;
 mod laplacian;
 mod lch;
 mod opposed;
+mod segmentation;
+mod segments;
 
 use std::sync::Arc;
 
@@ -52,7 +59,8 @@ pub const MODE_INPAINT: i32 = 2;
 /// Guided laplacians (`DT_IOP_HIGHLIGHTS_LAPLACIAN`): Bayer only (upstream
 /// falls back to opposed off Bayer, so X-Trans refuses typed here).
 pub const MODE_LAPLACIAN: i32 = 3;
-/// Segmentation based (`DT_IOP_HIGHLIGHTS_SEGMENTS`): refused, undecided.
+/// Segmentation based (`DT_IOP_HIGHLIGHTS_SEGMENTS`): whole-frame like
+/// opposed (unclipped tiles pass the pre-pass through).
 pub const MODE_SEGMENTS: i32 = 4;
 /// Inpaint opposed (`DT_IOP_HIGHLIGHTS_OPPOSED`), the default.
 pub const MODE_OPPOSED: i32 = 5;
@@ -301,7 +309,7 @@ fn parse_params(params: &Map<String, Value>, image: &ImageInfo) -> Result<Parsed
         1.0,
     )?;
     // Default clip is the UI default clamped by the sensor ceiling
-    // (`reload_defaults`, `highlights.c:1235`): glib-`MIN` semantics, kept
+    // (`reload_defaults`, `highlights.c:1252`): glib-`MIN` semantics, kept
     // verbatim (a NaN ceiling yields NaN there, unlike `f32::min`).
     let limit = image.raw.map_or(1.0, |raw| raw.linear_response_limit);
     let default_clip = f64::from(if 1.0f32 < limit { 1.0 } else { limit });
@@ -378,9 +386,9 @@ fn parse_params(params: &Map<String, Value>, image: &ImageInfo) -> Result<Parsed
 ///
 /// [`PipeError::InvalidParams`] for malformed parameters;
 /// [`PipeError::UnsupportedFormat`] for non-mosaic input;
-/// [`PipeError::Backend`] for the segmentation method (not transcribed) and
-/// for laplacian on X-Trans (upstream falls back to opposed off Bayer, so
-/// this pipe refuses instead of silently switching methods).
+/// [`PipeError::Backend`] for laplacian on X-Trans (upstream falls back to
+/// opposed off Bayer, so this pipe refuses instead of silently switching
+/// methods).
 fn resolve_commit(
     params: &Map<String, Value>,
     image: &ImageInfo,
@@ -389,7 +397,7 @@ fn resolve_commit(
     let parsed = parse_params(params, image)?;
     let raw_prep = image.is_raw();
     let mut mode = parsed.mode;
-    // For non-RAWs always use clip (`:1031-1032`): dead below the mosaic
+    // For non-RAWs always use clip (`:1027-1028`): dead below the mosaic
     // refusal (mosaic implies RAW here), kept for upstream order.
     if !raw_prep {
         mode = MODE_CLIP;
@@ -400,11 +408,8 @@ fn resolve_commit(
                 .to_owned(),
         ));
     }
-    if mode == MODE_SEGMENTS {
-        return Err(PipeError::Backend(format!(
-            "highlights method {mode} is not transcribed; refusing instead of silently clipping"
-        )));
-    }
+    // All six methods transcribe now; the segmentation arm renders through
+    // `segments::run` (B3-2e).
     // Laplacian runs Bayer only: upstream's GUI falls back to opposed off
     // Bayer (`gui_changed`, `highlights.c:1149-1157`) and the tiling arm
     // requires it (`:418`), so X-Trans refuses typed here instead of
@@ -574,13 +579,13 @@ impl IopModule for HighlightsModule {
     }
 
     fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
-        // Identity except opposed, which wants the whole image at scale 1
-        // (`modify_roi_in`, `:356-389`); the linear-RAW branch there is dead
-        // here (commit refuses non-mosaic input).
+        // Identity except opposed and segments, which want the whole image
+        // at scale 1 (`modify_roi_in`, `:356-389`); the linear-RAW branch
+        // there is dead here (commit refuses non-mosaic input).
         let Some(commit) = data.downcast_ref::<HighlightsCommit>() else {
             return rout;
         };
-        if commit.mode == MODE_OPPOSED {
+        if commit.mode == MODE_OPPOSED || commit.mode == MODE_SEGMENTS {
             Roi::new(0, 0, commit.frame_width, commit.frame_height, 1.0)
         } else {
             rout
@@ -588,10 +593,8 @@ impl IopModule for HighlightsModule {
     }
 
     fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {
-        let _ = rout;
         // Base 2.0/1.0/zero (`tiling_callback`, `:390-461`): the raster-mask
-        // leg has no counterpart (no blending in this pipe), and the
-        // segments arm is unreachable (commit refuses it).
+        // leg has no counterpart (no blending in this pipe).
         let mut req = TilingReq {
             factor: 2.0,
             maxbuf: 1.0,
@@ -614,6 +617,14 @@ impl IopModule for HighlightsModule {
             req.factor = 2.0 + 2.0 * 4.0 + 6.0 * 4.0 / (4.0 * 4.0);
             req.maxbuf = laplacian::tiling_maxbuf(rin.height, rayon::current_num_threads());
             req.overlap = laplacian::tiling_overlap(commit.scales, rin.scale);
+        } else if commit.mode == MODE_SEGMENTS {
+            // Segments arm (`:441-448`): untilingable, but upstream still
+            // declares a factor for the pipe's memory check. Its 3.0x
+            // undercounts the measured 5.04x (B3-2e 2048px probe), so the
+            // factor below covers the measured planes; the overhead keeps
+            // the upstream segment-table allowance verbatim.
+            req.factor = segments::tiling_factor();
+            req.overhead = segments::tiling_overhead(rout.width, rout.height);
         }
         req
     }
@@ -705,6 +716,7 @@ impl IopModule for HighlightsModule {
             )?,
             MODE_LAPLACIAN => run_laplacian_leg(commit, input, output, &dims, cfa, clipper, rin.scale, state)?,
             MODE_INPAINT => run_inpaint_leg(clipper, input, output, &dims, cfa, state),
+            MODE_SEGMENTS => run_segments_leg(commit, input, output, &dims, cfa, clipper, rin.scale, state)?,
             _ => {
                 return Err(PipeError::Backend(format!(
                     "highlights method {} is not transcribed",
@@ -818,6 +830,42 @@ fn run_inpaint_leg(
     }
 }
 
+/// Runs the segments leg (`process` segments arm, `:964-973`): the opposed
+/// pre-pass plus the segmentation driver. Split out so `process` stays
+/// under the line cap.
+#[allow(clippy::too_many_arguments)]
+// One method leg with its geometry, CFA, clip line, and state; splitting
+// further would scatter the dispatch (same shape as `run_laplacian_leg`).
+fn run_segments_leg(
+    commit: &HighlightsCommit,
+    input: &Plane<'_>,
+    output: &mut PlaneMut<'_>,
+    dims: &ProcessDims,
+    cfa: ShiftedCfa,
+    clipper: f32,
+    tile_scale: f32,
+    state: &mut PipeState,
+) -> Result<(), PipeError> {
+    segments::run(
+        clipper,
+        commit.strength,
+        commit.noise_level,
+        commit.candidating,
+        commit.combine,
+        commit.recovery,
+        input.as_slice(),
+        output.as_mut_slice(),
+        dims.rows,
+        dims.width,
+        dims.src_stride,
+        dims.dst_stride,
+        cfa,
+        commit.is_xtrans,
+        tile_scale,
+        state,
+    )
+}
+
 /// Checked process geometry: tile shape, strides, and CFA origin shift.
 struct ProcessDims {
     rows: usize,
@@ -830,10 +878,13 @@ struct ProcessDims {
 
 /// Checks the process call: single-channel mosaic planes, identity geometry
 /// for clip/LCH/inpaint (all three legs index the input with the output
-/// shape, like upstream), and the whole frame for opposed (its `roi_in` leg
-/// promises it). Whole-row bounds before a lane spawns (same discipline as
-/// temperature: strided planes with a short tail refuse instead of leaving
-/// zeros there).
+/// shape, like upstream), and the whole frame for opposed/segments (their
+/// `roi_in` legs promise it). Whole-row bounds before a lane spawns (same
+/// discipline as temperature: strided planes with a short tail refuse
+/// instead of leaving zeros there).
+#[allow(clippy::float_cmp)]
+// The scale gate checks exact 1.0 identity, like upstream's assignment
+// (`roi_in->scale = 1.0f`): any other scale mis-budgets the segments slots.
 fn process_dims(
     commit: &HighlightsCommit,
     input: &Plane<'_>,
@@ -847,27 +898,34 @@ fn process_dims(
             "highlights needs mosaic input".to_owned(),
         ));
     }
-    if commit.mode == MODE_OPPOSED {
+    if commit.mode == MODE_OPPOSED || commit.mode == MODE_SEGMENTS {
         // Whole-frame gate (upstream's `process_tiling_ready = FALSE` for
-        // opposed, `:1042-1043`): a tiled call refuses here, typed, instead
-        // of computing per-tile chrominance and rendering seams. The origin
-        // must be zero too: upstream's output loop addresses the input with
-        // absolute `row + roi_out->y` coordinates (`opposed.c:386-388`),
-        // which only matches tile-local reads at the origin (in-pipe the
-        // `roi_in` leg always yields exactly this frame).
+        // both (`commit_params` `:1039-1040`): a tiled call refuses here,
+        // typed, instead of computing per-tile chrominance/candidates and
+        // rendering seams. The origin must be zero too: upstream's output
+        // loops address the input with absolute `row + roi_out->y`
+        // coordinates (`opposed.c:386-388`, `segbased.c:708-709`), which
+        // only match tile-local reads at the origin (in-pipe the `roi_in`
+        // leg always yields exactly this frame). Scale must be 1: upstream
+        // pins `roi_in->scale = 1.0` (`:370`) and the segments slot budget
+        // reads `pipe->iscale` (`segbased.c:478`), so any other scale
+        // would silently mis-budget here.
         if rin.x != 0
             || rin.y != 0
             || rin.width != commit.frame_width
             || rin.height != commit.frame_height
+            || rin.scale != 1.0
         {
             return Err(PipeError::RoiMismatch(format!(
-                "highlights opposed needs the whole frame {}x{} at the origin, got ({},{}) {}x{}",
+                "highlights method {} needs the whole frame {}x{} at the origin at scale 1, got ({},{}) {}x{} at scale {}",
+                commit.mode,
                 commit.frame_width,
                 commit.frame_height,
                 rin.x,
                 rin.y,
                 rin.width,
-                rin.height
+                rin.height,
+                rin.scale
             )));
         }
     }
@@ -1126,13 +1184,16 @@ mod tests {
     }
 
     #[test]
-    fn untranscribed_modes_refuse_instead_of_clipping() {
+    fn all_six_modes_commit() {
         let image = raw_image();
-        let mut params = Map::new();
-        params.insert("mode".to_owned(), int_cell(MODE_SEGMENTS.into()));
-        let mut state = PipeState::from_image(&image);
-        let err = resolve_commit(&params, &image, &mut state).expect_err("mode refuses");
-        assert!(matches!(err, PipeError::Backend(_)), "segments: {err}");
+        for mode in [MODE_CLIP, MODE_LCH, MODE_INPAINT, MODE_LAPLACIAN, MODE_SEGMENTS, MODE_OPPOSED]
+        {
+            let mut params = Map::new();
+            params.insert("mode".to_owned(), int_cell(mode.into()));
+            let mut state = PipeState::from_image(&image);
+            let commit = resolve_commit(&params, &image, &mut state).expect("mode commits");
+            assert_eq!(commit.mode, mode);
+        }
     }
 
     #[test]
@@ -1292,6 +1353,15 @@ mod tests {
             module.roi_in(&opposed, tile),
             Roi::new(0, 0, 64, 64, 1.0)
         );
+        params.insert("mode".to_owned(), int_cell(MODE_SEGMENTS.into()));
+        let segments = module
+            .commit(&params, &image, &mut state, PipeKind::Full)
+            .expect("segments commit");
+        assert_eq!(module.roi_out(&segments, tile), tile);
+        assert_eq!(
+            module.roi_in(&segments, tile),
+            Roi::new(0, 0, 64, 64, 1.0)
+        );
     }
 
     #[test]
@@ -1317,6 +1387,11 @@ mod tests {
         let lch = req_for(MODE_LCH);
         assert_eq!(lch.overlap, 1);
         assert_eq!(lch.factor, 2.0);
+        let segments = req_for(MODE_SEGMENTS);
+        assert_eq!(segments.factor, 5.5);
+        let px = 64u64 * 64;
+        assert_eq!(segments.overhead, px / 4000 * 100);
+        assert_eq!(segments.overlap, 0);
     }
 
     #[test]
@@ -1356,6 +1431,50 @@ mod tests {
                 &mut output_plane,
                 shifted,
                 shifted,
+                &mut run_state
+            ),
+            Err(PipeError::RoiMismatch(_))
+        ));
+    }
+
+    #[test]
+    fn segments_refuses_a_sub_frame_call() {
+        let module = create();
+        let image = raw_image();
+        let mut params = Map::new();
+        params.insert("mode".to_owned(), int_cell(MODE_SEGMENTS.into()));
+        let mut state = PipeState::from_image(&image);
+        let data = module
+            .commit(&params, &image, &mut state, PipeKind::Full)
+            .expect("segments commit");
+        let input = vec![0.5f32; 256];
+        let mut output = vec![0.0f32; 256];
+        let tile = Roi::new(0, 0, 16, 16, 1.0);
+        let input_plane =
+            Plane::from_slice_channels(&input, 16, 16, 16, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 16, 16, 16, 1).expect("output plane");
+        let mut run_state = PipeState::from_image(&image);
+        assert!(matches!(
+            module.process(&data, &input_plane, &mut output_plane, tile, tile, &mut run_state),
+            Err(PipeError::RoiMismatch(_))
+        ));
+        // Full frame at the origin but off scale 1 refuses too (upstream
+        // pins `roi_in->scale = 1.0`, and the slot budget reads iscale).
+        let input = vec![0.5f32; 64 * 64];
+        let mut output = vec![0.0f32; 64 * 64];
+        let scaled = Roi::new(0, 0, 64, 64, 0.5);
+        let input_plane =
+            Plane::from_slice_channels(&input, 64, 64, 64, 1).expect("input plane");
+        let mut output_plane =
+            PlaneMut::from_slice_channels(&mut output, 64, 64, 64, 1).expect("output plane");
+        assert!(matches!(
+            module.process(
+                &data,
+                &input_plane,
+                &mut output_plane,
+                scaled,
+                scaled,
                 &mut run_state
             ),
             Err(PipeError::RoiMismatch(_))

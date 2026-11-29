@@ -390,6 +390,9 @@ static int run_impl(const char **names, const void **params_list, int count,
   pipe.image = dev.image_storage;
   pipe.want_detail_mask = FALSE;
   pipe.type = pipe_type; // render kind as dt_dev_pixelpipe_type_t bits
+  pipe.iwidth = facts->width;
+  pipe.iheight = facts->height;
+  pipe.iscale = 1.0f; // no downscaled buffers here
   pipe.dsc.channels = 1;
   pipe.dsc.datatype = input_is_u16 ? TYPE_UINT16 : TYPE_FLOAT;
   pipe.dsc.filters = facts->filters;

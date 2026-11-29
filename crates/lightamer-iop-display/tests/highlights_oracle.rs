@@ -25,6 +25,8 @@ use serde_json::{Map, Value, json};
 
 const SAMPLE: &str = "7RM5-LosslessCompressedLarge.ARW";
 const TILE: u32 = 256;
+/// Synthetic segments tile edge (whole-frame gate: the tile is its image).
+const SEG_EDGE: usize = 48;
 
 /// Test-side params: the twelve settings both sides take.
 #[allow(clippy::too_many_arguments)]
@@ -1146,6 +1148,286 @@ fn true_tiles_inpaint_match_oracle() {
             );
             assert!(!their_state.temp_enabled, "{tag}: oracle unpublished");
             assert!(!our_state.temperature.enabled, "{tag}: ours unpublished");
+        }
+    }
+}
+
+/// Preshifted CFA layouts for the whole-frame sweeps (the gate needs the
+/// tile at the origin, so phases arrive via shifted patterns, like the
+/// opposed sweep).
+fn segments_layouts() -> Vec<(&'static str, String, CfaPattern)> {
+    let bayer = rggb();
+    let xtrans = CfaPattern::XTrans(xtrans_cells());
+    let mut layouts: Vec<(&str, String, CfaPattern)> = Vec::new();
+    for (ox, oy) in [(0usize, 0usize), (1, 0), (0, 1), (1, 1)] {
+        let CfaPattern::Bayer(cells) = bayer else {
+            unreachable!("bayer layout");
+        };
+        layouts.push((
+            "bayer",
+            format!("({ox},{oy})"),
+            CfaPattern::Bayer(shift_bayer_cells(cells, ox, oy)),
+        ));
+    }
+    for (ox, oy) in [(0usize, 0usize), (1, 3)] {
+        let CfaPattern::XTrans(cells) = xtrans else {
+            unreachable!("xtrans layout");
+        };
+        layouts.push((
+            "xtrans",
+            format!("({ox},{oy})"),
+            CfaPattern::XTrans(shift_xtrans_cells(cells, ox, oy)),
+        ));
+    }
+    layouts
+}
+
+/// Lane lookup over a preshifted layout (tile coordinates, origin zero).
+fn segments_color_of(cfa: &CfaPattern) -> Box<dyn Fn(usize, usize) -> usize> {
+    match cfa {
+        CfaPattern::Bayer(cells) => {
+            let lane = bayer_lane_of(*cells, 0, 0);
+            Box::new(lane)
+        }
+        CfaPattern::XTrans(cells) => {
+            let table = *cells;
+            Box::new(move |r, c| {
+                let cell = table[(r % 6) * 6 + c % 6];
+                match cell {
+                    CfaColor::Red => 0,
+                    CfaColor::Blue => 2,
+                    _ => 1,
+                }
+            })
+        }
+        CfaPattern::None => unreachable!("synth layouts are mosaic"),
+    }
+}
+
+/// Paints one segments sweep pattern into a flat tile.
+fn paint_segments_pattern(
+    tile: &mut [f32],
+    pattern: &str,
+    color_of: &dyn Fn(usize, usize) -> usize,
+) {
+    match pattern {
+        "single-r" => paint_block(tile, SEG_EDGE, (16, 16), 8, 5.0, &[0], color_of),
+        "two-rb" => paint_block(tile, SEG_EDGE, (16, 16), 8, 5.0, &[0, 2], color_of),
+        "full" => paint_block(tile, SEG_EDGE, (16, 16), 8, 5.0, &[0, 1, 2], color_of),
+        "scattered" => {
+            for at in [(10, 10), (30, 10), (10, 30), (30, 30)] {
+                paint_block(tile, SEG_EDGE, at, 6, 5.0, &[0, 1, 2], color_of);
+            }
+        }
+        "big" => paint_block(tile, SEG_EDGE, (14, 14), 20, 5.0, &[0, 1, 2], color_of),
+        _ => {}
+    }
+}
+
+/// Runs one segments gate both sides and asserts pixels plus chain state.
+#[allow(clippy::too_many_arguments)]
+fn assert_segments_gate(
+    module: &SharedModule,
+    ours_params: &Map<String, Value>,
+    oracle_params: &oracle::HlParams,
+    image: &ImageInfo,
+    facts: &oracle::Facts,
+    tile: &[f32],
+    label: &str,
+) {
+    let edge_i = i32::try_from(SEG_EDGE).expect("edge fits");
+    let rin = Roi::new(0, 0, edge_i, edge_i, 1.0);
+    let (ours, our_state, _) = run_ours(module, ours_params, image, tile, rin, PipeKind::Full);
+    let (theirs, their_state) = run_oracle(
+        facts,
+        oracle_params,
+        tile,
+        to_oracle_roi(rin),
+        oracle::PipeType::Full,
+    );
+    assert_gate(label, &ours, &theirs);
+    assert_eq!(our_state.processed_maximum, [1.0; 4], "{label}: ours stay");
+    assert_eq!(
+        our_state.processed_maximum, their_state.processed_maximum,
+        "{label}: maxima"
+    );
+    assert!(!their_state.temp_enabled, "{label}: oracle unpublished");
+    assert!(!our_state.temperature.enabled, "{label}: ours unpublished");
+}
+
+/// Segments over synthetic tiles: single/two/three-lane overexposure plus
+/// scattered small and one big connected block, at two thresholds, all
+/// seven rebuild modes, and two candidating/combine sets each. Tiles run
+/// at the origin as their own image (the whole-frame gate), phases via
+/// preshifted patterns like the opposed sweep. Recovery legs need a live
+/// strength, so rebuild modes run at strength 0.5 plus noise 0.1; the off
+/// mode stays at the defaults. Gates stay non-bitwise (`pow`/`exp`/`log`/
+/// `cbrt`/`hypot` legs need not agree on the last bit); the report carries
+/// `max_abs` plus the bitwise share.
+#[test]
+fn segments_synth_sweep_matches_oracle() {
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let layouts = segments_layouts();
+    for clip in [0.5f32, 1.0] {
+        for recovery in 0..=6 {
+            for candidating in [0.4f32, 0.9] {
+                for combine in [2.0f32, 7.0] {
+                    let mut case = CaseParams::new(4, clip);
+                    case.recovery = recovery;
+                    case.candidating = candidating;
+                    case.combine = combine;
+                    if recovery != 0 {
+                        case.strength = 0.5;
+                        case.noise_level = 0.1;
+                    }
+                    let ours_params = case.json();
+                    let oracle_params = case.oracle();
+                    for (name, phase, cfa) in &layouts {
+                        let edge = u32::try_from(SEG_EDGE).expect("edge fits");
+                        let image = synth_image(*cfa, edge);
+                        let facts = facts_for_oracle(&image);
+                        let color_of = segments_color_of(cfa);
+                        for pattern in ["single-r", "two-rb", "full", "scattered", "big", "flat"] {
+                            let mut tile = vec![0.5f32; SEG_EDGE * SEG_EDGE];
+                            paint_segments_pattern(&mut tile, pattern, &color_of);
+                            let label = format!(
+                                "segments {name} {phase} {pattern} c{clip} r{recovery} cand{candidating} comb{combine}"
+                            );
+                            assert_segments_gate(
+                                &module,
+                                &ours_params,
+                                &oracle_params,
+                                &image,
+                                &facts,
+                                &tile,
+                                &label,
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // Strength/noise grid on one layout: mode set but strength zero skips
+    // the rebuild, noise on/off exercises the Poisson tail.
+    let bayer = rggb();
+    let edge = u32::try_from(SEG_EDGE).expect("edge fits");
+    let image = synth_image(bayer, edge);
+    let facts = facts_for_oracle(&image);
+    let CfaPattern::Bayer(cells) = bayer else {
+        unreachable!("bayer layout");
+    };
+    let color_of = bayer_lane_of(cells, 0, 0);
+    for recovery in [0, 1, 5] {
+        for strength in [0.0f32, 0.5] {
+            for noise_level in [0.0f32, 0.1] {
+                let mut case = CaseParams::new(4, 1.0);
+                case.recovery = recovery;
+                case.strength = strength;
+                case.noise_level = noise_level;
+                let ours_params = case.json();
+                let oracle_params = case.oracle();
+                let mut tile = vec![0.5f32; SEG_EDGE * SEG_EDGE];
+                paint_block(&mut tile, SEG_EDGE, (16, 16), 8, 5.0, &[0, 1, 2], &color_of);
+                let label = format!("segments grid r{recovery} s{strength} n{noise_level}");
+                assert_segments_gate(
+                    &module,
+                    &ours_params,
+                    &oracle_params,
+                    &image,
+                    &facts,
+                    &tile,
+                    &label,
+                );
+            }
+        }
+    }
+}
+
+/// Segments over four true ARW tiles at two thresholds and three rebuild
+/// modes, two tiles carrying an artificial overexposed block (twice the
+/// white point). Each tile runs as its own image at the origin. Raw sensor
+/// words ride both sides unnormalized (single-module runs skip rawprepare),
+/// and unpublished white balance reads zero coefficients on both sides, so
+/// every sensel sits past the clip line and the full rebuild runs
+/// everywhere. Recovery gates run the oracle twice: the rebuild reads a
+/// plane row upstream leaves to the allocator, so the double run guards
+/// each gate's determinism (see the B3-2e report).
+#[test]
+fn true_tiles_segments_match_oracle() {
+    let Some(sample) = RawSample::open(SAMPLE) else {
+        skip!(Corpus, "missing {SAMPLE}");
+        return;
+    };
+    let Some(full) = sample.facts() else {
+        skip!(Corpus, "no pipe facts for {SAMPLE}");
+        return;
+    };
+    assert!(sample.stored_is_u16(), "ARW mosaic is u16 words");
+    let module = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let image = tile_image(&full, TILE);
+    let facts = facts_for_oracle(&image);
+    let white =
+        f32::from(u16::try_from(full.raw.expect("mosaic facts").white).expect("white fits u16"));
+    for clip in [0.5f32, 1.0] {
+        for recovery in [0, 2, 6] {
+            let mut case = CaseParams::new(4, clip);
+            case.recovery = recovery;
+            if recovery != 0 {
+                case.strength = 0.5;
+                case.noise_level = 0.1;
+            }
+            let ours_params = case.json();
+            let oracle_params = case.oracle();
+            for (label, x, y) in tile_regions(&sample) {
+                let extent = FrameExtent::new(
+                    i32::try_from(x).expect("tile x"),
+                    i32::try_from(y).expect("tile y"),
+                    TILE,
+                    TILE,
+                );
+                let (frame, _) = sample.region(extent).expect("region converts");
+                let mut tile = frame.as_slice().to_vec();
+                if label == "brightest" || label == "darkest" {
+                    let edge = usize::try_from(TILE).expect("tile edge");
+                    for r in 100..108 {
+                        for c in 100..108 {
+                            tile[r * edge + c] = 2.0 * white;
+                        }
+                    }
+                }
+                let w = i32::try_from(TILE).expect("tile fits");
+                let rin = Roi::new(0, 0, w, w, 1.0);
+                let (ours, our_state, our_rout) =
+                    run_ours(&module, &ours_params, &image, &tile, rin, PipeKind::Full);
+                let (theirs, their_state) = run_oracle(
+                    &facts,
+                    &oracle_params,
+                    &tile,
+                    to_oracle_roi(rin),
+                    oracle::PipeType::Full,
+                );
+                let tag = format!("single true segments {label} c{clip} r{recovery}");
+                assert_eq!((our_rout.width, our_rout.height), (w, w), "{tag}: roi");
+                assert_gate(&tag, &ours, &theirs);
+                if recovery != 0 {
+                    let (again, _) = run_oracle(
+                        &facts,
+                        &oracle_params,
+                        &tile,
+                        to_oracle_roi(rin),
+                        oracle::PipeType::Full,
+                    );
+                    assert_eq!(theirs, again, "{tag}: oracle deterministic");
+                }
+                assert_eq!(our_state.processed_maximum, [1.0; 4], "{tag}: ours stay");
+                assert_eq!(
+                    our_state.processed_maximum, their_state.processed_maximum,
+                    "{tag}: maxima"
+                );
+                assert!(!their_state.temp_enabled, "{tag}: oracle unpublished");
+                assert!(!our_state.temperature.enabled, "{tag}: ours unpublished");
+            }
         }
     }
 }

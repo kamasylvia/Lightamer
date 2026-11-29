@@ -114,6 +114,15 @@ dt|release-5.7.0|src/common/box_filters.cc|34f4cc9ef97a1ac3d6d6e5a73af1e2eec73c1
 dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|28-140|highlights_imgbuf.inc
 dt|release-5.7.0|src/common/darktable.h|e5987b8b72d705bf87f462b391b1efcd2e33ac7f|779-786,797-804,828-837,847-851,867-868|highlights_thread.inc
 dt|release-5.7.0|src/common/math.h|689dc1061abd42553ac066fffc3dd6645011ae7c|290-298|highlights_math.inc
+dt|release-5.7.0|src/iop/hlreconstruct/segmentation.c|51fb5456d47c1e6a56004ead31c85ff6b6ed7d37|1-664|highlights_segmentation.inc
+dt|release-5.7.0|src/iop/hlreconstruct/segbased.c|62545f631cb74bc2bf831346766eadc4c94611c5|62-184|highlights_segcand.inc
+dt|release-5.7.0|src/iop/hlreconstruct/segbased.c|62545f631cb74bc2bf831346766eadc4c94611c5|224-758|highlights_segbased.inc
+dt|release-5.7.0|src/common/distance_transform.h|bda4b16ad7cb9c340b463735b7c64bc94b36037e|1-38|highlights_distance_h.inc
+dt|release-5.7.0|src/common/distance_transform.c|76798b44185a612ce55ca716e54d7501ca06761f|59-155|highlights_distance.inc
+dt|release-5.7.0|src/common/gaussian.c|43fc05e681613619346c312d3e5b343834b6a71b|90-125,513-585,588-667,669-748,750-774|highlights_gauss.inc
+dt|release-5.7.0|src/develop/noise_generator.h|b3451f1a45ead25b75d193ea3a45b4f4c1913bb5|95-108|highlights_poisson.inc
+dt|release-5.7.0|src/common/math.h|689dc1061abd42553ac066fffc3dd6645011ae7c|80-80,127-132,135-138,386-403,405-412|highlights_segmath.inc
+dt|release-5.7.0|src/common/imagebuf.c|f2621b7e38292ae94a3a370a3cf4f48003239365|269-309|highlights_fill.inc
 EOF
       ;;
     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;

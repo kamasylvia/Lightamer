@@ -24,6 +24,9 @@ typedef int gint; // glib: `gint` is `int` (the wavelets driver returns it)
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define CLAMP(x, low, high) (((x) > (high)) ? (high) : (((x) < (low)) ? (low) : (x)))
+// Absolute value (glib `ABS`, same ternary shape as MIN/MAX above): the
+// gaussian edge loop passes side-effect-free indices.
+#define ABS(a) ((a) >= 0 ? (a) : -(a))
 
 typedef struct _GList GList;
 struct _GList
@@ -45,6 +48,10 @@ struct _GList
 // Matches a no-OpenMP upstream build too (`src/common/darktable.h`): the
 // SIMD-hint macro expands to nothing, like the loop macros above.
 #define DT_OMP_DECLARE_SIMD(...)
+// Generic OpenMP pragma (`src/common/darktable.h:125`): empty without
+// OpenMP, which drops the whole clause list including `dt_omp_firstprivate`
+// (the distance transform is the only verbatim user).
+#define DT_OMP_PRAGMA(...)
 // Matches a no-OpenMP upstream build too (`src/common/darktable.h:129`):
 // `DT_OMP_SIMD` collapses to the empty `DT_OMP_PRAGMA`, like the loop
 // macros above (the box-mean templates use it).
@@ -89,11 +96,13 @@ typedef struct
   char _opaque[8];
 } dt_gui_collapsible_section_t;
 #define GTK_STACK(x) ((GtkWidget *)(x))
-
-// --- opaque upstream enums: single dummy values, never inspected ---
+// Debug levels (values from `src/common/darktable.h:355-380`): `dt_print` is
+// silent here, so levels never surface; the enum just feeds its calls.
 typedef enum
 {
-  DT_DEBUG_ALWAYS = 0
+  DT_DEBUG_ALWAYS = 0,
+  DT_DEBUG_PERF = 1 << 4,
+  DT_DEBUG_PIPE = 1 << 25,
 } dt_debug_dummy_t;
 typedef enum
 {
@@ -236,6 +245,11 @@ typedef struct dt_dev_pixelpipe_t
   int type; // dt_dev_pixelpipe_type_t bits (pipe_type_enum.inc, included by its readers)
   int mask_display; // always 0 here; the passthrough leg never runs (highlights)
   int32_t final_width, final_height; // read only on the thumbnail branch (highlights)
+  // Input-buffer size + downscale (`src/develop/pixelpipe_hb.h:168-170`):
+  // the chain sets full facts dimensions at scale 1 (no downscaling here),
+  // so the segmentation slot budget counts the tile's own pixels.
+  int32_t iwidth, iheight;
+  float iscale;
 } dt_dev_pixelpipe_t;
 
 typedef struct dt_dev_pixelpipe_iop_t
@@ -359,3 +373,7 @@ void *dt_alloc_aligned(const size_t size);
 gboolean dt_iop_alloc_image_buffers(struct dt_iop_module_t *const module,
                                     const struct dt_iop_roi_t *const roi_in,
                                     const struct dt_iop_roi_t *const roi_out, ...);
+// --- segmentation decls (stubs/stubs.c): pure interfaces ---
+// Pipe-type name for the segmentation report log (`src/develop/pixelpipe_hb.h:322`):
+// the report goes to the silent `dt_print`, so the string never surfaces.
+const char *dt_dev_pixelpipe_type_to_str(const int pipe_type);
