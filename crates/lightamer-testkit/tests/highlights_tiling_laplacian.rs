@@ -55,6 +55,7 @@ fn synth_image(edge: u32) -> ImageInfo {
             p_width: i32::try_from(edge).expect("edge fits"),
             p_height: i32::try_from(edge).expect("edge fits"),
             linear_response_limit: 1.0,
+            iso: 0.0,
             hdr: false,
             four_bayer: false,
             s_raw: false,

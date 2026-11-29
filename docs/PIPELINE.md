@@ -72,7 +72,7 @@ L0 的四个 crate 互相不依赖，所以缓冲和预算的配对住在管线�
 `commit` → `commit_params`（`:199`）；`roi_out`/`roi_in` →
 `modify_roi_out`/`modify_roi_in`（`:213-243`，默认恒等）；
 `tiling` → `tiling_callback`（`:119-124`，默认见下）；
-`process` → `process`；`stats` → 无上游对应（我们的声明：默认 `Local`，`WholeImage`/`Proxy` 在流式下拒绝，见「行带流式」）；`output_format` → 无上游对应（我们的声明：默认输出格式 = 输入格式，管线按它给每个节点分配输出平面）。
+`process` → `process`；`stats` → 无上游对应（我们的声明：默认 `Local`，`WholeImage`/`Proxy` 在流式下拒绝，见「行带流式」）；`output_format` → 无上游对应（我们的声明：默认输出格式 = 输入格式，管线按它给每个节点分配输出平面）；`notices` → 无上游对应（B4-1 起：提交产物里带分了类型的提示，管线收进每节点的 `NodeReport`，随渲染结果带出来，首个用途是去马赛克在 X-Trans 上的回退提示）。
 
 错误分四种（`PipeError`），每种带一句人话：
 `InvalidParams`（参数不对）、`RoiMismatch`（区域对不上）、

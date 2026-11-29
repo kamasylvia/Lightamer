@@ -100,13 +100,13 @@ typedef struct
   char _opaque[8];
 } dt_gui_collapsible_section_t;
 #define GTK_STACK(x) ((GtkWidget *)(x))
-// Debug levels (values from `src/common/darktable.h:355-380`): `dt_print` is
-// silent here, so levels never surface; the enum just feeds its calls.
 typedef enum
 {
   DT_DEBUG_ALWAYS = 0,
   DT_DEBUG_IMAGEIO = 1 << 18, // src/common/darktable.h:394 (gain-map diagnostics use it)
   DT_DEBUG_PERF = 1 << 4,
+  DT_DEBUG_TILING = 1 << 23, // src/common/darktable.h:399 (the demosaic tiling report uses it)
+  DT_DEBUG_VERBOSE = 1 << 24, // src/common/darktable.h:400 (same report)
   DT_DEBUG_PIPE = 1 << 25,
 } dt_debug_dummy_t;
 typedef enum
@@ -144,9 +144,41 @@ typedef int32_t dt_mask_id_t; // src/common/darktable.h:181
 // never sets it (`mask_display` stays 0), so `process` never takes the
 // passthrough leg.
 #define DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU (16 << 3)
+// Display bits (src/develop/pixelpipe.h:73-74): the demosaic GUI-mask block
+// names them but never runs here (`gui_attached` stays FALSE).
+#define DT_DEV_PIXELPIPE_DISPLAY_NONE 0
+#define DT_DEV_PIXELPIPE_DISPLAY_MASK (1 << 0)
 // Upstream `dt_print_pipe` is a logging macro (`src/common/darktable.h:531-532`):
 // silent here, like `dt_print`.
 #define dt_print_pipe(...) ((void)0)
+// CPU device id (`src/common/darktable.h:190`): the demosaic gain-map legs
+// pass it as the device; the map lookup stays NULL so it never dispatches.
+#define DT_DEVICE_CPU -1
+// Mebibyte (`src/common/math.h:28`): only feeds the silent demosaic tiling
+// report's allmem/avail print.
+#define DT_MEGA 1048576lu
+// Aligned free (`src/common/darktable.h:676`): plain `free` off Windows and
+// off debug builds, which is this build.
+#define dt_free_align(A) free(A)
+// Mipmap size (`src/common/mipmap_cache.h:28-45`, values copied): the
+// thumbnail-quality stubs below compare two fixed rungs of it.
+typedef enum
+{
+  DT_MIPMAP_0 = 0,
+  DT_MIPMAP_1,
+  DT_MIPMAP_2,
+  DT_MIPMAP_3,
+  DT_MIPMAP_4,
+  DT_MIPMAP_5,
+  DT_MIPMAP_6,
+  DT_MIPMAP_7,
+  DT_MIPMAP_8,
+  DT_MIPMAP_9,
+  DT_MIPMAP_10,
+  DT_MIPMAP_F,
+  DT_MIPMAP_FULL,
+  DT_MIPMAP_NONE
+} dt_mipmap_size_t;
 
 // --- buffer types (order from src/develop/format.h dt_iop_buffer_type_t) ---
 typedef enum
@@ -221,6 +253,8 @@ typedef struct dt_image_t
   char filename[256]; // oracle-local size; always "oracle.arw" (log text only)
   int load_status; // always DT_IMAGEIO_OK (log gate only)
   gboolean camera_missing_sample; // always FALSE (log gate only)
+  float exif_iso; // EXIF ISO (`src/common/image.h:278`): the demosaic green
+                  // equilibration reads it; the chain fills it per run
 } dt_image_t;
 
 // Load result (values from `dt_imageio_retval_t`, `src/common/image.h:31-41`):
@@ -260,6 +294,8 @@ typedef struct dt_dev_pixelpipe_t
   // so the segmentation slot budget counts the tile's own pixels.
   int32_t iwidth, iheight;
   float iscale;
+  int devid; // OpenCL device id, always 0 here; the demosaic tiling report
+             // names it but every oracle run takes the CPU branch
 } dt_dev_pixelpipe_t;
 
 typedef struct dt_dev_pixelpipe_iop_t
@@ -365,12 +401,13 @@ gboolean dt_image_altered(const dt_imgid_t imgid);
 // Unreachable-marker (`src/common/darktable.h:980`): the box-mean
 // dispatcher calls it for unsupported channel counts, which never arrive.
 void dt_unreachable_codepath(void);
-// Debug-dump switch (`src/common/darktable.h:477`): the only
-// `dt_darktable_t` member any fragment touches. Always NULL here, so the
-// PFM-dump legs never run.
+// Debug-dump switch (`src/common/darktable.h:503`): always NULL here, so the
+// PFM-dump legs never run. `unmuted` (`src/common/darktable.h:457`) gates
+// the demosaic tiling report; always 0 here, so the report stays silent.
 typedef struct
 {
   char *dump_pfm_module;
+  int32_t unmuted;
 } dt_darktable_t;
 extern dt_darktable_t darktable;
 // PFM dump (`src/common/darktable.h:556-561`): dead behind the NULL switch.
@@ -407,3 +444,54 @@ const struct dt_dng_gain_map_t *dt_dng_gain_map_opcode3(const dt_image_t *img);
 void dt_dng_gain_map_apply(const struct dt_dng_gain_map_t *gm, const dt_image_t *img,
                            const float *const in, float *const out, const int width,
                            const int height, const float x0, const float y0, const float step);
+// --- demosaic decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
+// Available memory (`src/common/darktable.h:576`): fixed 8 GiB here, so the
+// oracle never tiles (test tiles are kilobytes; upstream would not tile
+// them either at this budget).
+size_t dt_get_available_mem(void);
+// OpenCL free memory (`src/common/opencl.h:595`): unreachable (every oracle
+// run takes the CPU tiling branch). `cl_ulong` is `uint64_t`.
+uint64_t dt_opencl_get_device_available(const int devid);
+// Detail-mask reset (`src/develop/pixelpipe_hb.h:546`): no-op (the chain
+// pins `want_detail_mask = 0`, so no mask state exists).
+void dt_dev_clear_scharr_mask(dt_dev_pixelpipe_t *pipe);
+// Thumbnail-quality rungs (`src/common/mipmap_cache.h:155,165` + conf
+// `src/control/conf.h:101`): fixed full quality here (the oracle always
+// demosaics full scale; there is no reduced pipeline to compare against).
+dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height);
+dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value);
+const char *dt_conf_get_string_const(const char *name);
+// AMaZE entry (`src/iop/demosaic.c:335-340`, defined in `amaze.cc`):
+// unreachable (the AMAZE arm is never selected here).
+void amaze_demosaic(const float *const in, float *out, const int width, const int height,
+                    const uint32_t filters, const float procmin);
+// Approximated-zoom legs (`src/develop/imageop_math.h:80-97`): unreachable
+// (the oracle always demosaics full scale, never the zoom shortcut).
+void dt_iop_clip_and_zoom_demosaic_passthrough_monochrome_f(float *out, const float *const in,
+                                                            const struct dt_iop_roi_t *const roi_out,
+                                                            const struct dt_iop_roi_t *const roi_in,
+                                                            const int32_t out_stride,
+                                                            const int32_t in_stride);
+void dt_iop_clip_and_zoom_demosaic_half_size_f(float *out, const float *const in,
+                                               const struct dt_iop_roi_t *const roi_out,
+                                               const struct dt_iop_roi_t *const roi_in,
+                                               const int32_t out_stride, const int32_t in_stride,
+                                               const uint32_t filters);
+void dt_iop_clip_and_zoom_demosaic_third_size_xtrans_f(float *out, const float *const in,
+                                                       const struct dt_iop_roi_t *const roi_out,
+                                                       const struct dt_iop_roi_t *const roi_in,
+                                                       const int32_t out_stride,
+                                                       const int32_t in_stride,
+                                                       const uint8_t (*const xtrans)[6]);
+// 4-Bayer color legs (`src/common/colorspaces.h:598-616`): `cygm_to_rgb`
+// aborts in stubs.c (no oracle run carries the flag);
+// `conversion_matrices_rgb` is defined verbatim in the temperature TU
+// (`temperature_matrices.inc`), which every link includes.
+void dt_colorspaces_cygm_to_rgb(float *out, const int num, const double CAM_to_RGB[3][4]);
+gboolean dt_colorspaces_conversion_matrices_rgb(const float adobe_XYZ_to_CAM[4][3],
+                                               double RGB_to_CAM[4][3], double CAM_to_RGB[3][4],
+                                               const float *embedded_matrix, double mul[4]);
+// Float copy (`src/common/imagebuf.h:80-82`): defined verbatim in the
+// highlights TU (`highlights_copy.inc`), which every link includes; the
+// demosaic tiled copy calls through this declaration.
+void dt_iop_image_copy(float *const out, const float *const in, const size_t nfloats);

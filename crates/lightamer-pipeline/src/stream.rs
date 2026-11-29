@@ -813,6 +813,7 @@ fn trace_totals(chain: &[CommittedNode], calls: &[u32], millis: &[f64]) -> Vec<N
             hit: false,
             process_calls: calls.get(index).copied().unwrap_or(0),
             millis: millis.get(index).copied().unwrap_or(0.0),
+            notices: node.module.notices(&node.data),
         })
         .collect()
 }

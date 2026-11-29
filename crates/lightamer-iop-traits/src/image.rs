@@ -143,6 +143,9 @@ pub struct RawFacts {
     pub p_height: i32,
     /// Sensor linearity ceiling (`linear_response_limit`).
     pub linear_response_limit: f32,
+    /// EXIF ISO (`exif_iso`); 0 when the file reports none, like upstream's
+    /// init. The demosaic green equilibration reads it.
+    pub iso: f32,
     /// Float-normalized HDR capture (`DT_IMAGE_HDR`): white holds float
     /// bits and levels normalize by it (rawprepare).
     pub hdr: bool,
@@ -207,6 +210,7 @@ impl PartialEq for RawFacts {
             && self.p_width == other.p_width
             && self.p_height == other.p_height
             && self.linear_response_limit.to_bits() == other.linear_response_limit.to_bits()
+            && self.iso.to_bits() == other.iso.to_bits()
             && self.hdr == other.hdr
             && self.four_bayer == other.four_bayer
             && self.s_raw == other.s_raw
@@ -232,6 +236,7 @@ impl Hash for RawFacts {
         self.p_width.hash(state);
         self.p_height.hash(state);
         state.write_u32(self.linear_response_limit.to_bits());
+        state.write_u32(self.iso.to_bits());
         self.hdr.hash(state);
         self.four_bayer.hash(state);
         self.s_raw.hash(state);
@@ -272,6 +277,7 @@ mod tests {
             p_width: 9568,
             p_height: 6376,
             linear_response_limit: 1.0,
+            iso: 0.0,
             hdr: false,
             four_bayer: false,
             s_raw: false,

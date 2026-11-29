@@ -88,6 +88,18 @@ observed in this oracle's runs:
 | `dt_dng_gain_map_opcode3` | OpcodeList3 GainMap lookup | always NULL | ARW carries none; commit stores NULL and the map leg skips, like upstream on map-less images |
 | `dt_dng_gain_map_apply` | multiply map into float data | `abort()` | the lookup above always returns NULL, so the `if(d->gainmap_opcode3)` leg never runs |
 | `dt_image_altered` | history-dirt flag from the DB | `abort()` | read only inside the highlights commit's GUI block, which short-circuits on the detached GUI |
+| `dt_get_available_mem` | free host memory | fixed 8 GiB | test tiles are kilobytes, which upstream would not tile at this budget either, so the demosaic tiling check answers untiled on both sides |
+| `dt_opencl_get_device_available` | free OpenCL memory | `abort()` | every oracle run takes the CPU tiling branch (`gpu = FALSE`) |
+| `dt_dev_clear_scharr_mask` | detail-mask reset | no-op | the chain pins `want_detail_mask = 0`, so no mask state exists |
+| `dt_mipmap_cache_get_matching_size` / `get_min_mip_from_pref` + `dt_conf_get_string_const` | thumbnail-quality rungs | fixed full quality (`FULL` outranks `0`) | the oracle always demosaics full scale; there is no reduced pipeline to compare against |
+| `amaze_demosaic` | the AMaZE CPU path | `abort()` | the AMAZE arm is never selected here |
+| `dt_iop_clip_and_zoom_demosaic_*` (3 legs) | approximated-zoom shortcut | `abort()` | the oracle always demosaics full scale, never the shortcut |
+| `dt_colorspaces_cygm_to_rgb` | 4-Bayer CYGM leg | `abort()` | no oracle run carries the 4-Bayer flag (the matrix leg lives verbatim in the temperature TU) |
+| `vng_interpolate`, `xtrans_*`, `lmmse_demosaic`, `_capture_*`, `dual_demosaic` (TU-local) | untranscribed demosaicers | `abort()` | tests select RCD, the passthroughs, or the monochrome leg only |
+| `dt_iop_image_copy` | float copy | verbatim (highlights TU) | the demosaic tiled copy calls the same bytes |
+| `darktable.unmuted` | debug-report gate | fixed 0 | the demosaic tiling report stays silent, like `dt_print` |
+| disabled widener (chain behavior, not a stub) | skipped piece passes pixels through | `rc=2` refuses the run | a skipped demosaic would hand a 1-wide buffer to a 4-wide reader, so it errors loudly instead of diverging |
+| demosaic `reload_defaults` ISO | EXIF ISO from the image | per-run `DemoFacts.iso` (0.0 on the roi/default helpers) | the helpers never read it (roi geometry ignores ISO); runs set it from the capture |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|

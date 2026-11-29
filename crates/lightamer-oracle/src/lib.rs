@@ -75,11 +75,30 @@ struct CTempFacts {
     has_xyz: i32,
 }
 
-// The C side asserts the same four sizes (chain.c `_Static_assert`).
+// Mirrors `oracle_demo_facts`: base facts plus the EXIF ISO.
+#[repr(C)]
+struct CDemoFacts {
+    base: CFacts,
+    iso: f32,
+}
+
+// Mirrors `oracle_demo_temp_facts`: temperature extras plus the EXIF ISO.
+#[repr(C)]
+struct CDemoTempFacts {
+    base: CFacts,
+    wb: [f32; 4],
+    xyz_to_cam: [f32; 9],
+    has_xyz: i32,
+    iso: f32,
+}
+
+// The C side asserts the same sizes (chain.c `_Static_assert`).
 const _: () = assert!(size_of::<CFacts>() == 100);
 const _: () = assert!(size_of::<CRoi>() == 20);
 const _: () = assert!(size_of::<CStateOut>() == 160);
 const _: () = assert!(size_of::<CTempFacts>() == 156);
+const _: () = assert!(size_of::<CDemoFacts>() == 104);
+const _: () = assert!(size_of::<CDemoTempFacts>() == 160);
 
 // The chain entry points plus the params fill/read pairs. Argument
 // shapes are fixed here so no caller can pass a mismatched pointer.
@@ -202,6 +221,52 @@ unsafe extern "C" {
         bbox_out: *mut c_int,
         meta_out: *mut c_int,
     ) -> c_int;
+    fn oracle_run_demo(
+        names: *const *const c_char,
+        params_list: *const *const c_void,
+        count: c_int,
+        facts: *const CDemoFacts,
+        input: *const c_void,
+        input_is_u16: c_int,
+        rin: *const CRoi,
+        output: *mut c_void,
+        rout: *const CRoi,
+        state: *mut CStateOut,
+        pipe_type: c_int,
+        planes: c_int,
+    ) -> c_int;
+    fn oracle_run_demo_temp(
+        names: *const *const c_char,
+        params_list: *const *const c_void,
+        count: c_int,
+        facts: *const CDemoTempFacts,
+        input: *const c_void,
+        input_is_u16: c_int,
+        rin: *const CRoi,
+        output: *mut c_void,
+        rout: *const CRoi,
+        state: *mut CStateOut,
+        pipe_type: c_int,
+        planes: c_int,
+    ) -> c_int;
+    fn oracle_demosaic_fill(
+        out: *mut c_void,
+        green_eq: c_int,
+        median_thrs: f32,
+        color_smoothing: c_int,
+        method: c_int,
+        lmmse_refine: c_int,
+        dual_thrs: f32,
+        cs_radius: f32,
+        cs_thrs: f32,
+        cs_boost: f32,
+        cs_iter: c_int,
+        cs_center: f32,
+        cs_enabled: c_int,
+        moire_thrs: f32,
+        moire_mix: f32,
+        dng_gainmap: c_int,
+    );
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -418,6 +483,82 @@ pub struct HlParams {
     pub solid_color: f32,
 }
 
+/// Demosaic method codes (`dt_iop_demosaic_method_t`, `demosaic.c:56-78`).
+/// Only RCD, the two passthroughs, and the X-Trans passthrough aliases run
+/// here; every other arm aborts in the TU.
+pub const DEMOSAIC_RCD: i32 = 5;
+/// `passthrough (monochrome)` (Bayer code; X-Trans aliases map onto it).
+pub const DEMOSAIC_PASSTHROUGH_MONOCHROME: i32 = 3;
+/// `photosite color (debug)` (Bayer code; X-Trans aliases map onto it).
+pub const DEMOSAIC_PASSTHROUGH_COLOR: i32 = 4;
+/// X-Trans `passthrough (monochrome)` (maps onto the Bayer code).
+pub const DEMOSAIC_PASSTHR_MONOX: i32 = 1024 | 3;
+/// X-Trans `photosite color (debug)` (maps onto the Bayer code).
+pub const DEMOSAIC_PASSTHR_COLORX: i32 = 1024 | 5;
+
+/// Demosaic parameters: the fifteen upstream settings in struct order
+/// (`demosaic.c:144-174`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DemoParams {
+    /// Green equilibration: 0 off, 1 local, 2 full, 3 both.
+    pub green_eq: i32,
+    /// PPG pre-median edge threshold, 0..=1 (PPG only; commit zeroes it
+    /// for every other method).
+    pub median_thrs: f32,
+    /// Color smoothing passes, 0..=5.
+    pub color_smoothing: i32,
+    /// Demosaicing method (see the `DEMOSAIC_*` codes).
+    pub method: i32,
+    /// LMMSE refinement, 0..=4 (LMMSE only).
+    pub lmmse_refine: i32,
+    /// Dual threshold, 0..=1 (dual only).
+    pub dual_thrs: f32,
+    /// Capture-sharpen radius, 0..=1.5 (capture only; enabling capture
+    /// aborts here).
+    pub cs_radius: f32,
+    /// Capture-sharpen contrast threshold, 0..=1 (same).
+    pub cs_thrs: f32,
+    /// Capture-sharpen corner boost, 0..=1.5 (same).
+    pub cs_boost: f32,
+    /// Capture-sharpen iterations, 1..=25 (same).
+    pub cs_iter: i32,
+    /// Capture-sharpen sharp center, 0..=1 (same).
+    pub cs_center: f32,
+    /// Capture-sharpen switch (must stay false here).
+    pub cs_enabled: bool,
+    /// Moire threshold, 0..=1 (stored, unread on this path).
+    pub moire_thrs: f32,
+    /// Moire mix, 0..=1 (stored, unread on this path).
+    pub moire_mix: f32,
+    /// DNG gain-map switch (no map rides here; always off in effect).
+    pub dng_gainmap: bool,
+}
+
+impl DemoParams {
+    /// Upstream defaults (`$DEFAULT` on each field): RCD, everything else
+    /// off or neutral.
+    #[must_use]
+    pub const fn defaults() -> Self {
+        Self {
+            green_eq: 0,
+            median_thrs: 0.0,
+            color_smoothing: 0,
+            method: DEMOSAIC_RCD,
+            lmmse_refine: 1,
+            dual_thrs: 0.2,
+            cs_radius: 0.5,
+            cs_thrs: 0.4,
+            cs_boost: 0.0,
+            cs_iter: 8,
+            cs_center: 0.0,
+            cs_enabled: false,
+            moire_thrs: 0.0,
+            moire_mix: 0.0,
+            dng_gainmap: true,
+        }
+    }
+}
+
 /// White-balance facts for temperature runs: base facts plus as-shot
 /// multipliers and the optional rawspeed XYZ-to-camera matrix. Separate
 /// from [`Facts`] so the base struct (and its tests) stays frozen.
@@ -440,6 +581,55 @@ impl TempFacts {
             wb: self.wb,
             xyz_to_cam: self.xyz_to_cam.unwrap_or([0.0; 9]),
             has_xyz: c_int::from(self.xyz_to_cam.is_some()),
+        }
+    }
+}
+
+/// Demosaic-run facts: base facts plus the EXIF ISO the green
+/// equilibration reads. Separate from [`Facts`] so the base struct (and
+/// its tests) stays frozen.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DemoFacts {
+    /// Base image facts.
+    pub base: Facts,
+    /// EXIF ISO (`exif_iso`); 0 when unknown, like upstream's init.
+    pub iso: f32,
+}
+
+impl DemoFacts {
+    /// Packs the ABI mirror: base facts plus the ISO.
+    fn abi(self) -> CDemoFacts {
+        CDemoFacts {
+            base: self.base.abi(),
+            iso: self.iso,
+        }
+    }
+}
+
+/// Demosaic-plus-temperature facts: base facts plus white-balance facts
+/// plus the EXIF ISO, for chains holding both stages.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DemoTempFacts {
+    /// Base image facts.
+    pub base: Facts,
+    /// As-shot white-balance multipliers, R/G/B/G2.
+    pub wb: [f32; 4],
+    /// XYZ(D65)-to-camera matrix, row-major 3x3; [`None`] marks the slot
+    /// invalid (no matrix leg runs).
+    pub xyz_to_cam: Option<[f32; 9]>,
+    /// EXIF ISO (`exif_iso`); 0 when unknown, like upstream's init.
+    pub iso: f32,
+}
+
+impl DemoTempFacts {
+    /// Packs the ABI mirror: temperature extras plus the ISO.
+    fn abi(self) -> CDemoTempFacts {
+        CDemoTempFacts {
+            base: self.base.abi(),
+            wb: self.wb,
+            xyz_to_cam: self.xyz_to_cam.unwrap_or([0.0; 9]),
+            has_xyz: c_int::from(self.xyz_to_cam.is_some()),
+            iso: self.iso,
         }
     }
 }
@@ -517,6 +707,9 @@ pub const TEMPERATURE: &CStr = c"temperature";
 
 /// Module table name of the fourth transcribed module.
 pub const HIGHLIGHTS: &CStr = c"highlights";
+
+/// Module table name of the fifth transcribed module.
+pub const DEMOSAIC: &CStr = c"demosaic";
 
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
@@ -649,10 +842,56 @@ fn fill_hlparams(params: &HlParams) -> Result<Vec<u8>, OracleError> {
     Ok(blob)
 }
 
+/// Fills one demosaic params blob through the C helper.
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes; the fill helper writes
+// that struct and nothing else.
+fn fill_demoparams(params: &DemoParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(DEMOSAIC.as_ptr()) };
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    if size == 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_demosaic_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            c_int::from(params.green_eq),
+            params.median_thrs,
+            c_int::from(params.color_smoothing),
+            c_int::from(params.method),
+            c_int::from(params.lmmse_refine),
+            params.dual_thrs,
+            params.cs_radius,
+            params.cs_thrs,
+            params.cs_boost,
+            c_int::from(params.cs_iter),
+            params.cs_center,
+            c_int::from(params.cs_enabled),
+            params.moire_thrs,
+            params.moire_mix,
+            c_int::from(params.dng_gainmap),
+        );
+    }
+    Ok(blob)
+}
+
 /// Floats per pixel hotpixels reads and writes: 4 for a monochrome
 /// small-RAW (`pure_monochrome`), 1 otherwise — the same flag read
 /// `commit_params` makes (`hotpixels.c:379-380`).
 fn hotpixels_planes(flags: u32) -> usize {
+    if flags & (DT_IMAGE_S_RAW | DT_IMAGE_MONOCHROME) == DT_IMAGE_S_RAW | DT_IMAGE_MONOCHROME {
+        4
+    } else {
+        1
+    }
+}
+
+/// Floats per pixel demosaic reads: 4 for a monochrome small-RAW (the
+/// mono leg copies its 4-wide input whole), 1 otherwise — the same flag
+/// read `commit_params` makes (`demosaic.c:1744` via `dt_image_is_mono_sraw`).
+/// Demosaic always writes 4-wide.
+fn demosaic_planes(flags: u32) -> usize {
     if flags & (DT_IMAGE_S_RAW | DT_IMAGE_MONOCHROME) == DT_IMAGE_S_RAW | DT_IMAGE_MONOCHROME {
         4
     } else {
@@ -717,9 +956,9 @@ fn read_state(state: &CStateOut) -> StateOut {
 
 /// Runs one chain over one tile: every entry point funnels here. `in_planes`
 /// and `out_planes` are scalars per pixel on each side (hotpixels reads and
-/// writes 4-wide on a monochrome small-RAW, 1-wide otherwise); `out_planes`
-/// also reaches the C side, which sizes middle buffers and disabled-stage
-/// copies by it.
+/// writes 4-wide on a monochrome small-RAW, 1-wide otherwise); `in_planes`
+/// also reaches the C side, which threads each stage's own output width
+/// from there (demosaic widens to 4).
 #[expect(unsafe_code)]
 // All lengths are checked below: the input holds its region times its
 // stride, the output holds its own, every pointer stays inside its live
@@ -768,7 +1007,7 @@ fn run_chain(
             &raw const c_rout,
             &raw mut state,
             kind.bits(),
-            c_int::try_from(out_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
+            c_int::try_from(in_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
         )
     };
     if rc != 0 {
@@ -826,7 +1065,123 @@ fn run_temp_chain(
             &raw const c_rout,
             &raw mut state,
             kind.bits(),
-            c_int::try_from(out_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
+            c_int::try_from(in_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok((output, read_state(&state)))
+}
+
+/// Runs one demosaic-bearing chain over one tile: [`run_chain`] with EXIF
+/// ISO (`oracle_run_demo` on the C side).
+#[expect(unsafe_code)]
+// Same contract as [`run_chain`]: checked buffers, live pointers, the
+// chain touches nothing else.
+#[allow(clippy::too_many_arguments)]
+fn run_demo_chain(
+    names: &[*const c_char],
+    blobs: &[*const c_void],
+    facts: &DemoFacts,
+    input: TileInput<'_>,
+    in_planes: usize,
+    rin: Roi,
+    rout: Roi,
+    kind: PipeType,
+    out_planes: usize,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let c_facts = facts.abi();
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let (in_ptr, input_is_u16, mut output) =
+        prepare_buffers(input, in_planes, rin, rout, out_planes)?;
+    let mut state = CStateOut {
+        enabled: 0,
+        filters: 0,
+        xtrans: [0; 36],
+        processed_maximum: [0.0; 4],
+        p_width: 0,
+        p_height: 0,
+        temp_enabled: 0,
+        temp_coeffs: [0.0; 4],
+        temp_late: 0,
+        temp_as_shot: [0.0; 4],
+        temp_d65: [0.0; 4],
+    };
+    let count = c_int::try_from(names.len()).map_err(|_| OracleError::Chain(1))?;
+    let rc = unsafe {
+        oracle_run_demo(
+            names.as_ptr(),
+            blobs.as_ptr(),
+            count,
+            &raw const c_facts,
+            in_ptr,
+            input_is_u16,
+            &raw const c_rin,
+            output.as_mut_ptr().cast::<c_void>(),
+            &raw const c_rout,
+            &raw mut state,
+            kind.bits(),
+            c_int::try_from(in_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok((output, read_state(&state)))
+}
+
+/// Runs one demosaic-plus-temperature chain over one tile: [`run_chain`]
+/// with white-balance facts plus EXIF ISO (`oracle_run_demo_temp`).
+#[expect(unsafe_code)]
+// Same contract as [`run_chain`]: checked buffers, live pointers, the
+// chain touches nothing else.
+#[allow(clippy::too_many_arguments)]
+fn run_demo_temp_chain(
+    names: &[*const c_char],
+    blobs: &[*const c_void],
+    facts: &DemoTempFacts,
+    input: TileInput<'_>,
+    in_planes: usize,
+    rin: Roi,
+    rout: Roi,
+    kind: PipeType,
+    out_planes: usize,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let c_facts = facts.abi();
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let (in_ptr, input_is_u16, mut output) =
+        prepare_buffers(input, in_planes, rin, rout, out_planes)?;
+    let mut state = CStateOut {
+        enabled: 0,
+        filters: 0,
+        xtrans: [0; 36],
+        processed_maximum: [0.0; 4],
+        p_width: 0,
+        p_height: 0,
+        temp_enabled: 0,
+        temp_coeffs: [0.0; 4],
+        temp_late: 0,
+        temp_as_shot: [0.0; 4],
+        temp_d65: [0.0; 4],
+    };
+    let count = c_int::try_from(names.len()).map_err(|_| OracleError::Chain(1))?;
+    let rc = unsafe {
+        oracle_run_demo_temp(
+            names.as_ptr(),
+            blobs.as_ptr(),
+            count,
+            &raw const c_facts,
+            in_ptr,
+            input_is_u16,
+            &raw const c_rin,
+            output.as_mut_ptr().cast::<c_void>(),
+            &raw const c_rout,
+            &raw mut state,
+            kind.bits(),
+            c_int::try_from(in_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
         )
     };
     if rc != 0 {
@@ -1229,6 +1584,158 @@ pub fn run_rawprepare_temperature_highlights(
         .map(|(output, state)| (output, state, rout))
 }
 
+/// Runs verbatim `demosaic` over one tile: commit against the image
+/// snapshot (the kind decides `run_fast`), then process; the evolved state
+/// comes back beside the pixels. Float input only: upstream reads the
+/// `TYPE_FLOAT` buffer unconditionally. Output is always 4-wide.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_demosaic(
+    facts: &DemoFacts,
+    params: &DemoParams,
+    kind: PipeType,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_demoparams(params)?;
+    let names = [DEMOSAIC.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    let planes = demosaic_planes(facts.base.flags);
+    run_demo_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        planes,
+        rin,
+        rout,
+        kind,
+        4,
+    )
+}
+
+/// Runs the verbatim RAW-head chain `rawprepare` into `temperature` into
+/// `highlights` (opposed) into `hotpixels` into `demosaic` over one tile,
+/// in upstream order. Geometry threads through rawprepare's roi (every
+/// follower is shape-identity here); the caller passes `rin` only. Output
+/// is 4-wide.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_rawprepare_temperature_highlights_hotpixels_demosaic(
+    facts: &DemoTempFacts,
+    rawprepare: &Params,
+    temperature: &TempParams,
+    highlights: &HlParams,
+    hotpixels: &HotParams,
+    demosaic: &DemoParams,
+    kind: PipeType,
+    input: TileInput<'_>,
+    rin: Roi,
+) -> Result<(Vec<f32>, StateOut, Roi), OracleError> {
+    let raw_blob = fill_params(rawprepare)?;
+    let temp_blob = fill_tempparams(temperature)?;
+    let high_blob = fill_hlparams(highlights)?;
+    let hot_blob = fill_hotparams(hotpixels)?;
+    let demo_blob = fill_demoparams(demosaic)?;
+    let rout = rawprepare_roi_out(&facts.base, rawprepare, rin)?;
+    let names = [
+        RAWPREPARE.as_ptr(),
+        TEMPERATURE.as_ptr(),
+        HIGHLIGHTS.as_ptr(),
+        HOTPPIXELS.as_ptr(),
+        DEMOSAIC.as_ptr(),
+    ];
+    let blobs = [
+        raw_blob.as_ptr().cast::<c_void>(),
+        temp_blob.as_ptr().cast::<c_void>(),
+        high_blob.as_ptr().cast::<c_void>(),
+        hot_blob.as_ptr().cast::<c_void>(),
+        demo_blob.as_ptr().cast::<c_void>(),
+    ];
+    run_demo_temp_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 4)
+        .map(|(output, state)| (output, state, rout))
+}
+
+/// Runs verbatim demosaic `modify_roi_out` for committed `params` over `rin`.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the C chain refuses the query.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Fixed shapes: committed blob in, one roi in, one roi out, all live.
+pub fn demosaic_roi_out(facts: &Facts, params: &DemoParams, rin: Roi) -> Result<Roi, OracleError> {
+    let c_facts = facts.abi();
+    let c_rin = rin.abi();
+    let blob = fill_demoparams(params)?;
+    let mut c_rout = CRoi {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scale: 1.0,
+    };
+    let rc = unsafe {
+        oracle_roi_map(
+            1,
+            DEMOSAIC.as_ptr(),
+            &raw const c_facts,
+            blob.as_ptr().cast::<c_void>(),
+            &raw const c_rin,
+            &raw mut c_rout,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(Roi::from_abi(&c_rout))
+}
+
+/// Runs verbatim demosaic `modify_roi_in` for committed `params` over `rout`.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the C chain refuses the query.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Same contract as [`demosaic_roi_out`], other direction.
+pub fn demosaic_roi_in(facts: &Facts, params: &DemoParams, rout: Roi) -> Result<Roi, OracleError> {
+    let c_facts = facts.abi();
+    let c_rout = rout.abi();
+    let blob = fill_demoparams(params)?;
+    let mut c_rin = CRoi {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scale: 1.0,
+    };
+    let rc = unsafe {
+        oracle_roi_map(
+            0,
+            DEMOSAIC.as_ptr(),
+            &raw const c_facts,
+            blob.as_ptr().cast::<c_void>(),
+            &raw const c_rout,
+            &raw mut c_rin,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(Roi::from_abi(&c_rin))
+}
+
 /// Runs verbatim `modify_roi_out` for committed `params` over `rin`.
 ///
 /// # Errors
@@ -1473,10 +1980,12 @@ pub fn temperature_tint_xyz(temp_kelvin: f64, tint: f64) -> Result<[f64; 3], Ora
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
-        BufferType, DT_IMAGE_MONOCHROME, DT_IMAGE_S_RAW, Facts, HlParams, HotParams, OracleError,
-        Params, PipeType, Roi, TempFacts, TempParams, TileInput, rawprepare_defaults,
-        run_highlights, run_hotpixels, run_rawprepare, run_rawprepare_hotpixels, run_temperature,
-        segmentize_probe, temperature_bogus, temperature_find_coeffs, temperature_tint_xyz,
+        BufferType, DEMOSAIC_PASSTHROUGH_MONOCHROME, DT_IMAGE_MONOCHROME, DT_IMAGE_S_RAW,
+        DemoFacts, DemoParams, Facts, HlParams, HotParams, OracleError, Params, PipeType, Roi,
+        TempFacts, TempParams, TileInput, demosaic_roi_in, demosaic_roi_out, rawprepare_defaults,
+        run_demosaic, run_highlights, run_hotpixels, run_rawprepare, run_rawprepare_hotpixels,
+        run_temperature, segmentize_probe, temperature_bogus, temperature_find_coeffs,
+        temperature_tint_xyz,
     };
 
     // ARW-shaped facts: RGGB Bayer, black 512, white 15360, no loader crop.
@@ -2016,5 +2525,84 @@ mod tests {
                 assert_eq!(probe.data[row * 40 + col], 2);
             }
         }
+    }
+
+    fn demo_facts() -> DemoFacts {
+        DemoFacts {
+            base: argb_facts(),
+            iso: 100.0,
+        }
+    }
+
+    fn demo_roi() -> Roi {
+        Roi {
+            x: 0,
+            y: 0,
+            width: 64,
+            height: 64,
+            scale: 1.0,
+        }
+    }
+
+    #[test]
+    fn demosaic_passthrough_monochrome_replicates_a_flat_tile() {
+        let facts = demo_facts();
+        let mut params = DemoParams::defaults();
+        params.method = DEMOSAIC_PASSTHROUGH_MONOCHROME;
+        let input = vec![0.5f32; 64 * 64];
+        let roi = demo_roi();
+        let (output, state) =
+            run_demosaic(&facts, &params, PipeType::Full, &input, roi, roi).expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(output.len(), 64 * 64 * 4);
+        for pixel in output.as_chunks::<4>().0 {
+            assert_eq!(pixel, &[0.5, 0.5, 0.5, 0.0]);
+        }
+    }
+
+    #[test]
+    fn demosaic_rcd_is_deterministic_and_finite() {
+        let facts = demo_facts();
+        let params = DemoParams::defaults();
+        let input: Vec<f32> = (0..64 * 64)
+            .map(|i| f32::from(u8::try_from(i % 256).unwrap_or(0)) / 1024.0)
+            .collect();
+        let roi = demo_roi();
+        let (first, state) =
+            run_demosaic(&facts, &params, PipeType::Full, &input, roi, roi).expect("oracle runs");
+        let (second, _) =
+            run_demosaic(&facts, &params, PipeType::Full, &input, roi, roi).expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(first, second);
+        assert!(first.iter().all(|v| v.is_finite()));
+        for pixel in first.as_chunks::<4>().0 {
+            assert_eq!(pixel[3], 0.0);
+        }
+    }
+
+    #[test]
+    fn demosaic_roi_zeroes_the_output_origin() {
+        let facts = demo_facts();
+        let params = DemoParams::defaults();
+        let rin = Roi {
+            x: 4,
+            y: 6,
+            width: 64,
+            height: 64,
+            scale: 1.0,
+        };
+        let rout = demosaic_roi_out(&facts.base, &params, rin).expect("oracle maps");
+        assert_eq!((rout.x, rout.y, rout.width, rout.height), (0, 0, 64, 64));
+        let back = demosaic_roi_in(&facts.base, &params, rout).expect("oracle maps");
+        assert_eq!(
+            (
+                back.x,
+                back.y,
+                back.width,
+                back.height,
+                back.scale.to_bits()
+            ),
+            (0, 0, 64, 64, 1.0f32.to_bits())
+        );
     }
 }

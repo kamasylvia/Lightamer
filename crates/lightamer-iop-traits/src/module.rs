@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use super::{
     ColorSpace, ImageInfo, ModuleDesc, ModuleFlags, PipeError, PipeKind, PipeState, PixelFormat,
-    Plane, PlaneMut, Roi, TilingReq,
+    Plane, PlaneMut, RenderNotice, Roi, TilingReq,
 };
 
 /// Opaque per-instance commit product: `commit` seals it, only the module
@@ -129,6 +129,14 @@ pub trait IopModule: Send + Sync {
     /// band with no extra help.
     fn stats(&self) -> super::StatsNeeds {
         super::StatsNeeds::Local
+    }
+
+    /// Typed remarks this commit renders with: substitutions the caller
+    /// should know about (demosaic's X-Trans fallback). Empty by default;
+    /// the pipeline collects them into its per-node report beside the id.
+    fn notices(&self, data: &CommitData) -> Vec<RenderNotice> {
+        let _ = data;
+        Vec::new()
     }
 
     /// Renders `rin` of `input` into `rout` of `output`.

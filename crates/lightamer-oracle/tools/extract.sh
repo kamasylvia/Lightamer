@@ -140,6 +140,33 @@ dt|679d594f5d|src/develop/format.h|71bd682bce9771853fe77b0dbbfdecca66ff2178|41-5
 dt|679d594f5d|src/develop/format.h|71bd682bce9771853fe77b0dbbfdecca66ff2178|98-108|highlights_wb_late.inc
 EOF
       ;;
+    demosaic)
+      cat <<'EOF'
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|53-54,56-78,117-174,176-201,291-307|demosaic_types.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|80-115|demosaic_methodstr.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|309-332|demosaic_fullscale.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|612-634|demosaic_roi.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|636-757|demosaic_tiling.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|763-788|demosaic_gainmap.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|811-1133|demosaic_process.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|1736-1829|demosaic_commit.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|1831-1840|demosaic_pipe.inc
+dt|679d594f5d|src/iop/demosaic.c|34ab7258d519d9645d9c11dfd2d978e78fdf2674|1842-1873|demosaic_defaults.inc
+dt|679d594f5d|src/iop/demosaicing/basics.c|7154e8a94e3ad099c74548cb4255c0eb58f1d610|19-24,26-147,149-234|demosaic_basics.inc
+dt|679d594f5d|src/iop/demosaicing/passthrough.c|b2ac3e83b08941411ed11ee8615680daf3ecfe39|20-59|demosaic_passthrough.inc
+dt|679d594f5d|src/iop/demosaicing/ppg.c|466be37678822750b65445b117ede39f7b63ad51|20-225|demosaic_ppg.inc
+dt|679d594f5d|src/iop/demosaicing/rcd.c|6ab796c4bf732db9c0ac1d74779a9ef95d5473dc|63-422|demosaic_rcd.inc
+dt|679d594f5d|src/iop/demosaicing/capture.c|1a104d85c37bf717384f4cd03bff098291ef1854|49-77|demosaic_variance.inc
+dt|679d594f5d|src/common/image.c|f6f2e34e379f45d0eccab22d346e06e535433206|183-186|demosaic_monopred.inc
+dt|679d594f5d|src/develop/imageop_math.h|5a44a62e16cffa7b3be4015679499751d7f55370|162-180,203-226|demosaic_fcn.inc
+dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|127-145|demosaic_math.inc
+dt|679d594f5d|src/common/darktable.h|03c428c23aa2216f36b7d9e029dabd59bbcd5e92|285-287,318-322|demosaic_rcddefs.inc
+dt|679d594f5d|src/common/darktable.h|03c428c23aa2216f36b7d9e029dabd59bbcd5e92|644-648,654-659|demosaic_alloc.inc
+dt|679d594f5d|src/common/imagebuf.h|85c95405bbe51d5547431e6c8428ff7fe403eb59|26-32|demosaic_imagealloc.inc
+dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|43-51,57-57,65-67,89-109,261-270|demosaic_simd.inc
+dt|679d594f5d|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|409-412|demosaic_pipepred.inc
+EOF
+      ;;
     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -160,7 +187,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "91" ]; then echo "extract.sh: manifest has $n lines, want 91" >&2; exit 1; fi
+  if [ "$n" != "114" ]; then echo "extract.sh: manifest has $n lines, want 114" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

@@ -726,6 +726,7 @@ mod tests {
             p_width: 9568,
             p_height: 6376,
             linear_response_limit: 1.0,
+            iso: 0.0,
             hdr: false,
             four_bayer: false,
             s_raw: false,

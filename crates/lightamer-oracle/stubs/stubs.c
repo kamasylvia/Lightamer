@@ -149,8 +149,9 @@ dt_hash_t dt_dev_pixelpipe_piece_hash(dt_dev_pixelpipe_iop_t *piece, const dt_io
 }
 
 // Upstream dt_iop_clip_and_zoom_roi: ROI zoom for non-mosaic buffers.
-// Oracle: unreachable (mosaic runs only; the three call sites all sit on
-// `filters == 0` legs).
+// Oracle: unreachable (mosaic runs only; the highlights call sites all sit
+// on `filters == 0` legs, and the demosaic call site sits on the `!direct`
+// leg while every oracle run keeps input and output shapes identical).
 void dt_iop_clip_and_zoom_roi(float *out, const float *const in,
                               const struct dt_iop_roi_t *const roi_out,
                               const struct dt_iop_roi_t *const roi_in)
@@ -199,8 +200,9 @@ gboolean dt_image_altered(const dt_imgid_t imgid)
   fprintf(stderr, "oracle: history-dirt query requested, GUI must stay detached\n");
   abort();
 }
-// Debug-dump switch: NULL, so the laplacian PFM-dump legs never run.
-dt_darktable_t darktable = { NULL };
+// Debug-dump switch: NULL, so the laplacian PFM-dump legs never run; the
+// demosaic tiling report stays silent behind `unmuted = 0`.
+dt_darktable_t darktable = { NULL, 0 };
 
 // Upstream dt_unreachable_codepath: log-and-trap marker. Oracle: abort
 // (the box-mean dispatcher only calls it for unsupported channel counts,
@@ -280,5 +282,128 @@ void dt_dng_gain_map_apply(const struct dt_dng_gain_map_t *gm, const dt_image_t 
   (void)y0;
   (void)step;
   fprintf(stderr, "oracle: opcode3 gain map apply requested, lookup must be NULL\n");
+  abort();
+}
+// Upstream dt_get_available_mem: free host memory. Oracle: fixed 8 GiB, so
+// the demosaic tiling check always answers untiled (test tiles are
+// kilobytes; upstream would answer the same at this budget).
+size_t dt_get_available_mem(void)
+{
+  return (size_t)8 << 30;
+}
+
+// Upstream dt_opencl_get_device_available: free OpenCL memory. Oracle:
+// unreachable (every run takes the CPU tiling branch).
+uint64_t dt_opencl_get_device_available(const int devid)
+{
+  (void)devid;
+  fprintf(stderr, "oracle: OpenCL memory query requested, runs must stay on CPU\n");
+  abort();
+}
+
+// Upstream dt_dev_clear_scharr_mask: detail-mask reset. Oracle: no-op (the
+// chain pins want_detail_mask = 0, so no mask state exists).
+void dt_dev_clear_scharr_mask(dt_dev_pixelpipe_t *pipe)
+{
+  (void)pipe;
+}
+
+// Upstream mipmap/conf quality legs: oracle answers full quality (the
+// matching size outranks the minimum), so demosaic always runs full scale.
+dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height)
+{
+  (void)width;
+  (void)height;
+  return DT_MIPMAP_FULL;
+}
+
+dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value)
+{
+  (void)value;
+  return DT_MIPMAP_0;
+}
+
+const char *dt_conf_get_string_const(const char *name)
+{
+  (void)name;
+  return "";
+}
+
+// Upstream amaze_demosaic: the AMaZE CPU path (amaze.cc). Oracle:
+// unreachable (the AMAZE arm is never selected here).
+void amaze_demosaic(const float *const in, float *out, const int width, const int height,
+                    const uint32_t filters, const float procmin)
+{
+  (void)in;
+  (void)out;
+  (void)width;
+  (void)height;
+  (void)filters;
+  (void)procmin;
+  fprintf(stderr, "oracle: AMaZE requested, the arm stays unselected\n");
+  abort();
+}
+
+// Upstream approximated-zoom legs: unreachable (the oracle always demosaics
+// full scale, never the zoom shortcut).
+void dt_iop_clip_and_zoom_demosaic_passthrough_monochrome_f(float *out, const float *const in,
+                                                            const struct dt_iop_roi_t *const roi_out,
+                                                            const struct dt_iop_roi_t *const roi_in,
+                                                            const int32_t out_stride,
+                                                            const int32_t in_stride)
+{
+  (void)out;
+  (void)in;
+  (void)roi_out;
+  (void)roi_in;
+  (void)out_stride;
+  (void)in_stride;
+  fprintf(stderr, "oracle: demosaic zoom shortcut requested, runs must stay full scale\n");
+  abort();
+}
+
+void dt_iop_clip_and_zoom_demosaic_half_size_f(float *out, const float *const in,
+                                               const struct dt_iop_roi_t *const roi_out,
+                                               const struct dt_iop_roi_t *const roi_in,
+                                               const int32_t out_stride, const int32_t in_stride,
+                                               const uint32_t filters)
+{
+  (void)out;
+  (void)in;
+  (void)roi_out;
+  (void)roi_in;
+  (void)out_stride;
+  (void)in_stride;
+  (void)filters;
+  fprintf(stderr, "oracle: demosaic zoom shortcut requested, runs must stay full scale\n");
+  abort();
+}
+
+void dt_iop_clip_and_zoom_demosaic_third_size_xtrans_f(float *out, const float *const in,
+                                                       const struct dt_iop_roi_t *const roi_out,
+                                                       const struct dt_iop_roi_t *const roi_in,
+                                                       const int32_t out_stride,
+                                                       const int32_t in_stride,
+                                                       const uint8_t (*const xtrans)[6])
+{
+  (void)out;
+  (void)in;
+  (void)roi_out;
+  (void)roi_in;
+  (void)out_stride;
+  (void)in_stride;
+  (void)xtrans;
+  fprintf(stderr, "oracle: demosaic zoom shortcut requested, runs must stay full scale\n");
+  abort();
+}
+
+// Upstream 4-Bayer CYGM leg: unreachable (no oracle run carries the
+// 4-Bayer flag). (The matrix leg lives verbatim in the temperature TU.)
+void dt_colorspaces_cygm_to_rgb(float *out, const int num, const double CAM_to_RGB[3][4])
+{
+  (void)out;
+  (void)num;
+  (void)CAM_to_RGB;
+  fprintf(stderr, "oracle: 4-Bayer color leg requested, runs must stay 3-color\n");
   abort();
 }

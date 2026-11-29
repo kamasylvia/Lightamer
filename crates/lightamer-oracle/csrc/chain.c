@@ -30,6 +30,10 @@ typedef struct oracle_vtab
   // Output descriptor this module leaves behind (channels/datatype only;
   // filters/xtrans/maxima evolve inside process like upstream).
   void (*output_dsc)(unsigned int *, dt_iop_buffer_type_t *);
+  // Floats per pixel this module writes: -1 carries the input width
+  // through (every module but demosaic), else the fixed output width
+  // (demosaic always emits 4, mono or mosaic in).
+  int out_planes;
 } oracle_vtab_t;
 
 // --- rawprepare row (verbatim functions, declared here, defined in the .inc TUs) ---
@@ -110,6 +114,23 @@ void highlights_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *pi
 void highlights_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
                               const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
 size_t oracle_highlights_params_size(void);
+// --- demosaic row (renamed in demosaic_tu.c, same collision as
+// hotpixels; the roi pair is verbatim — demosaic implements its own) ---
+void demosaic_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                        dt_dev_pixelpipe_iop_t *piece);
+void demosaic_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                           dt_dev_pixelpipe_iop_t *piece);
+void demosaic_reload_defaults(dt_iop_module_t *self);
+void demosaic_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                            dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void demosaic_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                      const void *const ivoid, void *const ovoid,
+                      const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void demosaic_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                             dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void demosaic_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                            const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_demosaic_params_size(void);
 
 // rawprepare always emits mono float (the u16 leg converts on the way out).
 static void rawprepare_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
@@ -141,12 +162,23 @@ static void highlights_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *
   (void)datatype;
 }
 
+// demosaic emits 4-wide float (mosaic in, RGBA out; the mono leg copies
+// its 4-wide input whole).
+static void demosaic_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
+{
+  *channels = 4;
+  *datatype = TYPE_FLOAT;
+}
+
 // Colorspace gate for dt_dev_prepare_piece_cfa: hotpixels answers RAW on
 // both callbacks upstream (default_colorspace returns IOP_CS_RAW, input
 // falls back to it), so the per-piece CFA always derives there; rawprepare
 // reads neither piece->filters nor piece->xtrans (verified: no reference in
 // its fragments), so deriving for it too is unobservable. Highlights
 // answers RAW the same way on RAW captures (every oracle run is one).
+// Demosaic reads the derived piece CFA on its mosaic legs (and answers RAW
+// on input upstream for those), so deriving for it is required, not just
+// unobservable.
 static int oracle_raw_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
                                  dt_dev_pixelpipe_iop_t *piece)
 {
@@ -158,19 +190,23 @@ static int oracle_raw_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe
 
 static const oracle_vtab_t MODULES[] = {
   { "rawprepare", oracle_rawprepare_params_size, init_pipe, cleanup_pipe, reload_defaults,
-    commit_params, process, modify_roi_out, modify_roi_in, rawprepare_output_dsc },
+    commit_params, process, modify_roi_out, modify_roi_in, rawprepare_output_dsc, -1 },
   { "hotpixels", oracle_hotpixels_params_size, hotpixels_init_pipe, hotpixels_cleanup_pipe,
     hotpixels_reload_defaults, hotpixels_commit_params, hotpixels_process,
-    hotpixels_modify_roi_out, hotpixels_modify_roi_in, hotpixels_output_dsc },
+    hotpixels_modify_roi_out, hotpixels_modify_roi_in, hotpixels_output_dsc, -1 },
   { "temperature", oracle_temperature_params_size, temperature_init_pipe,
     temperature_cleanup_pipe, temperature_reload_defaults, temperature_commit_params,
     temperature_process, temperature_modify_roi_out, temperature_modify_roi_in,
-    temperature_output_dsc },
+    temperature_output_dsc, -1 },
   { "highlights", oracle_highlights_params_size, highlights_init_pipe,
     highlights_cleanup_pipe, highlights_reload_defaults, highlights_commit_params,
     highlights_process, highlights_modify_roi_out, highlights_modify_roi_in,
-    highlights_output_dsc },
-  { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL },
+    highlights_output_dsc, -1 },
+  { "demosaic", oracle_demosaic_params_size, demosaic_init_pipe,
+    demosaic_cleanup_pipe, demosaic_reload_defaults, demosaic_commit_params,
+    demosaic_process, demosaic_modify_roi_out, demosaic_modify_roi_in,
+    demosaic_output_dsc, 4 },
+  { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1 },
 };
 
 static const oracle_vtab_t *find_module(const char *name)
@@ -180,13 +216,15 @@ static const oracle_vtab_t *find_module(const char *name)
   return NULL;
 }
 
-// ABI layout guard: the Rust side asserts the same four sizes.
+// ABI layout guard: the Rust side asserts the same sizes.
 _Static_assert(sizeof(oracle_facts) == 100, "oracle_facts size");
 _Static_assert(sizeof(oracle_roi) == 20, "oracle_roi size");
 _Static_assert(sizeof(oracle_state_out) == 160, "oracle_state_out size");
 _Static_assert(sizeof(oracle_temp_facts) == 156, "oracle_temp_facts size");
+_Static_assert(sizeof(oracle_demo_facts) == 104, "oracle_demo_facts size");
+_Static_assert(sizeof(oracle_demo_temp_facts) == 160, "oracle_demo_temp_facts size");
 
-static void fill_image(dt_image_t *img, const oracle_facts *facts)
+static void fill_image(dt_image_t *img, const oracle_facts *facts, float exif_iso)
 {
   memset(img, 0, sizeof(*img));
   img->width = facts->width;
@@ -220,6 +258,7 @@ static void fill_image(dt_image_t *img, const oracle_facts *facts)
   // upstream's fresh-image init (`src/common/image.c:2232`). NAN matches
   // `dt_mark_colormatrix_invalid` without dragging its header here.
   for(int k = 0; k < 9; k++) img->d65_color_matrix[k] = (float)NAN;
+  img->exif_iso = exif_iso;
 }
 
 // Temperature extras: as-shot white balance plus the rawspeed color matrix
@@ -270,7 +309,7 @@ static void stack_init(oracle_stack_t *s, const oracle_vtab_t *vtab, const oracl
                        unsigned int in_channels, dt_iop_buffer_type_t in_datatype)
 {
   memset(s, 0, sizeof(*s));
-  fill_image(&s->dev.image_storage, facts);
+  fill_image(&s->dev.image_storage, facts, 0.0f);
   s->pipe.image = s->dev.image_storage; // upstream copies the image into the pipe
   s->pipe.want_detail_mask = FALSE;
   // Snapshot commit reads (B3-1a §1: static at synch time): input descriptor
@@ -364,7 +403,8 @@ static int run_impl(const char **names, const void **params_list, int count,
                     const oracle_facts *facts, const void *input, int input_is_u16,
                     const oracle_roi *rin, void *output, const oracle_roi *rout,
                     oracle_state_out *state, int pipe_type, int planes,
-                    const float *temp_wb, const float *temp_xyz, int temp_has_xyz)
+                    const float *temp_wb, const float *temp_xyz, int temp_has_xyz,
+                    float demo_iso)
 {
   if(count <= 0) return 1;
   oracle_stage_t *stages = calloc((size_t)count, sizeof(*stages));
@@ -385,7 +425,7 @@ static int run_impl(const char **names, const void **params_list, int count,
   dt_dev_pixelpipe_t pipe;
   memset(&dev, 0, sizeof(dev));
   memset(&pipe, 0, sizeof(pipe));
-  fill_image(&dev.image_storage, facts);
+  fill_image(&dev.image_storage, facts, demo_iso);
   if(temp_wb) fill_temp_extras(&dev.image_storage, temp_wb, temp_xyz, temp_has_xyz);
   pipe.image = dev.image_storage;
   pipe.want_detail_mask = FALSE;
@@ -460,24 +500,32 @@ static int run_impl(const char **names, const void **params_list, int count,
 
   int rc = 0;
   float **bufs = NULL;
+  int *pwidth = NULL; // floats per pixel on each stage buffer (demosaic widens 1 to 4)
   if(!roi_equal(&cur, rout))
     rc = 3;
   else
   {
     // Stage buffers: caller input in, caller output out, float middles.
-    // Every buffer holds `planes` floats per pixel (hotpixels runs 4-wide
-    // on a mono small-RAW, 1-wide otherwise).
+    // Every buffer holds its own width (hotpixels runs 4-wide on a mono
+    // small-RAW, 1-wide otherwise; demosaic always emits 4-wide).
     bufs = calloc((size_t)count + 1, sizeof(*bufs));
-    if(!bufs)
+    pwidth = calloc((size_t)count + 1, sizeof(*pwidth));
+    if(!bufs || !pwidth)
       rc = 4;
     else
     {
+      pwidth[0] = planes;
+      for(int i = 0; i < count; i++)
+      {
+        const int out = stages[i].vtab->out_planes;
+        pwidth[i + 1] = out < 0 ? pwidth[i] : out;
+      }
       bufs[0] = (float *)input;
       bufs[count] = (float *)output;
       for(int i = 1; i < count && !rc; i++)
       {
         size_t n = (size_t)stages[i - 1].rout.width * (size_t)stages[i - 1].rout.height
-                   * (size_t)planes;
+                   * (size_t)pwidth[i];
         bufs[i] = malloc(n * sizeof(float));
         if(!bufs[i]) rc = 4;
       }
@@ -497,12 +545,14 @@ static int run_impl(const char **names, const void **params_list, int count,
       if(!st->piece.enabled)
       {
         // Upstream skips a disabled piece: downstream sees the input untouched.
+        // A skipped widener (demosaic) cannot pass through: its output
+        // buffer is wider than its input, so it refuses loudly instead.
         if((i == 0 && input_is_u16) || st->rin.width != st->rout.width
-           || st->rin.height != st->rout.height)
+           || st->rin.height != st->rout.height || pwidth[i] != pwidth[i + 1])
           rc = 2;
         else
           memcpy(bufs[i + 1], bufs[i],
-                 (size_t)st->rout.width * (size_t)st->rout.height * (size_t)planes
+                 (size_t)st->rout.width * (size_t)st->rout.height * (size_t)pwidth[i]
                      * sizeof(float));
       }
       else
@@ -540,6 +590,7 @@ static int run_impl(const char **names, const void **params_list, int count,
     for(int i = 1; i < count; i++) free(bufs[i]);
     free(bufs);
   }
+  free(pwidth);
   for(int i = 0; i < count; i++)
   {
     stages[i].vtab->cleanup_pipe(&stages[i].module, &pipe, &stages[i].piece);
@@ -556,7 +607,7 @@ int oracle_run(const char **names, const void **params_list, int count,
                oracle_state_out *state, int pipe_type, int planes)
 {
   return run_impl(names, params_list, count, facts, input, input_is_u16, rin,
-                  output, rout, state, pipe_type, planes, NULL, NULL, 0);
+                  output, rout, state, pipe_type, planes, NULL, NULL, 0, 0.0f);
 }
 
 int oracle_run_temp(const char **names, const void **params_list, int count,
@@ -566,5 +617,25 @@ int oracle_run_temp(const char **names, const void **params_list, int count,
 {
   return run_impl(names, params_list, count, &facts->base, input, input_is_u16,
                   rin, output, rout, state, pipe_type, planes, facts->wb,
-                  facts->xyz_to_cam, facts->has_xyz);
+                  facts->xyz_to_cam, facts->has_xyz, 0.0f);
+}
+
+int oracle_run_demo(const char **names, const void **params_list, int count,
+                    const oracle_demo_facts *facts, const void *input, int input_is_u16,
+                    const oracle_roi *rin, void *output, const oracle_roi *rout,
+                    oracle_state_out *state, int pipe_type, int planes)
+{
+  return run_impl(names, params_list, count, &facts->base, input, input_is_u16,
+                  rin, output, rout, state, pipe_type, planes, NULL, NULL, 0, facts->iso);
+}
+
+int oracle_run_demo_temp(const char **names, const void **params_list, int count,
+                         const oracle_demo_temp_facts *facts, const void *input,
+                         int input_is_u16, const oracle_roi *rin, void *output,
+                         const oracle_roi *rout, oracle_state_out *state, int pipe_type,
+                         int planes)
+{
+  return run_impl(names, params_list, count, &facts->base, input, input_is_u16,
+                  rin, output, rout, state, pipe_type, planes, facts->wb,
+                  facts->xyz_to_cam, facts->has_xyz, facts->iso);
 }

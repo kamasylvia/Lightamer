@@ -175,3 +175,40 @@ laplacian CPU path never calls them — verified by grep). Wave B3-2e takes
 `distance_transform.h/.c` (whole header, code minus repo-relative includes)
 plus the gaussian 9x9 path, the scalar poisson leg, and the small `math.h`
 pieces the segmentation driver names.
+
+## demosaic
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `demosaic_types.inc` | `src/iop/demosaic.c` | `34ab7258` | 53-54 (method masks), 56-78 (method enum), 117-123 (green-eq enum), 125-133 (smoothing enum), 135-142 (LMMSE enum), 144-174 (params struct), 176-201 (gui-data struct, type only: `process` names it), 291-307 (commit data struct) |
+| `demosaic_methodstr.inc` | `src/iop/demosaic.c` | `34ab7258` | 80-115 (`_method_str`; its own fragment so the glue build stays warning-clean) |
+| `demosaic_fullscale.inc` | `src/iop/demosaic.c` | `34ab7258` | 309-332 (`_get_thumb_quality`, `_demosaic_full`) |
+| `demosaic_roi.inc` | `src/iop/demosaic.c` | `34ab7258` | 612-634 (`modify_roi_out`/`modify_roi_in`) |
+| `demosaic_tiling.inc` | `src/iop/demosaic.c` | `34ab7258` | 636-757 (`_tiling_requirements`) |
+| `demosaic_gainmap.inc` | `src/iop/demosaic.c` | `34ab7258` | 763-788 (`_gain_map`, `_apply_gain_map`; the lookup stays NULL) |
+| `demosaic_process.inc` | `src/iop/demosaic.c` | `34ab7258` | 811-1133 (`process`, CPU path) |
+| `demosaic_commit.inc` | `src/iop/demosaic.c` | `34ab7258` | 1736-1829 (`commit_params`) |
+| `demosaic_pipe.inc` | `src/iop/demosaic.c` | `34ab7258` | 1831-1840 (`init_pipe`/`cleanup_pipe`) |
+| `demosaic_defaults.inc` | `src/iop/demosaic.c` | `34ab7258` | 1842-1873 (`reload_defaults`) |
+| `demosaic_basics.inc` | `src/iop/demosaicing/basics.c` | `7154e8a9` | 19-24 (`SWAP`), 26-147 (`pre_median_b`, `pre_median`, `color_smoothing`), 149-234 (green equilibration, local + full average) |
+| `demosaic_passthrough.inc` | `src/iop/demosaicing/passthrough.c` | `b2ac3e83` | 20-59 (`passthrough_monochrome`, `passthrough_color`) |
+| `demosaic_ppg.inc` | `src/iop/demosaicing/ppg.c` | `466be376` | 20-225 (`demosaic_ppg`, the RCD pre-pass) |
+| `demosaic_rcd.inc` | `src/iop/demosaicing/rcd.c` | `6ab796c4` | 63-422 (RCD tiles, border defines, `_safe_in`, `demosaic_box3`, `_cardinal_eps`, `rcd_demosaic`) |
+| `demosaic_variance.inc` | `src/iop/demosaicing/capture.c` | `1a104d85` | 49-77 (`_get_variance_threshold`, the defaults helper `reload_defaults` needs; the sharpen legs stay out) |
+| `demosaic_monopred.inc` | `src/common/image.c` | `f6f2e34e` | 183-186 (`dt_image_is_monochrome`) |
+| `demosaic_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (`FC`, color tags, processed min/max getters), 203-226 (`FCNxtrans`, `fcol`) |
+| `demosaic_math.inc` | `src/common/math.h` | `ff243dc6` | 127-145 (`feqf`, `sqrf`, `mixf`) |
+| `demosaic_rcddefs.inc` | `src/common/darktable.h` | `03c428c2` | 285-287 (`DT_RCD_TILESIZE`), 318-322 (`DT_FMA`) |
+| `demosaic_alloc.inc` | `src/common/darktable.h` | `03c428c2` | 644-648 (`dt_alloc_align_float`), 654-659 (`dt_calloc_align_float`) |
+| `demosaic_imagealloc.inc` | `src/common/imagebuf.h` | `85c95405` | 26-32 (`dt_iop_image_alloc`) |
+| `demosaic_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 43-51 (cacheline width), 57 (aligned-pixel attribute), 65-67 (SIMD channel count), 89-109 (`for_each_channel`), 261-270 (`max3f`/`min3f`) |
+| `demosaic_pipepred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 409-412 (`dt_pipe_no_mask_display`) |
+
+Deliberately not extracted for demosaic: GUI functions and state, the
+OpenCL path (`process_cl`, `init_global`/`cleanup_global`, the global-data
+struct), `legacy_params`, `distort_mask`, `name`/`description`/
+`default_group`/`flags`/`default_colorspace` (metadata, not pixels), the
+untranscribed demosaicers (`vng.c`, `xtrans.c`, `lmmse.c`, `amaze.cc`,
+the PPG/dual/capture drivers beyond the RCD pre-pass — TU-local aborting
+stubs stand in, unreachable by construction), and the approximated-zoom
+legs (the oracle always runs full scale).

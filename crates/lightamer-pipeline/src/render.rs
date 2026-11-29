@@ -36,7 +36,7 @@ use std::time::Instant;
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     ColorSpace, ImageInfo, PipeError, PipeState, PixelFormat as WireFormat, Plane, PlaneMut,
-    Roi as WireRoi,
+    RenderNotice, Roi as WireRoi,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use lightamer_sysmem::Budget;
@@ -68,6 +68,9 @@ pub struct NodeReport {
     pub process_calls: u32,
     /// Milliseconds spent running this node (0.0 on a hit).
     pub millis: f64,
+    /// Typed remarks this node rendered with (substitutions the caller
+    /// should know about). Commit-derived, so hits report them too.
+    pub notices: Vec<RenderNotice>,
 }
 
 impl NodeReport {
@@ -78,6 +81,7 @@ impl NodeReport {
             hit,
             process_calls,
             millis,
+            notices: node.module.notices(&node.data),
         }
     }
 }

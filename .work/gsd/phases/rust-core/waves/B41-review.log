@@ -1,0 +1,10 @@
+`PASS / 6 error + 3 minor`
+E1 B41-REPORT.md:217：§7-4称“27处字面量”，实测15处（`grep iso: 0.0 crates`15命中；`git show b6cf0d5476|grep -c`16=15代码+1报告行）；§8:240称15处正确，自相矛盾。上游/实测依据：同上两条命令。修法：27改15。
+E2 B41-REPORT.md:220-221：§7-6称“MONO+非单色上游CPU改走VNG4”，错：CPU仅<16换VNG且MONO不豁免（demosaic.c:843-844），≥16照跑拷贝（:1064-1065，1宽输入按4宽拷=越界），CL才豁免MONO（:1170-1172）；自家测试注释mod.rs:1098“upstream would mis-copy”正确。修法：补“<16”条件，≥16照跑拷贝，转写一律拒绝。
+E3 B41-REPORT.md:189：§6“9504×6336=61.01MP”算术错：9504×6336=60217344=60.22MP，61.01MP=9568×6376；内存244/976MB与每MP数按61.01算，与尺寸矛盾（demosaic_mem.rs:20-28尺寸读文件非硬编码）。修法：按实测extent改尺寸为9568×6376（或MP/内存按60.22重算）。
+E4 B41-REPORT.md:157：§5“59门”与表求和63矛盾：6+3+5+9+18+3+2+2+1+10+4=63（前10行59+五链4，五链行标max_abs 0同口径）；§9:274重述59门。修法：改59为63（或注明59未含五链4门）。
+E5 B41-REPORT.md:26：§1称改名组含tiling，错：tiling.inc在demosaic_tu.c:40桩前已含，改名组demosaic_tu.c:194-212仅7宏（process/commit_params/reload_defaults/init_pipe/cleanup_pipe/modify_roi_out/in），无tiling。修法：tiling移出改名组照实际序重写。
+E6 B41-REPORT.md:110-111：§3称“process内拒U8/U16”，错：process仅查通道数（mod.rs:775-787），不查位宽；Plane恒f32（plane.rs:11-27），U8/U16到不了process。修法：删括号或改“f32平面使U8/U16不可达，process仅按通道数拒”。
+M1 B41-REPORT.md:122：§3“run_fast门照:898（预览跳绿色与平滑）”行号半错：绿色门:898对，平滑门实际:1125（`grep color_smoothing.*OFF.*no_masking`证）。修法：平滑门改引:1125。
+M2 mod.rs:440-446：scale_down用f64除法，注释称“C float除法”；上游`roi_out->x/scale`系float除法后截断，临界商可差1（scale=1恒等，无像素影响）。修法：改f32除法或注释改口径。
+M3 rcd.rs:792：FCNxtrans锚点“:204-217”，上游函数止于215的`}`（imageop_math.h:204-215），216-217空行。修法：改204-215。

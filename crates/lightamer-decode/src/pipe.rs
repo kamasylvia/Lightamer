@@ -132,6 +132,11 @@ fn fill_cfa(
 // Sensor facts for one decoded capture, transcribed per the upstream loader.
 // See the module docs for what stays at use time.
 fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError> {
+    // EXIF ISO, 0 when the file reports none (`image.c:2609` inits
+    // `exif_iso` to 0; the demosaic green equilibration reads it).
+    // ISO speeds stay far below 2^24, so the float holds them exactly.
+    #[expect(clippy::cast_precision_loss)]
+    let iso = meta.iso.map_or(0.0, |v| v as f32);
     Ok(RawFacts {
         black: fill_black(meta.black_level, meta.black_separate),
         white: fill_white(is_hdr, meta.white_level),
@@ -151,6 +156,7 @@ fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError>
         p_height: i32::try_from(meta.height)
             .map_err(|_| DecodeError::new(ErrorCode::Internal, "height exceeds i32"))?,
         linear_response_limit: DEFAULT_LINEAR_RESPONSE_LIMIT,
+        iso,
         hdr: is_hdr,
         four_bayer: is_four_bayer(meta.cfa_dcraw_filter),
         // Non-CFA captures never reach here (refused below): upstream
