@@ -25,6 +25,8 @@ void process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece, const void *c
 
   if(g && self->dev->gui_attached && dt_pipe_is_full(piece->pipe))
   {
+    dt_iop_gui_enter_critical_section(self);
     g->pixels_fixed = fixed;
+    dt_iop_gui_leave_critical_section(self);
   }
 }

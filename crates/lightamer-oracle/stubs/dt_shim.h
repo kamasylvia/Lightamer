@@ -18,6 +18,7 @@ typedef int gboolean;
 #define TRUE 1
 #define FALSE 0
 typedef int gint; // glib: `gint` is `int` (the wavelets driver returns it)
+typedef unsigned int guint; // glib: `guint` is `unsigned int` (the gain-map census counts it)
 // Simple MIN/MAX/CLAMP: every extracted call site passes side-effect-free
 // arguments, so these evaluate identically to glib's statement-expression
 // forms (upstream src/common/darktable.h relies on glib.h).
@@ -101,6 +102,7 @@ typedef struct
 typedef enum
 {
   DT_DEBUG_ALWAYS = 0,
+  DT_DEBUG_IMAGEIO = 1 << 18, // src/common/darktable.h:394 (gain-map diagnostics use it)
   DT_DEBUG_PERF = 1 << 4,
   DT_DEBUG_PIPE = 1 << 25,
 } dt_debug_dummy_t;
@@ -377,3 +379,21 @@ gboolean dt_iop_alloc_image_buffers(struct dt_iop_module_t *const module,
 // Pipe-type name for the segmentation report log (`src/develop/pixelpipe_hb.h:322`):
 // the report goes to the silent `dt_print`, so the string never surfaces.
 const char *dt_dev_pixelpipe_type_to_str(const int pipe_type);
+
+// --- UP1-a decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
+// Trouble-badge clear (`src/develop/imageop.h:585` @ 679d594f5d): silent here.
+void dt_iop_clear_module_trouble_message(dt_iop_module_t *self);
+// GUI mutex (`src/develop/imageop.h:348-354`): no-op; every call site
+// short-circuits on the detached GUI / NULL gui_data first.
+void dt_iop_gui_enter_critical_section(dt_iop_module_t *self);
+void dt_iop_gui_leave_critical_section(dt_iop_module_t *self);
+// OpcodeList3 GainMap lookup (`src/common/dng_opcode.h:59`): always NULL here
+// (the shim image carries no OpcodeList3 list; ARW has none). Declared over
+// the struct tag so the verbatim struct definition in
+// `dng_gainmap_struct.inc` stays the single typedef.
+const struct dt_dng_gain_map_t *dt_dng_gain_map_opcode3(const dt_image_t *img);
+// OpcodeList3 GainMap application (`src/common/dng_opcode.h:77-86`):
+// unreachable (the lookup above always returns NULL).
+void dt_dng_gain_map_apply(const struct dt_dng_gain_map_t *gm, const dt_image_t *img,
+                           const float *const in, float *const out, const int width,
+                           const int height, const float x0, const float y0, const float step);

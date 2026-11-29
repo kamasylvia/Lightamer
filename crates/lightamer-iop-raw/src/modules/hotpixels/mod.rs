@@ -1,14 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/hotpixels.c @ release-5.7.0
+// Transcribed from darktable src/iop/hotpixels.c @ 679d594f5d
 // (Copyright (C) 2011-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (bayer/mono/xtrans
 // legs, commit incl. kind-gated markfixed; pixel-fix count, GUI not transcribed).
+// Modified for Lightamer: 2026-11-29 re-anchored to 679d594f5d (upstream
+// touched GUI and OpenCL only; no pixel change to transcribe).
 //! `hotpixels`: dampen abnormally bright pixels with their neighbors.
 //!
-//! Upstream anchors (`src/iop/hotpixels.c` @ `release-5.7.0`): `process`
-//! `:327-356`, `commit_params` `:368-385`, `reload_defaults` `:358-366`,
-//! `_process_bayer` `:105-158`, `_process_monochrome` `:161-216`,
-//! `_process_xtrans` `:219-325`, `init_pipe`/`cleanup_pipe` `:387-398`.
+//! Upstream anchors (`src/iop/hotpixels.c` @ `679d594f5d`): `process`
+//! `:333-364`, `commit_params` `:474-491`, `reload_defaults` `:464-472`,
+//! `_process_bayer` `:111-164`, `_process_monochrome` `:167-222`,
+//! `_process_xtrans` `:225-331`, `init_pipe`/`cleanup_pipe` `:493-502`.
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -21,7 +23,7 @@ use lightamer_iop_traits::{
 use serde_json::{Map, Value};
 
 /// Settings: fix strength, detection threshold, and the two switches.
-/// Defaults are upstream's `$DEFAULT`s (`hotpixels.c:35-41`).
+/// Defaults are upstream's `$DEFAULT`s (`hotpixels.c:36-42`).
 static FIELDS: &[ParamField] = &[
     ParamField {
         name: "strength",
@@ -42,8 +44,8 @@ static FIELDS: &[ParamField] = &[
 ];
 
 /// Module descriptor: id + orders from the A3 stub, everything else filled
-/// from upstream (`flags()` `:85-88`, `default_group()` `:80-83`,
-/// `default_colorspace()` `:90-95`, `IOP_FLAGS_ONE_INSTANCE`).
+/// from upstream (`flags()` `:91-94`, `default_group()` `:86-89`,
+/// `default_colorspace()` `:96-101`, `IOP_FLAGS_ONE_INSTANCE`).
 pub static DESC: ModuleDesc = ModuleDesc {
     id: "hotpixels",
     display_key: None,
@@ -160,7 +162,7 @@ fn resolve_commit(
     let raw = image.raw;
     let monochrome = raw.is_some_and(|raw| raw.monochrome_bayer);
     let pure_monochrome = raw.is_some_and(|raw| raw.s_raw && raw.monochrome);
-    // `commit_params` `:368-385`, in order: the multiplier halves the
+    // `commit_params` `:474-491`, in order: the multiplier halves the
     // strength (halving a 0..=1 float is exact, like the C double quotient
     // it lands from); `markfixed` drops on thumbnail and export pipes.
     Ok(HotpixelsCommit {
@@ -235,7 +237,7 @@ fn sample(input: &[f32], stride: usize, r: usize, c: usize) -> Option<f32> {
 }
 
 /// Counts how many of the four neighbors sit below `mid`, tracking their
-/// maximum — the `TESTONE` sequence (`:131-141`), same order (the maximum
+/// maximum — the `TESTONE` sequence (`:137-147`), same order (the maximum
 /// is order-free, but the transcription keeps it anyway).
 fn detect(mid: f32, neighbors: [f32; 4]) -> (u32, f32) {
     let mut count = 0;
@@ -252,7 +254,7 @@ fn detect(mid: f32, neighbors: [f32; 4]) -> (u32, f32) {
 }
 
 /// Paints the same-color cross around a fixed pixel: offsets 2..=10 step 2
-/// while inside the row — the bayer `markfixed` loops (`:149-150`) with the
+/// while inside the row — the bayer `markfixed` loops (`:155-156`) with the
 /// signed counter rewritten unsigned (same sequence, same bounds).
 fn mark_bayer(row: &mut [f32], c: usize, width: usize, center: f32) {
     for k in (2..=10).step_by(2) {
@@ -274,7 +276,7 @@ fn mark_bayer(row: &mut [f32], c: usize, width: usize, center: f32) {
 }
 
 /// Paints the mono cross: offsets 1..=10 step 1 while inside the row, on
-/// all `planes` floats — the mono `markfixed` loops (`:206-209`) with the
+/// all `planes` floats — the mono `markfixed` loops (`:212-215`) with the
 /// signed counter rewritten unsigned and the stride read from `planes`.
 fn mark_mono(row: &mut [f32], c: usize, width: usize, planes: usize, center: f32) {
     for k in 1..=10 {
@@ -299,7 +301,7 @@ fn mark_mono(row: &mut [f32], c: usize, width: usize, planes: usize, center: f32
     }
 }
 
-/// X-Trans neighbor search order (`_process_xtrans` `:229-248`), verbatim.
+/// X-Trans neighbor search order (`_process_xtrans` `:235-254`), verbatim.
 const XTRANS_SEARCH: [[i32; 2]; 20] = [
     [-1, 0],
     [1, 0],
@@ -324,7 +326,7 @@ const XTRANS_SEARCH: [[i32; 2]; 20] = [
 ];
 
 /// Paints the X-Trans cross: offsets 2..=10 step 1 while inside the row,
-/// same-color cells only — the xtrans `markfixed` loops (`:304-317`) with
+/// same-color cells only — the xtrans `markfixed` loops (`:310-323`) with
 /// the signed counter rewritten unsigned (same sequence, same bounds).
 fn mark_xtrans(
     row: &mut [f32],
@@ -415,7 +417,7 @@ impl IopModule for HotpixelsModule {
                 rin.x, rin.y, rout.x, rout.y
             )));
         }
-        // `process` `:334`: the mono small-RAW leg interleaves four floats
+        // `process` `:340`: the mono small-RAW leg interleaves four floats
         // per pixel, every other leg one.
         let planes: usize = if commit.pure_monochrome { 4 } else { 1 };
         let planes32: u32 = if commit.pure_monochrome { 4 } else { 1 };
@@ -455,7 +457,7 @@ impl IopModule for HotpixelsModule {
             ));
         }
         // The loop below only fixes a few pixels, so everything copies
-        // first (`process` `:335`).
+        // first (`process` `:341`).
         par_map_rows(
             input.as_slice(),
             output.as_mut_slice(),
@@ -558,7 +560,7 @@ fn run_bayer(
 
 /// Renders the monochrome leg row-parallel (rayon): neighbors at stride
 /// `planes`, the fix lands on all `planes` floats. The `markfixed` stride
-/// reads `planes` where upstream hardcodes 4 (`:207`, `:209`): identical
+/// reads `planes` where upstream hardcodes 4 (`:213`, `:215`): identical
 /// for the 4-wide leg; on the 1-wide leg the hardcoded 4 mis-writes across
 /// rows, escapes the buffer on narrow tiles, and races across OpenMP rows,
 /// so no production build can match it there (see the wave report).

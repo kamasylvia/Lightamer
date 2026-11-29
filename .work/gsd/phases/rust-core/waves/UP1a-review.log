@@ -1,0 +1,43 @@
+PASS / 1 error + 3 minor
+# UP1-a 只读自审日志（lane UP1-a，omp 自审实例）
+- 范围：任务书称 HEAD 起点 `99abf1db`，实际 HEAD 已是 `b57f3007`（`feat(rust-core): UP1-a re-pin …`）；审 `git diff 99abf1db..HEAD`（17 文件）+ 未跟踪 `.work/gsd/phases/rust-core/waves/UP1a-REPORT.md`。工作树相对 HEAD 仅塔台 `PLAN-AMENDMENTS.md` 未提交（不审）。行号无前缀指新钉 `679d594f5d` 下上游文件。
+- 隔离：只读（`git diff/show/grep`、`git -C refs/dt-master show/rev-parse`）；未构建、未跑测试、未跑 `extract.sh`（`--pins`/`--check` 结论均由静态解析清单 + 手工重抽等价验证）；未碰用户照片库。
+- 参考克隆 HEAD 已亲核 = `679d594f5d93cde043…`；`github/master`、darktable/darktamer 工作树未读。
+
+## E1（error）MANIFEST 的 gainmaps 行范围与清单/字节不符
+- 文件行：`crates/lightamer-oracle/upstream/MANIFEST.md:25` 写 `705-726, 728-795`；`crates/lightamer-oracle/tools/extract.sh:44` 清单写 `705-795`。
+- 证据：新钉 727 行是两函数间空行（`git -C refs/dt-master show 679d594f5d:src/iop/rawprepare.c | sed -n '726,728p'` = `}`/空/`static …_check_gain_maps`）。手工重抽：`sed -n '705,795p'` = 3120B，与提交的 `rawprepare_gainmaps.inc`（`git show HEAD:…`）`cmp` 全等；按 MANIFEST 的 `705,726p;728,795p` 重抽 = 3119B，与提交差一字节（即 727 空行）。故 `--check`（走清单）能过，但 MANIFEST  provenance 失准，按它重抽得不到提交字节。
+- 全表程序对账（86 行，blob 前缀 + 路径 + 范围归一化比对）：仅此一行真不一致，其余 85 行一致（另 11 处数字差异经查全是描述文字里的数字如 `release-5.7.0`/`at 808`，且那些行本波未动）。
+- 修法：MANIFEST:25 改为 `705-795`（一字：清单连续抽取更忠实逐字原则，改文档不改脚本；改完重跑 `--check` 不受影响）。
+
+## M1（minor）`--pins`/`--pincheck` 模块列表硬编码，未来加模块会静默漏检
+- 文件行：`extract.sh:148`（`for m in rawprepare hotpixels temperature highlights`）。
+- 证据：`--pins` 计数与 `--pincheck` 断言都只遍历此写死列表；若后波给 `manifest_for` 加新模块而忘改此处，新行直接不被计数/不断言（fail-open）。本波无影响（四模块 86 行全覆盖，见下绿项）。
+- 修法（二选一）：① 从 `manifest_for` 的 `case` 标签派生模块列表；② 在 `--pins`/`--pincheck` 末尾断言总行数 == 86（行数变即炸，逼着同步改）。
+
+## M2（minor）`--pincheck` 只判 `pending=` 前缀，不校验等待值
+- 文件行：`extract.sh:159-161`（`case "$pending" in pending=*) continue`）。
+- 证据：`pending` 缺失/错写成 `pendingUP1-c`（无 `=`）时落到 `rev != NEW_PIN` 分支报错退出 1（fail-closed，逻辑已逐行读核 ✓）；但写成 `pending=UP1x` 等合法前缀+错误值会被静默豁免、永远等待。本波无实例（`pending=UP1-b` 19 行、`pending=UP1-c` 41 行，全数核对 ✓）。
+- 修法：`case` 改为允许集（如 `pending=UP1-b|pending=UP1-c`），未知值报错退出 1；UP1-c 收尾时再收紧为“零 pending”。
+
+## M3（minor）报告 §六的交叉引用悬空
+- 文件行：`waves/UP1a-REPORT.md:131`（“提交内无 `tests/` 路径（`git show --name-only` 见 §八）”）。
+- 证据：§八（验收清单）并无 `git show --name-only` 输出；结论本身为真（本审已亲核：`git diff 99abf1db..HEAD --name-only | grep -iE 'tests?/'` 无命中；`--stat -- '*test*'` 为空）。
+- 修法：删“见 §八”三字，或把 `git show --name-only HEAD` 输出贴进 §八。
+
+## 已核绿项（证据摘要）
+1. 上游对照：手工重抽 9 个 `.inc` 与提交逐字节全等：`rawprepare_process/commit/types/rawcrops/gainmaps`、`hotpixels_process/types/pipe`（新钉范围）、`pipe_type_enum`（旧钉 41-57，pending）、`temperature_defs`（旧钉，pending 样本）。`git rev-parse <rev>:<path>` 与清单 blob 抽查 6 行全等（新钉 rawprepare.c/hotpixels.c/image.c/imageop_math.h、旧钉 pixelpipe.h/highlights.c）。
+2. 共享片段“两钉逐字节相同”：17 组新旧范围手工 `cmp` 全 IDENTICAL（非空，405B~3457B）：`image_predicates/piece_cfa/pipe_predicates/hotpixels_fcn/rawspeed_crop/dng_gainmap_struct`、hotpixels 三腿 + commit + defaults、rawprepare crop/roi/cfa/normalized/pipe/defaults。结合 `git diff upstream/` 恰 8 文件（process/commit/types/rawcrops/gainmaps ×2 模块 + hotpixels_pipe 空行），“内容零变化随迁”与“8 文件”两断言皆实。
+3. `pipe_type_enum`：新旧文本仅对齐/换行差异（`diff` 亲见），枚举值全同（NONE=0/EXPORT=1/FULL=2/PREVIEW=4/THUMBNAIL=8/PREVIEW2=16…，新钉枚举延至 60 行故留旧钉等 UP1-c 正确）。
+4. 归类 12 条逐条读 `git show -- <两文件>` 核过：`e21/f339/56b0` 像素部分必跟（转写已跟）；`c7d98/0ae7c` 纯增益图族（A-27 不做，commit/process/CL 三腿皆增益图门内）；`dcb52` 纯 `process_cl`（commit message 自述像素不变）；`a9c3f` rawprepare 一行 setter→clear（上游 `imageop.c:1534-1537` clear 即 setter 传 NULL，语义同）+ pixelpipe_hb 纯换行；`c2dd8/89cd4/f30f4` 纯 GUI/draw（`89cd4` process 加临界区对，像素零动）；`fe1b4` 纯增（171 insertions/0 deletions）；`bf9320` 系浅 graft 根提交（`~1` 非法、`diff-tree --name-only` 为空、`--root` 列 1985 文件全树），路径过滤假阳性，“无关”正确。无漏跟。
+5. 转写逐行对：fma 三腿（`:365-370/:393-398/:422-426`）Rust `n/q/rem/mul_add` 与 `fmaf` 式同序（`run_mosaic` 按行对 hoist 系同值提升，无语义差）；白点回落 `:812-819`（`<=` 边界、`UINT16_MAX`、缓存白点三处）逐行对，`mod.rs:260-264` 类型全 `u16` 同比较；`rdiv=1/div`（`:828/:844`，从舍入后 div 回读）`mod.rs:295-296` 对；非 mosaic 乘法归一化 `:831-846`（`1.0/65535.0` f32 单舍入）`mod.rs:281-291` 对；整数黑均值 `:848-854`（`2+sum`/`/4`）`mod.rs:300-307` 对，且与旧 `roundf` 式对一切 u16 同值（f32 精确 + 2^k 除法精确 + 半值两边皆进 1）。
+6. hotpixels 锚点抽查 12 处全对：三腿起止（111-164/167-222/225-331，+6）、process 333-364（含 :340 planes/:341 copy）、commit 474-491、reload 464-472、pipe 493-502、TESTONE 137-147、bayer mark 155-156、mono mark 212-215（含 4*i 步长 :213/:215）、xtrans search 235-254（20 项同序）、xtrans mark 310-323、params :36-42、flags/group/colorspace 86-101。rawprepare 锚点另核 DESC :109-125、`:656` 魔数、`_BL` :319-325、`_adjust` :306-317、reload crop :928-931、多通道腿 :406-430，全对。
+7. 桩：clear 静默（setter 桩 `stubs.c:42-49` 空函数；调用点 `rawcrops.inc:31` else 支）；crit 对 no-op（hotpixels 门首条件 `g` 恒 NULL `dt_shim.h:302`，rawprepare 两门首条件 `gui_attached` 恒 FALSE `dt_shim.h:291`，`&&` 短路 \({\it enter/leave}\) 不可达；唯一置 `gui_data` 的 `temperature_tu.c` 系旧钉 TU，无此二调用点）；`opcode3` 恒 NULL（桩无条件返回 NULL `stubs.c:276-280`；上游 `dng_opcode.c:332-341` 无 OpcodeList3 表（`len!=1`）即静默 NULL，oracle 镜像 `memset 0` + `dng_gain_maps=NULL`（`chain.c:191/209`）+ ARW 无表 + 全部 oracle 运行 `flat_field=false`（`rawprepare_oracle.rs:41/53/613`、`lib.rs:1530`、链 `rp_params=Map::new()`）+ 链 `colors=1`（`chain.c:424`），三重门全关）；`apply` 的 `abort()` 经 `if(d->gainmap_opcode3)`（`process.inc:145`）不可达；`guint` 即 `unsigned int`（与 `g_list_length` 返回一致），`DT_DEBUG_IMAGEIO=1<<18` 与上游 `darktable.h:394` 逐字对；`stubs.c` 含 stdio/stdlib，`dt_print` 静默。
+8. `--pins`/`--pincheck` 逻辑：`--pins` 双节 `cut` 字段与 `sort|uniq -c|awk` 格式手算输出与报告 §二 9 行逐字一致；静态计数 `dt|679d`=25、`dt|release`=60、`rs`=1，分模块 40/11+1/14+1/19 全对；`pending` 缺失/坏前缀落 `rev` 检查报错退出 1（fail-closed），`rs` 行首行豁免正确；`--check` 主循环加 `pending` 字段后 blob 门与比对逻辑未变。
+9. 纪律：17 文件全在允许清单（oracle 14 + iop-raw 2 + NOTICE 对照架段 + README 对照架行，均亲读 diff 确认只动允许行；`README:57` 旧钉行按纪律未动，报告 §十已诚实披露）；对照门零改（无 `tests/`/`*test*`/Cargo 路径）；数字自洽（25/60/1、15/12/19/40、`86 files`、8 `.inc`、5 桩/4 README 行——enter/leave 合一行）。
+10. §五：`lch.c`/`inpaint.c` 两钉 `diff --stat` 为空 ✓。
+
+## 未验（隔离所限，非发现）
+- 全套测试/lint/文档/五个演示/`--check` 全量退出的命令输出（报告 §六/§八）：未重跑，以报告记录为准；其中 `--check` 已用手工重抽等价覆盖全部 25 个新钉片段 + 2 个 pending 样本 + 17 组字节恒等传递。
+- `fma` 与旧除法三点逐位同的前置探针（已删）：不可复核；`max_abs` 全 0 同上。
+- 样张路径仅读报告记载，未列目录、未读用户照片库。

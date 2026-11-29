@@ -542,13 +542,15 @@ C and C++ appear only as external libraries linked into the product
 which is never shipped. No upstream C is compiled into any product
 binary; every darktable module the product runs is transcribed to Rust.
 
-Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, 2026-11-29; test-only, never shipped):
+Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a, 2026-11-29; test-only, never shipped):
 
-  Upstream: darktable release-5.7.0 (GPL-3.0-or-later, Copyright (C)
-  2009-2026 darktable developers) and rawspeed @ 0c16fee7
-  (LGPL-2.1-or-later, see the rawspeed entry above).
+  Upstream: darktable (GPL-3.0-or-later, Copyright (C) 2009-2026 darktable
+  developers), pinned per module: rawprepare + hotpixels at 679d594f5d
+  (except pipe_type_enum.inc, still release-5.7.0 pending UP1-c),
+  temperature + highlights still at release-5.7.0 (pending UP1-b/UP1-c);
+  and rawspeed @ 0c16fee7 (LGPL-2.1-or-later, see the rawspeed entry above).
   Verbatim fragments in crates/lightamer-oracle/upstream/*.inc (86 files;
-  per-file path, tag, blob hash, and line ranges in upstream/MANIFEST.md;
+  per-file path, pin, blob hash, and line ranges in upstream/MANIFEST.md;
   re-extractable via crates/lightamer-oracle/tools/extract.sh):
   rawprepare.c (params/data structs, _compute_proper_crop, modify_roi
   pair, _adjust_xtrans_filters, _BL, process, _image_is_normalized,

@@ -248,3 +248,52 @@ const char *dt_dev_pixelpipe_type_to_str(const int pipe_type)
   (void)pipe_type;
   return "oracle";
 }
+
+// Upstream dt_iop_clear_module_trouble_message: clears the GUI warning badge
+// (it just calls the setter with NULLs). Oracle: silent, like the setter.
+void dt_iop_clear_module_trouble_message(dt_iop_module_t *self)
+{
+  (void)self;
+}
+
+// Upstream dt_iop_gui_enter/leave_critical_section: GUI mutex. Oracle: no-ops,
+// linked but never called (every call site short-circuits on the detached GUI
+// or the NULL gui_data first).
+void dt_iop_gui_enter_critical_section(dt_iop_module_t *self)
+{
+  (void)self;
+}
+
+void dt_iop_gui_leave_critical_section(dt_iop_module_t *self)
+{
+  (void)self;
+}
+
+// Upstream dt_dng_gain_map_opcode3: the image's OpcodeList3 GainMap, if the
+// list holds exactly one supported map. Oracle: always NULL (the shim image
+// has no such list; A7R5 ARW carries none), so commit stores NULL and process
+// skips the map leg exactly like upstream does on map-less images.
+const struct dt_dng_gain_map_t *dt_dng_gain_map_opcode3(const dt_image_t *img)
+{
+  (void)img;
+  return NULL;
+}
+
+// Upstream dt_dng_gain_map_apply: multiplies the map into float data.
+// Oracle: unreachable (the lookup above always returns NULL).
+void dt_dng_gain_map_apply(const struct dt_dng_gain_map_t *gm, const dt_image_t *img,
+                           const float *const in, float *const out, const int width,
+                           const int height, const float x0, const float y0, const float step)
+{
+  (void)gm;
+  (void)img;
+  (void)in;
+  (void)out;
+  (void)width;
+  (void)height;
+  (void)x0;
+  (void)y0;
+  (void)step;
+  fprintf(stderr, "oracle: opcode3 gain map apply requested, lookup must be NULL\n");
+  abort();
+}

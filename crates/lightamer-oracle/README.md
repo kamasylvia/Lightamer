@@ -85,6 +85,10 @@ observed in this oracle's runs:
 | `darktable.dump_pfm_module` + `dt_dump_pfm` | debug PFM dumps | NULL switch + `abort()` | the switch stays NULL, so the dump legs never run |
 | `NDEBUG` on verbatim TUs | asserts live in debug builds | defined (release policy) | upstream ships Release; the X-Trans inpaint leg legitimately reaches `roff[f0][f0]` (uniform diagonal neighborhood) and computes through with the unit ratio there |
 | chroma without a temperature stage | open-time reload values | `dt_dev_init_chroma` ones | the late flag stays clear on those chains, so the pair is unread either way |
+| `dt_iop_clear_module_trouble_message` | clear GUI warning badge | silent | like `dt_iop_set_module_trouble_message` (upstream implements it as that call with NULLs) |
+| `dt_iop_gui_enter/leave_critical_section` | GUI mutex | no-op | every call site short-circuits first (detached GUI / NULL `gui_data`); linked but never called |
+| `dt_dng_gain_map_opcode3` | OpcodeList3 GainMap lookup | always NULL | ARW carries none; commit stores NULL and the map leg skips, like upstream on map-less images |
+| `dt_dng_gain_map_apply` | multiply map into float data | `abort()` | the lookup above always returns NULL, so the `if(d->gainmap_opcode3)` leg never runs |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|
@@ -116,6 +120,20 @@ with a message and exits 0: the committed copies are the build input,
 extraction is only provenance. `--check` re-extracts to a temp dir and
 fails on the first byte difference. The manifest blob hashes guard
 against tag drift before a single line is read.
+
+## Re-pinning (one pin per line)
+
+Each manifest line carries its own `rev` (a tag or a commit:
+`git rev-parse` takes either). A fragment moves from the old pin to the
+new pin only when its bytes are identical at both pins, or every module
+consuming it moves in the same wave. A fragment shared with modules that
+move later stays behind, marked `pending=<wave>` in the manifest naming
+the wave that moves it (UP1-a: `pipe_type_enum.inc`, whose enumerator
+*values* are unchanged but whose text was reformatted; it moves when the
+last consumer does in UP1-c). `tools/extract.sh --pins` lists every pin in
+use with fragment counts; `tools/extract.sh --pincheck` fails unless every
+non-waiting `dt` line is at `NEW_PIN` (the `rs` line pins rawspeed, not
+darktable, and is exempt).
 
 ## License
 

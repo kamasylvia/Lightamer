@@ -8,8 +8,8 @@ typedef struct dt_iop_hotpixels_params_t
 typedef struct dt_iop_hotpixels_gui_data_t
 {
   GtkWidget *threshold, *strength;
-  GtkToggleButton *markfixed;
-  GtkToggleButton *permissive;
+  GtkWidget *markfixed;
+  GtkWidget *permissive;
   GtkLabel *message;
   int pixels_fixed;
 } dt_iop_hotpixels_gui_data_t;

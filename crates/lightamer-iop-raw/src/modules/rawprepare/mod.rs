@@ -1,16 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/rawprepare.c @ release-5.7.0
+// Transcribed from darktable src/iop/rawprepare.c @ 679d594f5d
 // (Copyright (C) 2015-2025 darktable developers; based on code by johannes hanika).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (mosaic legs, roi pair,
 // commit incl. defaults-from-facts; multichannel leg, gain maps, OpenCL, detail
 // mask, GUI not transcribed).
+// Modified for Lightamer: 2026-11-29 followed upstream to 679d594f5d (fused
+// division, white-point fallback, multiply-form normalizer, integer black
+// mean; trouble badge, OpenCL, gain maps not transcribed).
 //! `rawprepare`: sensor black/white levels and the legacy crop.
 //!
-//! Upstream anchors (`src/iop/rawprepare.c` @ `release-5.7.0`): `process`
-//! `:322-448`, `commit_params` `:680-740`, `reload_defaults` `:753-777`,
-//! `modify_roi_out`/`modify_roi_in` `:253-286`, `_compute_proper_crop`
-//! `:195-201`, `_BL` `:314-320`, `_adjust_xtrans_filters` `:301-312`,
-//! `_image_is_normalized` `:569-580`.
+//! Upstream anchors (`src/iop/rawprepare.c` @ `679d594f5d`): `process`
+//! `:327-492`, `commit_params` `:797-907`, `reload_defaults` `:920-944`,
+//! `modify_roi_out`/`modify_roi_in` `:258-291`, `_compute_proper_crop`
+//! `:200-206`, `_BL` `:319-325`, `_adjust_xtrans_filters` `:306-317`,
+//! `_image_is_normalized` `:650-661`.
 use rayon::prelude::*;
 use std::sync::Arc;
 
@@ -70,8 +73,8 @@ static FIELDS: &[ParamField] = &[
 ];
 
 /// Module descriptor: id + orders from the A3 stub, everything else filled
-/// from upstream (`flags()` `:104-108`, `default_group()` `:110-113`,
-/// `default_colorspace()` `:115-120`, `IOP_FLAGS_ONE_INSTANCE`).
+/// from upstream (`flags()` `:109-113`, `default_group()` `:115-118`,
+/// `default_colorspace()` `:120-125`, `IOP_FLAGS_ONE_INSTANCE`).
 pub static DESC: ModuleDesc = ModuleDesc {
     id: "rawprepare",
     display_key: None,
@@ -119,6 +122,7 @@ pub struct RawprepareModule;
 struct RawprepareCommit {
     sub: [f32; 4],
     div: [f32; 4],
+    rdiv: [f32; 4],
     left: i32,
     top: i32,
     right: i32,
@@ -134,14 +138,14 @@ struct RawprepareCommit {
 }
 
 /// Legacy float-bits white meaning "already unit-normalized"
-/// (`rawprepare.c:575`, `0x3F800000` = 1.0f bits).
+/// (`rawprepare.c:656`, `0x3F800000` = 1.0f bits).
 const UNIT_WHITE_BITS: u32 = 0x3F80_0000;
 
 /// Upstream's parameter domain (`$MIN: 0 $MAX: UINT16_MAX` on every level
 /// and crop side).
 const PARAM_MAX: i64 = 65535;
 
-/// Mirrors `_image_is_normalized` (`:569-580`) for the HDR half: a
+/// Mirrors `_image_is_normalized` (`:650-661`) for the HDR half: a
 /// float-bits capture whose white is 1 (or its legacy magic bits) needs no
 /// scaling. The non-HDR half (stored mono float, e.g. sRAW) is unreadable
 /// here — commit sees facts, not the stored buffer — and out of scope
@@ -188,7 +192,7 @@ fn scaled_round(crop: i32, scale: f32) -> i32 {
 }
 
 /// Resolves one crop side: explicit key, else the loader crop for left/top
-/// (`reload_defaults` `:761-764`), else 0. Right/bottom have no loader fact
+/// (`reload_defaults` `:928-931`), else 0. Right/bottom have no loader fact
 /// (`RawFacts` carries only the applied box's origin; the mosaic arrives
 /// pre-cropped), so their default is 0 = no further crop.
 fn resolve_crop(
@@ -226,6 +230,7 @@ fn resolve_commit(
         return Ok(RawprepareCommit {
             sub: [0.0; 4],
             div: [1.0; 4],
+            rdiv: [1.0; 4],
             left,
             top,
             right,
@@ -248,12 +253,22 @@ fn resolve_commit(
         resolve_level(params, "black_3", f3)?,
     ];
     let white = resolve_level(params, "white", facts.white)?;
+    // A white point at or below the black level would make div <= 0 and the
+    // image render black or inverted; upstream falls back to the full range
+    // instead (`commit_params` `:812-819`). The GUI trouble badge has no
+    // counterpart here and stays out.
+    let mut max_black = 0;
+    for level in black {
+        max_black = max_black.max(level);
+    }
+    let white = if white <= max_black { u16::MAX } else { white };
+
     if get_opt_bool(params, "flat_field")? == Some(true) {
         return Err(PipeError::InvalidParams(
             "rawprepare flat_field needs DNG gain maps (untranscribed)".to_owned(),
         ));
     }
-    // Upstream branches on `dsc.filters` (`commit_params` `:693-716`); the
+    // Upstream branches on `dsc.filters` (`commit_params` `:821-846`); the
     // mosaic test here is the same bit in enum form.
     let mosaic = matches!(state.cfa, CfaPattern::Bayer(_) | CfaPattern::XTrans(_));
     let (sub, div) = if mosaic {
@@ -263,32 +278,37 @@ fn resolve_commit(
         let [s0, s1, s2, s3] = sub;
         (sub, [white - s0, white - s1, white - s2, white - s3])
     } else {
-        let normalizer = if facts.hdr { 1.0 } else { 65535.0 };
-        let white = f32::from(white) / normalizer;
+        let normalizer = if facts.hdr { 1.0 } else { 1.0 / 65535.0 };
+        let white = f32::from(white) * normalizer;
         let [b0, b1, b2, b3] = black;
         let sub = [
-            f32::from(b0) / normalizer,
-            f32::from(b1) / normalizer,
-            f32::from(b2) / normalizer,
-            f32::from(b3) / normalizer,
+            f32::from(b0) * normalizer,
+            f32::from(b1) * normalizer,
+            f32::from(b2) * normalizer,
+            f32::from(b3) * normalizer,
         ];
         let [s0, s1, s2, s3] = sub;
         (sub, [white - s0, white - s1, white - s2, white - s3])
     };
-    // Cached raw levels (`:718-724`): f32 accumulation in channel order.
+    // Reciprocals for the fused division (`:828`, `:844`): one correctly
+    // rounded division each, read back from the rounded `div`.
+    let [v0, v1, v2, v3] = div;
+    let rdiv = [1.0 / v0, 1.0 / v1, 1.0 / v2, 1.0 / v3];
+    // Cached raw levels (`:848-854`): integer mean with a round-half-up bias.
     // No reader in this wave (the `dsc.rawprepare` publication has none in
     // the RAW head); kept so the commit product stays complete.
-    let mut total = 0.0;
+    let mut black_sum = 2u32;
     for level in black {
-        total += f32::from(level);
+        black_sum += u32::from(level);
     }
-    #[expect(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    // Mean of four u16s is in range and non-negative; `as` only differs on
+    #[expect(clippy::cast_possible_truncation)]
+    // Four u16s plus 2, quartered, always fits u16; `as` only differs on
     // garbage input.
-    let raw_black_level = (total / 4.0).round() as u16;
+    let raw_black_level = (black_sum / 4) as u16;
     Ok(RawprepareCommit {
         sub,
         div,
+        rdiv,
         left,
         top,
         right,
@@ -458,7 +478,7 @@ impl IopModule for RawprepareModule {
             )));
         }
         if input.channels() != 1 {
-            // The pre-downsampled multichannel leg (`process` `:382-402`) is
+            // The pre-downsampled multichannel leg (`process` `:406-430`) is
             // not transcribed: no such input exists on this pipe, and silent
             // passthrough would diverge from upstream scaling. Loud refusal.
             return Err(PipeError::UnsupportedFormat(
@@ -536,8 +556,8 @@ impl IopModule for RawprepareModule {
     }
 }
 
-/// Renders `(in - sub[id]) / div[id]` row-parallel (rayon), one float at a
-/// time, in upstream evaluation order — no fused or reordered arithmetic.
+/// Renders the fused division row-parallel (rayon), one float at a time, in
+/// upstream evaluation order (`process` `:365-370`) — no reordered arithmetic.
 /// `id` is `_BL`: `(((j + oy + top) & 1) << 1) | ((i + ox + left) & 1)`.
 /// Callers pre-check every bound; the `get`s below only restate them.
 #[allow(clippy::too_many_arguments)]
@@ -555,6 +575,7 @@ fn run_mosaic(
 ) {
     let [s0, s1, s2, s3] = commit.sub;
     let [d0, d1, d2, d3] = commit.div;
+    let [r0, r1, r2, r3] = commit.rdiv;
     // Parities in i64: exact where C would overflow into UB, identical low
     // bits everywhere else (two's complement `& 1`).
     let row_base = usize::from(((i64::from(rout.y) + i64::from(commit.top)) & 1) != 0);
@@ -567,10 +588,10 @@ fn run_mosaic(
         .enumerate()
         .for_each(|(j, (s_row, d_row))| {
             let row_bit = (j & 1) ^ row_base;
-            let (se, de, so, odd) = if row_bit == 0 {
-                (s0, d0, s1, d1)
+            let (se, de, re, so, odd, ro) = if row_bit == 0 {
+                (s0, d0, r0, s1, d1, r1)
             } else {
-                (s2, d2, s3, d3)
+                (s2, d2, r2, s3, d3, r3)
             };
             let (Some(s), Some(d)) = (
                 s_row.get(csx..csx + row_len),
@@ -581,8 +602,11 @@ fn run_mosaic(
             };
             for (i, (sample, pixel)) in s.iter().zip(d.iter_mut()).enumerate() {
                 let col_bit = (i & 1) ^ col_base;
-                let (sub, div) = if col_bit == 0 { (se, de) } else { (so, odd) };
-                *pixel = (*sample - sub) / div;
+                let (sub, div, rdiv) = if col_bit == 0 { (se, de, re) } else { (so, odd, ro) };
+                let n = *sample - sub;
+                let q = n * rdiv;
+                let rem = (-q).mul_add(div, n);
+                *pixel = rem.mul_add(rdiv, q);
             }
         });
 }
@@ -650,6 +674,10 @@ mod tests {
         assert_eq!((commit.left, commit.top, commit.right, commit.bottom), (0, 0, 0, 0));
         assert_eq!(commit.sub, [512.0, 520.0, 508.0, 516.0]);
         assert_eq!(commit.div, [14848.0, 14840.0, 14852.0, 14844.0]);
+        assert_eq!(
+            commit.rdiv,
+            [1.0 / 14848.0, 1.0 / 14840.0, 1.0 / 14852.0, 1.0 / 14844.0]
+        );
         assert_eq!(commit.raw_black_level, 514);
         assert_eq!(commit.raw_white_point, 15360);
     }
@@ -678,6 +706,27 @@ mod tests {
         let flat: Map<String, Value> =
             [("flat_field".to_owned(), bool_cell(true))].into_iter().collect();
         assert!(module.commit(&flat, &image(), &mut state(), PipeKind::Full).is_err());
+    }
+
+    #[test]
+    fn white_at_or_below_black_falls_back_to_full_range() {
+        let module = RawprepareModule;
+        // At or below the black floor the image would render black or
+        // inverted; upstream uses the full range instead (`:816-819`).
+        for white in [100, 520] {
+            let params: Map<String, Value> =
+                [("white".to_owned(), int_cell(white))].into_iter().collect();
+            let commit = open(&module, &params);
+            assert_eq!(commit.raw_white_point, u16::MAX);
+            assert_eq!(commit.div, [65023.0, 65015.0, 65027.0, 65019.0]);
+            assert_eq!(commit.rdiv[0], 1.0 / 65023.0);
+        }
+        // Just above the floor stays exact.
+        let params: Map<String, Value> =
+            [("white".to_owned(), int_cell(521))].into_iter().collect();
+        let commit = open(&module, &params);
+        assert_eq!(commit.raw_white_point, 521);
+        assert_eq!(commit.div[0], 9.0);
     }
 
     #[test]
@@ -732,13 +781,18 @@ mod tests {
             .expect("process");
         assert_eq!(state.processed_maximum, [1.0; 4]);
         assert!(matches!(state.datatype, BufferDataType::Float));
-        // Hand evaluation with (j&1, i&1) ids over black [512,520,508,516].
+        // Hand evaluation with (j&1, i&1) ids over black [512,520,508,516],
+        // in upstream's fused order (`process` `:365-370`).
         let sub = [512.0f32, 520.0, 508.0, 516.0];
         let div = [14848.0f32, 14840.0, 14852.0, 14844.0];
+        let rdiv = [1.0 / 14848.0f32, 1.0 / 14840.0, 1.0 / 14852.0, 1.0 / 14844.0];
         for j in 0..4 {
             for i in 0..4 {
                 let id = ((j & 1) << 1) | (i & 1);
-                let want = (input[j * 4 + i] - sub[id]) / div[id];
+                let n = input[j * 4 + i] - sub[id];
+                let q = n * rdiv[id];
+                let rem = (-q).mul_add(div[id], n);
+                let want = rem.mul_add(rdiv[id], q);
                 assert_eq!(output[j * 4 + i], want, "pixel {j},{i}");
             }
         }
@@ -795,10 +849,14 @@ mod tests {
             .expect("process");
         let sub = [512.0f32, 520.0, 508.0, 516.0];
         let div = [14848.0f32, 14840.0, 14852.0, 14844.0];
+        let rdiv = [1.0 / 14848.0f32, 1.0 / 14840.0, 1.0 / 14852.0, 1.0 / 14844.0];
         for j in 0..2 {
             for i in 0..2 {
                 let id = (((j + 1) & 1) << 1) | ((i + 1) & 1);
-                let want = (input[j * 2 + i] - sub[id]) / div[id];
+                let n = input[j * 2 + i] - sub[id];
+                let q = n * rdiv[id];
+                let rem = (-q).mul_add(div[id], n);
+                let want = rem.mul_add(rdiv[id], q);
                 assert_eq!(output[j * 2 + i], want, "pixel {j},{i}");
             }
         }

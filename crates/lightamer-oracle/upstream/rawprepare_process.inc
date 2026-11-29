@@ -25,9 +25,23 @@ void process(dt_iop_module_t *self,
       {
         const size_t pin = (size_t)(roi_in->width * (j + csy) + csx) + i;
         const size_t pout = (size_t)j * roi_out->width + i;
-
         const int id = _BL(roi_out, d, j, i);
-        out[pout] = (in[pin] - d->sub[id]) / d->div[id];
+/** Instead of doing a simple division with some precision problems leading to
+    differences between OpenCL vs CPU results also depending on compiler flags
+    this snippet was suggested by claude and it's used in all process() variants
+    so for reference:
+
+    const float n = in - sub[id];          // exact for integer raw input
+    const float q = n * r[id];
+    const float rem = fmaf(-q, d[id], n);  // exact residual
+    out = fmaf(rem, r[id], q);             // = RN(n / d)
+*/
+        const float n = in[pin] - d->sub[id];
+        const float q = n * d->rdiv[id];
+        const float rem = fmaf(-q, d->div[id], n);
+        const float oval = fmaf(rem, d->rdiv[id], q);
+
+        out[pout] = oval;
       }
     }
 
@@ -48,9 +62,14 @@ void process(dt_iop_module_t *self,
       {
         const size_t pin = (size_t)(roi_in->width * (j + csy) + csx) + i;
         const size_t pout = (size_t)j * roi_out->width + i;
-
         const int id = _BL(roi_out, d, j, i);
-        out[pout] = (in[pin] - d->sub[id]) / d->div[id];
+
+        const float n = in[pin] - d->sub[id];
+        const float q = n * d->rdiv[id];
+        const float rem = fmaf(-q, d->div[id], n);
+        const float oval = fmaf(rem, d->rdiv[id], q);
+
+        out[pout] = oval;
       }
     }
 
@@ -74,7 +93,11 @@ void process(dt_iop_module_t *self,
           const size_t pin = (size_t)ch * (roi_in->width * (j + csy) + csx + i) + c;
           const size_t pout = (size_t)ch * (j * roi_out->width + i) + c;
 
-          out[pout] = (in[pin] - d->sub[c]) / d->div[c];
+          const float n = in[pin] - d->sub[c];
+          const float q = n * d->rdiv[c];
+          const float rem = fmaf(-q, d->div[c], n);
+          const float oval = fmaf(rem, d->rdiv[c], q);
+          out[pout] = oval;
         }
       }
     }
@@ -117,6 +140,22 @@ void process(dt_iop_module_t *self,
         out[j * roi_out->width + i] *= (1.0f - y_frac) * gain_top + y_frac * gain_bottom;
       }
     }
+  }
+
+  if(d->gainmap_opcode3)
+  {
+    dt_print_pipe(DT_DEBUG_PIPE, "dng gainmap", piece->pipe, self, DT_DEVICE_CPU, NULL, roi_out,
+                  "OpcodeList3 %ux%u map, %u planes",
+                  d->gainmap_opcode3->map_points_h, d->gainmap_opcode3->map_points_v,
+                  d->gainmap_opcode3->map_planes);
+    /* unlike demosaic, rawprepare does not resample: it reads the input at
+       (csx + i, csy + j), so roi_out maps straight back to raw coordinates and
+       csx/csy already carry the crop. */
+    dt_dng_gain_map_apply(d->gainmap_opcode3, &piece->pipe->image, out, out,
+                          roi_out->width, roi_out->height,
+                          (roi_out->x + csx) / roi_out->scale,
+                          (roi_out->y + csy) / roi_out->scale,
+                          1.0f / roi_out->scale);
   }
 
   const gboolean color_sraw = !(dt_image_is_raw(&piece->pipe->image) ||  dt_image_is_mono_sraw(&piece->pipe->image));
