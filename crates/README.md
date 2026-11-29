@@ -54,7 +54,7 @@
 | `lightamer-decode` 的 `csrc/` | 包着 rawspeed 的一层薄 C++ 接口（约 1000 行）。rawspeed 本身是 C++，按钉住的提交 `0c16fee77` 从源码编进来 | 进。解码后端（B2 定的） |
 | `lcms2`（外部库） | 色温换算用的系统库，经 `lcms2-sys` 调用；`lightamer-color` 里只有一层薄封装 | 进 |
 | SQLite（外部库） | 会话库，经 `rusqlite` | 进 |
-| `lightamer-oracle` | darktable 上游模块的 C 代码按 `release-5.7.0` 逐字抽进来，只给测试用：Rust 转写和它逐像素比 | **不进**。分层表登记为 testkit，别的 crate 只能当开发依赖用它 |
+| `lightamer-oracle` | darktable 上游模块的 C 代码按基线 `679d594f5d`（master，2026-11-26）逐字抽进来，只给测试用：Rust 转写和它逐像素比 | **不进**。分层表登记为 testkit，别的 crate 只能当开发依赖用它 |
 
 所以「纯 Rust」的准确说法是：我们自己写的功能代码是 Rust；C 和 C++ 只作为外部库，和只给测试用的对照架。出处和许可见 `NOTICE`。
 

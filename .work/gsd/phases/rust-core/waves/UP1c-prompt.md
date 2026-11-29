@@ -41,6 +41,13 @@ B3 把 darktable 的 raw 头段四个模块转写成了 Rust，对照的是 `rel
 - `crates/lightamer-iop-display/src/modules/highlights/`（`mod.rs` 和六个方法各一个文件）和它的测试；`crates/lightamer-iop-traits/src/state.rs` 里温度子状态（UP1-b 可能改了它的形状）。
 - 上游 `src/iop/highlights.c` 和 `src/iop/hlreconstruct/*` 在 `release-5.7.0..679d594f5d` 的提交，逐个看 diff。
 
+**UP1-b 留给你的交接**（它追完了温度模块，报告 `waves/UP1b-REPORT.md` 第四节末尾，自己核一遍再信）：
+
+- 基线上 highlights 读白平衡的侧换成了 `pipe->wb`（`wb.coeffs`、`wb.D65coeffs`、`wb.late_correction`），外加两个还没抽进对照架的辅助函数：`dt_dev_wb_get_rgb_correction`（基线 `src/develop/format.h` 约 43–57 行）和 `dt_dev_wb_late_correction`（同文件约 105–109 行）。你抽。
+- 对向法里的哈希不再折晚校正（「已经是温度模块参数的一部分」）；剪切那一路重新加上了「温度模块启用」这个门。
+- 温度模块这一侧已经追到基线：往链上状态发布的是启用标志、系数、晚校正布尔、机内系数和 D65 系数两组数；`PipeState` 是 152 字节。你只读它发布的，不在 highlights 里另算。
+- 对照架的 `build.rs` 里还缺 9 个 highlights 条目（UP1-b 发现的），一起补上。
+
 ## 要做的
 
 **1. 归类表。** 把动过这些文件的每个提交归成四类：**跟**（影响像素或提交数据）、**界面**（不跟）、**OpenCL**（不跟）、**不做**（蒙版导出、线性 RAW 的路——A-27 和阶段范围）。每行写提交号、标题、归类的依据。拿不准的按「跟」处理，不要漏。
@@ -87,7 +94,7 @@ B3 把 darktable 的 raw 头段四个模块转写成了 Rust，对照的是 `rel
 ## 纪律
 
 - **只允许新增或修改这些路径**：`crates/lightamer-oracle/`、`crates/lightamer-iop-display/`、`crates/lightamer-iop-traits/`（只有在必须补一道缝的时候，改了要写明为什么）、`crates/lightamer-pipeline/`（同上）、`crates/lightamer-testkit/`、`docs/PIPELINE.md`（只许补一两句）、`NOTICE`（只许动对照架那一条）、`crates/README.md`（只许动对照架那一行）、`Cargo.lock`（只许因测试依赖多出工作区内部的边）、`.work/gsd/phases/rust-core/waves/UP1c-REPORT.md` 和 `UP1c-review.log`。其它一律不动。
-- 命令被移到后台就轮询等它结束，**不许在后台作业还没结束时收工**。
+- **命令被移到后台时，不许结束你的回合**：用短的命令反复查它的状态，直到它真的结束，再读它的输出文件，然后才做下一步。（上一条 lane 就是在后台跑全套测试时结束了，结果半成品留在工作树里。）
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`。一次只跑一个重活。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不运行 `darktable`，不下载安装任何软件。不读、不打印任何凭据文件。机器上别人的 omp 会话和重活，不碰。
 - `.work/` 下以前各波留下的未跟踪文件不碰也不提交。

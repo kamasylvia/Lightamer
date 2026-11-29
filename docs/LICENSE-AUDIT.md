@@ -1219,3 +1219,10 @@
 - `sources`：`unknown-registry/unknown-git = "deny"`（严于默认 warn：锁内 860 包 = 830 crates.io + 30 工作区，零 git/异源，新增异源必须直接失败）；`allow-registry` 显式写 crates.io（即默认值）。
 - 接线：`Scripts/rust-ci-lite.sh` 原许可证检查位换 `cargo deny check`；`Scripts/check-licenses.sh` 退役（只管 cargo 许可证，无其它职责；其直接调 `python3` 的问题随退役消失）。
 - 验证：`cargo deny check` 退出 0（advisories/bans/licenses/sources 全 ok；70 条 warn 全是多版本树告警，零 error 行）。
+
+## §19 换钉子：对照架片段从 `release-5.7.0` 追到 `679d594f5d`（2026-11-29，lane UP1-a/UP1-b/UP1-c，append-only）
+
+- 用户 2026-11-29 定了规矩（改法 A-29）：上游的改动要跟，只跟影响像素和提交数据的，界面和 OpenCL 的不跟。§16、§17 记的片段当时钉在 `release-5.7.0`；现在 **90 个片段全部钉在 `679d594f5d`**（master，2026-11-22），每个片段的 blob 哈希在 `crates/lightamer-oracle/tools/extract.sh` 和 `upstream/MANIFEST.md` 里，`tools/extract.sh --pincheck` 断言没有别的版本（rawspeed 自己的钉子 `0c16fee7` 除外，仍是 §16 那一条）。
+- 许可证不变：darktable GPL-3.0-or-later，和本项目同变体；只进测试二进制，不进产物。`NOTICE` 里对照架那一条已经写成 `679d594f5d`。
+- 这一轮没有新增依赖，`Cargo.lock` 不变。
+- 官方对照包 5.6.2 的行为和 `679d594f5d` 不再一致（temperature、highlights 的参数布局在 master 上变了）：整条管线对照要用基线源码自己构建的那一份，见 `docs/ORACLE-BASELINE.md` 顶上的现状说明。
