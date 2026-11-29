@@ -478,7 +478,7 @@ B1d-b 的引擎路先整帧取输入再试整帧入口，流式峰值跟着帧�
 ## 链上状态（B3-1a）
 
 `lightamer-iop-traits::PipeState`：模块沿链传递的事实，镜像上游的
-`dt_iop_buffer_dsc_t`（`src/develop/format.h:35-64`）。纯数据、可 `Copy`、
+`dt_iop_buffer_dsc_t`（`src/develop/format.h:63-96`）。纯数据、可 `Copy`、
 几十字节、无堆分配；`commit` 与 `process` 各多一个 `&mut PipeState` 参数。
 渲染时的临时量，不落库、不跨请求保留。
 
@@ -488,7 +488,8 @@ B1d-b 的引擎路先整帧取输入再试整帧入口，流式峰值跟着帧�
 标量类型（`channels`/`datatype`，管线按格式 threading 写入，模块只读）、
 四路最大值（`processed_maximum`）、白平衡事实（`temperature` 的 `enabled` +
 `coeffs` + 晚校正 `late_correction` + 机内/D65 两组双精度系数 `as_shot` /
-`d65_coeffs`，后三者 `commit` 与 `process` 都写，下游 `highlights` 读）。
+`d65_coeffs`，后三者 `commit` 与 `process` 都写，下游 `highlights` 读；
+晚校正取自参数 v5 的复选框，相机参考模式与关断件恒为假）。
 `rawprepare` 子记录只有曝光类模块读、`cst` 已有色彩声明通道，
 两处都不收。
 

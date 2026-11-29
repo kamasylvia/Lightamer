@@ -1,10 +1,6 @@
 #define DT_ALIGNED_PIXEL __attribute__((aligned(16)))
-#ifdef DT_NO_VECTORIZATION
-#define DT_PIXEL_SIMD_CHANNELS 3
-#else
 #define DT_PIXEL_SIMD_CHANNELS 4
-#endif
-#if defined(_OPENMP) && defined(OPENMP_SIMD_) && !defined(DT_NO_SIMD_HINTS)
+#if defined(_OPENMP) && defined(OPENMP_SIMD_)
 //https://stackoverflow.com/questions/45762357/how-to-concatenate-strings-in-the-arguments-of-pragma
 #define _DT_Pragma_(x) _Pragma(#x)
 #define _DT_Pragma(x) _DT_Pragma_(x)

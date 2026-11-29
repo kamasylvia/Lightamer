@@ -1,18 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/temperature.c @ release-5.7.0
+// Transcribed from darktable src/iop/temperature.c @ 679d594f5d
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (process three
 // legs, commit, _publish_chroma, _find_coeffs incl. bogus daylight, the
 // temp/tint <-> coeffs conversions with their spectrum; GUI, spot preset,
 // `OpenCL` not transcribed).
+// Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (params v5
+// `late_correction`, `_wb_from_params` with own-coeffs and legacy matching,
+// late flag on the checkbox; camera-preset table still not transcribed).
 //! `temperature`: scale raw channels to balance white.
 //!
-//! Upstream anchors (`src/iop/temperature.c` @ `release-5.7.0`): `process`
-//! `:532-639`, `commit_params` `:687-728`, `_publish_chroma` `:515-530`,
-//! `_find_coeffs` `:1448-1511`, `_calculate_bogus_daylight_wb`
-//! `:1382-1410`, `_prepare_matrices` `:1412-1446`, the conversions
-//! `:281-502`, `init_pipe`/`cleanup_pipe` `:730-743`. Matrix legs come from
-//! `src/common/colorspaces.c:2311-2456`, the spectrum tables from
+//! Upstream anchors (`src/iop/temperature.c` @ `679d594f5d`): `process`
+//! `:621-728`, `commit_params` `:776-817`, `_update_pipe_dsc` `:545-556`,
+//! `_own_coeffs` `:562-572`, `_params_mode` `:578-590`, `_wb_from_params`
+//! `:595-619`, `_find_coeffs` `:1550-1613`, `_calculate_bogus_daylight_wb`
+//! `:1484-1512`, `_prepare_matrices` `:1514-1548`, the conversions
+//! `:311-532`, `init_pipe`/`cleanup_pipe` `:819-832`. Matrix legs come from
+//! `src/common/colorspaces.c:2637-2782`, the spectrum tables from
 //! `src/external/cie_colorimetric_tables.c` (see `cie_tables`).
 mod cie_tables;
 
@@ -23,7 +27,7 @@ use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
     ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SharedModule,
-    get_float, get_int, par_map_rows,
+    get_bool, get_float, get_int, par_map_rows,
 };
 use serde_json::{Map, Value};
 
@@ -42,7 +46,7 @@ const BLACKBODY_SWITCH: f64 = 4000.0;
 
 /// D65 white point, fallback when lcms2 refuses a temperature: upstream
 /// initializes its `WhitePoint` to `D65xyY` and ignores the call's return,
-/// so a refusal silently keeps D65 (`temperature.c:323-329`).
+/// so a refusal silently keeps D65 (`temperature.c:353-359`).
 const D65_X: f64 = 0.31271;
 /// D65 white point y (see [`D65_X`]).
 const D65_Y: f64 = 0.32902;
@@ -57,12 +61,18 @@ pub const PRESET_SPOT: i32 = 1;
 pub const PRESET_USER: i32 = 2;
 /// Preset tag: camera reference D65 (`DT_IOP_TEMP_D65`).
 pub const PRESET_D65: i32 = 3;
-/// Preset tag: as-shot to reference, adaptation deferred (`DT_IOP_TEMP_D65_LATE`).
-pub const PRESET_D65_LATE: i32 = 4;
+/// First camera-preset tag (`DT_IOP_NUM_OF_STD_TEMP_PRESETS`): tags at or
+/// above this one index the body preset table, which this pipe does not
+/// transcribe, so commits carrying one refuse unless every multiplier is
+/// explicit (then the stored values apply, exactly like upstream's commit,
+/// which reads no table there).
+pub const CAMERA_PRESET_FIRST: i32 = 4;
 
-/// Settings: four channel multipliers plus the preset tag. Defaults are
-/// upstream's: as-shot multipliers (green-normalized) with the as-shot tag
-/// (`reload_defaults`, `temperature.c:1608-1621`).
+/// Settings: four channel multipliers, the preset tag, and the
+/// late-correction flag. Defaults are upstream's: as-shot multipliers
+/// (green-normalized) with the as-shot tag and the flag clear
+/// (`reload_defaults`, `temperature.c:1620-1621` for the tag and flag,
+/// `:1729-1740` for the multipliers on both workflow branches).
 static FIELDS: &[ParamField] = &[
     ParamField {
         name: "red",
@@ -84,11 +94,15 @@ static FIELDS: &[ParamField] = &[
         name: "preset",
         ty: ParamType::Int,
     },
+    ParamField {
+        name: "late_correction",
+        ty: ParamType::Bool,
+    },
 ];
 
 /// Module descriptor: id + orders from the A3 stub, everything else filled
-/// from upstream (`default_group()` `:259-262` BASIC first, `flags()`
-/// `:264-267`, `IOP_FLAGS_ONE_INSTANCE`, RAW on both sides).
+/// from upstream (`default_group()` `:285-288` BASIC first, `flags()`
+/// `:290-293`, `IOP_FLAGS_ONE_INSTANCE`, RAW on both sides).
 pub static DESC: ModuleDesc = ModuleDesc {
     id: "temperature",
     display_key: None,
@@ -130,14 +144,14 @@ pub fn create() -> SharedModule {
 #[derive(Debug)]
 pub struct TemperatureModule;
 
-/// Sealed commit product: four multipliers, the preset tag, applicability,
-/// and the as-shot/D65 chroma pairs (computed from the capture once, like
-/// `reload_defaults`, and published at process time). Fixed-size stack data;
-/// the [`CommitData`] `Arc` is its only heap.
+/// Sealed commit product: four multipliers, the late-correction flag,
+/// applicability, and the as-shot/D65 chroma pairs (computed from the
+/// capture once, like `reload_defaults`, and published at process time).
+/// Fixed-size stack data; the [`CommitData`] `Arc` is its only heap.
 #[derive(Debug, Clone, Copy)]
 struct TemperatureCommit {
     coeffs: [f32; 4],
-    preset: i32,
+    late_correction: bool,
     applies: bool,
     as_shot: [f64; 4],
     d65_coeffs: [f64; 4],
@@ -165,15 +179,18 @@ fn get_opt_float(params: &Map<String, Value>, name: &str) -> Result<Option<f64>,
     get_float(params, name).map(Some)
 }
 
-/// Reads the optional preset tag: strict shape when present.
+/// Reads the optional preset tag: strict shape when present. Tags below
+/// unknown are rejected; camera-preset tags ([`CAMERA_PRESET_FIRST`] and up)
+/// pass here and are ruled on in [`resolve_commit`] (they need explicit
+/// multipliers, since the preset table they index is not transcribed).
 fn get_opt_preset(params: &Map<String, Value>) -> Result<Option<i32>, PipeError> {
     if params.get("preset").is_none() {
         return Ok(None);
     }
     let tag = get_int(params, "preset")?;
-    if !(i64::from(PRESET_UNKNOWN)..=i64::from(PRESET_D65_LATE)).contains(&tag) {
+    if tag < i64::from(PRESET_UNKNOWN) {
         return Err(PipeError::InvalidParams(format!(
-            "temperature 'preset' wants -1..=4, found {tag}"
+            "temperature 'preset' wants -1 or above, found {tag}"
         )));
     }
     i32::try_from(tag).map(Some).map_err(|_| {
@@ -181,8 +198,18 @@ fn get_opt_preset(params: &Map<String, Value>) -> Result<Option<i32>, PipeError>
     })
 }
 
+/// Reads the optional late-correction flag: strict shape when present,
+/// [`None`] when the key is absent (the caller falls back to clear, like
+/// upstream's `$DEFAULT: FALSE`).
+fn get_opt_late(params: &Map<String, Value>) -> Result<Option<bool>, PipeError> {
+    if params.get("late_correction").is_none() {
+        return Ok(None);
+    }
+    get_bool(params, "late_correction").map(Some)
+}
+
 /// Whether the capture supports matrix correction: RAW-ish and not
-/// monochrome (`dt_image_is_matrix_correction_supported`, `image.c:253-257`).
+/// monochrome (`dt_image_is_matrix_correction_supported`, `image.c:261-265`).
 /// Presence of [`RawFacts`] is this pipe's RAW bit; mono small-RAWs and
 /// monochrome RAWs read false, like upstream.
 fn matrix_supported(raw: &RawFacts) -> bool {
@@ -190,7 +217,7 @@ fn matrix_supported(raw: &RawFacts) -> bool {
 }
 
 /// As-shot white balance to multipliers: the first leg of `_find_coeffs`
-/// (`temperature.c:1452-1465`). [`None`] when any checked multiplier is
+/// (`temperature.c:1554-1567`). [`None`] when any checked multiplier is
 /// missing (zero), non-normal, or non-finite — then the caller moves on to
 /// the matrix leg. Only the first three count unless `four_bayer` (the
 /// fourth is usually NaN for RGB).
@@ -210,7 +237,7 @@ pub fn wb_to_coeffs(wb: [f32; 4], four_bayer: bool) -> Option<[f64; 4]> {
 }
 
 /// Dcraw's pseudoinverse (`dt_colorspaces_pseudoinverse`,
-/// `colorspaces.c:2311-2341`), verbatim order, hardcoded to the 4-row shape
+/// `colorspaces.c:2637-2668`), verbatim order, hardcoded to the 4-row shape
 /// both callers use.
 #[allow(clippy::indexing_slicing)]
 // Fixed 4x3/3x6 shapes with constant loop bounds; every index is in range
@@ -254,8 +281,8 @@ fn pseudoinverse(input: &[[f64; 3]; 4]) -> [[f64; 3]; 4] {
     out
 }
 
-/// Camera matrix pair (`_prepare_matrices`, `temperature.c:1412-1446`, with
-/// `dt_colorspaces_conversion_matrices_xyz`, `colorspaces.c:2344-2375`).
+/// Camera matrix pair (`_prepare_matrices`, `temperature.c:1514-1548`, with
+/// `dt_colorspaces_conversion_matrices_xyz`, `colorspaces.c:2670-2700`).
 /// Non-RAW captures read the sRGB D65 pair; RAW captures read the rawspeed
 /// matrix with a zero fourth row (upstream's short-matrix pad,
 /// `imageio_rawspeed.cc:266-276`) plus its pseudoinverse. A RAW capture
@@ -317,7 +344,7 @@ fn prepare_matrices(
 
 /// Daylight multipliers from the camera matrix: the
 /// `dt_colorspaces_conversion_matrices_rgb` leg
-/// (`colorspaces.c:2377-2456`) with no embedded matrix (see
+/// (`colorspaces.c:2703-2782`) with no embedded matrix (see
 /// [`prepare_matrices`]), returning only the `mul` row
 /// `_calculate_bogus_daylight_wb` reads.
 #[allow(clippy::indexing_slicing)]
@@ -362,7 +389,7 @@ fn bogus_mul(xyz_to_cam: &[f32; 9]) -> [f64; 4] {
 }
 
 /// Bogus daylight white balance (`_calculate_bogus_daylight_wb`,
-/// `temperature.c:1382-1410`): green-normalized daylight multipliers from
+/// `temperature.c:1484-1512`): green-normalized daylight multipliers from
 /// the camera matrix. Unsupported captures read ones (upstream returns
 /// "used" with ones there, and `_find_coeffs` takes them); [`None`] means
 /// the matrix leg failed on a supported capture (no valid matrix).
@@ -376,7 +403,7 @@ pub fn bogus_daylight_wb(raw: &RawFacts) -> Option<[f64; 4]> {
     Some([mul[0] / mul[1], 1.0, mul[2] / mul[1], mul[3] / mul[1]])
 }
 
-/// Default multipliers (`_find_coeffs`, `temperature.c:1448-1511`): as-shot
+/// Default multipliers (`_find_coeffs`, `temperature.c:1550-1613`): as-shot
 /// when sane, else the bogus-daylight matrix leg, else the hardcoded
 /// fallback. The camera-preset leg is skipped (no preset table and no body
 /// strings in scope), which matches the oracle's zero-count preset stub, so
@@ -393,7 +420,7 @@ pub fn default_coeffs(raw: &RawFacts) -> [f64; 4] {
 }
 
 /// Blackbody spectral power distribution (`_spd_blackbody`,
-/// `temperature.c:287-314`).
+/// `temperature.c:317-344`).
 ///
 /// Upstream computes in `long double`, which on ARM64 macOS is the same
 /// 64-bit double this uses (Apple's ARM ABI); the transcription shares the
@@ -411,7 +438,7 @@ fn spd_blackbody(wavelength: u32, temp_kelvin: f64) -> f64 {
 }
 
 /// Daylight spectral power distribution (`_spd_daylight`,
-/// `temperature.c:321-342`): lcms2 white point through the daylight
+/// `temperature.c:351-372`): lcms2 white point through the daylight
 /// principal components. The only lcms2 call in the module, via
 /// [`lightamer_color::white_point_from_temp`].
 fn spd_daylight(wavelength: u32, temp_kelvin: f64) -> f64 {
@@ -432,7 +459,7 @@ fn spd_daylight(wavelength: u32, temp_kelvin: f64) -> f64 {
     s0 + m1 * s1 + m2 * s2
 }
 
-/// Spectrum to XYZ (`_spectrum_to_XYZ`, `temperature.c:348-376`): the
+/// Spectrum to XYZ (`_spectrum_to_XYZ`, `temperature.c:378-406`): the
 /// observer-weighted sum, normalized so the largest component is 1.
 ///
 /// Upstream addresses the observer table by computed wavelength
@@ -457,7 +484,7 @@ fn spectrum_to_xyz(temp_kelvin: f64, daylight: bool) -> [f64; 3] {
     [xyz[0] / max, xyz[1] / max, xyz[2] / max]
 }
 
-/// Temperature to XYZ (`_temperature_to_XYZ`, `temperature.c:379-394`):
+/// Temperature to XYZ (`_temperature_to_XYZ`, `temperature.c:409-424`):
 /// blackbody below 4000 K (no daylight reference there), daylight above.
 fn temperature_to_xyz(temp_kelvin: f64) -> [f64; 3] {
     // Upstream clamps with two `if`s; `clamp` is the same shape (NaN passes
@@ -467,7 +494,7 @@ fn temperature_to_xyz(temp_kelvin: f64) -> [f64; 3] {
 }
 
 /// Temperature + tint to XYZ (`_temperature_tint_to_XYZ`,
-/// `temperature.c:396-403`): tint scales Y only (upstream's own TODO calls
+/// `temperature.c:426-433`): tint scales Y only (upstream's own TODO calls
 /// this out as a hack; transcribed as-is).
 fn temperature_tint_to_xyz(temp_kelvin: f64, tint: f64) -> [f64; 3] {
     let [x, y, z] = temperature_to_xyz(temp_kelvin);
@@ -503,7 +530,7 @@ fn clamp_out(value: f32, lo: f64, hi: f64) -> f32 {
         value
     }
 }
-/// XYZ to temperature + tint (`_XYZ_to_temperature`, `temperature.c:406-430`):
+/// XYZ to temperature + tint (`_XYZ_to_temperature`, `temperature.c:436-460`):
 /// binary search on the blue/red ratio, then the tint ratio. The search
 /// runs in `f32` (upstream iterates a `float` out-param), the ratios in
 /// `f64`. `hi`/`lo` are upstream's `maxtemp`/`mintemp`.
@@ -534,7 +561,7 @@ fn xyz_to_temperature(xyz: [f64; 3]) -> (f32, f32) {
     )
 }
 
-/// XYZ to multipliers (`_xyz2mul`, `temperature.c:432-451`): through the
+/// XYZ to multipliers (`_xyz2mul`, `temperature.c:462-481`): through the
 /// prepared camera matrix, then reciprocals.
 fn xyz_to_mul(xyz: [f64; 3], xyz_to_cam: &[[f64; 3]; 4]) -> [f64; 4] {
     let mut cam = [0.0; 4];
@@ -556,7 +583,7 @@ fn xyz_to_mul(xyz: [f64; 3], xyz_to_cam: &[[f64; 3]; 4]) -> [f64; 4] {
     cam
 }
 
-/// Temperature + tint to multipliers (`_temp2mul`, `temperature.c:453-470`):
+/// Temperature + tint to multipliers (`_temp2mul`, `temperature.c:483-500`):
 /// the spectrum XYZ (tint on Y) through the prepared camera matrix.
 #[must_use]
 pub fn temp_tint_to_coeffs(
@@ -570,7 +597,7 @@ pub fn temp_tint_to_coeffs(
     xyz_to_mul(xyz, &matrix)
 }
 
-/// Multipliers to XYZ (`_mul2xyz`, `temperature.c:472-494`): reciprocals
+/// Multipliers to XYZ (`_mul2xyz`, `temperature.c:502-524`): reciprocals
 /// (non-positive lanes read zero) back through the inverse matrix.
 fn mul_to_xyz(coeffs: [f32; 4], cam_to_xyz: &[[f64; 4]; 3]) -> [f64; 3] {
     let mut cam = [0.0; 4];
@@ -591,7 +618,7 @@ fn mul_to_xyz(coeffs: [f32; 4], cam_to_xyz: &[[f64; 4]; 3]) -> [f64; 3] {
     xyz
 }
 
-/// Multipliers to temperature + tint (`_mul2temp`, `temperature.c:496-502`):
+/// Multipliers to temperature + tint (`_mul2temp`, `temperature.c:526-532`):
 /// back through the inverse matrix, then the binary search.
 #[must_use]
 pub fn coeffs_to_temp_tint(
@@ -603,16 +630,65 @@ pub fn coeffs_to_temp_tint(
     xyz_to_temperature(mul_to_xyz(coeffs, &inverse))
 }
 
-/// Resolves commit data: explicit multipliers win per key, absent keys read
-/// the green-normalized as-shot defaults (`reload_defaults`,
-/// `temperature.c:1633-1636`); the tag defaults to as-shot. Commit reads no
-/// chain state and no render kind, but writes the late-correction flag plus
-/// the as-shot/D65 chroma pairs: upstream's `commit_params` sets
-/// `chr->late_correction` (`:725`) for every piece but the true-monochrome
-/// hide early-return (the oracle's hide is always false, so it always writes
-/// there, like here), and `reload_defaults` fills the pairs (`:1548-1595`)
+/// Float equality within 1e-5 (`feqf`, `math.h:127-132`): strict less-than
+/// on the absolute difference, like C `fabsf`.
+fn feqf(left: f32, right: f32) -> bool {
+    (left - right).abs() < 1e-5
+}
+
+/// Stored multipliers against one image pair (`dt_dev_equal_chroma`,
+/// `develop.c:4382-4388`): the first three lanes within 1e-5, the pair
+/// narrowed once per lane, like the C casts.
+fn equal_chroma(stored: [f32; 4], pair: [f64; 4]) -> bool {
+    let [s0, s1, s2, _] = stored;
+    let [p0, p1, p2, _] = pair;
+    feqf(s0, narrow(p0)) && feqf(s1, narrow(p1)) && feqf(s2, narrow(p2))
+}
+
+/// The mode deciding which multipliers apply (`_params_mode`,
+/// `temperature.c:578-590`): a saved mode wins; legacy unknown params take
+/// as-shot or camera reference when their stored multipliers equal the
+/// image's own pair for that mode.
+fn params_mode(preset: i32, stored: [f32; 4], as_shot: [f64; 4], d65: [f64; 4]) -> i32 {
+    if preset != PRESET_UNKNOWN {
+        return preset;
+    }
+    if equal_chroma(stored, as_shot) {
+        return PRESET_AS_SHOT;
+    }
+    if equal_chroma(stored, d65) {
+        return PRESET_D65;
+    }
+    PRESET_UNKNOWN
+}
+
+/// The image's own multipliers for as-shot and camera reference
+/// (`_own_coeffs`, `temperature.c:562-572`): the as-shot/D65 pair narrowed
+/// once per lane, like the C `(float)own[k]`; [`None`] for the modes that
+/// apply the stored multipliers.
+fn own_coeffs(mode: i32, as_shot: [f64; 4], d65: [f64; 4]) -> Option<[f32; 4]> {
+    let pair = match mode {
+        PRESET_AS_SHOT => as_shot,
+        PRESET_D65 => d65,
+        _ => return None,
+    };
+    let [p0, p1, p2, p3] = pair;
+    Some([narrow(p0), narrow(p1), narrow(p2), narrow(p3)])
+}
+
+/// Resolves commit data (`commit_params`, `temperature.c:776-817`, via
+/// `_wb_from_params`, `:595-619`): stored multipliers are explicit keys
+/// winning per key, absent keys reading the green-normalized as-shot pair
+/// (`reload_defaults`, `:1736-1740`); the tag defaults to as-shot, the flag
+/// to clear. As-shot and camera reference then ignore the stored values
+/// and apply the image's own pair; unknown tags match against the pairs
+/// first. Commit reads no chain state and no render kind, but writes the
+/// late-correction flag plus the as-shot/D65 chroma pairs: upstream's
+/// `commit_params` publishes `pipe->wb` (`:794-807`) for every piece,
+/// applied or not, and `reload_defaults` fills the pairs (`:1653-1697`)
 /// in all cases to keep them in `dev->chroma`. Non-RAW captures and
-/// monochrome RAWs stay disabled (see [`matrix_supported`]).
+/// monochrome RAWs stay disabled (see [`matrix_supported`]); a disabled
+/// piece applies ones with the flag clear.
 fn resolve_commit(
     params: &Map<String, Value>,
     image: &ImageInfo,
@@ -620,25 +696,8 @@ fn resolve_commit(
     _kind: PipeKind,
 ) -> Result<TemperatureCommit, PipeError> {
     let raw = image.raw.filter(matrix_supported);
-    let defaults = raw.map(|facts| {
-        let [r, g, b, v] = default_coeffs(&facts);
-        [r / g, 1.0, b / g, v / g]
-    });
-    let mut coeffs = [1.0f32; 4];
-    for (lane, name) in ["red", "green", "blue", "various"].iter().enumerate() {
-        let fallback = defaults
-            .as_ref()
-            .and_then(|d| d.get(lane))
-            .copied()
-            .unwrap_or(1.0);
-        let value = check_coeff(name, get_opt_float(params, name)?.unwrap_or(fallback))?;
-        if let Some(slot) = coeffs.get_mut(lane) {
-            *slot = value;
-        }
-    }
-    let preset = get_opt_preset(params)?.unwrap_or(PRESET_AS_SHOT);
-    state.temperature.late_correction = preset == PRESET_D65_LATE;
-    // Chroma pairs (`reload_defaults`, `:1548-1595`): as-shot is
+    let applies = raw.is_some();
+    // Chroma pairs (`reload_defaults`, `:1653-1697`): as-shot is
     // `_find_coeffs` green-normalized, D65 is bogus daylight from the camera
     // matrix. Both read ones without matrix-supported facts; D65 keeps its
     // ones init when the matrix leg fails (the Daylight-preset search loops
@@ -652,20 +711,57 @@ fn resolve_commit(
             daylights = bogus;
         }
     }
+    let preset = get_opt_preset(params)?.unwrap_or(PRESET_AS_SHOT);
+    let late_param = get_opt_late(params)?.unwrap_or(false);
+    // A camera-preset tag with any absent multiplier refuses: the table it
+    // indexes is not transcribed, and filling as-shot there would silently
+    // substitute its values. Fully explicit sets apply their stored values
+    // below, exactly like upstream's commit, which reads no table there.
+    // Disabled pieces never consult the table, so they skip this.
+    if applies
+        && preset >= CAMERA_PRESET_FIRST
+        && ["red", "green", "blue", "various"]
+            .iter()
+            .any(|name| params.get(*name).is_none())
+    {
+        return Err(PipeError::Backend(format!(
+            "temperature camera preset {preset} needs the body preset table, not transcribed"
+        )));
+    }
+    let mut stored = [1.0f32; 4];
+    for (lane, name) in ["red", "green", "blue", "various"].iter().enumerate() {
+        let fallback = as_shot.get(lane).copied().unwrap_or(1.0);
+        let value = check_coeff(name, get_opt_float(params, name)?.unwrap_or(fallback))?;
+        if let Some(slot) = stored.get_mut(lane) {
+            *slot = value;
+        }
+    }
+    let mode = params_mode(preset, stored, as_shot, daylights);
+    let mut coeffs = [1.0f32; 4];
+    if applies {
+        coeffs = stored;
+        if let Some(own) = own_coeffs(mode, as_shot, daylights) {
+            coeffs = own;
+        }
+    }
+    let camera_reference = applies && mode == PRESET_D65;
+    let late_correction = applies && !camera_reference && late_param;
+    state.temperature.late_correction = late_correction;
     state.temperature.as_shot = as_shot;
     state.temperature.d65_coeffs = daylights;
     Ok(TemperatureCommit {
         coeffs,
-        preset,
-        applies: raw.is_some(),
+        late_correction,
+        applies,
         as_shot,
         d65_coeffs: daylights,
     })
 }
 
 /// Copies input to output unchanged: the disabled piece upstream skips.
-/// Only the late flag and the chroma pairs land (upstream's commit wrote the
-/// flag and `reload_defaults` filled the pairs even though the piece never
+/// Only the late flag (clear: nothing applied, nothing to finish) and the
+/// chroma pairs land (upstream's commit published `pipe->wb` and
+/// `reload_defaults` filled the pairs even though the piece never
 /// publishes); everything else stays untouched, like the skipped piece.
 /// (Sibling copy of hotpixels' helper plus the flag and pairs: same-layer
 /// crates cannot share code.)
@@ -719,7 +815,7 @@ fn passthrough(
         row_len,
         |src, dst| dst.copy_from_slice(src),
     )?;
-    state.temperature.late_correction = commit.preset == PRESET_D65_LATE;
+    state.temperature.late_correction = commit.late_correction;
     state.temperature.as_shot = commit.as_shot;
     state.temperature.d65_coeffs = commit.d65_coeffs;
     Ok(())
@@ -856,14 +952,14 @@ impl IopModule for TemperatureModule {
                 dims.dst_stride,
             ),
         }
-        // `_publish_chroma` (`:515-530`): enabled, per-channel coeffs, and
+        // `_update_pipe_dsc` (`:545-556`): enabled, per-channel coeffs, and
         // the maxima scaled by the coeffs (upstream multiplies coeffs-first;
         // `f32` multiplication commutes bitwise), plus the late-correction
-        // flag the commit wrote to `dev->chroma` beside it (`:725`) and the
-        // as-shot/D65 pairs `reload_defaults` filled there (`:1548-1595`).
+        // flag the commit published to `pipe->wb` beside it (`:794-807`) and
+        // the as-shot/D65 pairs `reload_defaults` filled (`:1653-1697`).
         state.temperature.enabled = true;
         state.temperature.coeffs = commit.coeffs;
-        state.temperature.late_correction = commit.preset == PRESET_D65_LATE;
+        state.temperature.late_correction = commit.late_correction;
         state.temperature.as_shot = commit.as_shot;
         state.temperature.d65_coeffs = commit.d65_coeffs;
         for (lane, slot) in state.processed_maximum.iter_mut().enumerate() {
@@ -885,7 +981,7 @@ struct ProcessDims {
 
 /// Checks the process call: identity geometry (temperature implements no
 /// roi pair upstream), the lane count for the process-time pattern
-/// (`process` `:544/:587/623`: one lane per sensel on mosaic input, four
+/// (`process` `:638/676/714`: one lane per sensel on mosaic input, four
 /// on non-mosaiced — the branch reads process-time state, like upstream's
 /// `piece->filters` read), and whole-row bounds before a lane spawns.
 fn process_dims(
@@ -961,7 +1057,7 @@ fn process_dims(
 }
 
 /// Renders the Bayer leg row-parallel (rayon): one multiply per sensel.
-/// Upstream's 4-wide alignment dance (`:587-621`) computes these same
+/// Upstream's 4-wide alignment dance (`:676-712`) computes these same
 /// per-sensel products; the transcription multiplies directly. Rows are
 /// independent.
 #[allow(clippy::too_many_arguments)]
@@ -1045,7 +1141,7 @@ fn run_xtrans(
 }
 
 /// Renders the non-mosaiced leg row-parallel (rayon): per-lane products
-/// (`:623-635`). Rows are independent.
+/// (`:713-725`). Rows are independent.
 #[allow(clippy::too_many_arguments)]
 fn run_planar(
     commit: &TemperatureCommit,
@@ -1080,13 +1176,14 @@ fn run_planar(
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
-        PRESET_AS_SHOT, PRESET_D65_LATE, TemperatureCommit, bayer_filters, default_coeffs,
-        resolve_commit, temp_tint_to_coeffs, temp_tint_to_xy,
+        CAMERA_PRESET_FIRST, PRESET_AS_SHOT, PRESET_D65, PRESET_UNKNOWN, PRESET_USER,
+        TemperatureCommit, bayer_filters, default_coeffs, resolve_commit, temp_tint_to_coeffs,
+        temp_tint_to_xy,
     };
     use super::{CIE_1931, CIE_DAYLIGHT};
     use lightamer_iop_traits::{
-        CfaColor, CfaPattern, ColorSpace, ImageInfo, PipeKind, PipeState, Plane, PlaneMut, RawFacts,
-        Roi,
+        CfaColor, CfaPattern, ColorSpace, ImageInfo, PipeError, PipeKind, PipeState, Plane,
+        PlaneMut, RawFacts, Roi,
     };
     use serde_json::{Map, Value, json};
 
@@ -1131,7 +1228,7 @@ mod tests {
     fn absent_keys_read_normalized_as_shot() {
         let commit = commit_of(&Map::new(), &raw_image());
         assert!(commit.applies);
-        assert_eq!(commit.preset, PRESET_AS_SHOT);
+        assert!(!commit.late_correction);
         // As-shot 2.5273/1.0/1.7344/0.0, green-normalized (green already 1).
         assert_eq!(commit.coeffs, [2.5273, 1.0, 1.7344, 0.0]);
     }
@@ -1171,7 +1268,7 @@ mod tests {
         let commit = commit_of(params.as_object().expect("object"), &raw_image());
         assert_eq!(commit.coeffs[0], 2.5);
         assert_eq!(commit.coeffs[1], 1.0);
-        assert_eq!(commit.preset, 2);
+        assert!(!commit.late_correction);
     }
 
     #[test]
@@ -1194,18 +1291,37 @@ mod tests {
 
     #[test]
     fn preset_out_of_domain_rejected() {
-        for tag in [-2, 5, 100] {
-            let params = json!({ "preset": {"type": "int", "value": tag} });
-            let mut state = PipeState::from_image(&raw_image());
-            assert!(
+        // Below unknown: mistyped params.
+        let params = json!({ "preset": {"type": "int", "value": -2} });
+        let mut state = PipeState::from_image(&raw_image());
+        assert!(
+            matches!(
                 resolve_commit(
                     params.as_object().expect("object"),
                     &raw_image(),
                     &mut state,
                     PipeKind::Full
-                )
-                .is_err(),
-                "rejects {tag}"
+                ),
+                Err(PipeError::InvalidParams(_))
+            ),
+            "rejects -2 typed"
+        );
+        // Camera tags without explicit multipliers: the preset table they
+        // index is not transcribed.
+        for tag in [5, 100] {
+            let params = json!({ "preset": {"type": "int", "value": tag} });
+            let mut state = PipeState::from_image(&raw_image());
+            assert!(
+                matches!(
+                    resolve_commit(
+                        params.as_object().expect("object"),
+                        &raw_image(),
+                        &mut state,
+                        PipeKind::Full
+                    ),
+                    Err(PipeError::Backend(_))
+                ),
+                "rejects {tag} typed"
             );
         }
     }
@@ -1235,7 +1351,7 @@ mod tests {
         let thumb =
             resolve_commit(&Map::new(), &image, &mut b, PipeKind::Thumbnail).expect("thumb");
         assert_eq!(full.coeffs, thumb.coeffs);
-        assert_eq!(full.preset, thumb.preset);
+        assert_eq!(full.late_correction, thumb.late_correction);
         assert_eq!(full.applies, thumb.applies);
     }
 
@@ -1299,11 +1415,13 @@ mod tests {
     #[test]
     fn planar_multiplies_per_lane() {
         let image = raw_image();
+        // User mode: as-shot applies the image's own multipliers, not these.
         let params = json!({
             "red": {"type": "float", "value": 2.0},
             "green": {"type": "float", "value": 1.0},
             "blue": {"type": "float", "value": 1.5},
             "various": {"type": "float", "value": 0.5},
+            "preset": {"type": "int", "value": PRESET_USER},
         });
         let commit = commit_of(params.as_object().expect("object"), &image);
         // Patternless state takes the 4-wide leg (upstream `filters == 0`).
@@ -1317,20 +1435,164 @@ mod tests {
     }
 
     #[test]
-    fn late_preset_sets_late_correction() {
+    fn late_flag_follows_checkbox_on_manual_wb() {
+        // Manual white balance with the flag set defers adaptation; without
+        // it (or with the key absent) the multipliers stand alone.
         let image = raw_image();
-        let params = json!({ "preset": {"type": "int", "value": PRESET_D65_LATE} });
+        for (late, want) in [(true, true), (false, false)] {
+            let params = json!({
+                "red": {"type": "float", "value": 2.5},
+                "green": {"type": "float", "value": 1.0},
+                "blue": {"type": "float", "value": 1.7},
+                "various": {"type": "float", "value": 1.0},
+                "preset": {"type": "int", "value": PRESET_USER},
+                "late_correction": {"type": "bool", "value": late},
+            });
+            let commit = commit_of(params.as_object().expect("object"), &image);
+            assert_eq!(commit.coeffs, [2.5, 1.0, 1.7, 1.0]);
+            let (_, state) = run_process(&commit, &image, &[1.0; 4], 2, 2, 1, (0, 0));
+            assert_eq!(state.temperature.late_correction, want, "late {late}");
+        }
+        let params = json!({ "preset": {"type": "int", "value": PRESET_USER} });
         let commit = commit_of(params.as_object().expect("object"), &image);
-        let (_, state) = run_process(&commit, &image, &[1.0; 4], 2, 2, 1, (0, 0));
-        assert!(state.temperature.late_correction);
+        assert!(!commit.late_correction, "absent flag reads clear");
     }
 
     #[test]
-    fn commit_writes_late_flag_even_when_disabled() {
-        // Upstream's commit sets `chr->late_correction` for every piece
-        // (`:725`); a disabled piece still carries the flag.
+    fn as_shot_ignores_stored_multipliers() {
+        // As-shot applies the image's own multipliers, not the stored ones.
+        let image = raw_image();
+        let params = json!({
+            "red": {"type": "float", "value": 7.0},
+            "green": {"type": "float", "value": 7.0},
+            "blue": {"type": "float", "value": 7.0},
+            "various": {"type": "float", "value": 7.0},
+            "preset": {"type": "int", "value": PRESET_AS_SHOT},
+            "late_correction": {"type": "bool", "value": true},
+        });
+        let commit = commit_of(params.as_object().expect("object"), &image);
+        assert_eq!(commit.coeffs, [2.5273, 1.0, 1.7344, 0.0]);
+        assert!(commit.late_correction);
+    }
+
+    #[test]
+    fn camera_reference_ignores_stored_and_clears_late() {
+        // Camera reference applies the D65 pair and never defers, whatever
+        // the flag says. No matrix here, so the pair is the ones init.
+        let image = raw_image();
+        let params = json!({
+            "red": {"type": "float", "value": 7.0},
+            "green": {"type": "float", "value": 7.0},
+            "blue": {"type": "float", "value": 7.0},
+            "various": {"type": "float", "value": 7.0},
+            "preset": {"type": "int", "value": PRESET_D65},
+            "late_correction": {"type": "bool", "value": true},
+        });
+        let commit = commit_of(params.as_object().expect("object"), &image);
+        assert_eq!(commit.coeffs, [1.0; 4]);
+        assert!(!commit.late_correction);
+    }
+
+    #[test]
+    fn unknown_matching_d65_clears_late() {
+        // Legacy unknown params whose stored multipliers equal the image's
+        // D65 pair take camera reference: the flag is ignored. The matrix
+        // makes the pair non-trivial, so the match is real.
+        let mut facts = raw_facts();
+        facts.xyz_to_cam_d65 = Some([
+            1.0, 0.0, 0.0, //
+            0.0, 1.0, 0.0, //
+            0.0, 0.0, 1.0, //
+        ]);
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        let mut probe = PipeState::from_image(&image);
+        resolve_commit(&Map::new(), &image, &mut probe, PipeKind::Full).expect("probe");
+        let d65 = probe.temperature.d65_coeffs;
+        assert!(
+            d65[0].to_bits() != 1.0f64.to_bits() || d65[2].to_bits() != 1.0f64.to_bits(),
+            "pair is non-trivial: {d65:?}"
+        );
+        let params = json!({
+            "red": {"type": "float", "value": d65[0]},
+            "green": {"type": "float", "value": d65[1]},
+            "blue": {"type": "float", "value": d65[2]},
+            "various": {"type": "float", "value": 1.0},
+            "preset": {"type": "int", "value": PRESET_UNKNOWN},
+            "late_correction": {"type": "bool", "value": true},
+        });
+        let commit = commit_of(params.as_object().expect("object"), &image);
+        assert!(!commit.late_correction, "D65 match clears the flag");
+    }
+
+    #[test]
+    fn unknown_matching_neither_applies_stored() {
+        // Legacy unknown params matching no pair apply their stored values
+        // with the flag as set.
+        let image = raw_image();
+        let params = json!({
+            "red": {"type": "float", "value": 2.5},
+            "green": {"type": "float", "value": 1.0},
+            "blue": {"type": "float", "value": 1.7},
+            "various": {"type": "float", "value": 1.0},
+            "preset": {"type": "int", "value": PRESET_UNKNOWN},
+            "late_correction": {"type": "bool", "value": true},
+        });
+        let commit = commit_of(params.as_object().expect("object"), &image);
+        assert_eq!(commit.coeffs, [2.5, 1.0, 1.7, 1.0]);
+        assert!(commit.late_correction);
+    }
+
+    #[test]
+    fn camera_preset_with_absent_keys_refuses_typed() {
+        // A camera tag with any absent multiplier needs the body preset
+        // table, which is not transcribed: typed refusal, never a quiet
+        // as-shot fill.
+        let image = raw_image();
+        let params = json!({
+            "red": {"type": "float", "value": 2.0},
+            "preset": {"type": "int", "value": CAMERA_PRESET_FIRST},
+        });
+        let mut state = PipeState::from_image(&image);
+        let err = resolve_commit(
+            params.as_object().expect("object"),
+            &image,
+            &mut state,
+            PipeKind::Full,
+        )
+        .expect_err("refuses");
+        assert!(
+            matches!(err, PipeError::Backend(_)),
+            "typed refusal, got {err}"
+        );
+    }
+
+    #[test]
+    fn camera_preset_with_explicit_keys_applies_stored() {
+        // Fully explicit sets under a camera tag apply their stored values:
+        // upstream's commit reads no table there.
+        let image = raw_image();
+        let params = json!({
+            "red": {"type": "float", "value": 2.0},
+            "green": {"type": "float", "value": 1.0},
+            "blue": {"type": "float", "value": 1.5},
+            "various": {"type": "float", "value": 1.0},
+            "preset": {"type": "int", "value": CAMERA_PRESET_FIRST},
+            "late_correction": {"type": "bool", "value": true},
+        });
+        let commit = commit_of(params.as_object().expect("object"), &image);
+        assert_eq!(commit.coeffs, [2.0, 1.0, 1.5, 1.0]);
+        assert!(commit.late_correction);
+    }
+
+    #[test]
+    fn disabled_clears_late_flag() {
+        // A disabled piece applies nothing, so there is nothing for a later
+        // module to finish: the flag stays clear whatever the params say.
         let image = ImageInfo::new(2, 2, ColorSpace::Rgb);
-        let params = json!({ "preset": {"type": "int", "value": PRESET_D65_LATE} });
+        let params = json!({
+            "preset": {"type": "int", "value": PRESET_AS_SHOT},
+            "late_correction": {"type": "bool", "value": true},
+        });
         let mut state = PipeState::from_image(&image);
         let commit = resolve_commit(
             params.as_object().expect("object"),
@@ -1340,7 +1602,12 @@ mod tests {
         )
         .expect("commit");
         assert!(!commit.applies);
-        assert!(state.temperature.late_correction);
+        assert!(!state.temperature.late_correction);
+        assert_eq!(commit.coeffs, [1.0; 4]);
+        let (output, process_state) =
+            run_process(&commit, &image, &[0.25, 0.5, 0.75, 1.0], 2, 2, 1, (0, 0));
+        assert_eq!(output, [0.25, 0.5, 0.75, 1.0]);
+        assert!(!process_state.temperature.late_correction);
     }
 
     #[test]
@@ -1361,6 +1628,37 @@ mod tests {
         let mut state = PipeState::from_image(&plain);
         resolve_commit(&Map::new(), &plain, &mut state, PipeKind::Full).expect("commit");
         assert_eq!(state.temperature.as_shot, [1.0; 4]);
+        assert_eq!(state.temperature.d65_coeffs, [1.0; 4]);
+    }
+
+    #[test]
+    fn manual_wb_publishes_both_pairs() {
+        // The pairs ride on the capture, not the mode: manual multipliers
+        // with the flag set publish the same as-shot/D65 pair as the
+        // defaults, while the applied coeffs are the stored ones.
+        let image = raw_image();
+        let params = json!({
+            "red": {"type": "float", "value": 2.5},
+            "green": {"type": "float", "value": 1.0},
+            "blue": {"type": "float", "value": 1.7},
+            "various": {"type": "float", "value": 1.0},
+            "preset": {"type": "int", "value": PRESET_USER},
+            "late_correction": {"type": "bool", "value": true},
+        });
+        let mut state = PipeState::from_image(&image);
+        let commit = resolve_commit(
+            params.as_object().expect("object"),
+            &image,
+            &mut state,
+            PipeKind::Full,
+        )
+        .expect("commit");
+        assert_eq!(commit.coeffs, [2.5, 1.0, 1.7, 1.0]);
+        assert!(commit.late_correction);
+        assert_eq!(
+            state.temperature.as_shot,
+            [f64::from(2.5273f32), 1.0, f64::from(1.7344f32), 0.0]
+        );
         assert_eq!(state.temperature.d65_coeffs, [1.0; 4]);
     }
 
@@ -1421,7 +1719,7 @@ mod tests {
     fn descriptor_covers_temperature() {
         let desc = &super::DESC;
         assert_eq!(desc.id, "temperature");
-        assert_eq!(desc.params.fields.expect("fields").len(), 5);
+        assert_eq!(desc.params.fields.expect("fields").len(), 6);
         assert_eq!(super::create().id(), "temperature");
     }
 }

@@ -9,7 +9,7 @@ static inline void _temp_params_from_array(dt_iop_temperature_params_t *p,
 static inline void _temp_array_from_params(double a[4],
                                            const dt_iop_temperature_params_t *p)
 {
-  float *coeffs = (float *)p;
+  const float *coeffs = (const float *)p;
   for_four_channels(c)
    a[c] = coeffs[c];
 }

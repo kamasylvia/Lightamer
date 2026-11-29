@@ -270,8 +270,10 @@ fn tile_regions(sample: &RawSample) -> [(&'static str, u32, u32); 4] {
 /// One temperature param set the way both sides take it: ours as JSON,
 /// the oracle as scalars. As-shot and D65 sets arrive green-normalized
 /// from the find/bogus legs; the user/ones sets are literal. An infinite
-/// fourth lane (the D65 leg) reads 1.0 on both sides: JSON cannot carry
-/// inf, no Bayer sensel reads it, and the bogus test proves it bitwise.
+/// fourth lane (the D65 leg) is stored as 1.0 on both sides (JSON cannot
+/// carry inf), but the D65 mode ignores it and applies the image's own
+/// +inf lane on both sides instead; the bogus test proves that lane
+/// bitwise, and no Bayer sensel reads it.
 fn temp_case(set: &str, coeffs: [f64; 4], preset: i32) -> (Map<String, Value>, oracle::TempParams) {
     let mut normed = if set == "user" || set == "ones" {
         coeffs
@@ -292,6 +294,7 @@ fn temp_case(set: &str, coeffs: [f64; 4], preset: i32) -> (Map<String, Value>, o
         "blue": {"type": "float", "value": normed[2]},
         "various": {"type": "float", "value": normed[3]},
         "preset": {"type": "int", "value": preset},
+        "late_correction": {"type": "bool", "value": false},
     });
     let params = json.as_object().cloned().expect("object");
     let scalars = oracle::TempParams {
@@ -300,6 +303,7 @@ fn temp_case(set: &str, coeffs: [f64; 4], preset: i32) -> (Map<String, Value>, o
         blue: normed[2] as f32,
         various: normed[3] as f32,
         preset,
+        late_correction: false,
     };
     (params, scalars)
 }
@@ -352,6 +356,7 @@ fn reference_rawprepare(
 }
 
 #[test]
+#[expect(clippy::too_many_lines)] // four tiles x four param sets with per-set state asserts; splitting would scatter the oracle comparison
 fn chain_matches_oracle_on_four_tiles_times_four_param_sets() {
     use lightamer_iop_color::modules::temperature::{bogus_daylight_wb, default_coeffs};
     let Some(sample) = RawSample::open(SAMPLE) else {
@@ -376,7 +381,9 @@ fn chain_matches_oracle_on_four_tiles_times_four_param_sets() {
         ("as-shot", as_shot, 0),
         ("user", [2.5, 1.0, 1.7, 0.9], 2),
         ("d65", bogus, 3),
-        ("ones", [1.0, 1.0, 1.0, 1.0], 0),
+        // User mode: as-shot applies the image's own multipliers, so the
+        // identity set runs stored.
+        ("ones", [1.0, 1.0, 1.0, 1.0], 2),
     ];
     let rp_params = Map::new();
     let rp_oracle = oracle::rawprepare_defaults(&facts.base).expect("oracle defaults");
@@ -440,6 +447,18 @@ fn chain_matches_oracle_on_four_tiles_times_four_param_sets() {
                 our_state.temperature.late_correction, their_state.temp_late,
                 "{tag}: late flag"
             );
+            if set == "d65" {
+                // The D65 mode ignores the stored 1.0 and applies the
+                // image's own +inf fourth lane on both sides.
+                assert!(
+                    our_state.temperature.coeffs[3].is_infinite(),
+                    "{tag}: d65 applies the own +inf lane"
+                );
+                assert!(
+                    their_state.temp_coeffs[3].is_infinite(),
+                    "{tag}: oracle applies it too"
+                );
+            }
             if set == "ones" {
                 let reference =
                     reference_rawprepare(&rawprepare, &rp_params, &image, &tile, rin, kind);

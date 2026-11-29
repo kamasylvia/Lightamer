@@ -5,6 +5,7 @@ typedef struct dt_iop_temperature_params_t
   float blue;    // $MIN: 0.0 $MAX: 8.0
   float various; // $MIN: 0.0 $MAX: 8.0
   int preset;
+  gboolean late_correction; // $DEFAULT: FALSE $DESCRIPTION: "prepare data for color calibration"
 } dt_iop_temperature_params_t;
 typedef struct dt_iop_temperature_gui_data_t
 {
@@ -16,9 +17,9 @@ typedef struct dt_iop_temperature_gui_data_t
   GtkWidget *btn_asshot; //As Shot
   GtkWidget *btn_user;
   GtkWidget *btn_d65;
-  GtkWidget *btn_d65_late;
   GtkWidget *temp_label;
-  GtkWidget *balance_label;
+  GtkWidget *check_late_correction;
+  GtkWidget *label_locked;
   int preset_cnt;
   int preset_num[54];
   double mod_coeff[4];
@@ -32,5 +33,4 @@ typedef struct dt_iop_temperature_gui_data_t
 typedef struct dt_iop_temperature_data_t
 {
   float coeffs[4];
-  int preset;
 } dt_iop_temperature_data_t;

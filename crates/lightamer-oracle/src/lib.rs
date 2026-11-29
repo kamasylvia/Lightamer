@@ -158,6 +158,7 @@ unsafe extern "C" {
         blue: f32,
         various: f32,
         preset: c_int,
+        late_correction: c_int,
     );
     fn oracle_temperature_find_coeffs(facts: *const CTempFacts, coeffs_out: *mut f64) -> c_int;
     fn oracle_temperature_bogus(facts: *const CTempFacts, bwb_out: *mut f64) -> c_int;
@@ -370,8 +371,8 @@ pub struct HotParams {
     pub permissive: bool,
 }
 
-/// temperature parameters: four channel multipliers plus the preset tag
-/// (`temperature.c:68-75`).
+/// temperature parameters: four channel multipliers, the preset tag, and
+/// the late-correction flag (`temperature.c:66-74`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TempParams {
     /// Red multiplier, 0..=8.
@@ -382,8 +383,13 @@ pub struct TempParams {
     pub blue: f32,
     /// Fourth-channel multiplier (G2 on four-color Bayer), 0..=8.
     pub various: f32,
-    /// Preset tag: -1 unknown, 0 as-shot, 1 spot, 2 user, 3 D65, 4 D65 late.
+    /// Preset tag: -1 unknown, 0 as-shot, 1 spot, 2 user, 3 camera
+    /// reference, 4+ camera presets. As-shot and camera reference apply
+    /// the image's own multipliers, not the stored ones.
     pub preset: i32,
+    /// Late correction ("prepare data for color calibration"): defers full
+    /// adaptation downstream. Ignored in camera-reference mode.
+    pub late_correction: bool,
 }
 
 /// highlights parameters: the twelve upstream settings in struct order
@@ -475,7 +481,8 @@ pub struct StateOut {
     pub temp_enabled: bool,
     /// Published white-balance coeffs (zeros when unpublished).
     pub temp_coeffs: [f32; 4],
-    /// Late-correction flag (`dev->chroma`, written by commit and process).
+    /// Late-correction flag (`pipe->wb`, bridged onto `dev->chroma` for old
+    /// highlights; commit writes it).
     pub temp_late: bool,
     /// As-shot chroma pair (`dev->chroma.as_shot`, unit when the chain
     /// holds no temperature stage).
@@ -613,6 +620,7 @@ fn fill_tempparams(params: &TempParams) -> Result<Vec<u8>, OracleError> {
             params.blue,
             params.various,
             c_int::from(params.preset),
+            c_int::from(params.late_correction),
         );
     }
     Ok(blob)
@@ -1738,7 +1746,10 @@ mod tests {
             green: 1.0,
             blue: 1.5,
             various: 1.0,
-            preset: 0,
+            // User mode: as-shot and camera reference apply the image's
+            // own multipliers, not these stored ones.
+            preset: 2,
+            late_correction: false,
         };
         // 4x4 ones on RGGB: R cells double, B cells gain 1.5, G stays.
         let input = vec![1.0f32; 16];

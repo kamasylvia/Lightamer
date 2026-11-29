@@ -4,10 +4,9 @@ Each file below is byte-for-byte lines from the pinned source, extracted by
 `../tools/extract.sh` (`<module> [--check]`). Ranges are 1-based inclusive
 source lines; concatenated ranges join at line boundaries.
 
-Darktable pins: `rawprepare` + `hotpixels` at `679d594f5d`, `temperature` +
-`highlights` still at `release-5.7.0` (they move in UP1-b/UP1-c; waiting
-fragments carry `pending=<wave>` in `../tools/extract.sh`, enforced by
-`--pincheck`).
+Darktable pins: `rawprepare` + `hotpixels` + `temperature` at `679d594f5d`,
+`highlights` still at `release-5.7.0` (it moves in UP1-c; waiting fragments
+carry `pending=<wave>` in `../tools/extract.sh`, enforced by `--pincheck`).
 rawspeed rev: `0c16fee7772594e98897bded01fc31bc3409b4cb` (workspace
 `external/rawspeed` submodule).
 
@@ -72,31 +71,38 @@ chain's colorspace gate covers what `dt_dev_prepare_piece_cfa` needs).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `temperature_defs.inc` | `src/iop/temperature.c` | `eee5d23a` | 48-64 (temp/tint limits, preset tags) |
-| `temperature_types.inc` | `src/iop/temperature.c` | `eee5d23a` | 68-75 (params struct), 77-99 (gui-data struct, type only: conversions name it), 101-105 (commit data struct) |
-| `temperature_array.inc` | `src/iop/temperature.c` | `eee5d23a` | 185-199 (params/array helpers) |
-| `temperature_ignore.inc` | `src/iop/temperature.c` | `eee5d23a` | 201-236 (`_ignore_missing_wb`) |
-| `temperature_spectrum.inc` | `src/iop/temperature.c` | `eee5d23a` | 281-403 (`spd` typedef, blackbody/daylight spectra, temp-to-XYZ) |
-| `temperature_convert.inc` | `src/iop/temperature.c` | `eee5d23a` | 406-502 (XYZ-temp search, xyz/temp/mul conversions) |
-| `temperature_process.inc` | `src/iop/temperature.c` | `eee5d23a` | 504-639 (`scaled_copy_4wide`, `_publish_chroma`, `process`) |
-| `temperature_commit.inc` | `src/iop/temperature.c` | `eee5d23a` | 687-728 (`commit_params`) |
-| `temperature_pipe.inc` | `src/iop/temperature.c` | `eee5d23a` | 730-743 (`init_pipe`/`cleanup_pipe`) |
-| `temperature_coeffs.inc` | `src/iop/temperature.c` | `eee5d23a` | 1382-1511 (bogus daylight, matrix prep, `_find_coeffs`) |
-| `temperature_fcn.inc` | `src/develop/imageop_math.h` | `8bc306cc` | 154-157 (`FC`), 195-207 (`FCNxtrans`) |
-| `temperature_simd.inc` | `src/common/dttypes.h` | `f875f6a6` | 57 (`DT_ALIGNED_PIXEL`), 68-72 (SIMD lanes), 94-114 (channel loops) |
-| `temperature_colormatrix.inc` | `src/common/dttypes.h` | `f875f6a6` | 231-259 (colormatrix validity) |
-| `temperature_isnormal.inc` | `src/common/math.h` | `689dc106` | 114-117 (`dt_isnormal`) |
-| `temperature_d65.inc` | `src/common/colorspaces.h` | `9b01c350` | 37-38 (`D65xyY`) |
-| `temperature_matrices.inc` | `src/common/colorspaces.c` | `c3fc7d6d` | 2311-2456 (pseudoinverse, conversion matrices) |
-| `temperature_matrix_pred.inc` | `src/common/image.c` | `05605921` | 253-257 (`dt_image_is_matrix_correction_supported`) |
-| `temperature_preview_pred.inc` | `src/develop/pixelpipe_hb.h` | `0c0acea0` | 292-295 (`dt_pipe_is_preview`) |
+| `temperature_defs.inc` | `src/iop/temperature.c` | `f99d70da` | 47-62 (temp/tint limits, preset tags; `D65_LATE` removed) |
+| `temperature_types.inc` | `src/iop/temperature.c` | `f99d70da` | 66-74 (params struct, now with `late_correction`), 76-98 (gui-data struct, type only: conversions name it), 100-103 (commit data struct, `preset` dropped) |
+| `temperature_array.inc` | `src/iop/temperature.c` | `f99d70da` | 215-229 (params/array helpers) |
+| `temperature_ignore.inc` | `src/iop/temperature.c` | `f99d70da` | 231-266 (`_ignore_missing_wb`) |
+| `temperature_spectrum.inc` | `src/iop/temperature.c` | `f99d70da` | 311-433 (`spd` typedef, blackbody/daylight spectra, temp-to-XYZ) |
+| `temperature_convert.inc` | `src/iop/temperature.c` | `f99d70da` | 436-532 (XYZ-temp search, xyz/temp/mul conversions) |
+| `temperature_process.inc` | `src/iop/temperature.c` | `f99d70da` | 534-728 (`scaled_copy_4wide`, `_update_pipe_dsc`, `_own_coeffs`, `_params_mode`, `_wb_from_params`, `process`) |
+| `temperature_commit.inc` | `src/iop/temperature.c` | `f99d70da` | 776-817 (`commit_params`) |
+| `temperature_pipe.inc` | `src/iop/temperature.c` | `f99d70da` | 819-832 (`init_pipe`/`cleanup_pipe`) |
+| `temperature_coeffs.inc` | `src/iop/temperature.c` | `f99d70da` | 1484-1613 (bogus daylight, matrix prep, `_find_coeffs`) |
+| `temperature_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-165 (`FC`), 203-215 (`FCNxtrans`) |
+| `temperature_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 57 (`DT_ALIGNED_PIXEL`), 67 (SIMD lanes), 89-109 (channel loops) |
+| `temperature_colormatrix.inc` | `src/common/dttypes.h` | `c1d907c4` | 226-254 (colormatrix validity) |
+| `temperature_isnormal.inc` | `src/common/math.h` | `ff243dc6` | 114-117 (`dt_isnormal`) |
+| `temperature_feqf.inc` | `src/common/math.h` | `ff243dc6` | 127-132 (`feqf`, for `_params_mode` via `dt_dev_equal_chroma`) |
+| `temperature_d65.inc` | `src/common/colorspaces.h` | `3c265cc1` | 39-40 (`D65xyY`) |
+| `temperature_matrices.inc` | `src/common/colorspaces.c` | `de989996` | 2637-2782 (pseudoinverse, conversion matrices) |
+| `temperature_matrix_pred.inc` | `src/common/image.c` | `f6f2e34e` | 261-265 (`dt_image_is_matrix_correction_supported`) |
+| `temperature_preview_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-392 (`dt_pipe_is_preview`; kept for the pin record, no caller left in this TU since `commit_params` dropped its preview leg) |
+| `temperature_equal_chroma.inc` | `src/develop/develop.c` | `7dd6090a` | 4382-4388 (`dt_dev_equal_chroma`, for `_params_mode`) |
+| `temperature_wb_neutral.inc` | `src/develop/develop.c` | `7dd6090a` | 4431-4440 (`dt_dev_wb_set_neutral`, pipe/chroma init) |
+| `temperature_wb_struct.inc` | `src/develop/format.h` | `71bd682b` | 32-39 (`dt_dev_wb_t`) |
 | `temperature_cie_tables.inc` | `src/external/cie_colorimetric_tables.c` | `051340d0` | 1-230 (full data tables) |
 
 Deliberately not extracted for temperature: GUI functions and state,
 `reload_defaults` (needs GUI/dev/history; callers pass explicit params and
-the glue default-fill is empty), `process_cl`/`init_global`, `legacy_params`,
-`name`/`description`/`default_group`/`flags`/`default_colorspace` (metadata,
-not pixels), the `wb_presets` table (GUI menu data; the count stub reads 0).
+the glue default-fill is empty), `process_cl`/`init_global`, `legacy_params`
+(v4-to-v5 migration; darktable history compatibility is not required),
+`dt_dev_wb_get_rgb_correction` (only new highlights/colorin read it; moves
+with highlights in UP1-c), `name`/`description`/`default_group`/`flags`/
+`default_colorspace` (metadata, not pixels), the `wb_presets` table (GUI
+menu data; the count stub reads 0).
 `src/common/colorspaces_inline_conversions.h` contributes no referenced
 symbol to the extracted functions (verified by grep: the spectrum legs use
 only `D65xyY`, taken above), so it stays out as a whole rather than dragging

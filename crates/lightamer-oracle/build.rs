@@ -92,7 +92,9 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/temperature_convert.inc",
     "upstream/temperature_d65.inc",
     "upstream/temperature_defs.inc",
+    "upstream/temperature_equal_chroma.inc",
     "upstream/temperature_fcn.inc",
+    "upstream/temperature_feqf.inc",
     "upstream/temperature_ignore.inc",
     "upstream/temperature_isnormal.inc",
     "upstream/temperature_matrices.inc",
@@ -100,8 +102,11 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/temperature_pipe.inc",
     "upstream/temperature_preview_pred.inc",
     "upstream/temperature_process.inc",
+    "upstream/temperature_simd.inc",
     "upstream/temperature_spectrum.inc",
     "upstream/temperature_types.inc",
+    "upstream/temperature_wb_neutral.inc",
+    "upstream/temperature_wb_struct.inc",
 ];
 
 fn main() {

@@ -89,6 +89,7 @@ observed in this oracle's runs:
 | `dt_iop_gui_enter/leave_critical_section` | GUI mutex | no-op | every call site short-circuits first (detached GUI / NULL `gui_data`); linked but never called |
 | `dt_dng_gain_map_opcode3` | OpcodeList3 GainMap lookup | always NULL | ARW carries none; commit stores NULL and the map leg skips, like upstream on map-less images |
 | `dt_dng_gain_map_apply` | multiply map into float data | `abort()` | the lookup above always returns NULL, so the `if(d->gainmap_opcode3)` leg never runs |
+| `pipe->wb` late bridge (chain behavior, not a stub) | new temperature publishes late to `pipe->wb`; 5.7.0 highlights reads `dev->chroma.late_correction` | chain copies `pipe.wb.late_correction` onto `chroma.late_correction` after the build phase; chroma publishes before commits now (the new commit reads the pair) | UP1-c retires this with old highlights; both sides read the same flag, and old highlights reads at process time either way (tested) |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|

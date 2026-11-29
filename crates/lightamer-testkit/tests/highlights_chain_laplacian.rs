@@ -336,6 +336,7 @@ fn as_shot_case(coeffs: [f64; 4]) -> (Map<String, Value>, oracle::TempParams) {
         "blue": {"type": "float", "value": normed[2]},
         "various": {"type": "float", "value": fourth},
         "preset": {"type": "int", "value": 0},
+        "late_correction": {"type": "bool", "value": false},
     });
     let params = json.as_object().cloned().expect("object");
     let scalars = oracle::TempParams {
@@ -344,6 +345,7 @@ fn as_shot_case(coeffs: [f64; 4]) -> (Map<String, Value>, oracle::TempParams) {
         blue: normed[2] as f32,
         various: fourth as f32,
         preset: 0,
+        late_correction: false,
     };
     (params, scalars)
 }

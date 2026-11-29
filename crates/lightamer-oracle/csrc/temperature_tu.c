@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Glue: includes the shim plus the verbatim temperature fragments in
-// dependency order (leaf statics before their callers). Upstream callback
-// names collide across modules (every iop defines `process`), so the
-// common names are macro-renamed to temperature_* before the verbatim
-// includes; the .inc bytes stay untouched. `dt_dev_prepare_piece_cfa` is
-// NOT included here (the hotpixels TU already defines it once).
+// dependency order (leaf statics before their callers). `dt_dev_wb_t`
+// arrives via the shim (which embeds it in the pipe/chroma structs), so
+// `temperature_wb_struct.inc` is the one fragment never included here.
+// Upstream callback names collide across modules (every iop defines
+// `process`), so the common names are macro-renamed to temperature_*
+// before the verbatim includes; the .inc bytes stay untouched.
+// `dt_dev_prepare_piece_cfa` is NOT included here (the hotpixels TU
+// already defines it once).
 #include "dt_shim.h"
 
 #include <lcms2.h>
@@ -12,6 +15,7 @@
 #include "temperature_simd.inc"
 #include "temperature_colormatrix.inc"
 #include "temperature_isnormal.inc"
+#include "temperature_feqf.inc"
 #include "temperature_fcn.inc"
 #include "temperature_d65.inc"
 #include "temperature_cie_tables.inc"
@@ -22,6 +26,8 @@
 #include "temperature_array.inc"
 #include "temperature_matrices.inc"
 #include "temperature_matrix_pred.inc"
+#include "temperature_equal_chroma.inc"
+#include "temperature_wb_neutral.inc"
 
 #define process temperature_process
 #define commit_params temperature_commit_params
@@ -131,6 +137,7 @@ int oracle_temperature_mul2temp(const oracle_temp_facts *facts, float red, float
   params.blue = blue;
   params.various = various;
   params.preset = DT_IOP_TEMP_UNKNOWN;
+  params.late_correction = FALSE; // `_mul2temp` never reads it
   _mul2temp(&module, &params, temp_out, tint_out);
   free_gui(gui);
   return 0;
@@ -145,14 +152,16 @@ int oracle_temperature_tint_xyz(double temp, double tint, double xyz_out[3])
   return 0;
 }
 // --- chroma publication (glue over file-static upstream functions): mirrors
-// the `reload_defaults` chroma fill (`temperature.c:1548-1595`) minus the GUI
-// and preset-table parts. `daylights` starts from `_temp_array_from_params`
-// over default params whose coeffs are ones (`:1521-1522` sets them first),
-// i.e. ones; the bogus-daylight leg overwrites all four lanes on success,
-// and the Daylight-preset search loops under the zero-count stub, so nothing
-// lands on failure. `as_shot` is `_find_coeffs` green-normalized on
-// matrix-supported captures, ones elsewhere. chain.c calls this when the
-// chain holds a temperature stage, before the process phase. ---
+// the `reload_defaults` chroma fill (`temperature.c:1653-1697`) minus the GUI
+// and preset-table parts. `daylights` starts at ones; the bogus-daylight leg
+// overwrites all four lanes on success, and the Daylight-preset search loops
+// under the zero-count stub, so nothing lands on failure. `as_shot` is
+// `_find_coeffs` green-normalized on matrix-supported captures, ones
+// elsewhere. The D65 pair lands on both the old `D65coeffs` field (5.7.0
+// highlights still reads it) and `wb.D65coeffs` (the new commit reads that).
+// chain.c calls this when the chain holds a temperature stage, before the
+// build phase (the new commit reads the pair, so publication moved ahead of
+// commits; old highlights reads at process time, unaffected). ---
 void oracle_temperature_publish_chroma(dt_develop_t *dev)
 {
   dt_iop_module_t module;
@@ -176,5 +185,6 @@ void oracle_temperature_publish_chroma(dt_develop_t *dev)
   {
     dev->chroma.as_shot[k] = as_shot[k];
     dev->chroma.D65coeffs[k] = daylights[k];
+    dev->chroma.wb.D65coeffs[k] = daylights[k];
   }
 }

@@ -8,8 +8,10 @@
 //! Lives here (not in any module crate) because all three module crates sit
 //! on layer L1 and same-layer edges are forbidden: testkit sits at L5 and
 //! may depend on all three. One decode for the binary. Separate file from
-//! the as-shot chain tests because temperature runs the D65-late preset,
-//! which switches both highlights legs onto their chroma-scaled paths.
+//! the as-shot chain tests because temperature runs as-shot with the
+//! late-correction flag set (upstream's D65-late shape since params v5:
+//! as-shot coeffs, adaptation deferred downstream), which switches both
+//! highlights legs onto their chroma-scaled paths.
 //!
 //! Every tile compares as its own image (tile-sized facts, origin zero).
 
@@ -322,8 +324,8 @@ fn tile_regions(sample: &RawSample) -> [(&'static str, u32, u32); 4] {
 }
 
 /// D65-late temperature params both sides take: as-shot multipliers with
-/// the late preset (upstream's D65-late shape: as-shot coeffs, adaptation
-/// deferred downstream).
+/// the late flag set (upstream's D65-late shape since params v5: as-shot
+/// coeffs, adaptation deferred downstream).
 fn late_case(coeffs: [f64; 4]) -> (Map<String, Value>, oracle::TempParams) {
     let normed = [
         coeffs[0] / coeffs[1],
@@ -341,7 +343,8 @@ fn late_case(coeffs: [f64; 4]) -> (Map<String, Value>, oracle::TempParams) {
         "green": {"type": "float", "value": 1.0},
         "blue": {"type": "float", "value": normed[2]},
         "various": {"type": "float", "value": fourth},
-        "preset": {"type": "int", "value": 4},
+        "preset": {"type": "int", "value": 0},
+        "late_correction": {"type": "bool", "value": true},
     });
     let params = json.as_object().cloned().expect("object");
     let scalars = oracle::TempParams {
@@ -349,7 +352,8 @@ fn late_case(coeffs: [f64; 4]) -> (Map<String, Value>, oracle::TempParams) {
         green: 1.0,
         blue: normed[2] as f32,
         various: fourth as f32,
-        preset: 4,
+        preset: 0,
+        late_correction: true,
     };
     (params, scalars)
 }
@@ -490,4 +494,108 @@ fn late_chain_matches_oracle_on_four_tiles_times_two_methods() {
             );
         }
     }
+}
+
+#[test]
+fn manual_late_chain_matches_oracle_on_one_clipped_tile() {
+    // Manual white balance with the flag set: temperature applies the
+    // stored multipliers while the old highlights clip leg still scales by
+    // the published as-shot/D65 pair — the new-temperature/old-highlights
+    // combination of this wave. One clipped tile, clip method only.
+    let Some(sample) = RawSample::open(SAMPLE) else {
+        skip!(Corpus, "missing {SAMPLE}");
+        return;
+    };
+    let Some(full) = sample.facts() else {
+        skip!(Corpus, "no pipe facts for {SAMPLE}");
+        return;
+    };
+    assert!(sample.stored_is_u16(), "ARW mosaic is u16 words");
+    let image = tile_image(&full, TILE);
+    let facts = facts_for_oracle(&image);
+    let rawprepare = lightamer_iop_raw::lookup_implemented("rawprepare").expect("implemented");
+    let temperature = lightamer_iop_color::lookup_implemented("temperature").expect("implemented");
+    let highlights = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let raw = image.raw.expect("raw facts");
+    let tp_params = json!({
+        "red": {"type": "float", "value": 2.5},
+        "green": {"type": "float", "value": 1.0},
+        "blue": {"type": "float", "value": 1.7},
+        "various": {"type": "float", "value": 1.0},
+        "preset": {"type": "int", "value": 2},
+        "late_correction": {"type": "bool", "value": true},
+    })
+    .as_object()
+    .cloned()
+    .expect("object");
+    let tp_oracle = oracle::TempParams {
+        red: 2.5,
+        green: 1.0,
+        blue: 1.7,
+        various: 1.0,
+        preset: 2,
+        late_correction: true,
+    };
+    let rp_params = Map::new();
+    let rp_oracle = oracle::rawprepare_defaults(&facts.base).expect("oracle defaults");
+    let white = f32::from(u16::try_from(raw.white).expect("white fits u16"));
+    let case = HlCase { mode: 0, clip: 1.0 };
+    let hl_params = case.json();
+    let hl_oracle = case.oracle();
+    let regions = tile_regions(&sample);
+    let (_, x, y) = regions
+        .iter()
+        .find(|(label, _, _)| *label == "brightest")
+        .copied()
+        .expect("brightest");
+    let extent = FrameExtent::new(
+        i32::try_from(x).expect("tile x"),
+        i32::try_from(y).expect("tile y"),
+        TILE,
+        TILE,
+    );
+    let (frame, _) = sample.region(extent).expect("region converts");
+    let mut tile = frame.as_slice().to_vec();
+    let edge = usize::try_from(TILE).expect("tile edge");
+    for r in 100..108 {
+        for c in 100..108 {
+            tile[r * edge + c] = 2.0 * white;
+        }
+    }
+    let w = i32::try_from(TILE).expect("tile fits");
+    let rin = Roi::new(0, 0, w, w, 1.0);
+    let kind = PipeKind::Full;
+    let (ours, our_state, our_rout) = run_ours_chain(
+        &rawprepare,
+        &temperature,
+        &highlights,
+        &rp_params,
+        &tp_params,
+        &hl_params,
+        &image,
+        &tile,
+        rin,
+        kind,
+    );
+    let (theirs, their_state, their_rout) = oracle::run_rawprepare_temperature_highlights(
+        &facts,
+        &rp_oracle,
+        &tp_oracle,
+        &hl_oracle,
+        oracle::PipeType::Full,
+        oracle::TileInput::F32(&tile),
+        to_oracle_roi(rin),
+    )
+    .expect("oracle chain runs");
+    assert_late_gate(
+        0,
+        "clip",
+        "brightest",
+        &ours,
+        &theirs,
+        &our_state,
+        &their_state,
+        our_rout,
+        their_rout,
+    );
 }

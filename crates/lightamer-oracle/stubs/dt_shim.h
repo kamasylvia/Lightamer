@@ -158,6 +158,11 @@ typedef enum
 } dt_iop_buffer_type_t;
 
 typedef float dt_aligned_pixel_t[4]; // src/common/dttypes.h:60
+// White-balance state (`dt_dev_wb_t`, `src/develop/format.h:32-39`): the one
+// verbatim struct this shim includes instead of copying, because the pipe
+// and chroma structs below embed it by value and every consumer must agree
+// on its layout (temperature's commit writes it, the chain bridges it).
+#include "temperature_wb_struct.inc"
 
 // --- region of interest (shape from src/develop/pixelpipe.h) ---
 typedef struct dt_iop_roi_t
@@ -243,6 +248,10 @@ typedef struct dt_dev_pixelpipe_t
 {
   dt_image_t image;
   dt_iop_buffer_dsc_t dsc;
+  // Per-pipe white balance, written by temperature's commit via
+  // `_wb_from_params` (`src/develop/pixelpipe_hb.h:247-250`); neutral until
+  // a temperature stage commits.
+  dt_dev_wb_t wb;
   gboolean want_detail_mask;
   int type; // dt_dev_pixelpipe_type_t bits (pipe_type_enum.inc, included by its readers)
   int mask_display; // always 0 here; the passthrough leg never runs (highlights)
@@ -270,12 +279,14 @@ typedef struct dt_dev_pixelpipe_iop_t
   gboolean process_cl_ready; // cleared for 4Bayer (temperature commit)
 } dt_dev_pixelpipe_iop_t;
 
-// White-balance summary (`src/develop/develop.h:154-163`): only the fields
-// temperature's commit and processing write, plus the two doubles
-// highlights' opposed and clip legs read (`develop.h:160-161`). The chain
-// starts them at `dt_dev_init_chroma` ones and publishes temperature's
-// `reload_defaults` fill when the chain holds a temperature stage, so
-// D65-late temperature chains run their late legs here too.
+// White-balance summary: the old `dev->chroma` fields 5.7.0 highlights'
+// opposed and clip legs still read (`develop.h:154-163` at that pin), plus
+// the new `wb` member (`develop.h:172-179`) the new temperature commit
+// writes beside them. The chain starts the pairs at `dt_dev_init_chroma`
+// ones, neutral-inits both `wb` copies, publishes temperature's
+// `reload_defaults` fill before commits run, and bridges `pipe->wb`'s late
+// flag back onto `late_correction` after the build phase, so old
+// highlights' late legs and the state report keep reading it there.
 typedef struct dt_dev_chroma_t
 {
   struct dt_iop_module_t *temperature;
@@ -283,6 +294,7 @@ typedef struct dt_dev_chroma_t
   double D65coeffs[4];
   double as_shot[4];
   gboolean late_correction;
+  dt_dev_wb_t wb;
 } dt_dev_chroma_t;
 
 typedef struct dt_develop_t
@@ -313,6 +325,7 @@ gboolean dt_image_is_rawprepare_supported(const dt_image_t *img);
 gboolean dt_image_is_matrix_correction_supported(const dt_image_t *img);
 uint32_t dt_rawspeed_crop_dcraw_filters(uint32_t filters, uint32_t crop_x, uint32_t crop_y);
 void dt_dev_prepare_piece_cfa(dt_dev_pixelpipe_iop_t *piece, const dt_iop_roi_t *roi);
+void dt_dev_wb_set_neutral(dt_dev_wb_t *wb); // defined in the temperature TU
 void dt_iop_image_copy_by_size(float *const out, const float *const in, const size_t width,
                                const size_t height, const size_t ch);
 extern _Thread_local dt_image_t *oracle_active_image; // registered by the chain before commit

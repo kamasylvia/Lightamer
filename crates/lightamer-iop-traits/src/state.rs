@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Chain state: the facts modules pass along the pipe.
 //!
-//! Mirrors `dt_iop_buffer_dsc_t` (`src/develop/format.h:35-64` in
+//! Mirrors `dt_iop_buffer_dsc_t` (`src/develop/format.h:63-96` in
 //! `refs/dt-master`), minus what this pipe does not need: `cst` lives in our
 //! colorspace declarations ([`ColorRequirement`](super::ColorRequirement)),
 //! and the `rawprepare` sub-record is only read by exposure-class modules
@@ -41,24 +41,28 @@ pub enum BufferDataType {
 }
 
 /// White-balance facts the temperature module publishes and the highlights
-/// module reads (`dsc.temperature`, `format.h:52-56`); the late-correction
-/// flag and both chroma pairs ride from `dev->chroma` (`develop.h:154-163`),
-/// where temperature's commit and processing write them.
+/// module reads (`dsc.temperature`, `format.h:80-88`); the as-shot/D65 pairs
+/// ride from `dev->chroma` (`develop.h:171-178`), where temperature's
+/// `reload_defaults` fill writes them, and the late-correction flag rides
+/// from `pipe->wb` (`pixelpipe_hb.h:247-250`), where temperature's commit
+/// publishes it. Camera reference never defers; a disabled piece applies
+/// nothing and clears the flag.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct TemperatureState {
     /// Whether a temperature module published these values.
     pub enabled: bool,
     /// Per-channel multipliers, R/G/B/G2.
     pub coeffs: [f32; 4],
-    /// Whether white balance defers full adaptation downstream (the D65
-    /// late preset): commit writes it, highlights reads it.
+    /// Whether white balance defers full adaptation downstream (the params
+    /// v5 checkbox, ignored in camera-reference mode and when disabled):
+    /// commit writes it, highlights reads it.
     pub late_correction: bool,
     /// As-shot chroma pair (`chroma.as_shot`, green-normalized EXIF white
     /// balance or the `_find_coeffs` fallback chain): temperature's commit
     /// always publishes it, highlights' clip leg reads it under late
     /// correction. Doubles, like upstream.
     pub as_shot: [f64; 4],
-    /// D65 chroma pair (`chroma.D65coeffs`, bogus daylight from the camera
+    /// D65 chroma pair (`chroma.wb.D65coeffs`, bogus daylight from the camera
     /// matrix or ones): same publication, read beside [`Self::as_shot`].
     pub d65_coeffs: [f64; 4],
 }

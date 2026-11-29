@@ -69,25 +69,29 @@ EOF
       ;;
     temperature)
       cat <<'EOF'
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|48-64|temperature_defs.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|68-75,77-99,101-105|temperature_types.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|185-199|temperature_array.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|201-236|temperature_ignore.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|281-403|temperature_spectrum.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|406-502|temperature_convert.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|504-639|temperature_process.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|687-728|temperature_commit.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|730-743|temperature_pipe.inc|pending=UP1-b
-dt|release-5.7.0|src/iop/temperature.c|eee5d23ab7d86cbd2999bf6c469cd388d99464b7|1382-1511|temperature_coeffs.inc|pending=UP1-b
-dt|release-5.7.0|src/develop/imageop_math.h|8bc306cc396ee25ae5b9eb5c38fb6ddafadba96f|154-157,195-207|temperature_fcn.inc|pending=UP1-b
-dt|release-5.7.0|src/common/dttypes.h|f875f6a6f1ee1f07c30dc8d970b0d7ede5af0ab1|57-57,68-72,94-114|temperature_simd.inc|pending=UP1-b
-dt|release-5.7.0|src/common/dttypes.h|f875f6a6f1ee1f07c30dc8d970b0d7ede5af0ab1|231-259|temperature_colormatrix.inc|pending=UP1-b
-dt|release-5.7.0|src/common/math.h|689dc1061abd42553ac066fffc3dd6645011ae7c|114-117|temperature_isnormal.inc|pending=UP1-b
-dt|release-5.7.0|src/common/colorspaces.h|9b01c35057afed8a3708198c1018b727ba0d82ac|37-38|temperature_d65.inc|pending=UP1-b
-dt|release-5.7.0|src/common/colorspaces.c|c3fc7d6d8bd39a30b5b3b879a0848009f96289d3|2311-2456|temperature_matrices.inc|pending=UP1-b
-dt|release-5.7.0|src/common/image.c|05605921dc2f684cf3419820f7e09d850e157489|253-257|temperature_matrix_pred.inc|pending=UP1-b
-dt|release-5.7.0|src/develop/pixelpipe_hb.h|0c0acea088195aa313d410cc76b2ce88157ec044|292-295|temperature_preview_pred.inc|pending=UP1-b
-dt|release-5.7.0|src/external/cie_colorimetric_tables.c|051340d06de32e69f2609496dc42cef33f51675d|1-230|temperature_cie_tables.inc|pending=UP1-b
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|47-62|temperature_defs.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|66-74,76-98,100-103|temperature_types.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|215-229|temperature_array.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|231-266|temperature_ignore.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|311-433|temperature_spectrum.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|436-532|temperature_convert.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|534-728|temperature_process.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|776-817|temperature_commit.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|819-832|temperature_pipe.inc
+dt|679d594f5d|src/iop/temperature.c|f99d70da1a419f6c2bd0c8a026d8353ca8e5ea1f|1484-1613|temperature_coeffs.inc
+dt|679d594f5d|src/develop/imageop_math.h|5a44a62e16cffa7b3be4015679499751d7f55370|162-165,203-215|temperature_fcn.inc
+dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|57-57,67-67,89-109|temperature_simd.inc
+dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|226-254|temperature_colormatrix.inc
+dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|114-117|temperature_isnormal.inc
+dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|127-132|temperature_feqf.inc
+dt|679d594f5d|src/common/colorspaces.h|3c265cc1b60acbb3c8980d0aca0002a8fd23aeee|39-40|temperature_d65.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|2637-2782|temperature_matrices.inc
+dt|679d594f5d|src/common/image.c|f6f2e34e379f45d0eccab22d346e06e535433206|261-265|temperature_matrix_pred.inc
+dt|679d594f5d|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|389-392|temperature_preview_pred.inc
+dt|679d594f5d|src/develop/develop.c|7dd6090a999378bad5668cc749b06586bb62dbb3|4382-4388|temperature_equal_chroma.inc
+dt|679d594f5d|src/develop/develop.c|7dd6090a999378bad5668cc749b06586bb62dbb3|4431-4440|temperature_wb_neutral.inc
+dt|679d594f5d|src/develop/format.h|71bd682bce9771853fe77b0dbbfdecca66ff2178|32-39|temperature_wb_struct.inc
+dt|679d594f5d|src/external/cie_colorimetric_tables.c|051340d06de32e69f2609496dc42cef33f51675d|1-230|temperature_cie_tables.inc
 EOF
       ;;
     highlights)
@@ -154,7 +158,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "86" ]; then echo "extract.sh: manifest has $n lines, want 86" >&2; exit 1; fi
+  if [ "$n" != "90" ]; then echo "extract.sh: manifest has $n lines, want 90" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

@@ -1,0 +1,88 @@
+PASS / 0 error + 4 minor
+# UP1b 自审日志（只读产物审，不看过程）
+
+- 工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD=`d6793151`（亲核：`git rev-parse HEAD` → `d6793151081f88a07fa49c72851c921c8e32b360`）。
+- 参考克隆 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，HEAD=`679d594f5d93cde043703ba8ff26873d0e475905`（亲核 `git -C <ref> rev-parse HEAD`）。
+- 审范围：`git diff HEAD`（26 跟踪改动）+ 4 新片段（`temperature_{equal_chroma,feqf,wb_neutral,wb_struct}.inc`，未跟踪）+ `UP1b-REPORT.md` §§〇~七。
+- 隔离：只用 `git diff/show/status/rev-parse/grep`、读已提交/工作树文件、`git -C <ref> show/diff/rev-parse`；未读 `waves/UP1b*.log`、`UP1b-prompt.md`、`UP1b-resume-prompt.md`、`/tmp` 过程文件，未构建、未跑测试、未跑 `extract.sh`；`--pins`/`--check` 结论均由静态清单解析 + 手工 `sed` 重抽 + `cmp` 等价验证；未读 `github/master`、`darktable`、`darktamer`、照片库、`Cloud Drive`、凭据。
+- 结论头 `PASS` 表示审完，非无问题；下记 0 error + 4 minor。
+
+## 〇、改动面盘点
+
+- `git diff HEAD --stat` = 26 文件（REPORT 写“25 跟踪改动”少算 1，实为 26，含 `.work/.../UP1c-prompt.md`，见 M1）+ 4 新片段未跟踪。
+- `git diff HEAD --name-only` 全列：UP1c-prompt.md、NOTICE、crates/README.md、temperature/mod.rs、temperature_oracle.rs、state.rs、oracle/README.md、build.rs、chain.c、temperature_glue.c、temperature_tu.c、oracle lib.rs、dt_shim.h、extract.sh、MANIFEST.md、6 改动 .inc（array/commit/defs/process/simd/types）、3 highlights_chain_*.rs、temperature_chain_oracle.rs、docs/PIPELINE.md。无 Cargo.toml/lock、无 iop-display、无 highlights 转写/片段。
+
+## 一、归类表（§一）：绿
+
+- 计数齐：`git -C <ref> log --no-merges --oneline release-5.7.0..679d594f5d -- src/iop/temperature.c | wc -l` = 16；`--oneline` 全量 = 17（含 1 合并 `ff8f273ab7`）。与 REPORT“16 非合并 + 1 合并”一致。
+- 逐条 hunk 头核对（`git -C <ref> show <c> -- src/iop/temperature.c | grep -E '^@@'`）：
+  - 跟 5 条：`fd7ddaf7cc`（params 结构体/introspection/legacy_params/`_temp_params_from_array` const 化/`_publish_chroma`→`_update_pipe_dsc`+新 `_wb_from_params`/commit 重写/process 调用改名/process_cl/GUI 200+ 行/reload_defaults 多段；另触 highlights.c/opposed.c/colorin.c 等读侧，见 `show --stat`，属 UP1-c/未转写，REPORT 只读 §4 形状正确）、`3b875937e5`（4 管线 hunk：`_update_pipe_dsc` 内嵌 `_own_coeffs`、`_wb` 取值、commit 两段 + GUI 6 段含 `_gui_wb_proxy`）、`291009ffd5`（新 `_params_mode` + `_wb` 经 mode 取 own 与 camera_reference + gui_update 改调同函数）、`48474aff4b`（删 `d->preset` + `_wb` 取值换序同值 + gui_update 贴标签）、`36abf2dd8b`（temperature.c 3 处 late 加 `&& enabled` + highlights.c 2 处读侧，属 UP1-c）。
+  - 不跟 11 条：`a9c3f56eac`（commit 尾 `set_..._trouble_message(self,NULL,NULL,NULL)` → `clear_...`，1 行，语义同且后被 fd7 删除）、`5d27542cc3`（仅 `_update_preset` + gui_update 匹配序）、`3608e404b4`（仅 gui_update 两处搜索起点）、`234d3f8c8d`（仅 gui_update 三处 legacy 回写）、`5afcb85848`/`e657e96e29`（仅 `_preset_tune_callback`）、`6e8673271a`（仅 gui_init）、`cef1230a39`（仅 `_btn_toggled`）、`890fc18ac8`（仅 gui_changed/`_btn_toggled`）、`39df8424e6`（仅删 `#include <assert.h>`）、`efb2f3ae3d`（artefact：`rev-parse efb2f3ae3d~1` 报 unknown revision，`rev-list --parents -n 1` 仅自身无父 = graft 根，`-- <文件>` 过滤误列全文件 2235 插入；本体未改 temperature.c，REPORT 定性对）。
+  - 合并 `ff8f273ab7`：`git diff ff8f273ab7^1 ff8f273ab7 -- src/iop/temperature.c` 仅 `_preset_tune_callback` 取色器 6 行 GUI 修（即 e657 内容），REPORT“纯 GUI”对。
+- 无漏跟像素/提交数据改动：fd7 的 `legacy_params` v4→v5（历史兼容，A-12 登记缺口）、`process_cl` 全族（OpenCL）、`DT_ILLUMINANT_FROM_WB`/channelmixerrgb 联动/colorin 读侧（未转写模块）均在 §六明确不跟，理由成立；3b8 的 `_gui_wb_proxy` 为 GUI 代理非管线，不跟对；484 的换序经 diff 亲核同值（`!applied?1:own?..:..` → `coeff=own?..:..; applied?coeff:1`）。
+
+## 二、对照架：绿 + M4
+
+- 清单 23 行：`grep -E -c '^(dt|rs)\|' extract.sh` 总 90；`grep '^dt|679d.*temperature_.*\.inc' -c` = 23，全 pin `679d594f5d`，pending 标记零残留；总数门硬编码 86→90 已同步改。
+- pin/blob 逐行：23 行 `git -C <ref> rev-parse 679d594f5d:<path>` 与清单 blob 全等（23/23 OK，含 4 新增：math.h `ff243dc6`、develop.c `7dd6090a`、format.h `71bd682b`、cie 表 `051340d0` 未变）。
+- 范围逐行：`git show 679d:<path> | sed -n '<ranges>p' | cmp - upstream/<dest>` 23/23 SAME（多段逗号范围按 `sed_prog` 同式拼接；4 新片段对 `math.h:127-132`、`develop.c:4382-4388`、`develop.c:4431-4440`、`format.h:32-39` 逐字节等）。
+- MANIFEST 一致：23 行表 ranges/blob 前缀/描述与清单逐行对应（defs 47-62 去 D65_LATE、types 66-74/76-98/100-103 含 late/去 preset、process 534-728 含 `_update/_own/_params/_wb/process`、commit 776-817、simd 57/67/89-109 等）；`preview_pred` 注明“无调用者、留钉位”与新 commit 去 preview 腿一致（commit.inc 内无 `dt_pipe_is_preview`，亲核）；`pipe_type_enum.inc` 仍 5.7.0 pending=UP1-c 未动。
+- 字节结论复核：REPORT“13 纯搬家 + 6 内容变 + 4 新增”与 `git diff upstream/`（只动 defs/types/array/process/commit/simd 6 文件 + 4 新文件）相符；抽核 array `float*`→`const float*`（fd7 同改）、defs NUM 5→4 去 D65_LATE、types 加 late 去 preset、simd 去 `DT_NO_VECTORIZATION`/`DT_NO_SIMD_HINTS` 分支，均与上游差一致。
+- feqf 双拷贝：`math.h:127-132` 在 5.7.0 与 679d 的 md5 同值（`c8928c1e...`），`highlights_segmath.inc:2-7` 与 5.7.0 源 SAME，`temperature_feqf.inc` 与 679d 源 SAME；分属两 TU static 各自 manifest 自足，REPORT 按 FCNxtrans 先例处理成立。
+- shim/替身与上游布局一致：`dt_dev_wb_t` 经 `#include "temperature_wb_struct.inc"` verbatim 嵌入（与 `format.h:32-39` 等字节已验）；pipe 增 `dt_dev_wb_t wb` 对 `pixelpipe_hb.h:247-250`（`grep -n` 示 `dt_dev_wb_t wb;` 在 250，注释 247-249）；chroma 增 `wb` 成员 + 保留旧 `D65coeffs/as_shot/late_correction` 供 5.7.0 highlights（旧 opposed 在 5.7.0 的 `:237-241/:434-438` 于 process 期读 `chr->late/D65/as_shot`，旧 highlights `:653/:732` 读 `dsc.temperature.enabled && chr->late`，均为 process 期读，前移无影响）；`dt_dev_wb_set_neutral` 跨 TU（shim 声明、temperature TU 定义、chain.c 调用）与 `dt_dev_prepare_piece_cfa` 同款形态；上游确在 pipe 初始化调 neutral（`pixelpipe_hb.c:337`）与 chroma 初始化调 neutral（`develop.c:4446`），chain 两侧显式调 neutral（memset 0.0 非 neutral 1.0）语义对。
+- chain.c 三改语义对：①两侧 neutral 初始化；②chroma 发布（publish）自 process 前移至 build 前（新 commit 经 `_wb_from_params` 读该对，旧 highlights 于 process 期读故无影响）；③build 后桥 `pipe.wb.late_correction` → `chroma.late_correction`（旧 highlights 与 StateOut 读点，UP1-c 随旧 highlights 退役，README 替身表已登记）。glue 加 `late_correction` 参数 + `TempParams` 同字段 + blob `sizeof` 自适应，形态对。
+- M4 见文末（build.rs 缺 `temperature_simd.inc`，预存缺口）。
+
+## 三、转写：绿 + M2/M3（纯文档锚）
+
+- `feqf`：`fn feqf(left: f32, right: f32) -> bool { (left - right).abs() < 1e-5 }` 对 `math.h:127-132` `fabsf(v1-v2) < eps`（eps 实参 `0.00001f`）：严格小于一致；Rust `f32::abs` 与 `fabsf` 同为清符号位；`1e-5` 在 `f32` 上下文推断为 `f32`，与 `0.00001f` 同值。
+- `equal_chroma` 对 `develop.c:4382-4388` `dt_dev_equal_chroma`：仅前三道、每道 `feqf(f[i], (float)d[i], 1e-5)`；Rust 经 `narrow`（`mod.rs:516 value as f32`，单次舍入，inf/nan 保值）逐道窄化一次，形态逐分支等价。
+- `params_mode` 对 `temperature.c:578-590` `_params_mode`：非 UNKNOWN 直返；UNKNOWN 先匹配 as_shot 再匹配 D65，否则 UNKNOWN；常量 `PRESET_UNKNOWN/AS_SHOT/D65 = -1/0/3` 与上游 tag 一致（`grep -n PRESET_` 亲核）。
+- `own_coeffs` 对 `:562-572` `_own_coeffs`：AS_SHOT→as_shot、D65→D65、其余 None；四道全窄化（含 D65 第四道 +inf：`f64 +inf as f32` = `+inf`，与 C `(float)own[3]` 同；链测/对照测已断言 `is_infinite` 双边）。
+- `resolve_commit` 对 `commit_params:776-817 via _wb_from_params:595-619`：先算两对（机内 `_find_coeffs` 绿归一、D65 bogus daylight，与旧版同式），再 mode→own，`applies`（`raw.is_some()`）对应 `enabled && !true_monochrome`（oracle hide 恒 false，non-RAW/单色即 disabled）；关断 coeffs 全 1 对 `applied?coeff:1.0f`；`camera_reference = applies && mode==D65` 对上游同式（291 后用 mode 非 `p->preset`，已跟到终态）；`late = applies && !camera_reference && late_param` 对上游同式；`TemperatureCommit` 删 preset 改存 late 对 484 删 `d->preset`；D65 对恒发布（`wb->D65coeffs[k]=D65coeffs[k]` 逐道，applies 与否皆写，Rust 同）；process 三腿零改动 + 发布改读 late 布尔 + 直通关断恒清，与 process.inc“除 `_publish`→`_update` 改名外逐字节同”一致。
+- 存储值先校验后忽略：own 模式仍先过 `check_coeff`（0..=8）再忽略，上游 C 不校验。REPORT §三已披露“GUI 滑杆值恒在域内、无实质分歧”；11 新测试全用域内值（7.0 等），无触发分歧。属有文档的严格化，非等价破坏。绿。
+- 预设表拒绝分类型：`<-1` → `InvalidParams`（`get_opt_preset`）；`>=4` 缺任一键 → `Backend`（显式缺表信息）；`>=4` 四键齐全 → 用存储值（上游 commit 该处不读表，逐字节同语义）；关断（`!applies`）跳过拒绝（上游不应用即不读表）。`CAMERA_PRESET_FIRST=4` 对 `NUM_OF_STD=4`。绿。
+- 行号锚抽查（≥5，实抽 14，均 `git show 679d:... | grep -n/sed -n`）：`process:621` ✓、`commit_params:776` ✓、`_update_pipe_dsc:545` ✓、`_own_coeffs:562` ✓、`_params_mode:578` ✓、`_wb_from_params:595` ✓、`init_pipe:819` ✓、`_find_coeffs:1550` ✓、`bogus:1484` ✓、`_prepare_matrices:1514` ✓、`reload tag/flag:1620-1621` ✓（`sed 1615-1630` 数得）、`reload multipliers:1736-1740` ✓（`sed 1730-1745` 数得）、`dsc:63-96` ✓（PIPELINE 已更新）、`dsc.temperature:80-88` ✓（`grep -n` 示 struct 80 起、88 收）、`pipe.wb:247-250` ✓（250 字段 + 247-249 注释）、`feqf:127-132`/`equal_chroma:4382-4388`/`wb_neutral:4431-4440` ✓（重抽 SAME）。M2/M3 为两处文档锚漂移，见文末。
+
+## 四、测试：绿
+
+- 新增 11 全在 diff：单测 7（`as_shot_ignores_stored_multipliers`、`camera_reference_ignores_stored_and_clears_late`、`unknown_matching_d65_clears_late`、`unknown_matching_neither_applies_stored`、`camera_preset_with_absent_keys_refuses_typed`、`camera_preset_with_explicit_keys_applies_stored`、`manual_wb_publishes_both_pairs`）+ 对照 3（`as_shot_mode_ignores_stored_on_both_sides`、`d65_mode_applies_daylight_pair_on_both_sides`、`unknown_matching_d65_clears_late_on_both_sides`）+ 链测 1（`manual_late_chain_matches_oracle_on_one_clipped_tile`）；另 2 改名（`late_preset_sets_late_correction`→`late_flag_follows_checkbox_on_manual_wb`、`commit_writes_late_flag_even_when_disabled`→`disabled_clears_late_flag`）。与 REPORT §七名单逐名相符。
+- 覆盖任务书 5 条：隔离禁读 `UP1b-prompt.md`，无法逐字对任务书；按 REPORT §五归因的 5 类上游行为核：3b8 机内/D65 忽略存储（单测 2 + 对照 2 + 链测 ones/d65 态）、fd7 复选框 late（单测改名 2 + 链测 late_case 改形 + 新链测 manual_late）、291 UNKNOWN 匹配（单测 2 + 对照 1）、484 删 preset（零门值变化 + commit 结构同删）、36ab/fd7 关断清 flag（单测 disabled 双断言 + 对照 non_raw 同改）。11+2 全覆盖，无遗漏类。
+- 期望值变化归因与上游对得上：`planar_multiplies`/`synth_xtrans`/`synth_planar`/`intensity_one`/`ones` preset 0→2（保“显式值”本意，3b8 后 as-shot 忽略存储）；`d65` 双边 `coeffs[3]=+inf`（own 第四道，3b8）；`late_case` preset 4→preset 0+flag（fd7 D65-late 预设位改复选框）；`non_raw`/disabled 由 late 置位改恒清（fd7/36ab 关断语义）；`temperature_smoke` preset 0→2（同 3b8）。逐条与提交语义相符。
+- 无放宽断言：`git diff HEAD | grep -E '^[+-].*assert'` 全为期望翻转（late true→false）、结构断言更新（preset→late、fields 5→6）、新增严格断言（own/+inf/分类型错误门）；`grep -E -i 'epsilon|tolerance|assert_gate|allclose'` 无门限/容差改动，`assert_gate`/`assert_late_gate` 定义零触碰；`#[expect(clippy::too_many_lines)]` 有 4 处仓内先例（engine/render/pipeline 同形态），非放宽。
+
+## 五、文档/纪律：绿 + M1/M2/M3
+
+- NOTICE：条头 `UP1-a/UP1-b` + `rawprepare+hotpixels+temperature at 679d`（除 pipe_type_enum 待 UP1-c）+ `highlights at 5.7.0` + `90 files` + UP1-b 新增函数/片段枚举（`_update/_own/_params/_wb`、feqf 第二拷贝、equal_chroma/neutral、`dt_dev_wb_t`），与 extract.sh/MANIFEST 实际 pin 一致。
+- crates/README.md：`UP1-b 起 temperature 同钉，highlights 待 UP1-c`，与实际一致。
+- docs/PIPELINE.md：`format.h:35-64`→`63-96`（亲核 dsc 63 起 96 收 ✓）+ 晚校正取自 v5 复选框/相机参考与关断恒假，与转写一致。
+- 改动路径：26 跟踪中 25 属温度波允许面（oracle、iop-color、iop-traits 仅文档、testkit、PIPELINE 两句、NOTICE/READMEs 对照架行）；M1 的 `UP1c-prompt.md` 属下波提示词，须排除。
+- PipeState 152 依据：`state.rs` diff 纯文档零字段变动，故尺寸与 HEAD 相同；门 `stays_stack_sized` 为 `size_of<=152`（`state.rs:190-191`）；静态复算：`CfaColor` 9 变体无载荷=1B，`CfaPattern`=tag1+`XTrans[36]`=37B(align1)，`channels` u32=4，`BufferDataType` 2 变体=1B，`processed_maximum` 16B(align4)，`TemperatureState`=enabled1+pad3+coeffs16+late1+pad3+as_shot32+d65_32=88B(align8)；PipeState=37+pad1+4+1+pad3+16+88=152B。静态 152 与 REPORT“临时打印 152（探针已删）”互证。绿。
+- §七 `--pins` 静态复算：按 `manifest_for` 的 case 节数：rawprepare 15（14 dt@679 + 1 rs）、hotpixels 12（11 dt@679 + 1 dt@5.7 pipe_type_enum）、temperature 23（全 dt@679）、highlights 40（全 dt@5.7）= 90 ✓；按版本：dt@679=14+11+23=48 ✓、dt@5.7=1+40=41 ✓（= 登记等待 41）、rs=1 ✓；按模块版本 6 行与 REPORT 所贴 `--pins` 逐数相符；总数门 90 与 `grep -E -c` 90 相符。绿。
+
+## 六、跨波：绿
+
+- highlights 实质零触碰：`git diff HEAD --name-only | grep -i highlights` 仅 3 个 testkit 链测（`highlights_chain_{laplacian,late,oracle}.rs`），内容为 temperature-API 适配（加 `late_correction:false` 直通、`late_case` 改新形态表达同一 late 意图、新 manual_late 链测 1 个）；`upstream/highlights_*.inc`、`lightamer-iop-display`、highlights 转写零改动；extract.sh/MANIFEST highlights 40 行仍全 5.7.0 pending=UP1-c。REPORT“转写与片段零触碰”成立，链测适配属温度波合法面。
+- `Cargo.lock` 零改动（`git diff/status` 无该路径）；无 Cargo.toml 改动；mod.rs 新增 `get_bool` 为 traits 内部既有符号，无新增外部依赖。绿。
+
+## 发现
+
+### M1（minor）：`UP1c-prompt.md` 非 UP1b 产物，提交时排除
+- 文件：`.work/gsd/phases/rust-core/waves/UP1c-prompt.md:90`（1 行改动）。
+- 证据：`git diff HEAD -- .work/gsd/phases/rust-core/waves/UP1c-prompt.md` 示唯一改动为后台作业纪律措辞（“上一条 lane 就是在后台跑全套测试时结束了”），明显是塔台在 UP1b 半成品之后为下波写的后记，非 UP1b lane 工作；UP1b 允许面（oracle/iop-color/iop-traits 缝/testkit/PIPELINE/NOTICE/README + REPORT/review）不含下波提示词。
+- 修法：UP1b 提交只收 25 跟踪温度文件 + 4 新片段 + REPORT/review.log；`UP1c-prompt.md` 留工作树不收，或另立塔台提交。无需改码。
+
+### M2（minor）：`state.rs` 文件头 dsc 锚仍是旧钉
+- 文件：`crates/lightamer-iop-traits/src/state.rs:4`。
+- 证据：该行写 `src/develop/format.h:35-64`；`git show 679d:src/develop/format.h | grep -n 'typedef struct dt_iop_buffer_dsc_t\|} dt_iop_buffer_dsc_t'` 示新钉为 63 起 96 收；PIPELINE.md 已同步为 63-96，state.rs 头注遗漏。
+- 修法：该行 `35-64` 改 `63-96`（纯注释）。
+
+### M3（minor）：`state.rs` chroma 锚两端各偏 1
+- 文件：`crates/lightamer-iop-traits/src/state.rs:45`（`develop.h:172-179`）。
+- 证据：`git show 679d:src/develop/develop.h | grep -n 'typedef struct dt_dev_chroma_t\|} dt_dev_chroma_t'` → `171:typedef`、`178:} dt_dev_chroma_t`；另 `176: as_shot`、`177: wb`。文档写 172-179，两端各 +1。
+- 修法：改 `172-179` 为 `171-178`（纯注释）。
+
+### M4（minor）：`build.rs` 缺 `temperature_simd.inc`（预存缺口，UP1b 触文件未顺手补）
+- 文件：`crates/lightamer-oracle/build.rs:28-109`（`UPSTREAM_SOURCES` 80 条，缺 1 温度 + 9 highlights；highlights 缺口属 UP1-c 面不管）。
+- 证据：`grep -c temperature_simd build.rs` = 0（HEAD 与工作树皆 0，预存）；但 `grep '#include "temperature_simd.inc"' csrc/temperature_tu.c` = 第 15 行在位，且本波 `temperature_simd.inc` 内容变了（去 `DT_NO_VECTORIZATION` 分支）；缺 rerun 条目则单改该文件不触发重建（本波同批另有在册文件变动，实际仍会重建，风险低）。
+- 修法：`UPSTREAM_SOURCES` 按字母序在 `temperature_process.inc` 后（或现有 `temperature_*` 序位）加 `"upstream/temperature_simd.inc",` 一行。改后重跑 `cargo fmt --check` 即可（不属构建验证，仅清单行）。

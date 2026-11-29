@@ -26,13 +26,15 @@ use serde_json::{Map, Value, json};
 const SAMPLE: &str = "7RM5-LosslessCompressedLarge.ARW";
 const TILE: u32 = 256;
 
-/// Test-side params: four multipliers plus the preset tag.
+/// Test-side params: four multipliers, the preset tag, and the
+/// late-correction flag.
 struct CaseParams {
     red: f32,
     green: f32,
     blue: f32,
     various: f32,
     preset: i32,
+    late_correction: bool,
 }
 
 impl CaseParams {
@@ -43,6 +45,7 @@ impl CaseParams {
             "blue": {"type": "float", "value": self.blue},
             "various": {"type": "float", "value": self.various},
             "preset": {"type": "int", "value": self.preset},
+            "late_correction": {"type": "bool", "value": self.late_correction},
         })
         .as_object()
         .cloned()
@@ -56,6 +59,7 @@ impl CaseParams {
             blue: self.blue,
             various: self.various,
             preset: self.preset,
+            late_correction: self.late_correction,
         }
     }
 }
@@ -322,7 +326,7 @@ fn lookup_and_tables_cover_temperature() {
             .any(|(id, _)| *id == "temperature"),
         "implemented table holds temperature"
     );
-    assert_eq!(module.desc().params.fields.expect("fields").len(), 5);
+    assert_eq!(module.desc().params.fields.expect("fields").len(), 6);
 }
 
 #[test]
@@ -348,6 +352,7 @@ fn singles_match_oracle_on_four_true_tiles() {
         blue: (defaults[2] / defaults[1]) as f32,
         various: (defaults[3] / defaults[1]) as f32,
         preset: 0,
+        late_correction: false,
     };
     let ours_params = case.json();
     let oracle_params = case.oracle();
@@ -432,6 +437,7 @@ fn synth_bayer_phases_match_oracle() {
             blue: 1.7,
             various: 0.9,
             preset: 2,
+            late_correction: false,
         };
         let rin = Roi::new(origin.0, origin.1, 64, 64, 1.0);
         let (ours, our_state, _) = run_ours(
@@ -479,12 +485,14 @@ fn synth_xtrans_two_origins_match_oracle() {
     for origin in [(0, 0), (1, 3)] {
         let image = synth_image(CfaPattern::XTrans(xtrans_cells()), [0, 0, 0, 0], 65535);
         let facts = facts_for_oracle(&image);
+        // User mode: as-shot applies the image's own multipliers, not these.
         let case = CaseParams {
             red: 2.5,
             green: 1.0,
             blue: 1.7,
             various: 1.0,
-            preset: 0,
+            preset: 2,
+            late_correction: false,
         };
         let rin = Roi::new(origin.0, origin.1, 64, 64, 1.0);
         let (ours, our_state, _) = run_ours(
@@ -515,12 +523,14 @@ fn synth_planar_matches_oracle() {
     let image = synth_image(CfaPattern::None, [0, 0, 0, 0], 65535);
     let facts = facts_for_oracle(&image);
     let input: Vec<f32> = (0..16 * 16 * 4).map(|i| 0.05 + i as f32 * 0.0002).collect();
+    // User mode: as-shot applies the image's own multipliers, not these.
     let case = CaseParams {
         red: 2.5,
         green: 1.25,
         blue: 1.7,
         various: 0.9,
-        preset: 0,
+        preset: 2,
+        late_correction: false,
     };
     let rin = Roi::new(0, 0, 16, 16, 1.0);
     let (ours, our_state, _) = run_ours(
@@ -555,12 +565,14 @@ fn intensity_one_leaves_pixels_bitwise_unchanged() {
     let image = synth_image(rggb(), [0, 0, 0, 0], 65535);
     let facts = facts_for_oracle(&image);
     let input: Vec<f32> = (0..32 * 32).map(|i| 0.3 + i as f32 * 0.001).collect();
+    // User mode: as-shot applies the image's own multipliers, not these ones.
     let case = CaseParams {
         red: 1.0,
         green: 1.0,
         blue: 1.0,
         various: 1.0,
-        preset: 0,
+        preset: 2,
+        late_correction: false,
     };
     let rin = Roi::new(0, 0, 32, 32, 1.0);
     let (ours, our_state, _) = run_ours(
@@ -591,7 +603,8 @@ fn intensity_one_leaves_pixels_bitwise_unchanged() {
 fn non_raw_passes_through() {
     // The oracle has no disable path for temperature (upstream disables it
     // via the history/enable button, not commit logic), so this asserts
-    // our passthrough directly, without an oracle side.
+    // our passthrough directly, without an oracle side. The late flag stays
+    // clear: a disabled piece applies nothing, so nothing is left to finish.
     let module = lightamer_iop_color::lookup_implemented("temperature").expect("implemented");
     let image = ImageInfo::new(8, 8, ColorSpace::Rgb);
     let input: Vec<f32> = (0..64).map(|i| i as f32 * 0.01).collect();
@@ -600,7 +613,8 @@ fn non_raw_passes_through() {
         green: 1.0,
         blue: 1.7,
         various: 1.0,
-        preset: 4,
+        preset: 0,
+        late_correction: true,
     };
     let rin = Roi::new(0, 0, 8, 8, 1.0);
     let (ours, our_state, _) = run_ours(
@@ -615,8 +629,168 @@ fn non_raw_passes_through() {
     assert_eq!(ours, input, "non-RAW passes through");
     assert!(!our_state.temperature.enabled);
     assert_eq!(our_state.processed_maximum, [1.0; 4]);
-    // The late flag still lands (commit wrote it, like upstream's `:725`).
-    assert!(our_state.temperature.late_correction);
+    assert!(!our_state.temperature.late_correction);
+}
+
+#[test]
+fn as_shot_mode_ignores_stored_on_both_sides() {
+    use lightamer_iop_color::modules::temperature::default_coeffs;
+    let module = lightamer_iop_color::lookup_implemented("temperature").expect("implemented");
+    let image = synth_image(rggb(), [0, 0, 0, 0], 65535);
+    let facts = facts_for_oracle(&image);
+    let found = default_coeffs(&image.raw.expect("raw"));
+    let own = [
+        (found[0] / found[1]) as f32,
+        1.0,
+        (found[2] / found[1]) as f32,
+        (found[3] / found[1]) as f32,
+    ];
+    let input: Vec<f32> = (0..64 * 64).map(|i| 0.1 + i as f32 * 0.0001).collect();
+    // Stored junk the mode must ignore, with the flag off and on.
+    for late in [false, true] {
+        let case = CaseParams {
+            red: 7.0,
+            green: 6.0,
+            blue: 5.0,
+            various: 4.5,
+            preset: 0,
+            late_correction: late,
+        };
+        let rin = Roi::new(0, 0, 64, 64, 1.0);
+        let (ours, our_state, _) = run_ours(
+            &module,
+            &case.json(),
+            &image,
+            &input,
+            rin,
+            PipeKind::Full,
+            1,
+        );
+        let (theirs, their_state) = run_oracle(
+            &facts,
+            &case.oracle(),
+            &input,
+            to_oracle_roi(rin),
+            oracle::PipeType::Full,
+            1,
+        );
+        assert_gate(
+            &format!("as-shot ignores stored late={late}"),
+            &ours,
+            &theirs,
+        );
+        assert_eq!(
+            our_state.temperature.coeffs, own,
+            "late={late}: ours apply own"
+        );
+        assert_eq!(
+            their_state.temp_coeffs, own,
+            "late={late}: oracle applies own"
+        );
+        assert_eq!(our_state.processed_maximum, their_state.processed_maximum);
+        assert_eq!(our_state.temperature.late_correction, late);
+        assert_eq!(their_state.temp_late, late);
+    }
+}
+
+#[test]
+fn d65_mode_applies_daylight_pair_on_both_sides() {
+    use lightamer_iop_color::modules::temperature::bogus_daylight_wb;
+    let module = lightamer_iop_color::lookup_implemented("temperature").expect("implemented");
+    let mut raw = synth_image(rggb(), [0, 0, 0, 0], 65535).raw.expect("raw");
+    raw.xyz_to_cam_d65 = Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(raw);
+    let facts = facts_for_oracle(&image);
+    let pair = bogus_daylight_wb(&image.raw.expect("raw")).expect("matrix leg runs");
+    let own = [
+        pair[0] as f32,
+        pair[1] as f32,
+        pair[2] as f32,
+        pair[3] as f32,
+    ];
+    let input: Vec<f32> = (0..64 * 64).map(|i| 0.2 + i as f32 * 0.0001).collect();
+    // Stored junk the mode must ignore; the flag reads set to prove camera
+    // reference overrides it. The fourth own lane is +inf (zero fourth
+    // matrix row, like upstream) — no Bayer sensel reads it.
+    let case = CaseParams {
+        red: 7.0,
+        green: 6.0,
+        blue: 5.0,
+        various: 4.5,
+        preset: 3,
+        late_correction: true,
+    };
+    let rin = Roi::new(0, 0, 64, 64, 1.0);
+    let (ours, our_state, _) = run_ours(
+        &module,
+        &case.json(),
+        &image,
+        &input,
+        rin,
+        PipeKind::Full,
+        1,
+    );
+    let (theirs, their_state) = run_oracle(
+        &facts,
+        &case.oracle(),
+        &input,
+        to_oracle_roi(rin),
+        oracle::PipeType::Full,
+        1,
+    );
+    assert_gate("d65 applies daylight pair", &ours, &theirs);
+    assert_eq!(our_state.temperature.coeffs, own, "ours apply own");
+    assert_eq!(their_state.temp_coeffs, own, "oracle applies own");
+    assert!(own[3].is_infinite(), "fourth own lane is +inf");
+    assert_eq!(our_state.processed_maximum, their_state.processed_maximum);
+    assert!(
+        !our_state.temperature.late_correction,
+        "camera reference clears late"
+    );
+    assert!(!their_state.temp_late, "oracle clears late too");
+}
+
+#[test]
+fn unknown_matching_d65_clears_late_on_both_sides() {
+    use lightamer_iop_color::modules::temperature::bogus_daylight_wb;
+    let module = lightamer_iop_color::lookup_implemented("temperature").expect("implemented");
+    let mut raw = synth_image(rggb(), [0, 0, 0, 0], 65535).raw.expect("raw");
+    raw.xyz_to_cam_d65 = Some([1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0]);
+    let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(raw);
+    let facts = facts_for_oracle(&image);
+    let pair = bogus_daylight_wb(&image.raw.expect("raw")).expect("matrix leg runs");
+    // Legacy unknown params carrying the D65 pair take camera reference.
+    let case = CaseParams {
+        red: pair[0] as f32,
+        green: pair[1] as f32,
+        blue: pair[2] as f32,
+        various: 1.0,
+        preset: -1,
+        late_correction: true,
+    };
+    let input: Vec<f32> = (0..64 * 64).map(|i| 0.3 + i as f32 * 0.0001).collect();
+    let rin = Roi::new(0, 0, 64, 64, 1.0);
+    let (ours, our_state, _) = run_ours(
+        &module,
+        &case.json(),
+        &image,
+        &input,
+        rin,
+        PipeKind::Full,
+        1,
+    );
+    let (theirs, their_state) = run_oracle(
+        &facts,
+        &case.oracle(),
+        &input,
+        to_oracle_roi(rin),
+        oracle::PipeType::Full,
+        1,
+    );
+    assert_gate("unknown matching d65", &ours, &theirs);
+    assert_eq!(our_state.temperature.coeffs, their_state.temp_coeffs);
+    assert!(!our_state.temperature.late_correction, "match clears late");
+    assert!(!their_state.temp_late, "oracle clears late too");
 }
 
 #[test]

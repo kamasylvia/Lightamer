@@ -9,7 +9,7 @@
 #include "temperature_types.inc"
 
 void oracle_temperature_fill(void *out, float red, float green, float blue,
-                             float various, int preset)
+                             float various, int preset, int late_correction)
 {
   dt_iop_temperature_params_t *p = (dt_iop_temperature_params_t *)out;
   p->red = red;
@@ -17,6 +17,7 @@ void oracle_temperature_fill(void *out, float red, float green, float blue,
   p->blue = blue;
   p->various = various;
   p->preset = preset;
+  p->late_correction = late_correction;
 }
 
 size_t oracle_temperature_params_size(void)

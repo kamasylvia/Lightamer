@@ -406,7 +406,23 @@ static int run_impl(const char **names, const void **params_list, int count,
     dev.chroma.as_shot[k] = 1.0;
     dev.chroma.D65coeffs[k] = 1.0;
   }
-
+  // Per-pipe and shared white balance start neutral (verbatim
+  // `dt_dev_wb_set_neutral`, like `_dev_pixelpipe_init_cached`); a
+  // temperature commit overwrites both during the build phase.
+  dt_dev_wb_set_neutral(&pipe.wb);
+  dt_dev_wb_set_neutral(&dev.chroma.wb);
+  // Chroma publication (temperature's `reload_defaults` fill, which upstream
+  // runs at open for every darkroom): a chain holding temperature publishes
+  // its as-shot/D65 pair before commits run, because the new commit reads
+  // the pair (`_wb_from_params`). Chains without one keep the init ones
+  // above; their late flag stays clear, so the pair is unread there.
+  const oracle_vtab_t *temp_vtab = find_module("temperature");
+  for(int i = 0; i < count; i++)
+    if(stages[i].vtab == temp_vtab)
+    {
+      oracle_temperature_publish_chroma(&dev);
+      break;
+    }
   // Build phase: every stage inits and commits against the snapshot above.
   for(int i = 0; i < count; i++)
   {
@@ -427,17 +443,11 @@ static int run_impl(const char **names, const void **params_list, int count,
     st->vtab->reload_defaults(&st->module);
     st->vtab->commit(&st->module, (dt_iop_params_t *)st->params, &pipe, &st->piece);
   }
-  // Chroma publication (temperature's `reload_defaults` fill, which upstream
-  // runs at open for every darkroom): a chain holding temperature publishes
-  // its as-shot/D65 pair before pixels run. Chains without one keep the init
-  // ones above; their late flag stays clear, so the pair is unread there.
-  const oracle_vtab_t *temp_vtab = find_module("temperature");
-  for(int i = 0; i < count; i++)
-    if(stages[i].vtab == temp_vtab)
-    {
-      oracle_temperature_publish_chroma(&dev);
-      break;
-    }
+  // Late-flag bridge: the new temperature commit publishes to `pipe->wb`,
+  // but 5.7.0 highlights still reads `dev->chroma.late_correction`, so the
+  // chain copies it back after the build phase (UP1-c retires this with old
+  // highlights). Chains without temperature keep neutral (clear) either way.
+  dev.chroma.late_correction = pipe.wb.late_correction;
 
   // Geometry phase: thread rois forward; disabled stages pass geometry
   // through untouched (upstream skips a disabled piece whole).
@@ -520,11 +530,12 @@ static int run_impl(const char **names, const void **params_list, int count,
   // Commit may rewrite these even for a disabled piece (rawcrops leg).
   state->p_width = dev.image_storage.p_width;
   state->p_height = dev.image_storage.p_height;
-  // White-balance publication (`_publish_chroma`): runs without a
+  // White-balance publication (`_update_pipe_dsc`): runs without a
   // temperature stage report disabled with zero coeffs (the memset pipe).
   state->temp_enabled = pipe.dsc.temperature.enabled;
   memcpy(state->temp_coeffs, pipe.dsc.temperature.coeffs, sizeof(state->temp_coeffs));
-  // Late correction rides `dev->chroma` (commit `:725` and process agree).
+  // Late correction rides `pipe->wb` (commit `:795-813`), bridged back onto
+  // `dev->chroma` above for old highlights; both read the same flag here.
   state->temp_late = dev.chroma.late_correction;
   memcpy(state->temp_as_shot, dev.chroma.as_shot, sizeof(state->temp_as_shot));
   memcpy(state->temp_d65, dev.chroma.D65coeffs, sizeof(state->temp_d65));
