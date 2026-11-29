@@ -88,7 +88,8 @@ B3 把 RAW 头段四个模块转写成了 Rust，并且已经追到项目的基�
 ## 纪律
 
 - **只允许新增或修改这些路径**：`crates/lightamer-oracle/`、`crates/lightamer-iop-raw/`、`crates/lightamer-iop-traits/`（只有在补提示那道缝的时候）、`crates/lightamer-pipeline/` 和 `crates/lightamer-engine/`（同上；改了要写明为什么）、`crates/lightamer-testkit/`、`apps/lightamer-cli/`（演示和 bench 里跟着改参数）、`docs/PIPELINE.md`（只许补一两句）、`NOTICE`、`crates/README.md`（只许动对照架那一行）、`Cargo.lock`（只许因测试依赖多出工作区内部的边）、`.work/gsd/phases/rust-core/waves/B41-REPORT.md` 和 `B41-review.log`。其它一律不动。
-- **命令被移到后台时，不许结束你的回合**：用短的命令反复查它的状态，直到它真的结束，再读它的输出文件，然后才做下一步。（有 lane 在后台跑全套测试时结束了，结果半成品留在工作树里。）
+- **长命令拆成小步，别让一条命令跑到被移到后台**：先单独跑一次 `cargo build --workspace --all-targets --locked -j6`（这一步最长），编完之后再跑测试和 lint，每条命令就能在前台结束。
+- **命令万一还是被移到后台，不许结束你的回合**：用短的命令反复查它的状态，直到它真的结束，再读它的输出文件，然后才做下一步。（已经有两条 lane 在后台作业没结束时结束，半成品留在工作树里，要靠续做 lane 收。）
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`。一次只跑一个重活。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不运行 `darktable`，不下载安装任何软件。不读、不打印任何凭据文件。机器上别人的 omp 会话和重活，不碰。
 - `.work/` 下以前各波留下的未跟踪文件不碰也不提交。
