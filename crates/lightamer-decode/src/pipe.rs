@@ -3,7 +3,7 @@
 //! single-channel float frame and [`ImageInfo`] the pipe renders from.
 //!
 //! The field mapping mirrors `dt_imageio_open_rawspeed`
-//! (`src/imageio/imageio_rawspeed.cc @ release-5.7.0`); each fill cites its
+//! (`src/imageio/imageio_rawspeed.cc @ 679d594f5d`); each fill cites its
 //! upstream line. Anything upstream derives at use time (temperature's WB
 //! normalization, the colorspace module's matrix pick) stays at use time:
 //! this entry only transcribes load-time facts.
@@ -31,21 +31,21 @@ const FOUR_BAYER_FILTERS: [u32; 8] = [
 ];
 
 // Upstream's default white when rawspeed reports none
-// (`imageio_rawspeed.cc:220`, `value_or((1U << 16) - 1)`).
+// (`imageio_rawspeed.cc:249`, `value_or((1U << 16) - 1)`).
 const DEFAULT_WHITE: i32 = 65535;
 
 // Float-bits magic upstream rewrites to a unit white on the HDR path
-// (`imageio_rawspeed.cc:287`: `whitePoint == 0x3F800000`).
+// (`imageio_rawspeed.cc:316`: `whitePoint == 0x3F800000`).
 const UNIT_WHITE_BITS: u32 = 0x3F80_0000;
 
 // Upstream's default linearity ceiling (`dt_image_init`,
-// `src/common/image.c:2238`). The EXIF override (`exif.cc:925`,
+// `src/common/image.c:2628`). The EXIF override (`exif.cc:1063`,
 // `LinearResponseLimit`) is unread: no consumer in this wave, and Sony ARW
 // carries no such tag.
 const DEFAULT_LINEAR_RESPONSE_LIMIT: f32 = 1.0;
 
 // Per-channel black: the reported 2x2 when present, else the scalar on all
-// four (upstream `imageio_rawspeed.cc:219-245` always has the 2x2 — it
+// four (upstream `imageio_rawspeed.cc:248-274` always has the 2x2 — it
 // forces `calculateBlackAreas()` — while this crate passes rawspeed's
 // answer through verbatim, so the scalar fallback covers files without
 // separate levels). Negative inputs are rawspeed's unset sentinel and
@@ -60,9 +60,9 @@ fn fill_black(black_level: i32, separate: Option<[i32; 4]>) -> [u32; 4] {
     )
 }
 
-// White level, stored verbatim (`imageio_rawspeed.cc:220`): for HDR
+// White level, stored verbatim (`imageio_rawspeed.cc:249`): for HDR
 // captures the bits are float bits, and the legacy unit-white magic
-// rewrites to 1 (`imageio_rawspeed.cc:287-288`).
+// rewrites to 1 (`imageio_rawspeed.cc:316-317`).
 fn fill_white(is_hdr: bool, white: Option<i32>) -> u32 {
     let level = white.unwrap_or(DEFAULT_WHITE).cast_unsigned();
     if is_hdr && level == UNIT_WHITE_BITS {
@@ -95,7 +95,7 @@ fn convert_cell(cell: CfaColor) -> FactsColor {
 
 // CFA layout from the decoded pattern (Bayer 2x2 / X-Trans 6x6; upstream
 // reads `r->cfa` plus the `filters == 9u` X-Trans arm,
-// `imageio_rawspeed.cc:354-380`). Exotic CFA sizes are `UnsupportedFormat`
+// `imageio_rawspeed.cc:383-409`). Exotic CFA sizes are `UnsupportedFormat`
 // (unrepresentable here); short patterns are `Internal` (incoherent input).
 fn fill_cfa(
     is_xtrans: bool,
@@ -135,7 +135,7 @@ fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError>
     Ok(RawFacts {
         black: fill_black(meta.black_level, meta.black_separate),
         white: fill_white(is_hdr, meta.white_level),
-        // Verbatim, or all zero when absent (`imageio_rawspeed.cc:256-264`).
+        // Verbatim, or all zero when absent (`imageio_rawspeed.cc:285-293`).
         // The values are NOT normalized here (A7R5 reads 2536/1024/1778/0):
         // upstream normalizes green at use in temperature, never at load.
         wb: meta.white_balance.unwrap_or([0.0; 4]),
@@ -154,15 +154,15 @@ fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError>
         hdr: is_hdr,
         four_bayer: is_four_bayer(meta.cfa_dcraw_filter),
         // Non-CFA captures never reach here (refused below): upstream
-        // expands them to RGB floats (`_sraw`, `imageio_rawspeed.cc:495`),
+        // expands them to RGB floats (`_sraw`, `imageio_rawspeed.cc:524`),
         // which a mono entry cannot represent.
         s_raw: false,
         monochrome: false,
-        // Set only by demosaic at runtime (`demosaic.c:1588`), never by any
+        // Set only by demosaic at runtime (`demosaic.c:1967`), never by any
         // loader: always false at fill time.
         monochrome_bayer: false,
         // The decode succeeded; upstream treats OK and CACHE_FULL alike as
-        // "loaded" (`temperature.c:209` fails only on other statuses), and
+        // "loaded" (`temperature.c:239` fails only on other statuses), and
         // the cache-full half has no analog here.
         load_ok: true,
         camera_missing_sample: meta.camera_missing_sample,

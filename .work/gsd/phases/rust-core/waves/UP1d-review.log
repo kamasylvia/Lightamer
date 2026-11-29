@@ -1,0 +1,53 @@
+PASS / 1 error + 5 minor
+UP1d 只读复审日志（lane UP1-d，基线 679d594f5d）
+范围：`git diff e9e3d96e..HEAD -- crates/` + `UP1d-REPORT.md` 全文 + 上游 `refs/dt-master` 只读（`git show`/`git diff`/`git grep`）。未读 UP1d-prompt.md / UP1d.log / 过程文件；未构建、未测试、未改代码。HEAD=`adf306be`（e9e3d96e..HEAD 单提交）。
+
+a. pipe.rs 新行号（基线 679d594f5d）逐条：12/12 命中，无误。
+- `:249` = `raw_white_point = r->whitePoint.value_or((1U<<16)-1)` 原式。
+- `:316-317` = `whitePoint==0x3F800000 → raw_white_point=1` + `processed_maximum=1.0f` 原式。
+- `image.c:2628` = `linear_response_limit=1.0f`；`exif.cc:1063` = `linear_response_limit=linr->toFloat()` 赋值原式。
+- `:248-274` 覆盖黑电平标量行 + `calculateBlackAreas` 强制 + 2x2 拷贝 + `blackLevel==-1` 均值回填，起止准确。
+- `:285-293` = `wbCoeffs` 有则拷、无则 0 原式；`:294-304`（报告表）= `msize` 4x3 循环 + 第 4 行补 0 原式。
+- `:309-311`（报告表）= `TYPE_FLOAT32 → DT_IMAGE_HDR` 原式。
+- `:332-334` = `cropTL` 声明 + `crop_x/crop_y` 赋值；`:340-341` = `p_width/p_height` 裁后原式。
+- `:346-350` = `!isCFA → _sraw` 原式；`:383-409` 覆盖 `getDcrawFilter` + uncrop + `filters==9` X-Trans 臂，起止准确；`:387-388` = `FILTERS_ARE_4BAYER → |=4BAYER` 原式。
+- `:524` = `_sraw` 定义首行；`:531` = `|=S_RAW`；`:552-553` = `cpp==1 → |=MONOCHROME` 原式。
+- `:448-453` / `:642-647`（报告表）= 两处 `SupportedNoSamples → camera_missing_sample` 原式（含空行位）。
+- `demosaic.c:1967/1969`（实路径 `src/iop/demosaic.c`）= 回调内置位/清除两行 verbatim；`temperature.c:239` = `_ignore_missing_wb` 的 `!=OK && !=CACHE_FULL` 原式。
+- `imageio_common.h:32-40` 两版逐字相同；`FOUR_BAYER_FILTERS` 8 字与 `FILTERS_ARE_CYGM/RGBE` 逐字一致。
+
+b. 报告 §一旧行号（release-5.7.0）抽验 14 处：13 准确 + M2。
+- `:219-245` 黑块、`:220` value_or、`:287-288` magic、`:256-264` wb、`:265-275` 矩阵、`:280-282` HDR、`:304-305` crop、`:311-312` p_宽高、`:317-322` !isCFA、`:354-380` CFA + `:358` 装配点、`:419-424` / `:613-618` 双 supportStatus、`:495` _sraw 定义、`523-524` cpp 置位、`image.c:2238`、`exif.cc:925`、`demosaic:1588`、`temperature:209` 全部命中所声称代码。
+
+c. 「零行为变化」成立（独立复核差量后确认）。
+- rawspeed 差 = `#include<mutex>` + `_mutex_guard` RAII + `meta_once/call_once` + readFile 锁域 lambda 化 + sRAW 4×`num_threads`，别无其他 hunk。readFile 新旧同域（仅读调用，异常安全修补）；OMP 四处皆在 `_sraw` 内、循环无归约（同值）且 sRAW 整单拒绝（双重不跟）。
+- `dt_image_init` 新增 7 项与报告 #5 清单逐项一致；黑标量/黑分离/白/linear/wb-NAN 五处全为上下文行零改动。
+- exif linear 腿：赋值同式，仅 `dt_print` 加 `DT_DEBUG_VERBOSE`。
+- `AI_DENOISED`：置位仅 `exif.cc:681`（`Xmp.darktable.neural_restore=="raw-denoise"`），消费仅 `develop.c:2219`（经 `dt_image_is_ai_denoised`）；`FOREIGN_XMP_APPLIED`：置位/读点仅 `develop.c:2498-2501`。二者皆无解码填值消费者，`RawFacts` 无对应字段，本波不跟正确，留消费波决定合理。
+- temperature `_ignore_missing_wb` 在 diff 中零 hunk（仅平移）；`load_status` 两读点（`:239` + gui `:1541`）两版同式。demosaic 旗读点两版同位（5×4BAYER + 回调三行，仅平移）。
+- 缺口见 M1（数字）、M4（§二标题过宽）。
+
+d. 三布尔：引用行号准确；论证有漏洞但结论不受影响（见 M3）。
+- `four_bayer` `:387-388` + uncrop `:383-385` + 宏 `:32-40` 准确；uncrop 函数体两版零差；`(0,0)` 样本下与未 uncrop 一致为真（偶偏移皆恒等，报告表述偏窄但无错）。
+- `s_raw/monochrome` `:346-350/:524/:531/:552-553` 准确；单通道入口无法表达 `_sraw` 的 4 通道 float（含 cpp==1），拒绝守卫语义正确。
+- `monochrome_bayer` `:1967/:1969` 准确；两 loader 全文件零置位已验（`git grep MONOCHROME_BAYER` 两 loader 文件零命中）。
+
+e. cie 独立复验：`git diff release-5.7.0 679d594f5d -- src/external/cie_colorimetric_tables.c` 输出为空，零改动成立。`cie_tables.rs` 仅文件头 pin 行重钉，诚实。
+
+f. 数字自洽性。
+- diff 口径：`--stat` = pipe.rs 12 对 -/+（24 行）+ cie 1 对 -/+（2 行），合计 13/13，与"12 处 + 1 处"一致。
+- 引文门：`git grep -n 'release-5\.7\.0' HEAD -- crates/lightamer-decode crates/lightamer-iop-color` 零命中（exit 1），成立。
+- `Cargo.lock` 在 e9e3d96e..HEAD 无改动，成立。
+- 路径门：不成立（E1）。913 及 §五其余执行数字：未验（M5）。
+
+发现：
+E1. 位置：UP1d-REPORT.md §五 路径门。问题：声称"终态单提交的 `git show --name-only HEAD` 只含 pipe.rs、cie_tables.rs、UP1d-REPORT.md、UP1d-review.log"为假。依据：实测 HEAD=`adf306be` 仅含 2 个 crates 文件；UP1d-REPORT.md 在工作树为 untracked（`git status --porcelain` 显示 `??`）；UP1d-review.log 即本复审产物，复审前不存在，不可能已在 HEAD。系模板前瞻误写。修法：改述为收口要求（"收口提交应含…"）并在收口 commit 落定后复核 `git show --name-only` 再闭门；本波技术结论不受影响。
+M1. 位置：报告结论段 + §二。问题：三处数字口径：(1) rawspeed"57 行差"实际 67（`--numstat` 48+/19-，`--stat` 67）；hunk 内容归类本身完整无漏，纯数字误写。(2) image.c"hunk 头 15 个"实际 16（`grep -c ^@@`）。(3)"pipe.rs 12 处 + 模块 pin 标注"表述不清：12 对 -/+ 已含文件头 pin 行（diff 共 12 对，cie 另 1 对，合计 13 对），"+ 模块 pin 标注"疑重复计数。修法：更正为 67 / 16；(3) 改述为"pipe.rs 12 处（含文件头 pin 行）"。
+M2. 位置：§二 #7。问题：exif 旧范围 `:922-932` 起点 off-by-one：旧 `:921` 为 `Exiv2::ExifData::const_iterator linr =` 声明行，与基线 `:1059` 对齐；报告基线侧 `:1059-1070` 含首行、旧侧 `:922-932` 漏首行，不对称。赋值行 `:925`/`:1063` 本身准确。修法：旧范围更正为 `:921-932`。
+M3. 位置：§三。问题：置法枚举/读点四瑕疵：(a) 缺 `exif.cc:3105` 的 `MONOCHROME` 第二置位点（`(spp==1)&&(phi==34892) → is_monochrome`，两版同式、diff 无改）；(b)"去马赛克读 …monochrome（sRAW 语义）"失实：`demosaic.c` 两版对 `S_RAW`/plain-`MONOCHROME` 零读取，实读点为 hotpixels（468/486/515 三处 `S_RAW&&MONOCHROME`）、rawprepare（977/990/1017/1029）、restore.c:431-433；(c) 缺 `imageio_libraw.c:801` 的同宏 4BAYER 置位注（与 monochrome_bayer 段"双 loader"声明不对称；镜像路仅 rawspeed，补一句即可）；(d)"拒绝的两种输入恰是…两种路"映射不准：`!is_cfa` 已覆盖多分量 sRAW 两守卫重叠，且 CFA+cpp!=1 属 incoherent 输入而非上游旗路。结论（恒 false 正确）不受影响：(a) 两版无差且 Bayer-ARW 的 phi=32803（CFA）不触发 phi==34892 条件。修法：补 (a) 枚举 + ARW 不触发论证；(b) 更正读点为 hotpixels/rawprepare；(c) 补 libraw 注；(d) 改述守卫语义。
+M4. 位置：§二标题"上游差的全部内容"。问题：标题过宽，实际未列 `imageio_common.h` +7（PQ 光级声明）、temperature 679 行差、demosaic 651 行差、exif 其余 38 hunk（DNG 前向矩阵/基线曝光/噪声 profile/增益图/Panasonic/遮光补偿等）。复审已独立扫完：`_ignore_missing_wb` 体零改、demosaic 旗读点仅平移、exif 余部 DNG 域（A-27 外）、common.h 非宏区——均无填值影响，零行为结论成立。修法：收窄标题为"填值相关差"或补一句"余部（temperature/demosaic/exif/common.h）已扫，无填值影响"。
+M5. 位置：§五。问题：913 及 clippy/doc/fmt/layers/deny/演示脚本/extract.sh 数字均无留存证据（测试日志已删，"数字以本报告为准"），read-only 复审按指令不重跑，一律未验。自洽算术（913+0=913）成立。修法：下波保留落盘测试日志至少至收口；本波可接受（逻辑零改动），建议收口批复跑全套复核 913 后闭门。
+
+观察（不计数）：temperature 第二 `load_status` 读点（基线 `:1541` / 旧 `:1439`，gui_update 误报抑制，条件为 `==OK`）与 `:239` 的 OK/CACHE_FULL 等同口径略异，但两版同式、无波间变化、属 GUI 面，不影响本波；`load_ok` 建模讨论归 B3-0b 域。
+
+复审方法：基线/旧版逐行 `git show <rev>:<path> | sed -n` 对照（a 12 条全验、b 14 处抽验）；`git diff release-5.7.0 679d594f5d -- <path>` 独立重读 rawspeed 全文 + image.c/image.h/exif/common.h/temperature/demosaic 的 `--stat/--numstat/@@` 与关键 hunk；`git grep -n <flag> <rev>` 全枚举 six flag 置位/消费点；cie 独立跑空 diff；HEAD 门用 `git show --name-only` + `git status --porcelain` 实测。
