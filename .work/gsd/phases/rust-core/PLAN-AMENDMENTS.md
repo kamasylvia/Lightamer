@@ -209,3 +209,18 @@
 - **用户裁决**：「不管，我们只要解 A7R5 就够了。」
 - **含义**：第 0 期解码的保证范围是用户自己的机型（Sony A7R5 的 ARW）。rawspeed 顺带能解的格式（RAF、NEF、DNG，B2 已逐值核过三张样张）照常可用，但不为它们逐家保证；CR3 不支持，也不做任何后备——不接 LibRaw，不拿 CIRAW 做后备，苹果的解码器仍然只在 C 期按那时的需要再议。
 - **连带**：后面各波拿来做对照验收的样张以 A7R5 的 CC0 样张为准（`7RM5-LosslessCompressedLarge.ARW`、`ColorChecker.ARW`）；机内色温和色调如果哪个模块要用，只解析索尼的厂商备注（makernote），不做三家通吃。
+
+## A-28 B3 的改法：模块级对照架、链上状态、highlights 六个方法全做、C 的边界（2026-11-28 到 29，塔台的技术取舍 + 用户裁决，用户可翻）
+
+- **验收方法改了**。卡片写「四 `oracle compare` 过门」，指的是整条管线渲染后再比；但 B3 做完时管线只有头段，整条管线要到 B5 才能出图。卡片引用的 `Scripts/oracle.sh compare --module` 也不存在。改成**模块级对照架** `crates/lightamer-oracle`：把上游模块的 C 按 `release-5.7.0` 逐字抽进一个只给测试用的 crate，Rust 转写在同一块输入上跑，逐像素对它；门限沿用 golden 门的那两个数（平均绝对差 < 1/65535，容差 1/65535 内占比 > 0.9999）。整条管线对照从 B5 起照旧。这座架后面每个模块波都复用（README 里有加模块的六步）。
+- **C 的边界**（用户 2026-11-29 裁决「对照架留在仓库里」）：产品的功能代码全是 Rust，上游的 C 一行不进产品；C 和 C++ 只以外部库（rawspeed、lcms2、SQLite）和测试用对照架的形式存在；新增任何 C 源码之前先问用户。已写进 `crates/README.md` 和 `NOTICE`。
+- **拆段**。卡片估 6 段 × 2 小时，实际 10 段：B3-0a 管线准备、B3-0b 解码接入、B3-1a 链上状态、B3-1b 对照架 + rawprepare、B3-1c hotpixels、B3-2a temperature、B3-2b highlights 的剪切 / LCH / 对向、B3-2c 小波重建、B3-2d 补绘 + 晚校正补齐、B3-2e 基于分割。多出来的是三样前置（单通道格式与 RAW 事实、解码接入管线、模块之间沿链传递的状态）和 highlights 的拆分。
+- **新接口**。`IopModule::commit(params, image, state: &mut PipeState, kind: PipeKind)` 和 `process(…, state: &mut PipeState)`：上游的模块沿链读写一份共享状态（`pipe->dsc`），我们用随链传递的 `PipeState` 等价表达；缓存平面旁边存一份状态，命中时恢复（上游 `pixelpipe_cache.c` 同构）；分块时四路最大值每块从该节点入口处的值重置（上游 `tiling.c`）。渲染种类（完整分辨率 / 导出 / 预览 / 缩略图）来自上游「缩略图和导出管线」的判定。`PipeState` 不落库、不跨请求保留（用户 2026-11-28 问过，答案是「不用数据库」）。
+- **highlights 的范围**。钉住的 5.7.0 里是六个处理方法（卡片按四个估的）；用户 2026-11-28 裁决「都做」。它住在显示效果那个 crate（`lightamer-iop-display`），不在 RAW 那个 crate。
+- **lcms2 的落点**：`lightamer-color`（计划卡片指定的），里面只放色温 → xy 白点的薄封装；分层规则的例外表加了同层顺序「`lightamer-color` 在前，`lightamer-iop-color` 在后」。`Cargo.lock` 只多了 `lcms2` 和 `lcms2-sys`。
+- **结果**：逐段的数见 `waves/VERIFY.md` 的 B3 各节。四个模块、highlights 的六个方法，对上游的对照门全部逐位相等（最大绝对差 0）。
+- **带出去的事**（B3 收口时呈给用户）：
+  1. 小波重建分块或流式处理和整帧处理的结果不一样，缝是上游自己的（用上游的分块仿真证明过）；它的内存系数 11.5 让 A7R5 整帧超过单个节点的预算（16 GiB 机 2.56 GiB），规划器会切块。怎么处理（放宽预算、给迭代类模块加大余量、还是接受）等能出图之后拿真图量过再定。
+  2. 对向法和基于分割要看整张图；超过整帧上限的超大图走不了流式，要换剪切、LCH 或小波重建。
+  3. 上游追踪：每天 09:00 一次的只读追踪任务；dt 的 `master` 上 temperature、highlights、demosaic、colorin 比 5.7.0 新（A-16 推迟的那一波）。
+  4. 其余小缺口（B3-0b 留下的几处、对照架里上游片段关着断言、X-Trans 上小波法拒绝等）见 VERIFY 的 B3 收口节。
