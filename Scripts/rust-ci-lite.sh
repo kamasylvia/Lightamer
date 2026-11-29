@@ -12,7 +12,7 @@ case "${1:-}" in
 esac
 
 "$SCRIPT_DIR/rust-guard.sh"
-"$SCRIPT_DIR/check-licenses.sh"
+(cd "$SCRIPT_DIR/.." && cargo deny check)
 (cd "$SCRIPT_DIR/.." && cargo xtask layers)
 (cd "$SCRIPT_DIR/.." && RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked)
 (cd "$SCRIPT_DIR/.." && cargo xtask check-apple-boundary)

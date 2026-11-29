@@ -61,14 +61,10 @@ impl std::fmt::Display for FixtureEntry {
     }
 }
 
-/// Workspace root (`crates/xtask` sits two levels below it).
+/// Workspace root (`xtask` sits one level below it).
 pub(crate) fn workspace_root() -> PathBuf {
     let manifest = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    manifest
-        .parent()
-        .and_then(|path| path.parent())
-        .expect("crates/xtask layout")
-        .to_path_buf()
+    manifest.parent().expect("xtask layout").to_path_buf()
 }
 
 /// Full commit id of `HEAD` in `upstream`.

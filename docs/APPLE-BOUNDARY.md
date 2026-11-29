@@ -1,7 +1,7 @@
 # Apple 边界（`lightamer-apple`）
 
 > A6 交付。中文正文，标识符英文。规则正文在这里，机检在
-> `crates/xtask/src/apple_boundary.rs`，链接门在
+> `xtask/src/apple_boundary.rs`，链接门在
 > `Scripts/rust-apple-boundary.sh`。
 
 ## 1. 规则与理由

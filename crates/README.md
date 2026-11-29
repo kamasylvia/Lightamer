@@ -3,7 +3,7 @@
 > 规格正本：`.work/gsd/phases/rust-core/PLAN.md`（§2 架构基线、§3 逐波计划）
 > 与 `PLAN-TABLES.md` T2（布局与预算）；分层正本：`FRAMEWORK.md` §1 与
 > `FRAMEWORK-TABLES.md` T-F9。本文件只是一张索引，不复述规格。
-> 依赖方向由 `cargo xtask layers` 强制（`crates/xtask/src/layers.rs`）：
+> 依赖方向由 `cargo xtask layers` 强制（`xtask/src/layers.rs`）：
 > 严格向下，同层只许走登记的链（L0 `[lightamer-geom, lightamer-color-math, lightamer-raster]`、
 > L1 `[lightamer-meta, lightamer-decode]`、`[lightamer-color, lightamer-iop-color]`、L2 `[lightamer-registry, lightamer-history, lightamer-pipeline]`），
 > 界面 crate 只许在 L5，`lightamer-testkit` 只许作开发依赖。
@@ -63,7 +63,7 @@
 基线 = darktable 上游 `master` 提交 `679d594f5d`（`v50_order` + `v50_jpg_order`），
 具名模块 97 个（哨兵不计）。`cargo run -p xtask -- gen-iop-stubs` 从上游
 `src/common/iop_order.c` 解析两张表，生成夹具与全部桩；分域规则（按序，
-`crates/xtask/src/gen_stubs.rs` 的 `assign`）：
+`xtask/src/gen_stubs.rs` 的 `assign`）：
 
 1. T2 点过名的冻结指派（raw 7 / geom 9 / color 10 / display 9，共 35 个）；
 2. raw 优先级 `< 9.0` 的进 raw（raw 管线头部）；
@@ -100,3 +100,7 @@
 开发工具豁免，但须在根部写明豁免哪几条与理由：`xtask` 整个 crate；`lightamer-cli` 的二进制入口（`src/main.rs`）；四个域 crate 的构建脚本（`build.rs`，panic/expect 是 cargo 报错的正常途径）。`lightamer-cli` 的库按产品 crate 对待。
 
 检查口径（`Scripts/rust-ci-lite.sh` 每波都跑）：`cargo clippy --workspace --all-targets --locked -- -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented` 须退出 0。
+
+## 依赖审查（TIDY-1 起走 cargo-deny）
+
+依赖审查走仓库根 `deny.toml`（`cargo deny check`，接在 `Scripts/rust-ci-lite.sh` 原许可证检查位）；旧 `Scripts/check-licenses.sh` 已退役，政策与审计表见 `docs/LICENSE-AUDIT.md` §1。

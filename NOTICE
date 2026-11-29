@@ -394,12 +394,13 @@ sole copyright holder on 2026-11-26; see README ## License). The full
 per-dependency audit is docs/LICENSE-AUDIT.md (engineering review, not
 legal advice). Policy summary:
 
-- Allow list: Scripts/licenses-allow.txt (36 license strings, exact match
-  against cargo metadata). New dependencies must hit the list.
-- Exceptions: Scripts/licenses-exceptions.txt, pinned by package name +
-  license string with reason and retirement condition; approved by the
-  sole copyright holder, recorded in issue #32.
-- Machine check: Scripts/check-licenses.sh [WORKSPACE] must exit 0.
+- Allow list: deny.toml [licenses] allow (SPDX identifiers; the retired
+  Scripts/licenses-allow.txt mapped line by line, see audit §18).
+  New dependencies must hit the list.
+- Exceptions: deny.toml [licenses] exceptions, pinned by crate with reason
+  and retirement condition; approved by the sole copyright holder,
+  recorded in issue #32.
+- Machine check: `cargo deny check` (deny.toml) must exit 0.
 
 darktable attribution method (source-level porting):
 
@@ -429,8 +430,8 @@ lensfun entries (code and data are separate licenses):
   at A2 and recorded in docs/LICENSE-AUDIT.md.
 
 Third-party crate list regeneration: the published crate list is a summary
-of docs/LICENSE-AUDIT.md §4.1 + §5, regenerated from
-Scripts/check-licenses.sh output (entry count reconciles with its total=).
+of docs/LICENSE-AUDIT.md §4.1 + §5, kept green by `cargo deny check`
+(deny.toml; Scripts/check-licenses.sh retired in TIDY-1).
 
 LightCraft derivation (wave A3R, 2026-11-26):
 
@@ -440,7 +441,7 @@ LightCraft derivation (wave A3R, 2026-11-26):
   licensed under the MIT License or the Apache License, Version 2.0,
   at your option.
   Derived files:
-    crates/xtask/src/layers.rs <- xtask/src/layers.rs (reworked: T-F9
+    xtask/src/layers.rs <- xtask/src/layers.rs (reworked: T-F9
       table/chains/UI list, full package names, added Dangling rule with
       PLANNED carve-out, dependency-free JSON reader in place of serde_json).
     crates/lightamer-testkit/src/lib.rs <- crates/testkit/src/lib.rs

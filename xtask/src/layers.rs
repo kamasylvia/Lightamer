@@ -229,7 +229,7 @@ impl std::fmt::Display for Violation {
             Violation::Unregistered { krate } => {
                 write!(
                     f,
-                    "{krate}: unknown workspace crate; register it in crates/xtask/src/layers.rs TABLE (FRAMEWORK.md T-F9)"
+                    "{krate}: unknown workspace crate; register it in xtask/src/layers.rs TABLE (FRAMEWORK.md T-F9)"
                 )
             }
             Violation::Upward {

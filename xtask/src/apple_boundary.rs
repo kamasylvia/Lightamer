@@ -6,8 +6,8 @@
 //!    its direct dependencies ([`APPLE_EXACT`] + the [`OBJC2_PREFIX`] family).
 //! 2. Inside `lightamer-apple`, every Apple binding dependency sits under the macOS
 //!    target table.
-//! 3. Rust sources, build scripts, and tests under `crates/` and `apps/`
-//!    (except `crates/lightamer-apple/`) name no Apple token ([`NEEDLES`]).
+//! 3. Rust sources, build scripts, and tests under `crates/`, `apps/`, and
+//!    `xtask/` (except `crates/lightamer-apple/`) name no Apple token ([`NEEDLES`]).
 //! 4. Unreadable `cargo metadata` output fails the check, never passes it.
 //!
 //! The rule engine works on a small model ([`Crate`]/[`Dep`]) built by
@@ -81,7 +81,7 @@ pub const NEEDLES: &[&str] = &[
 ];
 
 /// Source roots scanned by rule 3, relative to the workspace root.
-const SCAN_ROOTS: &[&str] = &["crates", "apps"];
+const SCAN_ROOTS: &[&str] = &["crates", "apps", "xtask"];
 /// Subtree exempt from rule 3, relative to the workspace root.
 const SKIP_PREFIX: &str = "crates/lightamer-apple";
 
@@ -689,7 +689,8 @@ mod tests {
         let tool = root.join("apps/tool/main.rs");
         let skipped = root.join("crates/lightamer-apple/src/macos.rs");
         let notes = root.join("crates/victim/NOTES.md");
-        for path in [&victim, &tool, &skipped, &notes] {
+        let task = root.join("xtask/src/main.rs");
+        for path in [&victim, &tool, &skipped, &notes, &task] {
             std::fs::create_dir_all(path.parent().expect("parent")).expect("mkdir");
         }
         // Victim lines are built from the needles (which are themselves
@@ -707,10 +708,15 @@ mod tests {
         .expect("write");
         std::fs::write(&skipped, format!("use {NEEDLE_BRIDGE}::rc::Retained;\n")).expect("write");
         std::fs::write(&notes, format!("mentions {NEEDLE_BRIDGE}\n")).expect("write");
+        std::fs::write(
+            &task,
+            format!("use {NEEDLE_BRIDGE}::rc::Retained;\nfn h() {{}}\n"),
+        )
+        .expect("write");
         let (found, files) = scan_sources(&root).expect("scan");
         std::fs::remove_dir_all(&root).expect("cleanup");
-        assert_eq!(files, 2);
-        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(files, 3);
+        assert_eq!(found.len(), 3, "{found:?}");
         for hit in &found {
             let message = hit.to_string();
             assert!(message.contains(".rs:1:"), "{message}");
@@ -724,6 +730,11 @@ mod tests {
             found
                 .iter()
                 .any(|hit| hit.to_string().contains("apps/tool"))
+        );
+        assert!(
+            found
+                .iter()
+                .any(|hit| hit.to_string().contains("xtask/src"))
         );
     }
 

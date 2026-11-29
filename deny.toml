@@ -1,0 +1,54 @@
+# deny.toml — cargo-deny configuration for the Lightamer Rust workspace.
+#
+# Verified with cargo-deny 0.22.2 (`cargo deny check` exits 0).
+# Policy: docs/LICENSE-AUDIT.md §1; audit evidence: §4 (spike lock table)
+# plus the append-only per-wave records (§9 onward).
+# Replaces Scripts/check-licenses.sh + Scripts/licenses-allow.txt (retired in
+# TIDY-1; the .txt files stay frozen as cited audit inputs, no longer enforced).
+
+[licenses]
+# SPDX form of the retired Scripts/licenses-allow.txt allow list (every entry
+# there maps to one identifier below; deprecated `A/B` spellings in crate
+# metadata are read as `A OR B` by cargo-deny itself).
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "GPL-3.0-or-later",
+    "IJG",
+    "ISC",
+    "MIT",
+    "MIT-0",
+    "MPL-2.0",
+    "NCSA",
+    "Unicode-3.0",
+    "Unlicense",
+    "Zlib",
+]
+# E1 (audit §4.2): self_cell is dual-licensed Apache-2.0 OR GPL-2.0-only;
+# we take the Apache-2.0 branch only, pinned per crate. The GPL-2.0-only
+# branch stays globally unallowed. (The three `(empty)` spike-workspace
+# exceptions from licenses-exceptions.txt are retired: those packages are
+# not in this workspace's lock.)
+exceptions = [
+    { allow = ["Apache-2.0"], crate = "self_cell" },
+]
+
+[bans]
+# Default is warn; kept deliberately: the lock carries 81 multi-version
+# crate names (mostly gpui transitive deps). Unifying them is a separate
+# wave; warn keeps the signal without failing the gate.
+multiple-versions = "warn"
+
+[sources]
+# Stricter than the default (warn): the lock has zero non-crates.io
+# sources (860 packages: 830 crates.io + 30 workspace), so any future
+# git or foreign-registry source must fail loudly, not warn.
+unknown-registry = "deny"
+unknown-git = "deny"
+# Default value, stated explicitly: crates.io is the only allowed registry.
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

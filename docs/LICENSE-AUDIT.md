@@ -14,12 +14,12 @@
 ## §1 本项目许可政策
 
 1. **项目许可证**：`GPL-3.0-or-later`。`LICENSE` = GPLv3 全文；每个源文件头 SPDX `GPL-3.0-or-later`；第三方署名集中在 `NOTICE`。
-2. **允许清单**：`Scripts/licenses-allow.txt`（36 种 license 字符串，精确匹配 `cargo metadata` 的 `license` 字段）。新增依赖的 license 必须命中清单，否则不能进 `Cargo.lock`。
-3. **例外**：以下情况可走例外清单 `Scripts/licenses-exceptions.txt`：① 双许可/多许可 crate，取其中与 GPL-3.0 兼容的分支（如 E1）；② 本项目自有包暂时缺 `license` 字段（W 类，字段补齐即退役）；③ 弱 copyleft（MPL-2.0 等）的新变体经核查确认兼容；④ C/C++ 库与数据包（不在 cargo 元数据里，按 §3/§6 登记，不进例外清单）。
-   例外条目必须 pin「包名 + license 字符串」并写理由与退役条件；license 变更即失效重审。
+2. **允许清单**：仓库根 `deny.toml` 的 `[licenses] allow`（SPDX 标识；旧 `Scripts/licenses-allow.txt` 的 37 种 cargo 字符串逐条映射过去，见 §18）。新增依赖的 license 必须命中清单，否则不能进 `Cargo.lock`。
+3. **例外**：以下情况可走 `deny.toml` 的 `[licenses] exceptions`（按 crate 精确 pin）：① 双许可/多许可 crate，取其中与 GPL-3.0 兼容的分支（如 E1）；② 弱 copyleft（MPL-2.0 等）的新变体经核查确认兼容；③ C/C++ 库与数据包（不在 cargo 元数据里，按 §3/§6 登记，不进例外清单）。W 类「自有包缺 `license` 字段」随 spike 工作区退役（见 §18）。
+   例外条目必须 pin「包名 + 允许的 SPDX」并写理由与退役条件；license 变更即失效重审。
 4. **例外谁批**：用户（唯一版权人）。lane 在 issue #32 留记录；A 阶段连跑期间由 orchestrator 代记、用户事后过目。
 5. **移植文件的义务**：每个从 darktable（或其它 GPL 上游）移植的源文件：保留原版权头逐字；追加一行 `Modified for Lightamer: <date> <what>`；SPDX 保持 `GPL-3.0-or-later`；有实质改写的在 `NOTICE` 登记出处与改动。
-6. **机检**：`Scripts/check-licenses.sh [WORKSPACE]`，退出 0 方可合入；根工作区由 A2 建立，此前对 spike 工作区传路径检查。
+6. **机检**：`cargo deny check`（`deny.toml`：advisories/bans/licenses/sources 四项全过），退出 0 方可合入；接在 `Scripts/rust-ci-lite.sh` 原许可证检查位。旧 `Scripts/check-licenses.sh` 已在 TIDY-1 退役。
 
 ---
 
@@ -1045,9 +1045,9 @@
 
 ## §8 再生成方法
 
-- 本表 §4.1 由 `cargo metadata --locked --offline` 生成（命令见 §4.1），锁更新后重跑 `Scripts/check-licenses.sh <workspace>`；新增 license 字符串先过 §1 政策再进允许清单。
+- 本表 §4.1 由 `cargo metadata --locked --offline` 生成（命令见 §4.1），锁更新后跑 `cargo deny check`；新增 license 先过 §1 政策再进 `deny.toml` 允许清单（TIDY-1 前是 `Scripts/check-licenses.sh <workspace>`，已退役）。
 - C 库/数据包无 cargo 元数据，版本变更时人工更新 §3/§6 并在 `NOTICE` 同步。
-- `NOTICE` 的第三方 crate 清单 = 本表 §4.1 + §5 的发布态摘要，由脚本输出再生成（条目数对账：`check-licenses.sh` 的 `total=` 与表行数一致）。
+- `NOTICE` 的第三方 crate 清单 = 本表 §4.1 + §5 的发布态摘要，以 `cargo deny check` 退出 0 为准（TIDY-1 前对账口径是 `check-licenses.sh` 的 `total=`，随脚本退役）。
 
 ---
 
@@ -1206,3 +1206,16 @@
   两边算的是同一个函数。`Scripts/check-licenses.sh` 实测退出 0（计数见 B3-2a-REPORT 验收节）。
 - `NOTICE` 对照架条目同步（46 文件）；色温对照门（xy 最大绝对差 < 1e-4，计划卡片值）
   落在 `lightamer-iop-color` 的 `temp_sweep_matches_oracle_xy_and_mul`。
+
+---
+
+## §18 TIDY-1 依赖审查换 cargo-deny（2026-11-29，lane TIDY-1，append-only）
+
+- 工具：`cargo install --locked cargo-deny` 装全局工具（本机 `$CARGO_HOME/bin/cargo-deny`，cargo-deny 0.22.2；`Cargo.lock` 不变，不是工作区依赖）。配置 = 仓库根 `deny.toml`（文件头注验证版本）。
+- `licenses.allow`：旧 `Scripts/licenses-allow.txt` 37 种 cargo 字符串的 SPDX 映射（17 个标识：0BSD/Apache-2.0/Apache-2.0 WITH LLVM-exception/BSD-2-Clause/BSD-3-Clause/BSL-1.0/CC0-1.0/GPL-3.0-or-later/IJG/ISC/MIT/MIT-0/MPL-2.0/NCSA/Unicode-3.0/Unlicense/Zlib；cargo 元数据里的 `A/B` 旧式写法由 cargo-deny 按 `A OR B` 读）。
+- `licenses.exceptions`：只搬 E1（`self_cell` 取 Apache-2.0 分支，`{ allow = ["Apache-2.0"], crate = "self_cell" }`）；三条 W 例外（spike 工作区自有包 `(empty)`）退役——包不在本锁里，且空字段无法表成 SPDX。旧两份 .txt 冻结保留（§4/§9–§17 引用它们为历史审计依据），不再执行。
+- `advisories`：默认配置（RustSec 默认库），零偏离，实测过。
+- `bans.multiple-versions = "warn"`（即默认值，显式写出：锁内 81 个多版本 crate 名，多为 gpui 传递依赖，统一是另一波的事；warn 只告警不拦门）。
+- `sources`：`unknown-registry/unknown-git = "deny"`（严于默认 warn：锁内 860 包 = 830 crates.io + 30 工作区，零 git/异源，新增异源必须直接失败）；`allow-registry` 显式写 crates.io（即默认值）。
+- 接线：`Scripts/rust-ci-lite.sh` 原许可证检查位换 `cargo deny check`；`Scripts/check-licenses.sh` 退役（只管 cargo 许可证，无其它职责；其直接调 `python3` 的问题随退役消失）。
+- 验证：`cargo deny check` 退出 0（advisories/bans/licenses/sources 全 ok；70 条 warn 全是多版本树告警，零 error 行）。
