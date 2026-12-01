@@ -254,3 +254,42 @@
   - （乙）改成按行带并行、段首读没改过的上一行，等于上游多线程时典型的输出，估计能到门的附近——要先在对照架里加一份带 OpenMP 的版本来比。
   - 塔台推荐先试（乙），量出来再定门。
 - **带出去的**：去马赛克范围外的算法什么时候做；B5 之前要用基线的源码自己构建一份 darktable 当对照（见 A-29）。
+
+## A-31 参考项目追平（2026-12-01，用户令「追平所有参考项目，能吸取到计划书的功能现在就更新计划书」）
+
+**取回结果**：六个克隆全部取回。darktable 基线树 `github/master` 从 `679d594f5d` 走到 **`bca8212f62`**（+96 提交，无新发布标签）；AlcedoStudio 快进到 `da7bd88c8`（+1530）；lightcraft 到 `6f3819ab4`（+1002）；RawLab 到 `79544472`（+245，v0.14.1）；lumen-raw 无更新（`f520192`）。**SpektraLab 的本地副本与远端是两条不相干的历史**（本地 431 个提交、远端根为 `243d3a36`「SpektraLab 2.2.0 for the Mac」，`merge-base` 为空），快进被拒；本地无未提交改动，按只读参考处置，不改它、不改用它当版本依据——以后引 SpektraLab 一律写远端 `origin/main` 的提交号（现为 `e6fdcdb7`）。
+
+### A-31.1 四条已转写模块的上游改动：B4-1 的对照门要重做（最关键的一条）
+
+上游 `0b0c303c75`「Make sure demosaicers and highlights don't use fast-math」把 **`src/iop/demosaicing/rcd.c`、`capture.c` 的 `#pragma GCC optimize ("fp-contract=fast","finite-math-only","no-math-errno")` 整段删除**，`5dda313b3c` 同样删掉 `src/common/box_filters.cc` 的 `#pragma GCC optimize(..., "fast-math")`。我们的对照架 `demosaic_rcd.inc:1-3` 与 `highlights_boxmean_tpl.inc:1-3` 是**原样抽的**，所以 B4-1 的「63 道门最大差 0」是在**开 fast-math 的对照**上得到的；上游现在的正确答案是关掉它之后的输出。
+
+处置（不改已发布结论的口径，只标注效期）：
+1. B4-1 的逐位结论对 `679d594f5d` 成立；对上游当前 master **不再成立**，B4 的验收要在下一次换钉子时按新对照重跑一遍 RCD 的门（预期差异在 1-2 LSB，因为 `rcd.c` 的 `mixf` 与 `dt_mitchell_weight` 的 fma 嵌套也变了）。
+2. 对照架两条片段的下次抽取必须同时删掉那两段 pragma（`extract.sh` 按行号抽，行号会随之上移 7/5 行，清单要整批重算）。
+3. Rust 侧对应位置：`crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs` 的 `mixf` 注释写的是「`DT_FMA` 是 `fmaf`」，而上游已经**删掉 `DT_FMA` 宏**（`darktable.h` 的 `FP_FAST_FMAF` 分支整块没了），`math.h` 的 `mixf` 改成 `if(a==0) return x; if(a==1) return y; return fmaf(...)`。**这是语义变更不是等价改写**：`a==0` 时上游现在返回精确的 `x`，我们的 `mul_add` 在 `a==0` 时返回 `fma(y-x,0,x) = x`（数学上相同、位模式也相同），但 `a==1` 时上游返回精确的 `y` 而 `fma(y-x,1,x)` 可能不等于 `y`（`y-x` 先舍入）。**要补一条针对 `a==1` 的负测**，并在换钉子时按新 `mixf` 重跑。
+4. `math.h` 另两处：`scharr_gradient` 的 `hypotf(gx,gy)` 改成 `sqrt(gx*gx+gy*gy)`（`highlights` 的 segbased 用），`dt_fast_hypotf` 的 `_DARKTABLE_RELEASE` 双分支收成单分支。我们的 `segments.rs:168` 写的是 `gx.hypot(gy)`，**上游现在是 `sqrt(gx²+gy²)`，两者在 float 下不等**——这条要在下一次换钉子时改，并重跑 segbased 的门。
+
+### A-31.2 收进计划的其它上游改动（只列影响像素/提交数据的）
+
+- **rawspeed 子模块换版**：`0c16fee77` → **`b94b92bf6`**（`974510a7fa`）。17 个提交全是相机数据修正（Hasselblad X1D/X2D/H5D/H6D 裁剪与矩阵、Canon PowerShot G2/G3/G5/S30/S40/S45/S50/10D/300D/D30/D60 矩阵）。**解码主路径跟着换钉子**，A-6 的 rawspeed 版本随之更新；对我们只影响这些机身的裁剪框与颜色矩阵（A7R5 不在其中），但 `cameras.xml` 要重取。
+- **`colorharmonizer` 两处语义修正**（`421136cf91` 色域限幅、`776bebf1d6` 节点跨区混合）：C-1 转写它时按新语义，**不要在旧版本上做**。
+- **`nlmeans`/`denoiseprofile` 的 `decimate` 修正**（`43419c7849`）：只动 OpenCL 新路径与预览/缩略图的 `decimate` 标志，CPU 路径不变；我们把预览/缩略图当独立管线种类，转写时照抄 `dt_pipe_is_preview||dt_pipe_is_thumb` 的判定即可。
+- **`lighttable` 预览不糊**（`9c0b5157f2`/`c108f589ff`，`dtgtk/thumbnail.c`）：B15 缩略图的最近邻判定要允许浮点小差。**这是界面侧但改变渲染观感**，收进 B15 的验收注释。
+- **蒙版存储位置错位修正**（`5138ff0226`，`pixel_mask.c` 87 行）：从整幅渲染映射回输入帧时走渲染自己的管线而不是预览管线的 mipmap，否则裁剪+镜头校正的图上偏移 5-10 像素并留光晕。**B14 若做「从模块取栅格」的蒙版，必须按新代码**；B14 当前范围不含它，记为 C-6 的前置。
+- **`temperature` 的「user modified」修复**（`0180286036`）：纯 GUI 状态（`mod_temp == -FLT_MAX` 的判据反转 + 换图时清记忆），**像素零影响**，不跟。
+- **`pixelpipe_hb.c` 的 `input_format->cst` 修正**（`53c1be4871`）：OpenCL 原地转换后 CPU 回退会二次转换导致发黑。只在 OpenCL 路径，**我们不移植 OpenCL，不跟**；但同一语义在纯 CPU 管线上不存在，记为「不需要」。
+- **新增 iop 而且在 5.7.0 之外**：`contrastntexture`、`demosaicscale`、`satcurvergb`、`spektrafilm`（计划 §1.3 已记）；本次确认 master 另有 `src/common/ai/restore_raw_bayer.c`（+34 行，`dac75e39f6` 修绿色只计一次）与 `restore_raw_linear/rgb`——**AI 去噪/修复不属于本期**，C-9 的 AI 面若要做得单独立段。
+
+### A-31.3 三个参考项目里可以直接进计划的功能
+
+- **AlcedoStudio `99af8b992`「Skip duplicate sources in ordinary collections」**（+227 行 `import_service.cpp`，新 `ordinary_import_sources.cpp`）：导入时按源文件去重（同一卷重复导入不产生第二条）。**收进 B15**：我们的导入器要有「同一路径+同一 mtime/size 不重复入库」的判定；现在的卡片只写了「导入 101 张 ≤ 4 s」，没有去重项。
+- **lightcraft `6a165c782`「show the crop's size in pixels while cropping」**：裁剪时实时显示像素尺寸。**收进 B9** 的 UI 面（B18 视口做出来之后才有地方显示，先记在 B9 验收）。
+- **lightcraft `6f08524d5`「AI Defringe」**：需要用户自装 ONNX 模型。**不进本期**（AI 面归 C-9），但记一条：defringe 的 AI 版在 C-1 有对应模块（`defringe`）时一并评估。
+- **RawLab v0.14.0/0.14.1 的 MPF / GContainer 增益图**（`ff0fcf95`、`0e4d3c47`、`b7f95024`）：读 Apple legacy HDR（`apple-legacy-macos26.jpg`）、ISO 21496-1 辅助 JPEG、`GContainer Item:Semantic="GainMap"`，并在 macOS 14 SDR 会话里按 SDR 打开。**收进 B16 导出与 B2 解码的「HDR 元数据」备注**：我们本期不做 HDR 输出（计划 §1.2），但**读入**侧要认这些容器，否则用户的 iPhone HDR 照片会被当普通 SDR 解错。这条与 dt 的 `rawprepare_gainmaps.inc`（DNG 增益图）是同族。
+- **AlcedoStudio Vulkan 后端**（VK1..VK19，十几个阶段）：**不跟**（我们是纯 CPU 参考管线 + gpui，不引入 Vulkan）。
+- **AlcedoStudio 人像相关**：2026-11-25 以来**没有**人像提交（A-25 的「人像功能照 Lumen/Alcedo」暂无可吸收的新料）。
+- **SpektraLab `5e31e3c8`「93 new film profiles from manufacturers' published data sheets」**：C-2 的 spektrafilm 需要 profile 数据。**记一条**：C-2 立项时先看这 93 个 profile 的许可（SpektraLab 是 GPL-3.0 代码 + CC BY-SA 4.0 资产，与我们同许可方向相容，但要逐条核）。
+
+### A-31.4 不跟的（明确写下，免得下次再判一遍）
+
+OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316`、`e1fd3ca5b6`、`46a5176e7e`、`f93eeaa262`、`c247126f9a`、`622a781a8c`、`785c62fd1d`、`5a8d1e9077`、`fa210c321a`、`7134d4fa81`、`9fbe55e68`、`d9fbe55e68` 等）；GUI/CSS/翻译/文档（`e7de1cb11b` 历史标记分类、`b5a268e780` 渐变控件顺序、`665db14c57`、`9fa517f024`、`b8892b89d8`、各 `.po`）；打包/CI（`4d7b33f2bd` SDL3、`337d47b88e` ONNXRuntime NuGet）；`satcurvergb` 的 QAP 曝光（`d6fe2d74d6`，模块未转写）。

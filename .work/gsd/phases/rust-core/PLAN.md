@@ -1,6 +1,6 @@
 # PLAN — Rust 全量重写的分波开发计划（darktable 功能面 + gpui 界面）
 
-> **本计划有修订，执行前必须连同 `PLAN-AMENDMENTS.md` 一起读**：基线改为上游 master 的 `679d594f5d`（不钉 `release-5.7.0` tag），阶段 A 连跑，脚本统一放 `Scripts/`，rawspeed 钉 `0c16fee77`。
+> **本计划有修订，执行前必须连同 `PLAN-AMENDMENTS.md` 一起读**：基线改为上游 master 的 `679d594f5d`（不钉 `release-5.7.0` tag），阶段 A 连跑，脚本统一放 `Scripts/`，rawspeed 钉 `0c16fee77`。**2026-12-01 追加（A-31）**：上游已走到 `bca8212f62`（+96 提交，rawspeed 子模块换到 `b94b92bf6`），已转写模块有 4 处像素相关改动；**执行仍以 `679d594f5d` 为准**，换钉子时机由用户定——但 A-31.1 列出的 `mixf`/`scharr_gradient` 两条语义差异必须在下次换钉子时改并重跑门。
 
 > 本文件是可照着派活的计划，不是调研。调研正本在上一级 `.work/gsd/phases/rust-core/`：`FEATURE-SCOPE.md`、`HISTORY-COMPAT.md`、`SPIKE-RUST-APPLE.md`、`CORE-DESIGN.md`、`VERIFY.md`；界面调研在同级的 `.work/gsd/phases/{gpui-spike,gpui-fast-scout,gpui-viewport,appkit-migration}/`（与本目录平级，不在本目录内）。
 > 落盘基线：仓库 HEAD `1f9c1adb83399b5e403a8419d5fc65859c9f5a2f`（本 lane 执行 `git rev-parse HEAD` 亲核）。
@@ -398,7 +398,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 2. **范围**：`dt-iop-geom` 的 flip/crop。不做：clipping（deprecated）、rotatepixels/scalepixels。
 3. **输入**：T7 第 10/12 行；`flip.c`/`crop.c`。
 4. **产出**：两模块 + ROI 测试（crop 的 `cx/cy/cw/ch` 与 aspect）。
-5. **验收**：两个 oracle 过门；crop 的 ROI 前推/反推 8 例；flip 的 8 种方向逐位；crop 之后的下游模块看到的 ROI 与 dt 同（用 identity 模块记录）。
+5. **验收**：两个 oracle 过门；crop 的 ROI 前推/反推 8 例；flip 的 8 种方向逐位；crop 之后的下游模块看到的 ROI 与 dt 同（用 identity 模块记录）。**抠框时实时显示裁剪区像素尺寸**（A-31.3，借 lightcraft `6a165c782`；接口在 B9 出，显示面在 B18 落地）。
 6. **对照**：oracle + dt 的 ROI 日志。
 7. **回退**：两目录删除。
 8. **估时**：3 lane × 2 h（估算）。
@@ -462,7 +462,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 6. **对照**：oracle（蒙版 XMP）。
 7. **回退**：`dt-blend` 新增；S6/S12 的接通用 feature flag 关回短路。
 8. **估时**：5 lane × 3 h（估算）。
-9. **风险**：dt 的蒙版坐标是内容锚定（`masks_history`），与 ROI/几何耦合 → B14 先做无几何模块的 3 例，再补几何 1 例；**否**。
+9. **风险**：dt 的蒙版坐标是内容锚定（`masks_history`），与 ROI/几何耦合 → B14 先做无几何模块的 3 例，再补几何 1 例；**否**。**A-31.2 前置注记**：C-6「从模块取栅格」若做，必须用 dt `5138ff0226` 之后的做法——从整幅渲染映射回输入帧要走**渲染自己的管线**，走预览管线的 mipmap 会让蒙版在裁剪+镜头校正的图上偏 5-10 像素并留光晕。B14 范围不含它，勿在 B14 顺手实现旧版。
 10. **任务书草案**：输入 = `blend.c/h` + `develop/masks/` + 蒙版 XMP；变换规则 = 先栅格化再混合、参数整块保留；验收 = oracle + 三测试；产出 = 蒙版/混合 crate。
 
 #### B15 导入、图库、缩略图
@@ -470,7 +470,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 2. **范围**：`dt-library`（images/collection 表、导入器、EXIF 读）、缩略图（内嵌 JPEG 快路径 + 管线生成）、`dt-gpui` 的灯箱网格（B17 之前先用 `dt-cli` 验证数据面）。不做：层级标签/IPTC（C）、AI 分析（C）。
 3. **输入**：#28 的缩略图失效教训；`GUI-darktable.md` 的 80 ms/张；`HISTORY-COMPAT` 的 EXIF 面。
 4. **产出**：导入器 + 库 + 缩略图缓存（磁盘 LRU）+ 评分/色标字段 + 10 万行的虚拟列表数据接口。
-5. **验收**：导入 101 张 ≤ 4 s（DB 完成）；缩略图 ≥ 15 张/s（并行）；改一张的评分后只有该缩略图失效（测试）；10 万行的查询/滚动数据接口 p95 < 16 ms（`dt-cli bench --library 100k`）。
+5. **验收**：导入 101 张 ≤ 4 s（DB 完成）；缩略图 ≥ 15 张/s（并行）；改一张的评分后只有该缩略图失效（测试）；10 万行的查询/滚动数据接口 p95 < 16 ms（`dt-cli bench --library 100k`）；**重复导入同一卷不产生重复记录**（同路径 + 同 size + 同 mtime 判重，A-31.3 借 Alcedo `99af8b992`）；「等效未缩放」的缩略图用最近邻、不糊（A-31.2，dt `9c0b5157f2`/`c108f589ff`，判定允许浮点小差）。
 6. **对照**：dt 的 101 张 <4.7 s、80 ms/张。
 7. **回退**：库是新增文件；导入器可禁用。
 8. **估时**：4 lane × 3 h（估算）。
@@ -480,7 +480,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 #### B16 导出
 1. **目标**：JPEG/PNG/TIFF（8/16 位）+ 尺寸/命名/元数据基本项，产物与 dt 同观感。
 2. **范围**：`dt-export`（编码器、尺寸解析、命名、队列）。不做：HEIC/AVIF/WebP/JXL/PDF/XCF、ICC 剥离、yiyin。
-3. **输入**：`FEATURE-SCOPE.md` §1 的导出流程；dt 5.7.0 的尺寸字段 `max_width/max_height`（`dt_imageio_module_data_t`）与 `src/libs/export.c` 的装配；`decode-oracle-evidence/RESULTS.md` 的 16 位 PNG。
+3. **输入**：`FEATURE-SCOPE.md` §1 的导出流程；dt 5.7.0 的尺寸字段 `max_width/max_height`（`dt_imageio_module_data_t`）与 `src/libs/export.c` 的装配；`decode-oracle-evidence/RESULTS.md` 的 16 位 PNG。**另加（A-31.3）**：RawLab v0.14.x 的 HDR 容器判读（`ff0fcf95`）——Apple legacy HDR JPEG、ISO 21496-1 辅助 JPEG（MPF APP2）、`GContainer Item:Semantic="GainMap"`。本期不写 HDR 输出，但**读入侧必须认这些容器**，否则 iPhone 的 HDR 照片会被当 SDR 解错；解在 B2 的输入路径落，B16 只负责导出侧不把它们弄丢。
 4. **产出**：三编码器 + 尺寸（fit/longEdge/原始）+ 命名模板（`$(FILE_NAME)` 等 dt 的 token）+ 队列（最新胜出）+ 进度事件。
 5. **验收**：`dt-cli export` 与 `oracle` 的 PNG16 逐像素过门；JPEG 的质量映射与 dt 同（同 quality 的 SSIM > 0.999 或字节数 ±2%）；命名模板 6 例；队列取消/重试；导出 61MP ≤ 3 s（单张，CPU）。
 6. **对照**：oracle 的导出（同格式同参数）。
@@ -543,15 +543,15 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 
 ### §4.1 阶段 C — 第 1 期（≈22 波，≈130 lane）
 
-- **C-1 调色全量（≈18 波）**：50 个模块（T10 的 C 行），按域分波：色彩平衡（colorbalance/colorbalancergb/colorzones/colorequal/colorharmonizer/colorcontrast/primaries/velvia/vibrance）、通道与 LUT（channelmixer/channelmixerrgb/lut3d/colorchecker/colormapping/colortransfer）、影调（filmicrgb/sigmoid/agx/levels/shadhi/toneequal/equalizer）、细节（denoiseprofile/nlmeans/bilateral/atrous/sharpen/diffuse/defringe/hazeremoval/blurs/lowpass/highpass）、修饰（retouch/spots/liquify）、几何补充（rotatepixels/scalepixels/rawdenoise/rawoverexposed/colorreconstruct）、创意（monochrome/colorize/splittoning/bloom/grain/vignette/soften）、darktamer（borders/watermark）。基线之外的 `satcurvergb`/`demosaicscale`/`contrastntexture` 同批从 master 取源。
-- **C-2 胶片**：`spektrafilm`（dt 模块 + 其 profile 数据；不用 SpektraLab 资产）。**它不在 5.7.0 发布版**：源从 master 取并钉提交，验收无官方 oracle（参数往返 + 目视 + 与 darktamer 成片比对）。如果届时官方已发含它的版本，改用官方 oracle 并重新基线。
+- **C-1 调色全量（≈18 波）**：50 个模块（T10 的 C 行），按域分波：色彩平衡（colorbalance/colorbalancergb/colorzones/colorequal/colorharmonizer/colorcontrast/primaries/velvia/vibrance）、通道与 LUT（channelmixer/channelmixerrgb/lut3d/colorchecker/colormapping/colortransfer）、影调（filmicrgb/sigmoid/agx/levels/shadhi/toneequal/equalizer）、细节（denoiseprofile/nlmeans/bilateral/atrous/sharpen/diffuse/defringe/hazeremoval/blurs/lowpass/highpass）、修饰（retouch/spots/liquify）、几何补充（rotatepixels/scalepixels/rawdenoise/rawoverexposed/colorreconstruct）、创意（monochrome/colorize/splittoning/bloom/grain/vignette/soften）、darktamer（borders/watermark）。基线之外的 `satcurvergb`/`demosaicscale`/`contrastntexture` 同批从 master 取源。**转写 `colorharmonizer` 必须按 2026-11 之后的两条新语义**（A-31.2：`421136cf91` 色域限幅——xyY→XYZ 的除 y 会把暗部饱和色放大成噪声，输出色度要钳在目标色相的色域边界、输入本已超出的部分保留；`776bebf1d6` 节点跨区混合——最近节点换人处原来会撕裂渐变，0.01 色相带内的候选节点要混合），**不要在旧版上做**。
+- **C-2 胶片**：`spektrafilm`（dt 模块 + 其 profile 数据；不用 SpektraLab 资产）。**它不在 5.7.0 发布版**：源从 master 取并钉提交，验收无官方 oracle（参数往返 + 目视 + 与 darktamer 成片比对）。如果届时官方已发含它的版本，改用官方 oracle 并重新基线。**另（A-31.3）**：立项时先评估 SpektraLab 远端 `5e31e3c8` 的 93 个厂方数据表 film profile 能否用作数据（GPL-3.0 代码 + CC BY-SA 4.0 资产，与本项目同向相容，但需逐条核许可与来源）；资产可用不等于代码可用，仍以 dt 的 `spektrafilm.c` 为唯一像素源。
 - **C-3 HDR 视口与软打样**：EDR 输出链、软打样 ICC、直方图/示波器（scopes）、HDR 验收（需 EDR 屏）。
 - **C-4 图库检索与标签**：层级标签、IPTC 关键词、集合/过滤、搜索语法。
 - **C-5 批量导出**：命名模板全量、元数据策略、ICC 剥离、批量队列、HEIC/AVIF/WebP/JXL/PDF/XCF 编码器。
-- **C-6 完整蒙版**：mask manager 面板、path 蒙版、从模块取栅格、羽化/精修、参数化全参。
+- **C-6 完整蒙版**：mask manager 面板、path 蒙版、从模块取栅格、羽化/精修、参数化全参。**「从模块取栅格」按 A-31.2 的新做法**（dt `5138ff0226`）：蒙版从整幅渲染映射回输入帧要走渲染自己的管线，走预览管线的 mipmap 会在裁剪+镜头校正图上偏 5-10 像素。
 - **C-7 Lightamer 独有（合成）**：全景拼接、焦点合成、HDR 合成（对齐/去鬼影）。
 - **C-8 Lightamer 独有（显示与版本）**：节点式 DRT（Develop→Color Grade×N→Display Transform）、版本分支、快照。
-- **C-9 Lightamer 独有（AI 与接口）**：AI 标签/评分、MCP 面回归（34 工具契约）、Apple 模块的 Vision 能力（分割/人脸）。
+- **C-9 Lightamer 独有（AI 与接口）**：AI 标签/评分、MCP 面回归（34 工具契约）、Apple 模块的 Vision 能力（分割/人脸）。**AI 去噪/修复（dt `src/common/ai/restore_raw_*`、lightcraft 的 ONNX defringe `6f08524d5`、Alcedo 的 DemosaicNet）不在本期**；要做得单独立段，并先定「模型从哪来、许可证、离线可用性」三件事。
 - **不排期**：人像三件 #35/#36/#37（skinsmooth/skinmask/reshape）——上游未完成，等 darktamer。
 
 ### §4.2 阶段 D — 第 2 期（≈10 波，≈60 lane）

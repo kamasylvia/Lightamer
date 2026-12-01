@@ -758,3 +758,18 @@
   2. 去马赛克范围外的算法（PPG、AMaZE、VNG、Markesteijn、LMMSE、捕获锐度）什么时候做——尤其是 X-Trans 的相机现在只能得到单色的直通。
   3. B5 之前要用基线的源码自己构建一份 darktable 当整条管线的对照。
 - 没做的、留给后面的：安静机器上的复测（两次量都有负载）；`RawFacts` 里几个恒为假的布尔（sRAW、单色、单色拜耳）对应的输入现在在解码那一步就被拒了；PPG 的未初始化读依赖现在的工具链读零。
+
+## 参考项目追平（2026-12-01，用户令「追平所有参考项目，能吸取到计划书的功能现在就更新计划书」）
+
+- **六个克隆全部取回**（read-only，只 fetch/ff，不改任何参考仓工作树）：dt 基线树 `github/master` `679d594f5d` → **`bca8212f62`**（+96，无新标签）；AlcedoStudio `f4d36474` → **`da7bd88c8`**（+1530）；lightcraft `afa18c675` → **`6f3819ab4`**（+1002，v0.21.0/0.21.1/0.22.0）；RawLab `67c40c45` → **`79544472`**（+245，v0.14.1）；lumen-raw 无更新（`f520192`）。
+- **SpektraLab 的本地副本与远端是两条不相干历史**：本地 HEAD `4cab8b6a`（431 个提交），远端根 `243d3a36`「SpektraLab 2.2.0 for the Mac」，`merge-base` 空，`merge --ff-only` 被拒（`refusing to merge unrelated histories`）。本地无未提交改动、无本地独有提交，按只读参考不动它。**旧台账「SpektraLab 落后 28」是错的**（那是两个不同 repo 的比较）；以后引 SpektraLab 一律写远端 `origin/main`（现 `e6fdcdb7`）。
+- **最重要的一条：B4-1 的「63 道门最大差 0」只对 `679d594f5d` 成立。** 上游 `0b0c303c75` 删掉了 `rcd.c`/`capture.c` 的 fast-math pragma，`5dda313b3c` 删掉了 `box_filters.cc` 的；我们的对照架 `demosaic_rcd.inc:1-3` 和 `highlights_boxmean_tpl.inc:1-3` 原样抄了这些 pragma，所以对照本身是开 fast-math 编的。这不是缺陷，是**效期**：换钉子时必须重抽这两条片段（行号移位 7/5 行、清单整批重算）并重跑 RCD 与 segbased 的门。
+- **两条必须改的语义差异**（Rust 侧，下次换钉子时动，先记录）：
+  1. `math.h` 的 `mixf` 现在是 `a==0→x`、`a==1→y`、否则 `fmaf(y-x,a,x)`；我们的 `rcd.rs::mixf` 是裸 `mul_add`。`a==1` 时上游返回精确的 `y`，`fma(y-x,1,x)` 可能差 1 ulp。**要补 `a==1` 的负测**。
+  2. `scharr_gradient` 从 `hypotf(gx,gy)` 改成 `sqrt(gx*gx+gy*gy)`；我们的 `segments.rs:168` 是 `gx.hypot(gy)`。两者在 float 下不等，换钉子时改并重跑 segbased。
+  - 另：上游已**删除 `DT_FMA` 宏**（`darktable.h` 的 `FP_FAST_FMAF` 分支整块没了），`rcd.rs` 的 `mixf` 注释仍写「`DT_FMA` 是 `fmaf`」——注释要跟着改。
+- **rawspeed 子模块换版**：`0c16fee77` → **`b94b92bf6`**（`974510a7fa`），17 个提交全是相机数据（Hasselblad X1D/X2D/H5D/H6D 的裁剪与矩阵、Canon G2/G3/G5/S30/S40/S45/S50/10D/300D/D30/D60 的矩阵）。A-6 的钉子随之更新；A7R5 不受影响，但 `cameras.xml` 要重取。
+- **已写进计划书的功能**（A-31.3）：Alcedo `99af8b992` 导入去重 → B15 验收；lightcraft `6a165c782` 裁剪像素尺寸 → B9/B18；RawLab `ff0fcf95` 等 HDR 容器判读（Apple legacy HDR / ISO 21496-1 / GContainer GainMap）→ B16 输入侧；dt `colorharmonizer` 两条新语义 → C-1；dt `5138ff0226` 蒙版存储位置 → C-6 前置注记；SpektraLab 93 个 film profile → C-2 立项时评估许可。
+- **明确不跟**（A-31.4 已逐条列出）：全部 OpenCL、GUI/CSS/翻译、打包 CI、`satcurvergb` 的 QAP 曝光；Alcedo 的 Vulkan 后端整族不引入（我们纯 CPU + gpui）。
+- **人像面**：Alcedo 2026-11-25 以来**没有**人像相关提交，A-25 的「照 Lumen/Alcedo 做人像」暂无可吸收新料。
+- 改动的文件：`PLAN-AMENDMENTS.md`（新增 A-31）、`PLAN.md`（抬头效期注 + B9/B14/B15/B16 + C-1/C-2/C-6/C-9 五处正文）、`docs/ORACLE-BASELINE.md`（顶部效期段）。**未动任何代码**；代码侧两条语义修正等换钉子批一并做。
