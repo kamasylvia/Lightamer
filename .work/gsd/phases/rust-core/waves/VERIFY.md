@@ -833,4 +833,29 @@
 - **同步动作**：每天 09:00 只读追踪 automation 已同步新钉口径（`0217b5f1d5` + rawspeed `b94b92bf6`）。
 - **下一步**：写并派 **B5-2**（`colorout` + `gamma` + 整链门，首项顺修对照架 `chain.c:647` `malloc`→`calloc` 与 `profile.rs:44,50` 行号锚），B5-2 收割核实后 B5 整波闭环并停等用户。
 
+## B5-2 收口与 B5 整波收口：colorout / gamma / 自动 RGB↔Lab / 整链门（2026-12-03 凌晨，lane B5-2，提交 `7a6119d1`）
+
+- **结论**：**阶段 B 第八波 B5（色彩三段：`colorin` + `colorout` + `gamma`）全环闭环**。提交链：`fd509840`（B5-1 `colorin`）→ `84ef363a`（UP2-a 换钉代码/对照架/rawspeed）→ `7924daa7`（UP2-b 自建 `0217b5f1d5` 二进制）→ `7a6119d1`（B5-2 `colorout`/`gamma`/自动 `RGB↔Lab`/`ParamType::Text`/16 位 PNG 探针与整链门）。lane 22:00 起、01:58 收（3 小时 58 分），65 文件 +6084/−151，`Cargo.lock` 仅增加 7 行工作区内部边（零新增外部 crate），禁改五文件零改动，`NOTICE`（+17/0）与 `docs/LICENSE-AUDIT.md`（+8/0）纯追加，未违反「Python 一律 uv run」纪律；自审 `B52-review.log` 首行 `PASS / 0 error + 2 minor`，两条 minor 均处置且复审日志原文未改。
+- **塔台独立重跑**（02:0x–02:2x 全绿）：
+  - `cargo test --workspace --locked`：**1029 过 / 0 败 / 13 忽略**（UP2-a 时 984，+45，其中新增 1 条 `#[ignore]` 整链门测试 `develop_gate`）。
+  - `colorin_chain_oracle` 连续 3 跑：4 块真瓦片每块 `max_abs=0.000e0`、`bitwise=262144/262144`（`chain.c:647` `calloc` 修复后零抖动）。
+  - `colorout_chain_oracle` 连续 2 跑：12/12 真瓦片（7 模块 sRGB + 7 模块 DisplayP3 + 8 模块含 gamma × 四块真瓦片）全部 `max_abs=0.000e0`、`in_tol=1.000000`。
+  - `cargo test --release --locked -p lightamer-cli --test develop_gate -- --ignored --nocapture`（**塔台自跑 A7R5 61 MP 9568×6376 整链门**，56.87 s，含双跑字节一致、`--with-gamma` 字节一致、`org.darktable` 偏好前后字节一致）：
+    - 硬门 1：`9568×6376`、`uint16`、3 通道 ✅
+    - 硬门 2：`mean_abs_diff = 0.00000005 (= 0.0033 LSB16)`（门 `< 1.0`）、`max_abs_diff = 0.00001526 (= 1.0000 LSB16)`、`in_tol_fraction = 1.00000000`（门 `> 0.9999`）、`beyond_tol_samples = 0` ✅
+    - 硬门 3（B5 卡片）：三通道均值差 `4.578e-8 / 5.020e-8 / 2.486e-8`（门 `< 1/255 ≈ 3.92e-3`，且远小于 `1e-3`）✅
+    - 我方 61 MP 暖跑分段：rawprepare `26.3 ms` + temperature `17.4 ms` + highlights `171.7 ms` + demosaic（9 tiles）`277.6 ms` + colorin `62.7 ms` + colorout（4 tiles，含原地 `RGB→Lab`）`416.4 ms` ≈ `972 ms` 计算耗时（含解码与 16 位 PNG 写出总计 `8.06 s`；`gamma` 额外 `29.9 ms`）。
+  - 8 模块 `extract.sh --check`（带 `LIGHTAMER_DT_REF`）：`15+12+28+42+23+44+18+3 = 185` 片段全部 `OK / SKIP=0`，`--pincheck` = `PINCHECK OK: all dt fragments at 0217b5f1d5`。
+  - `CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets --locked -- -D warnings -D clippy::perf`、`RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked`、`cargo fmt --all --check`、`cargo xtask layers`（30 crates）/ `check-order-sync`（97 模块）/ `check-no-iop-names`（97 名）、`cargo deny check`（带代理）：全部通过。
+  - 五个演示脚本（`rust-{decode,history,render,session,stream}-demo.sh`）+ `Scripts/rust-apple-boundary.sh`（含 `x86_64-unknown-linux-gnu` 交叉编译检查）：全 `ALL GREEN`；临时目录清净。
+- **塔台算术对账更正（不改报告原文，记此为准）**：
+  - `B52-REPORT.md:154` 误将 `cmp.rs` 输出的 `(= 0.0033 LSB)` 抄成 `(= 0.0033 LSB8)`；源码 `apps/lightamer-cli/src/cmp.rs:177-182,335` 实为原生 16 位单位 **`0.0033 LSB16`**（`0.00000005 × 65535 = 0.00328`）。
+  - `B52-REPORT.md:167-178` 的细桶表（`2,365` 个样本 / `0.001292%` / `ours 40 vs dt 39`）系脚本走 Pillow 打开 16-bit RGB PNG 时被静默降为 8-bit 后的计数（`~600,000 / 256 ≈ 2,344`）。按 `lightamer-cli cmp` 真实 16-bit 结果（`mean_lsb = 0.0033 LSB16`、`max_lsb = 1.0000 LSB16`），实际 16-bit 样本域恰有 **~0.33%（约 60 万 / 183,016,704）样本差 1 LSB16**、**99.67% 在 16-bit 下逐位相同**、**0 个样本差 ≥ 2 LSB16**。主因是自建 `dt-0217b5f1d5` 中 `colorout` 仍以 `-O3 -ffast-math` 编译（UP2-b `build.ninja` 已核）导致 `roundf` 半整数边界 ±1 翻转；全部三道硬门依然以 300 倍以上余量通过。
+- **B5 整波带出去的已知缺口与观察（阶段 B 停等用户过目）**：
+  1. B5-1 遗留：`ImageInfo` 暂无嵌入 ICC 字节通道（A7R5 不受影响）；测量相机矩阵表为空（A7R5 无条目）；DNG 未独立解析 EXIF `ColorMatrix2`；无 v1..v8 参数迁移（归 B12）。
+  2. B5-2 观察：DNG 语料在 `develop-probe` 处因裁切前后尺寸口径不一致报 `InputMismatch`（既有 decode/pipe 边界，A7R5/NEF 不受影响，待单独挂账）；`ModuleFlags` 暂无 `ONE_INSTANCE`/`FENCE` 等位（已登记偏差 6）；`colorout` 的软打样/色域警告/HDR 输出按 B5 卡片延后；`gamma` 掩膜覆层归 B14。
+  3. A-33 安静机器 RCD 计时基线复测（10 线程/单线程）待无背景负载窗口补量。
+- **状态**：**阶段 B 按每波停等规则在 B5 整波收口处暂停，等待用户确认下一波（按计划序 = B6 尾段三件：`finalscale` / `dither` / `overexposed` + `display.set`）**。
+
+
 
