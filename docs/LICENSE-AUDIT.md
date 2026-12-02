@@ -1226,3 +1226,10 @@
 - 许可证不变：darktable GPL-3.0-or-later，和本项目同变体；只进测试二进制，不进产物。`NOTICE` 里对照架那一条已经写成 `679d594f5d`。
 - 这一轮没有新增依赖，`Cargo.lock` 不变。
 - 官方对照包 5.6.2 的行为和 `679d594f5d` 不再一致（temperature、highlights 的参数布局在 master 上变了）：整条管线对照要用基线源码自己构建的那一份，见 `docs/ORACLE-BASELINE.md` 顶上的现状说明。
+
+## §20 自建基线对照二进制（2026-12-02，lane B5-0，append-only）
+
+- 来源：darktable 提交 `679d594f5d93cde043703ba8ff26873d0e475905`（master，2026-11-22），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块 `0c16fee7772594e98897bded01fc31bc3409b4cb`。从 GitHub 公开仓按提交号浅取（无凭据），装在本机 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d`。
+- 用途：整条管线（B5 起的 colorin / colorout / gamma 及其后全链）的 CPU 对照；只在开发机当对照工具用，**不进产物、不分发**。它是本机路径上的独立二进制，不被 `lightamer-cli`、`crates/` 或发布物引用。
+- 许可义务：源码构建物随源码受 GPL-3.0-or-later 约束；本仓库只提交钉点文件 `Scripts/oracle-baseline.lock`（版本/提交/选项事实），不提交二进制，也不把它链接进本项目。构建所需依赖全部是本机已有的 Homebrew/系统库，未新增任何 crate，`Cargo.lock` 不变。
+- 构建选项（事实）：`Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，`USE_LIBRAW=ON` + `DONT_USE_INTERNAL_LIBRAW=ON`（系统 LibRaw 0.22.1；该提交关掉 LibRaw 会编译失败），OpenMP 走 `/opt/homebrew/opt/libomp`。细节与验收输出见 `.work/gsd/phases/rust-core/waves/B50-REPORT.md`。

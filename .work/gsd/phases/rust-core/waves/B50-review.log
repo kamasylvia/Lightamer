@@ -1,0 +1,36 @@
+2 ERROR + 2 MINOR
+
+ERROR 1: `--help` exit code misreported.
+- Report §4 and acceptance row 6 claim `<prefix>/bin/darktable-cli --help` → `EXIT=0`.
+- Actually run (twice: stdout+stderr and stdout only): exit code is 1, not 0.
+  `$ .../bin/darktable-cli --help >/dev/null 2>&1; echo $?` → 1.
+  Help text itself prints fully (same wording as report), so the content is right; only the exit-code claim is wrong.
+
+ERROR 2: `-D_DARKTABLE_RELEASE` claimed on "C 与 C++ 都是" (both C and C++) — false.
+- Report §4: "`-D_DARKTABLE_RELEASE`：在。……（与 -O3 -ffast-math -fno-finite-math-only 同批，C 与 C++ 都是）".
+- Evidence: `build/build.ninja` has 13 lines with `-std=c++17`; 0 of them contain `_DARKTABLE_RELEASE`. The C++ FLAGS lines (e.g. build.ninja:1184) have `-O3 -ffast-math -fno-finite-math-only` but no `_DARKTABLE_RELEASE`.
+- `build/compile_commands.json`: 105 C++ entries (.cpp/.cc/.cxx), 0 contain `_DARKTABLE_RELEASE`; 390/391 C entries contain it.
+- The macro IS present on: C compile lines (`-std=c99`, 391 matches) and on linker/LANGUAGE_COMPILE_FLAGS lines (170 matches, e.g. build.ninja:3232 for libdarktable link). So C compilation gets it; C++ compilation does not. Answer to the review question: it is on C lines (std=c99) only, plus link-rule lines — not on C++ (std=c++17) compile lines.
+- Consequence: the report's conclusion "故 dt_fast_hypotf 走 release 腿" may not hold for C++ translation units (.cc files) — the claim overstates coverage.
+
+MINOR 1: `Scripts/oracle-baseline.lock` `cmake=` field under-specifies the actual configure.
+- Lock: `cmake=Release, OpenMP_ROOT=/opt/homebrew/opt/libomp, USE_OPENCL=OFF, USE_LUA=OFF, USE_XCF=OFF`.
+- Actual configure (CMakeCache.txt evidence): also `USE_LIBRAW:BOOL=ON`, `DONT_USE_INTERNAL_LIBRAW:BOOL=ON`, `BUILD_TESTING:BOOL=OFF`, `BUILD_DOCS:BOOL=OFF`.
+- Every value present in the lock is correct; but LIBRAW choice is decode-affecting (CR3/X3F + fallback leg) and belongs in a pin. Report discloses it, lock doesn't.
+
+MINOR 2: Report §2.1 claims "`BUILD_DOCS` 在本树不是选项（CMake 报 unused，见 2.3）" — the "unused" warning is not in evidence.
+- `grep -n 'unused\|Manually\|BUILD_DOCS' cmake-configure-2.log` and same on cmake-configure.log: no matches. §2.3 (the referenced section) quotes no such warning.
+- Substantive point stands: `option(BUILD_DOCS ...)` exists only in `src/src/external/rawspeed/CMakeLists.txt:110` (submodule), not in the top-level tree's DefineOptions.cmake; CMakeCache silently stored `BUILD_DOCS:BOOL=OFF`. Claim's supporting citation is fabricated/imprecise, not its conclusion.
+
+UNVERIFIABLE (not an error):
+- IDAT-identical claim (§5.2: five-run IDAT sha256 identical, 0 pixel differences): run PNGs were deleted with tmp/ per cleanup requirement; cannot be re-executed. Recorded as unverifiable, not an error.
+
+checked (all commands run against fact, not report self-claims):
+1. Lock vs fact: src HEAD `679d594f5d93cde043703ba8ff26873d0e475905` (git rev-parse) ✓; rawspeed HEAD `0c16fee7772594e98897bded01fc31bc3409b4cb` ✓; prefix dir and `bin/darktable-cli` exist (120528 B, mtime Dec 2 09:21) ✓; built=2026-12-02 ✓; cmake line values present are correct, missing flags → MINOR 1.
+2. `git -C src status --porcelain` empty ✓. No `.rs` changes in the main repo (git status shows only docs/LICENSE-AUDIT.md, docs/ORACLE-BASELINE.md modified + untracked .work files) ✓.
+3. `--version` first line `darktable 679d594` ✓. `--help` real exit code 1, not the claimed 0 → ERROR 1. `otool -L` first 20 lines match report verbatim ✓. `share/darktable` = 18 entries, list matches report ✓. cameras.xml at `share/darktable/rawspeed/cameras.xml`, 740,801 B ✓. `_DARKTABLE_RELEASE` in build.ninja on C lines only, not C++ → ERROR 2.
+4. §5 smoke numbers vs run1..run5.log: real/RSS all match exactly (46.41/2362966016, 13.64/2445361152, 21.21/2183200768, 20.94/2442002432, 26.58/2545123328); run3/run4 show the `--threads 1` OpenMP line ✓. build/ 200M ✓, prefix 61M ✓. tmp/ absent ✓. prefs-before/after cmp exit 0, both 1726 B ✓.
+5. `git diff -U0`: 9 `+` lines, 0 `-` lines; `Scripts/oracle.lock` not in diff, still tracked-unmodified ✓; B50-REPORT.md untracked ✓; oracle-baseline.lock untracked (new) ✓.
+6. Deviation claims vs source: DefineOptions.cmake `^option(` count = 42 ✓; BUILD_DOCS not a top-tree option ✓ (but "unused" citation → MINOR 2); imageio.c:301 `dt_imageio_open_libraw` in CR3 table ✓ (also :338 X3F); png.c:640 `dt_conf_get_int("plugins/imageio/format/png/bpp")` ✓; `--help --bpp <bpp>, unsupported` wording ✓.
+7. IDAT claim → unverifiable, recorded above.
+8. Other numbers: run log `notice`/threads lines, sizes, EXIT=0 lines all consistent with report. Report's §2.2 cmake command string matches CMakeCache values.

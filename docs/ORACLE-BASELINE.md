@@ -4,6 +4,8 @@
 >
 > **连带**：下面的结论（官方包 5.6.2 和 5.7.0 在 21 个模块上逐字节相同）只对夹具的写法成立。官方包 5.6.2 的行为和 `679d594f5d` 不一样了——temperature 和 highlights 的参数布局在 master 上变了（v5）。**整条管线对照用的 darktable 必须是用 `679d594f5d` 的源码自己构建的那一份**，B5 之前做；给那一份写夹具时按 `679d594f5d` 的参数布局写，不按下文 5.6.2 的布局写。
 >
+> **2026-12-02 追加（B5-0）**：已就位。基线源码（`679d594f5d93cde043703ba8ff26873d0e475905`，rawspeed `0c16fee777`）自建在本机内置盘，前缀 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d`，二进制 `bin/darktable-cli`；CMake `Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，OpenMP 走 `/opt/homebrew/opt/libomp`，系统 LibRaw 0.22.1（该提交关 `USE_LIBRAW` 编不过，见 `B50-REPORT.md`）。`darktable-cli --version` 输出 `darktable 679d594`。构建日期 2026-12-02；钉点写在 `Scripts/oracle-baseline.lock`。只当开发对照工具，不进产物、不分发。
+>
 > **2026-12-01 追加（A-31.1，效期标注，不改上面任何已发布结论）**：上游基线树已到 `bca8212f62`（+96 提交）。其中 `0b0c303c75` 删掉了 `src/iop/demosaicing/rcd.c` 与 `capture.c` 的 `#pragma GCC optimize ("fp-contract=fast","finite-math-only","no-math-errno")`，`5dda313b3c` 删掉了 `src/common/box_filters.cc` 的 `"fast-math"`；`src/common/math.h` 的 `mixf` 改成 `a==0→x / a==1→y / 否则 fmaf`，`scharr_gradient` 从 `hypotf(gx,gy)` 改成 `sqrt(gx*gx+gy*gy)`。**我们的对照架 `demosaic_rcd.inc` 与 `highlights_boxmean_tpl.inc` 是原样抽的、分数仍在开 fast-math，所以 B4-1 的「63 道门最大差 0」对 `679d594f5d` 成立、对上游当前 master 不成立。** 下次换钉子时：清零 `bca8212f62` 的 rawspeed 子模块（`b94b92bf6`），重抽这两条片段（行号下移 7/5 行，清单整批重算），并重跑 RCD 与 segbased 的门。rawspeed 换版只动 17 处相机数据（Hasselblad/Canon 老机型），A7R5 不受影响，但 `cameras.xml` 要重取。
 >
 > 以下是 A5 当时的报告原文，留作依据。
