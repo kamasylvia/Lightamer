@@ -773,3 +773,18 @@
 - **明确不跟**（A-31.4 已逐条列出）：全部 OpenCL、GUI/CSS/翻译、打包 CI、`satcurvergb` 的 QAP 曝光；Alcedo 的 Vulkan 后端整族不引入（我们纯 CPU + gpui）。
 - **人像面**：Alcedo 2026-11-25 以来**没有**人像相关提交，A-25 的「照 Lumen/Alcedo 做人像」暂无可吸收新料。
 - 改动的文件：`PLAN-AMENDMENTS.md`（新增 A-31）、`PLAN.md`（抬头效期注 + B9/B14/B15/B16 + C-1/C-2/C-6/C-9 五处正文）、`docs/ORACLE-BASELINE.md`（顶部效期段）。**未动任何代码**；代码侧两条语义修正等换钉子批一并做。
+
+## B5-0 收口：自建基线 darktable 当整条管线的对照（2026-12-02 上午，lane B50，提交 `9a87b3cf`）
+
+- **结论**：`679d594f5d` 的 `darktable-cli` 已就位，身份亲核，冒烟通过。安装前缀 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d`（61 MB），构建根 `~/Library/Caches/LightamerOracle/dt-679d594f5d/`（源码 + `build/` 200 MB，都在内置盘）。锁文件 `Scripts/oracle-baseline.lock`（新）；官方包的 `Scripts/oracle.lock` 一个字节没动。lane 09:15 起、09:59 收，44 分钟，一次走完全流程。
+- **塔台重跑**：`git show --stat` = 5 个文件、456 行纯新增、零删除（报告、复审日志、新锁、`docs/ORACLE-BASELINE.md` +2、`docs/LICENSE-AUDIT.md` +7）；两个远端都在 `9a87b3cf`；`darktable-cli --version` → `darktable 679d594`；守卫 PASS 后自己跑两次冒烟：多线程 16.47 s（峰值 2.14 GB）、`--threads 1` 17.93 s（2.09 GB），两张 16 位 PNG 的 **IDAT 流 sha256 前缀都是 `1c1439daf64cff18`**，与 lane 五次运行的数相同；解压后的像素流也逐字节相同；`defaults export org.darktable` 前后逐字节相同。我的临时目录（611 MB）已删。
+- **构建身份（对照的「真身」，以后引用就认这一段）**：源 `679d594f5d93cde043703ba8ff26873d0e475905`；rawspeed `0c16fee777…`；whereami `e07bc35ec`；Release、`OpenMP_ROOT=/opt/homebrew/opt/libomp`、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、`USE_LIBRAW=ON + DONT_USE_INTERNAL_LIBRAW=ON`（系统 LibRaw 0.22.1）、`BUILD_TESTING=OFF`。其余子模块（LibRaw 源、OpenCL 头、libxcf、lua-scripts、integration）没初始化。只读基线工作树 `refs/dt-master` 一个字没动（它是用户 darktamer 仓的 worktree，子模块仍未初始化）。
+- **lane 偏离任务书的四处（都核过，成立）**：① `USE_LIBRAW=OFF` 在钉子上编不过（`imageio.c` 第 301 行无条件引用 LibRaw 的打开函数）→ 用系统 LibRaw；**不影响 A7R5**：钉子上打开图像先走 rawspeed（同文件第 207 行），LibRaw 只在 rawspeed 失败时回退（第 214 行）与 CR3 / X3F 两类（第 301、338 行）。② `--reference` 参考仓是浅克隆被拒 → 用本地 `file://` URL + `--depth 1`。③ 选项表在 `DefineOptions.cmake`（42 条）。④ `--help` 的真实退出码是 1（上游 CLI 的用法分支）。另：16 位 PNG 走 `--core --conf plugins/imageio/format/png/bpp=16`；`--threads` 是核心选项，**必须紧跟 `--core`**（我放在 `--conf` 之后就打成用法、退出 1）。
+- **两个对照的身份不一样，B5 起必须分清**：
+  1. **对照架**（模块级）：编译 `-ffp-contract=off -fno-fast-math -DNDEBUG`，片段原样带着钉子文件里的 pragma（RCD、box mean 有 fp-contract=fast / finite-math-only）。
+  2. **自建二进制**（整链）：用上游 Release 的旗标——**C 与 C++ 的 Release 行都是 `-O3 -ffast-math -fno-finite-math-only`**，C 行另带 `-D_DARKTABLE_RELEASE`，C++ 行没有。在钉子上，去马赛克没有按目标关 fast-math（那三个按目标的 `-fno-fast-math` 是钉子之后 `0b0c303c75` 才加的），所以**二进制里的 RCD 是全量 fast-math 编的**，对照架里的 RCD 是「严格 + 文件内 pragma」编的——两者不保证逐位相等。
+  - 含义：模块级门继续以对照架为准（严格、确定）；整链门以自建二进制为准，走计划容差（均值 < 1 LSB16、容差内比例 > 0.9999），**比像素不比文件**（iCCP 里 ICC 头带当前时间，文件级 `cmp` 永远不等）。
+  - `_DARKTABLE_RELEASE` 只在 C 翻译单元成立 → `dt_fast_hypotf` 的快腿 `sqrtf(x²+y²)` 只在 C 文件里；C++ 文件走 `hypotf`。对照架没定义这个宏，走的是精确腿。已转写的五个模块里只有 `scharr_gradient` 用到 `hypotf`（钉子上它直接调 `hypotf`，不经 `dt_fast_hypotf`），所以现在没影响；**B10 的 ashift 与 B14 的蒙版（brush/gradient/path）用到 `dt_fast_hypotf`，到时候对照架片段要按 Release 的腿编（定义 `_DARKTABLE_RELEASE`），已写进 B10 卡。**
+- **对 B4 耗时门的证据（新）**：上游 Release 二进制在默认链、主样张上，**多线程与单线程的像素逐字节相同，七次运行（lane 五次 + 塔台两次）IDAT 全同**。B4-1 推断「上游多线程跑 RCD 时输出随线程调度而变」在这张图上**没有表现出来**——那条竞争仍在代码里，但实际输出稳定。含义：方案（乙）「按行带并行、贴近上游多线程的典型输出」失去了对照上的理由（上游多线程的输出就是串行的输出）；剩下的只是性能问题。塔台改推荐（甲）：保留串行那一遍（与上游实际输出一致），把 120 ms 的门按实测定——但**这是用户的裁决，不动**。整链耗时只测到带负载的数：多线程 13.6–16.5 s（冷启动 46 s）、单线程 17.9–21.2 s（含 16 位 PNG 编码与写盘）；冒烟期间机器上一直有别人的负载（1.5–1.7），B5 要拿耗时做门得在空闲机器上重测。
+- **lane 自审**：`2 ERROR + 2 MINOR`（`--help` 退出码、`_DARKTABLE_RELEASE` 覆盖范围两条是真错，已改；锁文件少记 LibRaw 选项、`BUILD_DOCS` 的 unused 说法两条小项，已改）。过程里误用了一次裸 `python3`（字符串替换，无计算），自记。
+- **带出去的**：内置盘此刻 66 GB 可用；构建根留着（B5 起要用）；安装前缀在外置卷上，掉盘就不可用，重装只要 `ninja -C build install`。

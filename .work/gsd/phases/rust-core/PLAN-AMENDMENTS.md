@@ -265,7 +265,7 @@
 
 处置（不改已发布结论的口径，只标注效期）：
 1. B4-1 的逐位结论对 `679d594f5d` 成立；对上游当前 master **不再成立**，B4 的验收要在下一次换钉子时按新对照重跑一遍 RCD 的门（预期差异在 1-2 LSB，因为 `rcd.c` 的 `mixf` 与 `dt_mitchell_weight` 的 fma 嵌套也变了）。
-2. 对照架两条片段的下次抽取必须同时删掉那两段 pragma（`extract.sh` 按行号抽，行号会随之上移 7/5 行，清单要整批重算）。
+2. 对照架两条片段的下次抽取必须同时删掉那两段 pragma（`extract.sh` 按行号抽，行号会随之上移 7/5 行，清单要整批重算）。（2026-12-02 补注：**机制以 A-32.1 为准**——上游不是全局关 fast-math，是给 `demosaic`、`highlights`、`cacorrect` 三个 CMake 目标单独加了 `-fno-fast-math`，Release 的全局 `-ffast-math` 一直在；结论不变。）
 3. Rust 侧对应位置：`crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs` 的 `mixf` 注释写的是「`DT_FMA` 是 `fmaf`」，而上游已经**删掉 `DT_FMA` 宏**（`darktable.h` 的 `FP_FAST_FMAF` 分支整块没了），`math.h` 的 `mixf` 改成 `if(a==0) return x; if(a==1) return y; return fmaf(...)`。**这是语义变更不是等价改写**：`a==0` 时上游现在返回精确的 `x`，我们的 `mul_add` 在 `a==0` 时返回 `fma(y-x,0,x) = x`（数学上相同、位模式也相同），但 `a==1` 时上游返回精确的 `y` 而 `fma(y-x,1,x)` 可能不等于 `y`（`y-x` 先舍入）。**要补一条针对 `a==1` 的负测**，并在换钉子时按新 `mixf` 重跑。
 4. `math.h` 另两处：`scharr_gradient` 的 `hypotf(gx,gy)` 改成 `sqrt(gx*gx+gy*gy)`（`highlights` 的 segbased 用），`dt_fast_hypotf` 的 `_DARKTABLE_RELEASE` 双分支收成单分支。我们的 `segments.rs:168` 写的是 `gx.hypot(gy)`，**上游现在是 `sqrt(gx²+gy²)`，两者在 float 下不等**——这条要在下一次换钉子时改，并重跑 segbased 的门。
 
@@ -307,3 +307,12 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
 - **顺手记两条上游细节**（B15/B12a 转写时用）：上游 `run_fast = dt_pipe_is_fast(pipe) || dt_pipe_is_preview(pipe)`，fast 是管线类型里的一个独立标志位（快速滚动时用），我们只认了 Preview；上游宽或高小于 16 像素的块会改用 VNG4，我们拒绝。
 - **B5-0 已派**（2026-12-02）：用 `679d594f5d` 的源码在隔离目录自建一份 `darktable-cli`（Release、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、libomp），装到 `Lightamer-rust-spike/oracle/dt-679d594f5d/`，新锁文件 `Scripts/oracle-baseline.lock`（不动官方包的 `oracle.lock`），冒烟含确定性双跑——上游 RCD 之后那遍 PPG 有数据竞争，多线程两次可能不逐位，这个数正好给 B4 耗时门的（甲/乙）当证据。
 - 计划正文同步：§0 表与 §3 标题、§5.3 检查点计数改为 21 波 / 81 lane；新增 B12a 卡片；B4 范围行、B15 风险行、抬头各加一句。
+
+### A-32.1 B5-0 收口与更正 A-31.1 的机制（2026-12-02 上午，塔台收割；提交 `9a87b3cf`）
+
+- **自建基线 darktable 已就位**：`679d594f5d` 的 `darktable-cli`，装在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d`，锁文件 `Scripts/oracle-baseline.lock`（官方包的 `oracle.lock` 不动）。Release、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、系统 LibRaw 0.22.1（钉子上关 LibRaw 编不过；只管 CR3 / X3F 与 rawspeed 失败的回退，**A7R5 不受影响**）。塔台自己重跑了版本、两次冒烟、像素比对、偏好前后比对，数见 VERIFY 的 B5-0 收口节。
+- **更正 A-31.1 的机制描述**（结论不变）：上游 `0b0c303c75` 除了删文件内的 pragma，还给 `demosaic`、`cacorrect` 两个 CMake 目标加了 `-fno-fast-math -ffp-contract=off`、给 `highlights` 加了 `-fno-fast-math`；**Release 的全局 `-ffast-math`（C 与 C++ 都有）从钉子到现在一直都在**。在钉子上没有任何按目标的例外。
+- **两个对照的浮点身份不同，B5 起要分清**：对照架（模块级）是严格编译 + 片段里的 pragma；自建二进制（整链）的 Release 行是 `-O3 -ffast-math -fno-finite-math-only`，C 行另带 `_DARKTABLE_RELEASE`、C++ 行没有。模块级门继续以对照架为准；整链门以二进制为准并走容差门，**比像素不比文件**（PNG 的 iCCP 带当前时间）。
+- **`_DARKTABLE_RELEASE` 只在 C 翻译单元** → `dt_fast_hypotf` 的快腿只在 C 文件里成立。已转写的五个模块里没人经它；**B10 的 ashift、B14 的蒙版用到它**，到时候对照架的片段要按 Release 的腿编（给来自 C 文件的片段定义 `_DARKTABLE_RELEASE`）。已写进 B10 卡。
+- **对 B4 耗时门的新证据**：上游 Release 二进制在默认链、主样张上，**多线程与单线程逐字节相同，七次运行全同**。B4-1「上游多线程的输出随调度而变」的推断在这张图上没有表现出来。方案（乙）失去了对照上的理由；塔台改推荐（甲）（保留串行、门按实测定）。**裁决仍归用户。**
+- **CLI 用法两条（给后面的任务书）**：16 位 PNG 用 `--core --conf plugins/imageio/format/png/bpp=16`；`--threads N` 是核心选项，**必须紧跟 `--core`**，放在 `--conf` 之后会打成用法并退出 1。

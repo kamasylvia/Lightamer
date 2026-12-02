@@ -414,7 +414,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 6. **对照**：oracle。
 7. **回退**：目录删除。
 8. **估时**：3 lane × 3 h（估算）。
-9. **风险**：ashift 的裁剪/自动缩放语义（`crop_mode`）→ 只做 `largest_area` 之外的默认手动路径，参数面保留但自动项禁用；**否**。
+9. **风险**：ashift 的裁剪/自动缩放语义（`crop_mode`）→ 只做 `largest_area` 之外的默认手动路径，参数面保留但自动项禁用；**否**。**A-32.1**：ashift 用到 `dt_fast_hypotf`。自建的 Release 二进制里，C 翻译单元带 `_DARKTABLE_RELEASE`，走快腿 `sqrtf(x²+y²)`；对照架没定义这个宏、走 `hypotf` 精确腿。**这一波的对照架片段要定义 `_DARKTABLE_RELEASE` 按 Release 的腿编**，否则对照架与二进制不逐位，门会莫名其妙差在末位。
 10. **任务书草案**：输入 = `ashift.c` 的手动路径；变换规则 = 只移植单应矩阵与重采样、不移植求解器；验收 = oracle + ±1px；产出 = 模块。
 
 #### B11 曲线三件（rgbcurve / rgblevels / tonecurve）
