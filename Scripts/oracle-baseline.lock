@@ -1,9 +1,9 @@
 # oracle-baseline.lock — 用基线源码自建的 darktable（整条管线的对照，B5 起）。不动 oracle.lock。
 # 格式：key=value，`#` 注释。
 # 注意：这一份不在 PATH 里，也不进产品；只在本机当开发对照工具。
-commit=679d594f5d93cde043703ba8ff26873d0e475905
-rawspeed=0c16fee7772594e98897bded01fc31bc3409b4cb
+commit=0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2
+rawspeed=b94b92bf65996b7364b1f62950578fefea1fd299
 built=2026-12-02
-prefix=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d
-binary=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d/bin/darktable-cli
-cmake=Release, OpenMP_ROOT=/opt/homebrew/opt/libomp, USE_OPENCL=OFF, USE_LUA=OFF, USE_XCF=OFF, USE_LIBRAW=ON, DONT_USE_INTERNAL_LIBRAW=ON, BUILD_TESTING=OFF, BUILD_DOCS=OFF
+prefix=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5
+binary=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5/bin/darktable-cli
+cmake=Release, OpenMP_ROOT=/opt/homebrew/opt/libomp, USE_OPENCL=OFF, USE_LUA=OFF, USE_XCF=OFF, USE_LIBRAW=ON, DONT_USE_INTERNAL_LIBRAW=ON, BUILD_TESTING=OFF, CFLAGS_RELEASE=-O3 -DNDEBUG -Wno-unused-function, CXXFLAGS_RELEASE=同 C（该提交在 USE_OPENCL=OFF 下 src/develop/tiling.c 的 OpenCL 专属静态函数触发上游 -Werror，只压诊断不改代码生成）

@@ -1241,3 +1241,10 @@
 - 许可不变：darktable 片段仍 GPL-3.0-or-later、rawspeed `shiftDcrawFilter` 仍 LGPL-2.1-or-later；只进测试二进制，不进产物。逐字片段保留原版权头，转写文件补 `Modified for Lightamer: 2026-12-02 re-pinned …`。
 - 依赖：零新增，`Cargo.lock` 不变；`external/rawspeed` 只是 gitlink 升级（`data/cameras.xml`、`data/cameras.xsd`、`ArwDecoder.cpp` 4 行；`ColorFilterArray.cpp` 零改动）。
 - 验证：六模块 `tools/extract.sh <m> --check` 全 `OK`，`--pins` 仅显示 `dt|0217b5f1d5` 与 `rs|b94b92bf…`，`--pincheck` 输出 `PINCHECK OK`；六模块对照门与六模块链门 `max_abs=0`、`bitwise=1.0`；`lightamer-decode` 重编后 `cameras.xml` 与子模块文件 sha256 相同（`ed2c24f0…8f2f86b`）。
+
+## §22 自建基线对照二进制换钉至 0217b5f1d5（2026-12-02，lane UP2-b，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01；`git describe` = `release-5.7.0-2346-g0217b5f1d5`），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块 `b94b92bf65996b7364b1f62950578fefea1fd299`（LGPL-2.1-or-later）。从 GitHub 公开仓按提交号浅取（无凭据），装在本机 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5`；旧钉 `dt-679d594f5d` 的构建与安装目录已删除。
+- 用途：整条管线（B5 起的 colorin / colorout / gamma 及其后全链）的 CPU 对照；只在开发机当对照工具用，**不进产物、不分发**。它是本机路径上的独立二进制，不被 `lightamer-cli`、`crates/` 或发布物引用。
+- 许可义务：源码构建物随源码受 GPL-3.0-or-later 约束；本仓库只提交钉点文件 `Scripts/oracle-baseline.lock`（版本/提交/选项事实），不提交二进制，也不把它链接进本项目。构建所需依赖全部是本机已有的 Homebrew/系统库，未新增任何 crate，`Cargo.lock` 不变。
+- 构建选项（事实）：`Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，`USE_LIBRAW=ON` + `DONT_USE_INTERNAL_LIBRAW=ON`（系统 LibRaw 0.22.1），OpenMP 走 `/opt/homebrew/opt/libomp`；额外 `-Wno-unused-function`（该提交在 `USE_OPENCL=OFF` 下 `src/develop/tiling.c` 的 OpenCL 专属静态函数触发上游 `-Werror`；只压诊断，不改代码生成与优化/浮点旗标）。细节与验收输出见 `.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`。

@@ -1,0 +1,191 @@
+PASS / 0 error + 3 minor
+
+# UP2-b 独立只读自审
+
+- 审查对象：`.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`、`Scripts/oracle-baseline.lock`、`docs/ORACLE-BASELINE.md` 现状段前 15 行、`docs/LICENSE-AUDIT.md` §20–§22、构建目录 `~/Library/Caches/LightamerOracle/dt-0217b5f1d5/`、安装前缀 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5/`。
+- 只读边界：未读 `waves/UP2b.log`、`UP2b-prompt.md`、任何 `tmp/`、任何 pid；未运行 cargo/构建/Swift/GUI；未联网；未读用户照片库与 `/Volumes/UNITEK/Cloud Drive`；除本文件外未写任何文件。
+- 结论：六值身份、lcms 链接、按目标浮点旗标、`dt_fast_hypotf`、报告数字、工作树边界、风险披露全部通过；3 个 minor 均为文档/元数据/措辞问题，不改变二进制可用性与 B5-2 的容差门结论。
+
+## 1. lock 六值
+
+lock 原文六个键：`commit`、`rawspeed`、`built`、`prefix`、`binary`、`cmake`。
+
+| 键 | lock 值 | 复核值 | 证据 |
+|---|---|---|---|
+| commit | `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2` | 同 | `git -C ~/Library/Caches/LightamerOracle/dt-0217b5f1d5/src rev-parse HEAD` → `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2` |
+| rawspeed | `b94b92bf65996b7364b1f62950578fefea1fd299` | 同 | `git -C src/src/external/rawspeed rev-parse HEAD` → `b94b92bf65996b7364b1f62950578fefea1fd299`；`git ls-files --stage src/external/rawspeed` 的 gitlink 同为 `b94b92bf…` |
+| built | `2026-12-02` | 同 | 安装二进制 `bin/darktable-cli` mtime 为 `Dec 2 21:07 2026`；报告构建日期同为 2026-12-02 |
+| prefix | `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5` | 存在 | 该目录存在；其下 `bin/darktable-cli`、`lib/darktable/libdarktable.dylib`、`share/darktable` 均在 |
+| binary | `…/dt-0217b5f1d5/bin/darktable-cli` | 存在且可执行 | `<prefix>/bin/darktable-cli --version` → `darktable 0217b5f`，`EXIT=0` |
+| cmake | `Release, OpenMP_ROOT=/opt/homebrew/opt/libomp, USE_OPENCL=OFF, USE_LUA=OFF, USE_XCF=OFF, USE_LIBRAW=ON, DONT_USE_INTERNAL_LIBRAW=ON, BUILD_TESTING=OFF, CFLAGS_RELEASE=-O3 -DNDEBUG -Wno-unused-function` | 同 | `build/CMakeCache.txt` 逐项：`CMAKE_BUILD_TYPE=Release`、`OpenMP_ROOT=/opt/homebrew/opt/libomp`、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、`USE_LIBRAW=ON`、`DONT_USE_INTERNAL_LIBRAW=ON`、`BUILD_TESTING=OFF`、`CMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -Wno-unused-function`；`CMAKE_CXX_FLAGS_RELEASE` 同值 |
+
+`--version` 全文与报告 §3 一致：首行 `darktable 0217b5f`，其后两行版权/文档/issue 指引，退出码 0。
+
+**结论：六值全部与磁盘事实一致，无 error。**
+
+## 2. 二进制身份
+
+```
+$ otool -L <prefix>/lib/darktable/libdarktable.dylib | grep -i lcms
+    /opt/homebrew/opt/little-cms2/lib/liblcms2.2.dylib (compatibility version 3.0.0, current version 3.18.0)
+```
+
+同一 `otool -L` 还命中报告列出的其他行：`/opt/homebrew/opt/libomp/lib/libomp.dylib`、`/opt/homebrew/opt/libraw/lib/libraw.25.dylib`、`/opt/homebrew/opt/exiv2/lib/libexiv2.28.dylib`、`/opt/homebrew/opt/pugixml/lib/libpugixml.1.dylib`。报告写的是 `otool -L libdarktable.dylib`，与实际安装路径 `lib/darktable/libdarktable.dylib` 对应。
+
+**结论：lcms 路径精确匹配，无 error。**
+
+## 3. build.ninja 浮点旗标
+
+用 `build/build.ninja` 的 `FLAGS` 行逐模块取尾部（原文，保留顺序）：
+
+```
+colorin:        … -O3 -ffast-math -fno-finite-math-only -D_DARKTABLE_RELEASE -std=c99 … -fno-fast-math -ffp-contract=off
+demosaic:       … 同上 … -fno-fast-math -ffp-contract=off
+cacorrect:      … 同上 … -fno-fast-math -ffp-contract=off
+channelmixerrgb:… 同上 … -fno-fast-math -ffp-contract=off
+highlights:     … 同上 … -fno-fast-math
+colorout:       … -O3 -ffast-math -fno-finite-math-only -D_DARKTABLE_RELEASE -std=c99 …（无严格浮点后缀）
+gamma:          … 同 colorout（无严格浮点后缀）
+```
+
+- `colorin` / `demosaic` / `cacorrect` / `channelmixerrgb` 的 `-fno-fast-math -ffp-contract=off` 确实在行尾，晚于 `-ffast-math`，按命令行后者覆盖前者，生效。
+- `highlights` 只有 `-fno-fast-math`，没有 `-ffp-contract=off`。
+- `colorout` / `gamma` 只有全局 `-O3 -ffast-math -fno-finite-math-only`，没有按目标的严格后缀。
+- `demosaic` 的 C++ 文件 `demosaicing/amaze.cc.o` 也带同样的 `-fno-fast-math -ffp-contract=off`（target_compile_options 作用到整个 target），报告“模块编译行”的说法对 C 与 C++ 都成立。
+
+`_DARKTABLE_RELEASE`（`compile_commands.json` 统计，共 498 条）：
+
+| 类别 | 条目 | 带宏 | 不带 |
+|---|---:|---:|---:|
+| C | 391 | 390 | 1（`whereami.c`） |
+| ObjC/ObjC++ | 2 | 0 | 2（`osx.mm`、`presenter_quartz.m`） |
+| C/ObjC 合计 | 393 | 390 | 3 |
+| C++ | 105 | 0 | 105 |
+
+与报告 §2.3 的“C/ObjC 393 条中 390 条带宏；缺的 3 条是 osx.mm、presenter_quartz.m、whereami.c；C++ 105 条中 0 条”完全一致。五个被引用模块的 C 编译行都带 `-D_DARKTABLE_RELEASE`。
+
+**结论：四模块严格后缀、highlights 单旗标、colorout/gamma 全局 fast-math、宏的 C/C++ 分布全部核实，无 error。**
+
+## 4. src/common/math.h 的 dt_fast_hypotf
+
+`src/common/math.h:435-438`：
+
+```c
+static inline float dt_fast_hypotf(const float x, const float y)
+{
+  return sqrtf(x * x + y * y);
+}
+```
+
+没有 `_DARKTABLE_RELEASE` 条件分支，也没有第二腿。报告“已收成单 sqrtf 腿”成立。
+
+**结论：无 error。**
+
+## 5. 报告数字自洽
+
+- 像素：`9568 × 6376 = 61,005,568`；样本：`61,005,568 × 3 = 183,016,704`。与报告 §4.1/§4.2 一致。
+- 样本差异率：`2,499,883 / 183,016,704 = 1.3659316%` → 报告 `1.3659%`，正确。
+- 像素差异率：`2,459,539 / 61,005,568 = 4.0316631%` → 报告 `4.0317%`，正确。
+- ±1 LSB 占比：`2,499,224 / 2,499,883 = 99.9736388%` → 报告 `99.9736%`，正确。
+- 均值：`0.013744 / 65535 = 2.0972e-7` → 报告“`mean_abs` 归一化后 2.10e-7”，正确；`0.013744 LSB16` 本身与桶表量级相容。
+- 桶表求和：`2,499,224 + 164 + 230 + 82 + 137 + 36 + 10 = 2,499,883`，与总差异样本数一致。
+- 容差比例：`≤1 = 0.999996399`、`≤2 = 0.999997295`、`≤8 = 0.999998552`、`≤16 = 0.999999000`、`≤256 = 0.999999945` 均可用桶表复算；`≤4 = 0.999997973` 无法从“3–8”合并桶直接反推，但与桶表不矛盾（反推 `>4` 为 371 个样本，落在 3–8 桶 230 与 >8 的 265 之间是可能的）。
+- `>16` 样本数：`137 + 36 + 10 = 183`；报告说“任一通道 >16 的像素 133”，样本 183 ≥ 像素 133，量级不矛盾。
+- 最大差：`15,088 - 14,271 = 817`，与 `max_abs=817` 一致。
+
+**不可复核（按任务书第 8 条，不算 error）**：实际 PNG 已随 `tmp/` 删除，无法独立重算 `2,499,883 / 2,459,539 / 817 / 133 / bbox / mean`；`iCCP=8523 B`、四跑 `RSS/墙钟/输出字节` 也无法重放。可交叉验证的部分成立：旧钉 IDAT 前缀 `1c1439daf64cff18` 与 `B50-REPORT.md:320` 记录的五跑前缀一致；旧钉解压流前缀 `e4326f5d…` 与 B5-0 的 `e4326f5d4b41ee7b` 一致；旧钉输出字节 `310,965,322` 与 B5-0 §5.1 一致。
+
+**结论：报告列出的数字全部自洽；像素级原始数据不可复核但不计 error。**
+
+## 6. 工作树边界
+
+`git -C . status --porcelain` 中与本 lane 相关的行：
+
+```
+ M Scripts/oracle-baseline.lock
+ M docs/LICENSE-AUDIT.md
+ M docs/ORACLE-BASELINE.md
+?? .work/gsd/phases/rust-core/waves/UP2b-REPORT.md
+```
+
+其余是别人的未跟踪文件（`.mimosa/`、其它 wave 的 `.pid/.log`、`crates/lightamer-oracle/upstream/.mimosa/` 等），未计入本 lane。没有其它 tracked 修改。
+
+- `git diff --numstat -- docs` → `7  0  docs/LICENSE-AUDIT.md`、`2  0  docs/ORACLE-BASELINE.md`；**0 deletions**，纯追加。
+- `git diff --numstat -- Scripts/oracle.lock Scripts/oracle.sh Cargo.lock` → 空；`git status --porcelain --` 这三个路径 → 空。三者零改动。
+- `git diff --cached --numstat` → 空，index 干净。
+- `git diff --check -- docs Scripts/oracle-baseline.lock` → exit 0，无空白错误。
+- `Scripts/oracle-baseline.lock` 的 diff 为 5 增 5 删（值替换），符合“只改钉点值”的预期；文件仍是六个键。
+
+`git -C src status --porcelain` 为空；`git -C src/src/external/rawspeed status --porcelain` 为空；`git -C src/src/external/rawspeed rev-parse HEAD` = `b94b92bf…`。
+
+**结论：边界符合任务书；无 error。**
+
+## 7. 风险是否如实
+
+| 报告声明的风险 | 复核 | 结论 |
+|---|---|---|
+| `-Wno-unused-function` 是构建偏离，只压诊断 | `CMakeCache.txt` 的 C/CXX Release flags 与 `build.ninja` 各模块 FLAGS 均含该旗标；FLAGS 同时可见 `-Werror -Wfatal-errors`，与“上游把未使用静态函数诊断变致命”的解释相容。失败日志 `299/828` 按任务书禁读，未能独立复核失败行 | 如实披露；无 error |
+| 新旧钉差异非零 | 报告量化 4.03% 像素 / 1.37% 样本 / max 817 / mean 0.013744；算术与桶表自洽；原始 PNG 已删，不能重算 | 如实披露；无 error |
+| colorout/gamma 仍是全局 fast-math | build.ninja 已核实：两者无严格后缀，保留 `-O3 -ffast-math -fno-finite-math-only` | 如实披露；无 error |
+| ICC 时间戳导致文件级 sha 永远不等 | 报告 §4.1 明说 iCCP 每次不同、文件级 sha 不同；B5-0 §风险 也记录同一坑；原始 PNG 已删，不能重放 | 如实披露；无 error |
+| 旧目录已删除 | `test -e ~/Library/Caches/LightamerOracle/dt-679d594f5d` → absent；`test -e /Volumes/UNITEK/.../oracle/dt-679d594f5d` → absent；新构建根只有 `build/`、`src/`；`tmp/` 与 `prefs-*.plist` 均不存在 | 属实；无 error |
+
+报告还披露了系统 LibRaw 0.22.1、外置卷前缀、冒烟期间负载、未跑 OpenCL/GUI/CR3/X3F/分段计时等边界，未发现被隐藏的重大风险。`-Wno-unused-function` 是否“唯一”见下方观察 O1：报告同节另列“偏离 2（沿用 B5-0）”，措辞宜写“唯一新增偏离”，但两项都已明示，不构成风险隐瞒。
+
+**结论：风险披露如实；无 error。**
+
+## 8. 不可复核项
+
+以下按任务书第 8 条标“不可复核/未复核”，不计 error：
+
+- `[299/828]` 首轮失败、`46.66 s` 墙钟、`828` 目标、`GUARD PASS`、单线程日志行：`UP2b.log`/pid/tmp 禁读，仅有报告自述。
+- PNG 的 `2,499,883` 样本、`2,459,539` 像素、`max 817`、`133` 个 >16 像素、bbox、`mean 0.013744`、`iCCP 8523 B`、四跑输出字节/RSS/墙钟：PNG 与 `tmp/` 已删，不能独立重算；内部算术与 B5-0 前缀/输出字节交叉验证通过。
+- `prefs-before.plist`/`prefs-after.plist` 的 `1726 B` 与 `cmp` 退出 0：plist 已删，不可复核。
+- 旧钉目录 `308 MB`/`61 MB` 的删除前大小、旧钉新测的 RSS/墙钟：旧目录已删，不可复核；旧钉 IDAT 前缀与输出字节已用 B5-0 交叉核对。
+- “112 个提交”的来源跨度：浅克隆无历史，且不联网，未复核；不影响“新旧钉差异非零”的结论。
+- `refs/dt-master` 收尾 `status` 0 行、HEAD 仍 `679d594f5d`：不在本审查允许读取面，未复核。
+- “未装软件/未跑 GUI/未读写照片库/未读凭据”等过程自述：未复核，按报告声明记录。
+
+## Minor（3 项，均不阻塞）
+
+### M1. `docs/ORACLE-BASELINE.md` 顶部“现状”仍指旧钉
+
+- 证据：同文件第 3–4 行仍写“转写的钉子是 `679d594f5d`”“整条管线对照用的 darktable 必须是用 `679d594f5d` 的源码自己构建的那一份”；第 9 行 UP2-b 追加段已写“已换钉到 `0217b5f1d5`”，lock 也是新钉。
+- 影响：只影响文档可读性；读者若只看顶部“现状”会去找已删除的旧二进制。追加段已覆盖，且本 lane 的文档契约是纯追加（0 deletions），故不计 error。
+- 建议：在顶部加一行“现状（2026-12-02，UP2-b）：见下方追加段”，或把“现状”改为“历史现状（2026-11-29）”。
+
+### M2. “新钉三跑完全逐字节”未限定流
+
+- 证据：报告 §4.1 明说 `iCCP` 每次不同、文件级 sha 不同；§4.2 写“新钉三跑完全逐字节”；§8 又写“文件级 `cmp`/sha 永远不等”。三句并置，读者可能把“完全逐字节”理解成 PNG 文件级。
+- 实际含义应是 IDAT/解压扫描线/像素流逐字节相同（表格两列 sha 与 B5-0 前缀均支持这一点）；文档追加段第 9 行写的是“IDAT 逐字节相同”，更准确。
+- 影响：复现者若直接 `cmp` 三个 PNG 会看到差异并误判不确定性；不影响报告的数字结论。
+- 建议：把 §4.2 的“完全逐字节”改为“IDAT/解压流与像素逐字节相同”。
+
+### M3. rawspeed 子模块在 Git 元数据里显示未初始化
+
+- 证据：`git -C src submodule status src/external/rawspeed` → `-b94b92bf65996b7364b1f62950578fefea1fd299 src/external/rawspeed`（前缀 `-`）；同一路径 `git rev-parse HEAD` → `b94b92bf…`，`git status --porcelain` 空；superproject gitlink 也是 `b94b92bf…`。`git -C src config --get-regexp '^submodule\.'` 只有 `whereami` 的条目，没有 rawspeed 的 `url/active`。
+- 解释：工作树内容与提交身份正确，构建用的 rawspeed 就是 `b94b92bf…`；但 `git submodule status` 按“是否在 config 中登记”判定，故显示 `-`。报告 §1 的“checked out”与 `src status` 空都成立，但没有记录这个 `-`。
+- 影响：不影响本次构建与 lock 的 rawspeed 值；后续若直接 `git submodule update` 可能重新初始化/走网络。属源树元数据瑕疵。
+- 建议：`git -C src submodule init src/external/rawspeed`（或重新用持久 URL 初始化），使 `submodule status` 显示空格。
+
+## 其它观察（不计入 minor）
+
+- **O1**：报告 §2.2 标题“配置与唯一偏离”与同节“偏离 1”“偏离 2（沿用 B5-0）”并置；§8 也说“唯一构建偏离”。两项偏离都已明示，建议改为“唯一新增偏离”或“配置与偏离”，避免字面矛盾。
+- **O2**：§4.2 的“解压扫描线 sha256”与 `pngtopnm` P6 流的口径未写明。`pngtopnm` 样本流是 `366,033,408 B + 19 B 头`；B5-0 的“解压后的原始扫描线流”是 `366,039,784 B`（含 6376 行 filter 字节）。旧钉前缀 `e4326f5d…` 与 B5-0 一致，说明表里的 sha 是后者；建议在表头/方法里分别命名两条流。
+- **O3**：报告写 `build/ 204 MB`；本机 `du -sh` 为 `202M`，差约 1%，属测量口径/块大小，不影响结论。前缀 `61 MB` 与实测一致。
+- **O4**：lock 的 `cmake` 只记录 `CFLAGS_RELEASE`，未记录 `CMAKE_CXX_FLAGS_RELEASE`；实际 cache/ninja 两者都带 `-Wno-unused-function`。C++ 旗标对本次 C 失败不是必需，lock 未记不算错误，但严格复现者应知道 CXX 也被覆盖。
+- **O5**：`docs/ORACLE-BASELINE.md` 追加段把 `4.0317%` 写为 `4.03%`、`1.3659%` 写为 `1.37%`、`99.9736%` 写为 `99.97%`、`0.013744` 写为 `0.0137`，均为正确舍入，不是数字错误。
+
+## 最终结论
+
+- 六值身份：通过（commit/rawspeed/built/prefix/binary/cmake 全部与磁盘一致）。
+- 二进制身份：通过（lcms 路径精确匹配）。
+- 旗标：通过（四模块严格后缀、highlights 单 `-fno-fast-math`、colorout/gamma 全局 fast-math、`_DARKTABLE_RELEASE` C 390/393、C++ 0/105）。
+- `dt_fast_hypotf`：通过（单 `sqrtf` 腿）。
+- 报告数字：通过（像素/样本/百分比/均值/桶表/容差全部自洽；原始 PNG 不可复核）。
+- 工作树边界：通过（仅 lock + 两份 docs 修改 + 报告未跟踪；docs 0 deletions；oracle.lock/oracle.sh/Cargo.lock 零改动；index 空）。
+- 风险披露：通过（五项规定风险全部如实；无隐藏重大风险）。
+- 3 个 minor：顶部现状未同步、`完全逐字节` 未限定流、rawspeed 子模块 `submodule status` 显示 `-`；均不影响二进制作为整链对照使用。
+- B5-2 仍应按报告 §8 的口径：整链门用容差门（非逐字节），且 colorout/gamma 的 fast-math 事实不能与模块级严格门互相替代。
+
+**PASS / 0 error + 3 minor**
