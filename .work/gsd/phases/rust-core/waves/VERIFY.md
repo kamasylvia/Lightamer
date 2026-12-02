@@ -822,3 +822,15 @@
 - **自审对账记录**（不改报告原文，记此为准）：`UP2a-review.log` 结论头实为 `FAIL / 1 error + 9 minor`（报告 §7 误写 `8 minor`）。1 error（`MANIFEST.md` 18 行旧 blob）已亲核清零（`grep` 命中 0）；9 minor 中 5 条已修进 `84ef363a`，剩 1 处注释行号（`crates/lightamer-color/src/profile.rs:44,50` 仍写 `colorspaces.h:40/37`，新钉为 `46/43`，交 B5-2 顺手改）和报告正文 3 处数字笔误（§5 `demosaic_chain_oracle` 与 `colorin_chain_oracle` 测试数 1/2 互换；§1 `data/cameras.xml` 应为 +189/−162 非四文件总计 +193/−165；§1 `capture.c` 总删除 10 行非 5 行）。
 - **下一步**：立即派 **UP2-b**（用 `0217b5f1d5` 源码重建自建 `darktable-cli`，换锁 + 冒烟 + 旧/新基线像素对照 + 清旧 `dt-679d594f5d`），随后进 **B5-2**（colorout + gamma + 整链门）。
 
+## UP2-b 收口：自建新钉 `0217b5f1d5` darktable-cli 与换钉闭环（2026-12-02 晚，lane UP2b，提交 `7924daa7`）
+
+- **结论**：UP2 全环闭环（UP2-a `84ef363a` + UP2-b `7924daa7`）。新钉 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（rawspeed `b94b92bf65996b7364b1f62950578fefea1fd299`）的自建 `darktable-cli` 已就位，装在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5`（61 MB），构建根 `~/Library/Caches/LightamerOracle/dt-0217b5f1d5/`（202–204 MB）；旧钉 `dt-679d594f5d` 两处目录已删净。lane 21:00 起、21:36 收（36 分钟），自审 `PASS / 0 error + 3 minor` 全处置，提交 5 个允许路径（锁、两份 docs 纯追加、报告、复审日志），`Scripts/oracle.lock`/`oracle.sh`/`Cargo.lock` 零改动，双远端同步在 `7924daa7`。
+- **塔台重跑**（21:4x 完）：`darktable-cli --version` → `darktable 0217b5f`；`otool -L libdarktable.dylib` 确认为系统 `/opt/homebrew/opt/little-cms2/lib/liblcms2.2.dylib`（与产品及对照架三边同一份）；隔离冒烟两跑：多线程 29.08 s（RSS 2.35 GB）、单线程 `--core --threads 1` 20.00 s（RSS 2.45 GB），两张 16-bit RGB PNG（9568×6376）的 IDAT sha256 同为 `e8e5ab432aa0102b`、解压扫描线 sha256 同为 `697ab472f8043ac0`，`pixels_byte_identical: True`（与 lane 三跑逐字节一致）；`defaults export org.darktable` 前后 `cmp` 退出 0。
+- **构建偏离与编译旗标亲核（B5-2 整链门口径依据）**：
+  - 唯一新增构建偏离：`-Wno-unused-function`（`USE_OPENCL=OFF` 时 `src/develop/tiling.c:92` 的 `_maximum_number_tiles_cl` 无人引用，触发上游 `-Werror`；纯压诊断不改代码生成）。
+  - `build.ninja` 亲核：`colorin` / `demosaic` / `cacorrect` / `channelmixerrgb` 行尾带 `-fno-fast-math -ffp-contract=off`；`highlights` 带 `-fno-fast-math`；**`colorout` 与 `gamma` 仍走全局 `-O3 -ffast-math -fno-finite-math-only`**。`_DARKTABLE_RELEASE` 仅进 C（390/393，C++ 0/105）；新钉 `dt_fast_hypotf` 已收成单 `sqrtf` 腿（无宏分支）。→ **B5-2 的模块级门仍认严格对照架，整链门认本二进制并走容差门（`mean < 1 LSB16`、`in_tol > 0.9999`，比解码后 16-bit 像素不比 PNG 文件）**。
+- **新钉 `0217b5f1d5` vs 旧钉 `679d594f5d` 默认链 16-bit 像素差（lane 删旧前实测）**：1.3659% 样本（2,499,883 / 183,016,704）、4.0317% 像素（2,459,539 / 61,005,568）有差；其中 99.9736% 恰为 ±1 LSB16，`mean_abs = 0.013744 LSB16`，`max_abs = 817 LSB16`（任一通道 >16 LSB16 仅 133 像素）。
+- **同步动作**：每天 09:00 只读追踪 automation 已同步新钉口径（`0217b5f1d5` + rawspeed `b94b92bf6`）。
+- **下一步**：写并派 **B5-2**（`colorout` + `gamma` + 整链门，首项顺修对照架 `chain.c:647` `malloc`→`calloc` 与 `profile.rs:44,50` 行号锚），B5-2 收割核实后 B5 整波闭环并停等用户。
+
+
