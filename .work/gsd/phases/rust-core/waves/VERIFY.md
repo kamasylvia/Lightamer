@@ -788,3 +788,24 @@
 - **对 B4 耗时门的证据（新）**：上游 Release 二进制在默认链、主样张上，**多线程与单线程的像素逐字节相同，七次运行（lane 五次 + 塔台两次）IDAT 全同**。B4-1 推断「上游多线程跑 RCD 时输出随线程调度而变」在这张图上**没有表现出来**——那条竞争仍在代码里，但实际输出稳定。含义：方案（乙）「按行带并行、贴近上游多线程的典型输出」失去了对照上的理由（上游多线程的输出就是串行的输出）；剩下的只是性能问题。塔台改推荐（甲）：保留串行那一遍（与上游实际输出一致），把 120 ms 的门按实测定——但**这是用户的裁决，不动**。整链耗时只测到带负载的数：多线程 13.6–16.5 s（冷启动 46 s）、单线程 17.9–21.2 s（含 16 位 PNG 编码与写盘）；冒烟期间机器上一直有别人的负载（1.5–1.7），B5 要拿耗时做门得在空闲机器上重测。
 - **lane 自审**：`2 ERROR + 2 MINOR`（`--help` 退出码、`_DARKTABLE_RELEASE` 覆盖范围两条是真错，已改；锁文件少记 LibRaw 选项、`BUILD_DOCS` 的 unused 说法两条小项，已改）。过程里误用了一次裸 `python3`（字符串替换，无计算），自记。
 - **带出去的**：内置盘此刻 66 GB 可用；构建根留着（B5 起要用）；安装前缀在外置卷上，掉盘就不可用，重装只要 `ninja -C build install`。
+
+## B5-1 收口：colorin（相机矩阵 → 工作空间）（2026-12-02 下午，lane B51，提交 `fd509840`）
+
+- **结论**：colorin 转写完成，对基线 `679d594f5d` 的上游**逐位相等**。lane 10:10 起、14:04 收（3 小时 54 分），一次走完全流程；70 个文件、+8877 / −50，全在允许路径内，`Cargo.lock` 无外部变化，两个远端都在 `fd509840`。
+- **塔台重跑**（14:37 完）：`cargo build --workspace --all-targets --locked -j6` 过；`cargo test --workspace --locked --no-fail-fast -j6` **981 过 / 0 败 / 12 忽略**（B4 收口时 950，+31，其中 1 个是默认忽略的计时探针）；clippy `-D warnings`、文档零警告、`cargo fmt --check`、`layers`（30 个 crate）、`check-order-sync`（97 个模块）、`check-no-iop-names`、`cargo deny check`（带代理；第一次拉安全公告库 SSL 超时红了一回，重跑 `advisories ok, bans ok, licenses ok, sources ok`）；六个模块 `--check` 全 `OK`（rawprepare / hotpixels / temperature / highlights / demosaic / colorin），`--pincheck` 通过；五个演示全绿。亲眼看了数：矩阵路真 ARW 六块（四角 / 居中 / 最亮）`max_abs=0`、`in_tol=1.000000`；合成纯色与渐变 `max_abs=0`；显式 sRGB ICC 与 DNG 嵌入矩阵各一例 `max_abs=0`；六模块链（rawprepare → temperature → highlights → hotpixels → demosaic → colorin）四块真瓦片每块 `bitwise=262144/262144`。
+- **lcms2 的链接身份**：`lcms2-sys` 4.2.0 的 `dynamic` 特性生效，`otool -L` 显示链 `/opt/homebrew/opt/little-cms2/lib/liblcms2.2.dylib`（pkg-config 2.19），没有落到自带的 2.22；对照架 `build.rs` 显式链同一份。与自建的 Release 二进制（也链系统 2.19）三边同一份。
+- **lane 纠正了我任务书里的三处读法**（都以源码为准，记下）：
+  1. colorin 的**默认色彩空间声明是 RGB，不是 Raw**（`default_colorspace` / 输入 / 输出三个回调都答 RGB；Raw 是 demosaic 的 `default_colorspace`）。所以链上去马赛克出来就是 RGB，colorin 进 RGB 出 RGB。`type=LAB` / `output_rgb=false` 的 Lab 臂是遗留路，为此在 `IopModule` 上加了一条默认方法 `colorspaces_for(&self, data)`（返回静态声明），`negotiate` 改用它；colorin 按提交覆盖成 Lab→RGB / Lab→Lab。
+  2. v8 的参数表里**没有 DCP 字段**：`type=FILE` 缺文件时上游回退 linear Rec709，不是拒绝。
+  3. 两个文件名参数（`filename` / `filename_work`）**暂不进 `ParamsDesc`**——我们的设置模型还没有 text 类型。B12 读历史之前要补。
+- **分块与流式**：模块级强制分块（两条带、带偏移）逐字节等于整帧；管线 `render_stream` 逐字节等于整帧；没给 colorin 加余量。规划器的 no-gain 门（上游 `tiling.c` 的 factor 2.2）按上游行为不切 factor 2 的 colorin，所以管线里的 tiled 路对 colorin 不可达。
+- **耗时与内存**（负载 2.47，不安静）：A7R5 整帧 process 10 线程，冷 438.9 ms / 中位 117.1 ms / 热 66.1 ms（1.92 ms/MP 中位）；峰值常驻 2.30 GB（缓冲 976 + 976 + 244 MB）。卡片没给 colorin 单独的门，照实记。
+- **lane 自审**：`PASS / 2 error + 12 minor`，全修。两条 error：静态描述符 RGB→RGB 与 Lab 臂不符（→ `colorspaces_for` 缝）；对照架注册表无锁、并行测试有数据竞争（→ Rust 侧入口串行在一把锁上）。minor 里有两条值得记：内置档案的版本号按上游改成 2.4；未转写的工作档案类型从「静默回退」改成类型化拒绝。
+- **带出去的缺口**（都不在 A7R5 的默认链上）：
+  1. **嵌入 ICC 字节通道**：`ImageInfo` / `RawFacts` 是 `Copy`，带不了 owned 字节；`TYPE_EMBEDDED_ICC` 现在按「图像无嵌入档案」回退矩阵路。真带嵌入 ICC 的 RAW / 栅格图要等 `ImageInfo` 加 owned 字段。
+  2. **测量矩阵表**（ENHANCED / VENDOR / ALTERNATE，`colormatrices.c` 的三张表）没进产品也没进对照架：A7R5 上游无条目、两边同走回退；表里的其它相机会与上游不同。阶段 0「只保证 A7R5」的显式边界。
+  3. **DNG 的路是近似**：管线把 rawspeed 的 D65 矩阵当嵌入矩阵事实；darktable 的 EXIF 矩阵还多 AnalogBalance / CameraCalibration / 光源适应。测试验证的是「同一矩阵两边逐位」，没有独立解析语料 DNG 的 EXIF `ColorMatrix2`。DNG look 表与 forward matrix 事实不携带，类型化拒绝。
+  4. 四色 / sRAW 需要 4×3 矩阵，拒绝；lcms2 的 bm 腿 alpha 与上游未初始化值有已知差异（不在门内）。
+  5. 参数迁移：设置模型没有 v1..v8 的迁移，键按 v8 命名——B12 读旧历史要补迁移层。
+- **过程纪律**：lane 多次用裸 `python3` 做字符串替换（违反「Python 一律 uv run」），自记。连续三条 lane 都犯——以后任务书把这条写进「先读」的第一行，并给出等价命令（`perl` / 编辑工具）。
+- **暂停**：按用户令 A-34，此后不派任何 lane（UP2 换钉子、B5-2 都等用户示意）。
