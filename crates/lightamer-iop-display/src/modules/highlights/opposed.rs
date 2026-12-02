@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Transcribed from darktable src/iop/hlreconstruct/opposed.c and
 // _calc_refavg from src/iop/hlreconstruct/segbased.c:196-232 @
-// 679d594f5d (Copyright (C) 2022-2026 darktable developers).
+// 0217b5f1d5 (Copyright (C) 2022-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (mosaic opposed
 // leg; the linear-RAW leg is refused with non-mosaic input).
 // Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (clamped
@@ -9,7 +9,7 @@
 // sums, pipe->wb late correction; the GUI chrominance cache is gone).
 //! Inpaint-opposed reconstruction: the mosaic leg, verbatim arithmetic.
 //!
-//! Anchors (`src/iop/hlreconstruct/opposed.c` @ `679d594f5d`):
+//! Anchors (`src/iop/hlreconstruct/opposed.c` @ `0217b5f1d5`):
 //! `_process_opposed` `:238-461` (`run` renders the `keep = FALSE` arm,
 //! `run_keep` the kept buffer of the `TRUE` arm for the segmentation
 //! driver), `_mask_dilated` `:61-78`, `_raw_to_cmap` `:56-59`,

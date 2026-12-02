@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/external/cie_colorimetric_tables.c @ 679d594f5d
+// Transcribed from darktable src/external/cie_colorimetric_tables.c @ 0217b5f1d5
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (pure data, decimal
 // literals verbatim so they parse to the same IEEE-754 doubles).

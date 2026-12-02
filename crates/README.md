@@ -24,7 +24,7 @@
 | L1 | `lightamer-meta` | 内嵌元数据解码与 sidecar helper | B2 |
 | L1 | `lightamer-color` | 色彩管理：lcms2 薄封装（`white_point_from_temp`）+ `matrix`/`lab`/`profile`（填充 3×3、Lab/XYZ/ProPhoto/HSV、ICC 档案机器；UP1-colorin 首填） | B3-2a 首填 / UP1-colorin |
 | L1 | `lightamer-blend` | 蒙版栅格化 + 混合 | B14 |
-| L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `0c16fee77`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除） | B2-a 已填 / B2-b 已填 |
+| L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `b94b92bf6`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除） | B2-a 已填 / B2-b 已填 |
 | L1 | `lightamer-scenes` | 成像测试共用的确定性测试场景 | A5 |
 | L2 | `lightamer-registry` | 描述聚合 + 按标识查找 + raw/jpg 默认顺序链（`(prio,tie)` 排序）；夹具 `lightamer-registry/fixtures/dt-order-*.json` | A3 已填 |
 | L2 | `lightamer-history` | 照片设置（宽容 serde + 规范 JSON + FNV 缓存键）+ 快照历史栈 + 处理版本号（`HISTORY_LIMIT` 200）+ B13′-b1 栈重建（`from_steps`）/ 调整合并（`merge_adjustments`，模块/参数两档）/ `INITIAL_LABEL` 公开 | A4b 已填 / B13′-b1 落库接口 |
@@ -39,7 +39,7 @@
 | L5 | `lightamer-mcp` | 基于引擎命令的 MCP 服务器，C 期占位 | C 期 |
 | L5 | `lightamer-gpui` | 界面（gpui-kit 0.11.0 + gpui-fast 特性）：原生视口画布 + 右侧滑杆面板；双输入路径（框架回调/原生子类）→ 自有 `ViewportInput` 纯数据；只走 `execute` 与快照（A7b 已填） | A7b 已填 |
 | testkit | `lightamer-testkit` | 测试套件：skip 宏 + JSONL 记录 + `IdentityModule`（恒等测试模块，B1-b 起并行拷贝）+ 只许开发依赖 + B3-2a 起跨 crate 链对照（temperature 三模块链） | A3R 已填 / B1-a 恒等模块 / B1-b 并行 |
-| testkit | `lightamer-oracle` | 上游对照：darktable 模块源码逐字抽取 + 桩接口 + 小管线，只许开发依赖（B3-1b rawprepare 首用，B3-1c hotpixels，B3-2a temperature + lcms2 系统库；UP1-a 起 rawprepare/hotpixels 钉 679d594f5d，UP1-b 起 temperature 同钉，UP1-c 起 highlights 同钉、零等待；B4-1 起 demosaic 同钉 + 逐段位宽 + ISO 通道；UP1-colorin 起 colorin 同钉 + 内置 ICC 档案表 + lcms2 变换） | B3-1b 已填 |
+| testkit | `lightamer-oracle` | 上游对照：darktable 模块源码逐字抽取 + 桩接口 + 小管线，只许开发依赖（B3-1b rawprepare 首用，B3-1c hotpixels，B3-2a temperature + lcms2 系统库；UP1-a..UP1-c 起四模块钉 679d594f5d；B4-1 起 demosaic 同钉 + 逐段位宽 + ISO 通道；UP1-colorin 起 colorin 同钉 + 内置 ICC 档案表 + lcms2 变换；UP2-a 起全部 164 行清单（156 个 .inc）钉 0217b5f1d5 + rawspeed b94b92bf6） | B3-1b 已填 |
 | exempt | `lightamer-cli` | 命令行 + oracle 对照工具（A5 已填：`fetch`/`render`/`cmp`/`emit-xmp`/`selftest`；A6 加 `capabilities` + `apple` 默认 feature 关断 Apple 链接；A7a 加 `commands`/`run`（JSONL 喂引擎草稿会话）；B12′-b 加 `run` 会话文件（每行作业排空 + `--hold` 留会话）；B13′-b2 加 `run` 真实会话打印（文件内照片 `short:steps:cursor`）+ `bench` 计时工具（`setup`/`paste`，开发用非导入）；B1-c 加 `render-demo`（合成画面 + 私有增益模块七步演示）；B2-a 加 `decode --dump`（解码探针：字段 + 冷热计时 + `--thumb` 占位）；B2-b 加栅格 `--dump`（宽高/位深/分量/ICC）+ `--thumb O` 写盘（格式/字节/尺寸报告）；B1d-b 加 `stream-demo`（合成画面 + 私有增益/模糊模块七步演示）+ 管道关闭安静退出 + `bench` 负载门只管计时结论（可注入探针）+ hold 残留清扫；入口 `Scripts/oracle.sh`，钉点 `Scripts/oracle.lock`）+ perf 探针（A3R 挪到 `apps/lightamer-cli`） | A4b（`history dump`）/ A5 已填 / A6 已填 / A7a 已填 / B12′-b 已填 / B13′-b2 已填 / B1-c 已填 / B2-a 已填 / B2-b 已填 / B1d-b 已填 |
 | exempt | `xtask` | 仓库维护任务：`check-i18n`（骨架，B17 启用）；`gen-iop-stubs`（解析上游 `iop_order.c` 生成夹具+桩）/`check-order-sync`（上游×夹具×桩三方比对）/`check-no-iop-names`（核心零 op 名机检）/`layers`（分层检查，A3R 加） | A2 骨架 / A3 三子命令 / A3R layers / B17 |
 
@@ -51,16 +51,16 @@
 
 | 在哪 | 是什么 | 进不进出厂程序 |
 |---|---|---|
-| `lightamer-decode` 的 `csrc/` | 包着 rawspeed 的一层薄 C++ 接口（约 1000 行）。rawspeed 本身是 C++，按钉住的提交 `0c16fee77` 从源码编进来 | 进。解码后端（B2 定的） |
+| `lightamer-decode` 的 `csrc/` | 包着 rawspeed 的一层薄 C++ 接口（约 1000 行）。rawspeed 本身是 C++，按钉住的提交 `b94b92bf6` 从源码编进来 | 进。解码后端（B2 定的） |
 | `lcms2`（外部库） | 色温换算用的系统库，经 `lcms2-sys` 调用；`lightamer-color` 里只有一层薄封装 | 进 |
 | SQLite（外部库） | 会话库，经 `rusqlite` | 进 |
-| `lightamer-oracle` | darktable 上游模块的 C 代码按基线 `679d594f5d`（master，2026-11-26）逐字抽进来，只给测试用：Rust 转写和它逐像素比 | **不进**。分层表登记为 testkit，别的 crate 只能当开发依赖用它 |
+| `lightamer-oracle` | darktable 上游模块的 C 代码按基线 `0217b5f1d5`（master，2026-12-01）逐字抽进来，只给测试用：Rust 转写和它逐像素比 | **不进**。分层表登记为 testkit，别的 crate 只能当开发依赖用它 |
 
 所以「纯 Rust」的准确说法是：我们自己写的功能代码是 Rust；C 和 C++ 只作为外部库，和只给测试用的对照架。出处和许可见 `NOTICE`。
 
 ## A3：模块发现与分域规则
 
-基线 = darktable 上游 `master` 提交 `679d594f5d`（`v50_order` + `v50_jpg_order`），
+基线 = darktable 上游 `master` 提交 `0217b5f1d5`（UP2-a 换钉；顺序表夹具仍为 `dt-order-679d594f5d.json`，其内容两钉之间零改动），
 具名模块 97 个（哨兵不计）。`cargo run -p xtask -- gen-iop-stubs` 从上游
 `src/common/iop_order.c` 解析两张表，生成夹具与全部桩；分域规则（按序，
 `xtask/src/gen_stubs.rs` 的 `assign`）：

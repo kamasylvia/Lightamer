@@ -16,6 +16,7 @@
 
 #include "highlights_simd.inc"
 #include "highlights_math.inc"
+#include "mixf.inc"
 #include "highlights_alloc.inc"
 #include "highlights_aligned.inc"
 #include "highlights_hash.inc"

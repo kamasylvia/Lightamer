@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Glue: the verbatim iop_profile.c profile-info machinery colorin's commit
-// calls. Upstream compiles this file with a GCC optimize pragma that enables
-// fp-contract=fast; the pragma travels with the first fragment (the oracle's
-// own -ffp-contract=off does not override it).
+// calls. Upstream dropped the GCC optimize pragma at the 0217b5f1d5 pin, so
+// the oracle's own -ffp-contract=off / -fno-fast-math apply here as well.
 #include "dt_shim.h"
 
 #include <stdio.h>
@@ -20,6 +19,7 @@
 #include "pipe_type_enum.inc"
 #include "pipe_final_pred.inc"
 #include "colorspaces_apply.inc"
+#include "mixf.inc"
 #include "iopprofile_inline.inc"
 
 #include "iopprofile_statics.inc"

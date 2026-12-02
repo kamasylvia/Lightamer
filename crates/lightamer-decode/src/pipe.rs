@@ -3,7 +3,7 @@
 //! single-channel float frame and [`ImageInfo`] the pipe renders from.
 //!
 //! The field mapping mirrors `dt_imageio_open_rawspeed`
-//! (`src/imageio/imageio_rawspeed.cc @ 679d594f5d`); each fill cites its
+//! (`src/imageio/imageio_rawspeed.cc @ 0217b5f1d5`); each fill cites its
 //! upstream line. Anything upstream derives at use time (temperature's WB
 //! normalization, the colorspace module's matrix pick) stays at use time:
 //! this entry only transcribes load-time facts.

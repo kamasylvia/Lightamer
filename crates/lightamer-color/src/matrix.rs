@@ -12,7 +12,7 @@
 // Verbatim upstream arithmetic and docs: indices are constant-bounded
 // loops and the comparisons are the exact ones the C code makes.
 // Padded 3x3 matrix math, transcribed from darktable's `dttypes.h` and
-// `matrices.c` @ 679d594f5d (Copyright (C) 2009-2026 darktable developers).
+// `matrices.c` @ 0217b5f1d5 (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-02 transcribed to Rust for the colorin
 // module (transpose, product, float inverse in upstream expression order).
 

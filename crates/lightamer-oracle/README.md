@@ -150,11 +150,12 @@ new pin only when its bytes are identical at both pins, or every module
 consuming it moves in the same wave. A fragment shared with modules that
 move later stays behind, marked `pending=<wave>` in the manifest naming
 the wave that moves it. UP1-a..UP1-c moved all four modules to
-`679d594f5d` and retired every wait: `tools/extract.sh --pins` lists
-that single pin (plus the rawspeed `rs` line, which pins rawspeed, not
-darktable), and `--pincheck` fails on any other `rev` or any leftover
-`pending=` marker. The next re-pin sets a new `NEW_PIN` and repeats the
-wave rule above.
+`679d594f5d`; UP2-a moved every fragment to `0217b5f1d5` (and rawspeed to
+`b94b92bf6`) and retired no waits because none were left:
+`tools/extract.sh --pins` lists that single pin (plus the rawspeed `rs`
+line, which pins rawspeed, not darktable), and `--pincheck` fails on any
+other `rev` or any leftover `pending=` marker. The next re-pin sets a new
+`NEW_PIN` and repeats the wave rule above.
 
 ## License
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Transcribed from darktable src/iop/hlreconstruct/segmentation.c @
-// 679d594f5d (Copyright (C) 2022-2026 darktable developers).
+// 0217b5f1d5 (Copyright (C) 2022-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to safe Rust (morphological
 // closing, scanline floodfill, segment table; allocation failures refuse
 // typed instead of returning partial tables).
@@ -8,7 +8,7 @@
 // typo plus the candidate-mark bit, which only the GUI mask arm reads).
 //! Segmentation for highlight reconstruction: verbatim table semantics.
 //!
-//! Anchors (`src/iop/hlreconstruct/segmentation.c` @ `679d594f5d`):
+//! Anchors (`src/iop/hlreconstruct/segmentation.c` @ `0217b5f1d5`):
 //! `DT_SEG_ID_MASK` `:31`, the table `:40-56`, the floodfill `:320-546`,
 //! `dt_segmentize_plane` `:549-584`, `dt_segments_combine` `:586-604`,
 //! `dt_segmentation_init_struct` `:621-659`, dilate `:105-228`, erode

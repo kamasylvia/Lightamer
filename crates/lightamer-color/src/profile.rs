@@ -12,11 +12,14 @@
 // Verbatim upstream arithmetic and docs: indices are constant-bounded
 // loops and the comparisons are the exact ones the C code makes.
 // ICC profile machinery for colorin, transcribed from darktable's
-// `src/common/colorspaces.c` and `src/common/iop_profile.c` @ 679d594f5d
+// `src/common/colorspaces.c` and `src/common/iop_profile.c` @ 0217b5f1d5
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-02 transcribed to Rust (built-in profile construction, the
 // matrix/tone-curve extraction, and the profile-info half colorin reads;
 // display/soft-proof/registry code stays out).
+// Modified for Lightamer: 2026-12-02 re-pinned to 0217b5f1d5
+// (`extrapolate_lut` blends through `mixf`; upstream dropped the iop_profile
+// optimize pragma, so the oracle compiles that file with its strict flags).
 
 use lcms2::{
     CIExyY, CIExyYTRIPLE, GlobalContext, Tag, TagSignature, ToneCurve, ToneCurveRef, Transform,
@@ -364,7 +367,7 @@ pub fn get_matrix_from_profile(
     }
 }
 
-/// Unbounded-extrapolation fit (`_init_unbounded_coeffs`, `iop_profile.c:328-361`).
+/// Unbounded-extrapolation fit (`_init_unbounded_coeffs`, `iop_profile.c:311-344`).
 fn init_unbounded(luts: &[Option<Vec<f32>>; 3], lutsize: usize) -> ([[f32; 3]; 3], u32) {
     let mut coeffs = [[0.0f32; 3]; 3];
     let mut nonlinear = 0u32;
@@ -395,6 +398,18 @@ pub fn unbounded_coeffs(luts: &[Option<Vec<f32>>; 3], lutsize: usize) -> ([[f32;
     (coeffs, nonlinear > 0)
 }
 
+/// Mix, verbatim `mixf` (`math.h:143-150`): endpoint early exits keep
+/// `a == 0`/`a == 1` bit-exact, everything else is one fused multiply-add.
+fn mixf(x: f32, y: f32, a: f32) -> f32 {
+    if a == 0.0 {
+        return x;
+    }
+    if a == 1.0 {
+        return y;
+    }
+    a.mul_add(y - x, x)
+}
+
 /// `extrapolate_lut` (`iop_profile.h:328-339`).
 #[must_use]
 pub fn extrapolate_lut(lut: &[f32], v: f32, lutsize: usize) -> f32 {
@@ -409,7 +424,7 @@ pub fn extrapolate_lut(lut: &[f32], v: f32, lutsize: usize) -> f32 {
     let f = ft - t as f32;
     let l1 = lut[t];
     let l2 = lut[t + 1];
-    l1 * (1.0 - f) + l2 * f
+    mixf(l1, l2, f)
 }
 
 /// `dt_iop_estimate_exp` (`imageop_math.h:106-138`).
@@ -508,7 +523,7 @@ pub struct ProfileInfo {
     pub lutsize: usize,
 }
 
-/// `_ioppr_generate_profile_info` (`iop_profile.c:489-589`), the half
+/// `_ioppr_generate_profile_info` (`iop_profile.c:472-577`), the half
 /// colorin uses: both matrices must extract, then the TRCs become LUTs.
 /// [`None`] is upstream's non-matrix profile (`_mark_as_nonmatrix_profile`).
 #[must_use]
@@ -586,6 +601,15 @@ mod tests {
         BuiltinProfile, LUT_SAMPLES, builtin_profile, create_xyzimatrix_profile,
         get_matrix_from_profile, profile_info,
     };
+
+    #[test]
+    fn extrapolate_lut_is_exact_at_both_endpoints() {
+        let lut = [1.0f32, 2.0, 3.0, 4.0];
+        // f == 0 and f == 1 take the `mixf` early exits, so both ends come
+        // back bit-exact rather than through the fused rounding.
+        assert_eq!(super::extrapolate_lut(&lut, 0.0, lut.len()), 1.0);
+        assert_eq!(super::extrapolate_lut(&lut, 1.0, lut.len()), 4.0);
+    }
 
     #[test]
     fn linear_rec2020_extracts_a_matrix_and_linear_luts() {

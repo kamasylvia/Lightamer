@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/rawprepare.c @ 679d594f5d
+// Transcribed from darktable src/iop/rawprepare.c @ 0217b5f1d5
 // (Copyright (C) 2015-2025 darktable developers; based on code by johannes hanika).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (mosaic legs, roi pair,
 // commit incl. defaults-from-facts; multichannel leg, gain maps, OpenCL, detail
@@ -9,7 +9,7 @@
 // mean; trouble badge, OpenCL, gain maps not transcribed).
 //! `rawprepare`: sensor black/white levels and the legacy crop.
 //!
-//! Upstream anchors (`src/iop/rawprepare.c` @ `679d594f5d`): `process`
+//! Upstream anchors (`src/iop/rawprepare.c` @ `0217b5f1d5`): `process`
 //! `:327-492`, `commit_params` `:797-907`, `reload_defaults` `:920-944`,
 //! `modify_roi_out`/`modify_roi_in` `:258-291`, `_compute_proper_crop`
 //! `:200-206`, `_BL` `:319-325`, `_adjust_xtrans_filters` `:306-317`,

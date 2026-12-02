@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/hlreconstruct/inpaint.c @ 679d594f5d
+// Transcribed from darktable src/iop/hlreconstruct/inpaint.c @ 0217b5f1d5
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (both inpaint legs).
 // Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (verbatim
 // bytes, anchors only: the file is identical at both pins).
 //! Color inpainting: both upstream legs, verbatim arithmetic.
 //!
-//! Anchors (`src/iop/hlreconstruct/inpaint.c` @ `679d594f5d`):
+//! Anchors (`src/iop/hlreconstruct/inpaint.c` @ `0217b5f1d5`):
 //! `interpolate_color` `:177-281` (Bayer), `interpolate_color_xtrans`
 //! `:48-175` with `interp_pix_xtrans` `:20-46` (X-Trans), dispatched from
 //! `process` (`src/iop/highlights.c:953-995`) with per-lane clip lines from

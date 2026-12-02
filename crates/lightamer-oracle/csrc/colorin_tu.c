@@ -42,6 +42,7 @@
 #include "colorspaces_prophoto.inc"
 #include "colorspaces_hsv.inc"
 #include "colorspaces_labprofile.inc"
+#include "mixf.inc"
 #include "iopprofile_inline.inc"
 
 #include "colorin_types.inc"

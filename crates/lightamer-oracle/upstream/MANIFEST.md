@@ -4,9 +4,9 @@ Each file below is byte-for-byte lines from the pinned source, extracted by
 `../tools/extract.sh` (`<module> [--check]`). Ranges are 1-based inclusive
 source lines; concatenated ranges join at line boundaries.
 
-Darktable pin: every `dt` fragment at `679d594f5d` (UP1-c retired the
-last waits; `--pincheck` asserts zero pending). rawspeed rev:
-`0c16fee7772594e98897bded01fc31bc3409b4cb` (workspace
+Darktable pin: every `dt` fragment at `0217b5f1d5` (UP2-a re-pinned the
+whole manifest; `--pincheck` asserts zero pending). rawspeed rev:
+`b94b92bf65996b7364b1f62950578fefea1fd299` (workspace
 `external/rawspeed` submodule).
 
 ## rawprepare
@@ -56,7 +56,7 @@ not pixels).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `piece_cfa.inc` | `src/develop/pixelpipe_hb.c` | `ee2e1eab` | 1682-1697 (`dt_dev_prepare_piece_cfa`) |
+| `piece_cfa.inc` | `src/develop/pixelpipe_hb.c` | `ed901b83` | 1682-1697 (`dt_dev_prepare_piece_cfa`) |
 | `pipe_predicates.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 369-380 (`dt_pipe_is_full/thumb/export`) |
 | `pipe_type_enum.inc` | `src/develop/pixelpipe.h` | `104e1776` | 41-60 (`dt_dev_pixelpipe_type_t`) |
 
@@ -70,22 +70,22 @@ chain's colorspace gate covers what `dt_dev_prepare_piece_cfa` needs).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `temperature_defs.inc` | `src/iop/temperature.c` | `f99d70da` | 47-62 (temp/tint limits, preset tags; `D65_LATE` removed) |
-| `temperature_types.inc` | `src/iop/temperature.c` | `f99d70da` | 66-74 (params struct, now with `late_correction`), 76-98 (gui-data struct, type only: conversions name it), 100-103 (commit data struct, `preset` dropped) |
-| `temperature_array.inc` | `src/iop/temperature.c` | `f99d70da` | 215-229 (params/array helpers) |
-| `temperature_ignore.inc` | `src/iop/temperature.c` | `f99d70da` | 231-266 (`_ignore_missing_wb`) |
-| `temperature_spectrum.inc` | `src/iop/temperature.c` | `f99d70da` | 311-433 (`spd` typedef, blackbody/daylight spectra, temp-to-XYZ) |
-| `temperature_convert.inc` | `src/iop/temperature.c` | `f99d70da` | 436-532 (XYZ-temp search, xyz/temp/mul conversions) |
-| `temperature_process.inc` | `src/iop/temperature.c` | `f99d70da` | 534-728 (`scaled_copy_4wide`, `_update_pipe_dsc`, `_own_coeffs`, `_params_mode`, `_wb_from_params`, `process`) |
-| `temperature_commit.inc` | `src/iop/temperature.c` | `f99d70da` | 776-817 (`commit_params`) |
-| `temperature_pipe.inc` | `src/iop/temperature.c` | `f99d70da` | 819-832 (`init_pipe`/`cleanup_pipe`) |
-| `temperature_coeffs.inc` | `src/iop/temperature.c` | `f99d70da` | 1484-1613 (bogus daylight, matrix prep, `_find_coeffs`) |
+| `temperature_defs.inc` | `src/iop/temperature.c` | `9f94d78d` | 47-62 (temp/tint limits, preset tags; `D65_LATE` removed) |
+| `temperature_types.inc` | `src/iop/temperature.c` | `9f94d78d` | 66-74 (params struct, now with `late_correction`), 76-98 (gui-data struct, type only: conversions name it), 100-103 (commit data struct, `preset` dropped) |
+| `temperature_array.inc` | `src/iop/temperature.c` | `9f94d78d` | 215-229 (params/array helpers) |
+| `temperature_ignore.inc` | `src/iop/temperature.c` | `9f94d78d` | 231-266 (`_ignore_missing_wb`) |
+| `temperature_spectrum.inc` | `src/iop/temperature.c` | `9f94d78d` | 311-433 (`spd` typedef, blackbody/daylight spectra, temp-to-XYZ) |
+| `temperature_convert.inc` | `src/iop/temperature.c` | `9f94d78d` | 436-532 (XYZ-temp search, xyz/temp/mul conversions) |
+| `temperature_process.inc` | `src/iop/temperature.c` | `9f94d78d` | 534-728 (`scaled_copy_4wide`, `_update_pipe_dsc`, `_own_coeffs`, `_params_mode`, `_wb_from_params`, `process`) |
+| `temperature_commit.inc` | `src/iop/temperature.c` | `9f94d78d` | 776-817 (`commit_params`) |
+| `temperature_pipe.inc` | `src/iop/temperature.c` | `9f94d78d` | 819-832 (`init_pipe`/`cleanup_pipe`) |
+| `temperature_coeffs.inc` | `src/iop/temperature.c` | `9f94d78d` | 1484-1613 (bogus daylight, matrix prep, `_find_coeffs`) |
 | `temperature_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-165 (`FC`), 203-215 (`FCNxtrans`) |
 | `temperature_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 57 (`DT_ALIGNED_PIXEL`), 67 (SIMD lanes), 89-109 (channel loops) |
 | `temperature_colormatrix.inc` | `src/common/dttypes.h` | `c1d907c4` | 226-254 (colormatrix validity) |
-| `temperature_isnormal.inc` | `src/common/math.h` | `ff243dc6` | 114-117 (`dt_isnormal`) |
-| `temperature_feqf.inc` | `src/common/math.h` | `ff243dc6` | 127-132 (`feqf`, for `_params_mode` via `dt_dev_equal_chroma`) |
-| `temperature_d65.inc` | `src/common/colorspaces.h` | `3c265cc1` | 37-40 (`D50xyY`, `D65xyY`; colorin needs both) |
+| `temperature_isnormal.inc` | `src/common/math.h` | `dea92cbe` | 117-120 (`dt_isnormal`) |
+| `temperature_feqf.inc` | `src/common/math.h` | `dea92cbe` | 130-135 (`feqf`, for `_params_mode` via `dt_dev_equal_chroma`) |
+| `temperature_d65.inc` | `src/common/colorspaces.h` | `fe8c98fa` | 43-46 (`D50xyY`, `D65xyY`; colorin needs both) |
 | `temperature_matrices.inc` | `src/common/colorspaces.c` | `de989996` | 2637-2782 (pseudoinverse, conversion matrices) |
 | `temperature_matrix_pred.inc` | `src/common/image.c` | `f6f2e34e` | 261-265 (`dt_image_is_matrix_correction_supported`) |
 | `temperature_preview_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-392 (`dt_pipe_is_preview`; kept for the pin record, no caller left in this TU since `commit_params` dropped its preview leg) |
@@ -124,23 +124,23 @@ its SSE header chain in.
 | `highlights_refavg.inc` | `src/iop/hlreconstruct/segbased.c` | `907a527d` | 196-232 (`_calc_refavg`, opposed's only segment-file dependency) |
 | `highlights_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (`FC`, channel defines, processed max/min), 203-215 (`FCNxtrans`), 218-225 (`fcol`) |
 | `highlights_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 43-51 (cacheline sizes), 56-57 (align defines), 65-67 (SIMD lanes), 89-109 (channel loops), 261-269 (`max3f`/`min3f`) |
-| `highlights_alloc.inc` | `src/common/darktable.h` | `03c428c2` | 613-678 (aligned alloc family, free macro) |
-| `highlights_hash.inc` | `src/common/darktable.h` | `03c428c2` | 838-839, 841-851 (`dt_hash`; the `dt_hash_t` typedef at 840 lives in the shim, which the stubs share) |
+| `highlights_alloc.inc` | `src/common/darktable.h` | `ddd30bdd` | 605-670 (aligned alloc family, free macro) |
+| `highlights_hash.inc` | `src/common/darktable.h` | `ddd30bdd` | 830-831, 833-843 (`dt_hash`; the `dt_hash_t` typedef at 832 lives in the shim, which the stubs share) |
 | `highlights_aligned.inc` | `src/common/darktable.c` | `aa176b4f` | 2971-2999 (`dt_alloc_aligned`, `dt_round_size`) |
 | `highlights_copy.inc` | `src/common/imagebuf.c` | `0791c030` | 143-242 (`dt_iop_image_copy`, `dt_iop_copy_image_roi`) |
 | `highlights_fast_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 365-368 (`dt_pipe_is_fast`) |
 | `highlights_ds.inc` | `src/iop/highlights.c` | `3cd89703` | 46-48 (`DS_FACTOR`, `MAX_NUM_SCALES`) |
-| `highlights_laplacian.inc` | `src/iop/hlreconstruct/laplacian.c` | `fec9f2bf` | 1-692 (CPU path: interpolate/mask, remosaic, guided laplacians, heat diffusion, wavelet driver, `process_laplacian_bayer`; the OpenCL tail compiles out) |
+| `highlights_laplacian.inc` | `src/iop/hlreconstruct/laplacian.c` | `0b104a59` | 1-691 (CPU path: interpolate/mask, remosaic, guided laplacians, heat diffusion, wavelet driver, `process_laplacian_bayer`; the OpenCL tail compiles out) |
 | `highlights_bspline.inc` | `src/common/bspline.h` | `6f70b239` | 28-52 (B-spline defines, `equivalent_sigma_at_step`), 69-139 (separable blur passes), 178-220 (`decompose_2D_Bspline`) |
 | `highlights_dwt.inc` | `src/common/dwt.h` | `67704f36` | 78-98 (`dwt_interleave_rows`) |
-| `highlights_bilinear.inc` | `src/common/fast_guided_filter.h` | `1419acd6` | 92-151 (`interpolate_bilinear`) |
+| `highlights_bilinear.inc` | `src/common/fast_guided_filter.h` | `dfc7a0a8` | 91-150 (`interpolate_bilinear`) |
 | `highlights_noise.inc` | `src/develop/noise_generator.h` | `b3451f1a` | 22-27 (noise enum), 30-66 (`splitmix32`, `rol32`, `xoshiro128plus`), 135-267 (SIMD noise legs, `dt_noise_generator_simd`) |
 | `highlights_boxfilters.inc` | `src/common/box_filters.h` | `8df4d116` | 1-57 (whole header: declarations only) |
-| `highlights_boxmean_tpl.inc` | `src/common/box_filters.cc` | `a3fb57b5` | 19-25 (fast-math pragma, system includes), 32-42 (`MAX_VECT`), 47-131 (moving-sum primitives), 183-386 (horizontal/vertical blur, `_box_mean`) |
-| `highlights_boxmean.inc` | `src/common/box_filters.cc` | `a3fb57b5` | 602-631 (`dt_box_mean` dispatcher) |
+| `highlights_boxmean_tpl.inc` | `src/common/box_filters.cc` | `eb0864d9` | 19-20 (system includes), 28-38 (`MAX_VECT`), 43-127 (moving-sum primitives), 179-382 (horizontal/vertical blur, `_box_mean`) |
+| `highlights_boxmean.inc` | `src/common/box_filters.cc` | `eb0864d9` | 598-627 (`dt_box_mean` dispatcher) |
 | `highlights_imgbuf.inc` | `src/common/imagebuf.c` | `0791c030` | 28-140 (`dt_iop_alloc_image_buffers`) |
-| `highlights_thread.inc` | `src/common/darktable.h` | `03c428c2` | 811-818, 829-836 (thread count/number), 860-869, 879-883 (per-thread alloc), 899-900 (`dt_get_perthread`) |
-| `highlights_math.inc` | `src/common/math.h` | `ff243dc6` | 314-322 (`sqf`, `fcube`) |
+| `highlights_thread.inc` | `src/common/darktable.h` | `ddd30bdd` | 803-810, 821-828 (thread count/number), 852-861, 871-875 (per-thread alloc), 891-892 (`dt_get_perthread`) |
+| `highlights_math.inc` | `src/common/math.h` | `dea92cbe` | 339-347 (`sqf`, `fcube`) |
 | `highlights_segmentation.inc` | `src/iop/hlreconstruct/segmentation.c` | `770a736d` | 1-665 (whole file: morphological closing, scanline floodfill, segment table) |
 | `highlights_segcand.inc` | `src/iop/hlreconstruct/segbased.c` | `907a527d` | 62-194 (rebuild overview, plane defines, std-dev/weight/candidate search; `_calc_refavg` at 196-232 stays in `highlights_refavg.inc` to avoid a duplicate definition) |
 | `highlights_segbased.inc` | `src/iop/hlreconstruct/segbased.c` | `907a527d` | 234-776 (gradients, rings, Poisson tail, border extend, `_process_segmentation`) |
@@ -148,7 +148,8 @@ its SSE header chain in.
 | `highlights_distance.inc` | `src/common/distance_transform.c` | `07eed9e1` | 59-155 (1-D pass, `dt_image_distance_transform`; the repo-relative includes stay out) |
 | `highlights_gauss.inc` | `src/common/gaussian.c` | `04a6e8ab` | 90-125 (9x9 coefficients), 550-622, 625-704, 706-785 (1/2/4-wide kernels; the dispatcher names all three), 787-811 (`dt_gaussian_fast_blur`) |
 | `highlights_poisson.inc` | `src/develop/noise_generator.h` | `b3451f1a` | 95-108 (scalar `poisson_noise`) |
-| `highlights_segmath.inc` | `src/common/math.h` | `ff243dc6` | 80 (`CLAMPF`), 127-132 (`feqf`), 135-138 (`sqrf`), 406-423 (fast hypot, both `_DARKTABLE_RELEASE` legs), 425-438 (`scharr_gradient`) |
+| `highlights_segmath.inc` | `src/common/math.h` | `dea92cbe` | 83 (`CLAMPF`), 130-135 (`feqf`), 138-141 (`sqrf`), 432-438 (fast hypot, single `sqrtf` leg), 440-453 (`scharr_gradient`) |
+| `mixf.inc` | `src/common/math.h` | `dea92cbe` | 143-150 (`mixf`; the highlights and colorin TUs define it once each) |
 | `highlights_fill.inc` | `src/common/imagebuf.c` | `0791c030` | 273-313 (`dt_iop_image_fill`) |
 | `highlights_wb_correction.inc` | `src/develop/format.h` | `71bd682b` | 41-55 (`dt_dev_wb_get_rgb_correction`) |
 | `highlights_wb_late.inc` | `src/develop/format.h` | `71bd682b` | 98-108 (`dt_dev_wb_late_correction`) |
@@ -193,13 +194,13 @@ pieces the segmentation driver names.
 | `demosaic_basics.inc` | `src/iop/demosaicing/basics.c` | `7154e8a9` | 19-24 (`SWAP`), 26-147 (`pre_median_b`, `pre_median`, `color_smoothing`), 149-234 (green equilibration, local + full average) |
 | `demosaic_passthrough.inc` | `src/iop/demosaicing/passthrough.c` | `b2ac3e83` | 20-59 (`passthrough_monochrome`, `passthrough_color`) |
 | `demosaic_ppg.inc` | `src/iop/demosaicing/ppg.c` | `466be376` | 20-225 (`demosaic_ppg`, the RCD pre-pass) |
-| `demosaic_rcd.inc` | `src/iop/demosaicing/rcd.c` | `6ab796c4` | 63-422 (RCD tiles, border defines, `_safe_in`, `demosaic_box3`, `_cardinal_eps`, `rcd_demosaic`) |
-| `demosaic_variance.inc` | `src/iop/demosaicing/capture.c` | `1a104d85` | 49-77 (`_get_variance_threshold`, the defaults helper `reload_defaults` needs; the sharpen legs stay out) |
+| `demosaic_rcd.inc` | `src/iop/demosaicing/rcd.c` | `fea2566a` | 47-396 (RCD tiles, border defines, `_safe_in`, `demosaic_box3`, `_cardinal_eps`, `rcd_demosaic`; the fast-math pragmas are gone upstream) |
+| `demosaic_variance.inc` | `src/iop/demosaicing/capture.c` | `47b744f1` | 44-72 (`_get_variance_threshold`, the defaults helper `reload_defaults` needs; the sharpen legs stay out) |
 | `demosaic_monopred.inc` | `src/common/image.c` | `f6f2e34e` | 183-186 (`dt_image_is_monochrome`) |
 | `demosaic_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (`FC`, color tags, processed min/max getters), 203-226 (`FCNxtrans`, `fcol`) |
-| `demosaic_math.inc` | `src/common/math.h` | `ff243dc6` | 127-145 (`feqf`, `sqrf`, `mixf`) |
-| `demosaic_rcddefs.inc` | `src/common/darktable.h` | `03c428c2` | 285-287 (`DT_RCD_TILESIZE`), 318-322 (`DT_FMA`) |
-| `demosaic_alloc.inc` | `src/common/darktable.h` | `03c428c2` | 644-648 (`dt_alloc_align_float`), 654-659 (`dt_calloc_align_float`) |
+| `demosaic_math.inc` | `src/common/math.h` | `dea92cbe` | 130-135 (`feqf`), 137-141 (`sqrf`), 143-150 (`mixf`) |
+| `demosaic_rcddefs.inc` | `src/common/darktable.h` | `ddd30bdd` | 285-287 (`DT_RCD_TILESIZE`) |
+| `demosaic_alloc.inc` | `src/common/darktable.h` | `ddd30bdd` | 636-640 (`dt_alloc_align_float`), 646-651 (`dt_calloc_align_float`) |
 | `demosaic_imagealloc.inc` | `src/common/imagebuf.h` | `85c95405` | 26-32 (`dt_iop_image_alloc`) |
 | `demosaic_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 43-51 (cacheline width), 57 (aligned-pixel attribute), 65-67 (SIMD channel count), 89-109 (`for_each_channel`), 261-270 (`max3f`/`min3f`) |
 | `demosaic_pipepred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 409-412 (`dt_pipe_no_mask_display`) |
@@ -217,14 +218,14 @@ legs (the oracle always runs full scale).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `colorin_types.inc` | `src/iop/colorin.c` | `adbf178c` | 62-68 (ICC name length, LUT sizes), 74-81 (normalize enum), 83-94 (v8 params struct) |
-| `colorin_data.inc` | `src/iop/colorin.c` | `adbf178c` | 111-141 (commit data struct) |
-| `colorin_desc.inc` | `src/iop/colorin.c` | `adbf178c` | 159-216 (`default_group`, `flags`, colorspace callbacks, `_resolve_work_profile`) |
-| `colorin_hsm.inc` | `src/iop/colorin.c` | `adbf178c` | 219-324 (`_lookup_hsm`, sRGB helpers, `_process_dng_look`) |
-| `colorin_commit_hsm.inc` | `src/iop/colorin.c` | `adbf178c` | 326-366 (`_commit_hsm`) |
-| `colorin_tonecurve.inc` | `src/iop/colorin.c` | `adbf178c` | 795-842 (`lerp_lut`, `_lerp_lut`, `_apply_tone_curves`) |
-| `colorin_process.inc` | `src/iop/colorin.c` | `adbf178c` | 1063-2042 (`_apply_blue_mapping`, cmatrix fast/bm/proper legs, lcms2 proper/bm, `_process_rgb_matrix`, `process`, `commit_params`) |
-| `colorin_pipe.inc` | `src/iop/colorin.c` | `adbf178c` | 2044-2087 (`init_pipe`/`cleanup_pipe`) |
+| `colorin_types.inc` | `src/iop/colorin.c` | `4946acf0` | 62-68 (ICC name length, LUT sizes), 74-81 (normalize enum), 83-94 (v8 params struct) |
+| `colorin_data.inc` | `src/iop/colorin.c` | `4946acf0` | 111-141 (commit data struct) |
+| `colorin_desc.inc` | `src/iop/colorin.c` | `4946acf0` | 159-216 (`default_group`, `flags`, colorspace callbacks, `_resolve_work_profile`) |
+| `colorin_hsm.inc` | `src/iop/colorin.c` | `4946acf0` | 219-324 (`_lookup_hsm`, sRGB helpers, `_process_dng_look`) |
+| `colorin_commit_hsm.inc` | `src/iop/colorin.c` | `4946acf0` | 326-366 (`_commit_hsm`) |
+| `colorin_tonecurve.inc` | `src/iop/colorin.c` | `4946acf0` | 795-842 (`lerp_lut`, `_lerp_lut`, `_apply_tone_curves`; LUT interpolation through `mixf`) |
+| `colorin_process.inc` | `src/iop/colorin.c` | `4946acf0` | 1063-2042 (`_apply_blue_mapping`, cmatrix fast/bm/proper legs, lcms2 proper/bm, `_process_rgb_matrix`, `process`, `commit_params`) |
+| `colorin_pipe.inc` | `src/iop/colorin.c` | `4946acf0` | 2044-2087 (`init_pipe`/`cleanup_pipe`) |
 | `colorspaces_const.inc` | `src/common/colorspaces.c` | `de989996` | 48-97 (D65 XYZ, primaries, prequantized Rec709) |
 | `colorspaces_matrix.inc` | `src/common/colorspaces.c` | `de989996` | 99-251 (`_colorspaces_get_matrix_from_profile` + direction wrappers) |
 | `colorspaces_create.inc` | `src/common/colorspaces.c` | `de989996` | 252-333 (Lab profile, prequantized primaries, `_create_lcms_profile`) |
@@ -237,24 +238,24 @@ legs (the oracle always runs full scale).
 | `colorspaces_equal.inc` | `src/common/colorspaces.c` | `de989996` | 2454-2488 (base-name/profile equality) |
 | `colorspaces_registry.inc` | `src/common/colorspaces.c` | `de989996` | 2603-2635 (`_get_profile`, `dt_colorspaces_get_profile`) |
 | `colorspaces_primaries.inc` | `src/common/colorspaces.c` | `de989996` | 2852-2927 (XYZ-to-xy, primaries/whitepoint read, transposed primaries matrix) |
-| `colorspaces_apply.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 121-206 (transposed/row matrix apply, XYZ<->Lab) |
-| `colorspaces_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 439-470 (ProPhoto conversions) |
-| `colorspaces_labprofile.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 583-610 (Lab<->ProPhoto, RGB->Lab) |
-| `colorspaces_hsv.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 613-755 (hue helpers, RGB<->HSV) |
-| `colorspaces_xy.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 245-269 (D65/D50 XYZ-to-xyY) |
-| `iopprofile_statics.inc` | `src/common/iop_profile.c` | `2d56f158` | 37-70 (upstream optimize pragma, nonmatrix marker, LUT clear) |
-| `iopprofile_unbounded.inc` | `src/common/iop_profile.c` | `2d56f158` | 328-361 (`_init_unbounded_coeffs`) |
-| `iopprofile_init.inc` | `src/common/iop_profile.c` | `2d56f158` | 449-595 (profile-info init/cleanup/generate) |
-| `iopprofile_list.inc` | `src/common/iop_profile.c` | `2d56f158` | 596-700 (list lookup, new/free/add) |
-| `iopprofile_workpipe.inc` | `src/common/iop_profile.c` | `2d56f158` | 745-771 (`dt_ioppr_set_pipe_work_profile_info`) |
-| `iopprofile_inline.inc` | `src/common/iop_profile.h` | `6ddfb9c0` | 327-405 (extrapolate/eval, TRC apply, decode/encode RGB) |
+| `colorspaces_apply.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 140-225 (transposed/row matrix apply, XYZ<->Lab) |
+| `colorspaces_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 458-489 (ProPhoto conversions) |
+| `colorspaces_labprofile.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 602-629 (Lab<->ProPhoto, RGB->Lab) |
+| `colorspaces_hsv.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 632-774 (hue helpers, RGB<->HSV) |
+| `colorspaces_xy.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 264-288 (D65/D50 XYZ-to-xyY) |
+| `iopprofile_statics.inc` | `src/common/iop_profile.c` | `0d6639e4` | 38-53 (nonmatrix marker, LUT clear; upstream dropped the optimize pragma) |
+| `iopprofile_unbounded.inc` | `src/common/iop_profile.c` | `0d6639e4` | 311-344 (`_init_unbounded_coeffs`) |
+| `iopprofile_init.inc` | `src/common/iop_profile.c` | `0d6639e4` | 432-578 (profile-info init/cleanup/generate) |
+| `iopprofile_list.inc` | `src/common/iop_profile.c` | `0d6639e4` | 579-683 (list lookup, new/free/add) |
+| `iopprofile_workpipe.inc` | `src/common/iop_profile.c` | `0d6639e4` | 728-754 (`dt_ioppr_set_pipe_work_profile_info`) |
+| `iopprofile_inline.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 327-405 (extrapolate/eval, TRC apply, decode/encode RGB; `extrapolate_lut` through `mixf`) |
 | `padded_matrix.inc` | `src/common/dttypes.h` | `c1d907c4` | 113-224 (transpose, pack/repack, matrix product, matrix transpose) |
-| `vector_ops.inc` | `src/common/math.h` | `ff243dc6` | 491-521 (vector min/max), 723-783 (mul/div/clip helpers) |
+| `vector_ops.inc` | `src/common/math.h` | `dea92cbe` | 506-536 (vector min/max), 738-798 (mul/div/clip helpers) |
 | `mat3inverse.inc` | `src/common/matrices.c` | `ce0f0450` | 22-51 (`mat3SSEinv`), 80-88 (`mat3inv` float wrapper) |
 | `estimate_exp.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 100-145 (`dt_iop_estimate_exp`, `dt_iop_eval_exp`) |
 | `processed_max.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (channel defines, processed max/min) |
 | `wb_correction.inc` | `src/develop/format.h` | `71bd682b` | 41-56 (`dt_dev_wb_get_rgb_correction`) |
 | `wb_late.inc` | `src/develop/format.h` | `71bd682b` | 98-108 (`dt_dev_wb_late_correction`) |
 | `pipe_final_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-408 (preview/image-final predicates) |
-| `copy_pixel.inc` | `src/common/darktable.h` | `03c428c2` | 915-919 (`copy_pixel`) |
+| `copy_pixel.inc` | `src/common/darktable.h` | `ddd30bdd` | 907-911 (`copy_pixel`) |
 | `strlcpy_fixed.inc` | `src/common/utility.c` | `9cb7dc54` | 365-376 (`dt_strlcpy_fixed_to_fixed`) |

@@ -3,8 +3,8 @@
 // src/common/distance_transform.c, the 9x9 fast blur
 // (dt_gaussian_fast_blur + _calc_9x9_gauss_coeffs + _fast_9x9_kernel_1)
 // from src/common/gaussian.c, the scalar poisson leg from
-// src/develop/noise_generator.h, and scharr/feqf/sqrf/CLAMPF/a faster
-// hypot from src/common/math.h @ 679d594f5d
+// src/develop/noise_generator.h, and scharr/feqf/sqrf/CLAMPF/fast hypot
+// from src/common/math.h @ 0217b5f1d5
 // (Copyright (C) 2022-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to safe Rust (the opposed
 // pre-pass reuses opposed::run_keep; the GUI mask arms are dead without a
@@ -13,9 +13,12 @@
 // cube coefficients, stepped populate grid, normalized candidate weights,
 // pipe->wb late correction; the candidate-mark bit is written but only the
 // GUI mask arm reads it).
+// Modified for Lightamer: 2026-12-02 re-pinned to 0217b5f1d5 (the Scharr
+// magnitude is `sqrt` over the f32 sum like upstream; the fast-hypot helper
+// lost its non-Release `hypotf` leg).
 //! Segmentation-based highlight reconstruction: the verbatim driver.
 //!
-//! Anchors (`src/iop/hlreconstruct/segbased.c` @ `679d594f5d` unless
+//! Anchors (`src/iop/hlreconstruct/segbased.c` @ `0217b5f1d5` unless
 //! noted): `_process_segmentation` `:459-776`, `_calc_plane_candidates`
 //! `:130-194`, `_calc_weight` `:108-128`, `_local_std_deviation` `:91-106`,
 //! `_initial_gradients` `:234-252`, `_segment_maxdistance` `:254-275`,
@@ -76,7 +79,7 @@ const RECOVERY_CLOSE: [i32; 7] = [0, 0, 0, 2, 2, 0, 2];
 const ATTENUATE: [f32; 7] = [0.0, 1.7, 1.0, 1.7, 1.0, 1.0, 1.0];
 /// Distance marker (`DT_DISTANCE_TRANSFORM_MAX`).
 const DISTANCE_MAX: f32 = 1e20;
-/// 2π float (`math.h:60`, all digits).
+/// 2π float (`math.h:61`, all digits).
 #[allow(clippy::unreadable_literal, clippy::excessive_precision, clippy::approx_constant)]
 // Verbatim upstream decimal; not folded to `TAU` so the text matches the C
 // header digit for digit (laplacian's sibling copy).
@@ -107,7 +110,7 @@ fn plane_set(cells: &mut [f32], width: i32, row: i32, col: i32, value: f32) {
     }
 }
 
-/// Clamp with NaN to the floor (`CLAMPF`, `math.h:80`): NaN compares false
+/// Clamp with NaN to the floor (`CLAMPF`, `math.h:83`): NaN compares false
 /// and lands on `mn` (Rust's `clamp` would keep the NaN).
 fn clampf(value: f32, mn: f32, mx: f32) -> f32 {
     if value >= mn {
@@ -156,16 +159,19 @@ fn poisson_noise(mu: f32, sigma: f32, flip: i32, state: &mut [u32; 4]) -> f32 {
     (r * r - sigma * sigma) / 4.0 - 3.0 / 8.0
 }
 
-/// Scharr gradient magnitude (`scharr_gradient`, `math.h:425-438`) with the
-/// plain hypot (`math.h:419-422`: the oracle build defines no
-/// `_DARKTABLE_RELEASE`, like upstream without fast math).
+/// Scharr gradient magnitude (`scharr_gradient`, `math.h:440-453`): `sqrt`
+/// takes the promoted `f64` sum and the `f32` return rounds once, exactly
+/// like C's `sqrt(gx * gx + gy * gy)` on floats.
 fn scharr_gradient(luminance: &[f32], width: i32, row: i32, col: i32) -> f32 {
     let at = |dy: i32, dx: i32| plane_at(luminance, width, row + dy, col + dx);
     let gx = 47.0 / 255.0 * (at(-1, -1) - at(-1, 1) + at(1, -1) - at(1, 1))
         + 162.0 / 255.0 * (at(0, -1) - at(0, 1));
     let gy = 47.0 / 255.0 * (at(-1, -1) - at(1, -1) + at(-1, 1) - at(1, 1))
         + 162.0 / 255.0 * (at(-1, 0) - at(1, 0));
-    gx.hypot(gy)
+    let sum = gx * gx + gy * gy;
+    #[expect(clippy::cast_possible_truncation)] // The f64 sqrt of an f32 sum rounds back to f32, like C's sqrt return to float.
+    let magnitude = f64::from(sum).sqrt() as f32;
+    magnitude
 }
 
 /// Extends the border band from the interior (`_masks_extend_border`,

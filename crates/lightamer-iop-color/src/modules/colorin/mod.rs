@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/colorin.c @ 679d594f5d
+// Transcribed from darktable src/iop/colorin.c @ 0217b5f1d5
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-02 transcribed to Rust (v8 params,
 // commit_params profile resolution and matrix/TRC preparation, the CPU
@@ -9,7 +9,7 @@
 // transcribed).
 //! `colorin`: convert the camera RGB input into the pipeline working space.
 //!
-//! Upstream anchors (`src/iop/colorin.c` @ `679d594f5d`): params `:83-94`,
+//! Upstream anchors (`src/iop/colorin.c` @ `0217b5f1d5`): params `:83-94`,
 //! data `:111-141`, `commit_params` `:1645-2042`, `process` `:1550-1643`,
 //! `_process_rgb_matrix` `:1516-1547`, `_process_cmatrix_bm`
 //! `:1085-1147`, the fast/proper cmatrix legs `:1148-1515`, the lcms2

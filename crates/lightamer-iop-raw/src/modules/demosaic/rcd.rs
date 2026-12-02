@@ -1,23 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/demosaicing/rcd.c + ppg.c @ 679d594f5d
+// Transcribed from darktable src/iop/demosaicing/rcd.c + ppg.c @ 0217b5f1d5
 // (Copyright (C) 2010-2026 darktable developers; RCD by Luis Sanz Rodriguez,
 // GPL-3.0; tiling by Ingo Weyrich).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (rcd_demosaic,
 // demosaic_ppg sans the median leg, passthrough pair, green equilibration,
 // color smoothing; X-Trans/VNG/LMMSE/AMaZE/dual/capture, GUI, OpenCL not
 // transcribed).
+// Modified for Lightamer: 2026-12-02 re-pinned to 0217b5f1d5 (`mixf` gained
+// endpoint early exits; upstream dropped `DT_FMA` and the file-local pragmas).
 //! Ratio-corrected demosaicing and its helpers: the RCD tiles, the PPG
 //! pre-pass, the passthrough pair, green equilibration, color smoothing.
 //!
-//! Upstream anchors (`src/iop/demosaicing/` @ `679d594f5d`): `rcd_demosaic`
-//! (`rcd.c:143-417`, tile geometry `:68-77`, `_safe_in` `:80-83`,
-//! `_cardinal_eps` `:130-140`), `demosaic_ppg` (`ppg.c:20-225`),
+//! Upstream anchors (`src/iop/demosaicing/` @ `0217b5f1d5`): `rcd_demosaic`
+//! (`rcd.c:122-396`, tile geometry `:47-56`, `_safe_in` `:59-62`,
+//! `_cardinal_eps` `:109-119`), `demosaic_ppg` (`ppg.c:20-225`),
 //! `passthrough_monochrome`/`passthrough_color` (`passthrough.c:20-59`),
 //! `green_equilibration_lavg`/`favg` (`basics.c:149-234`),
 //! `color_smoothing` (`basics.c:91-146`), `FC`/`fcol`
 //! (`develop/imageop_math.h:162-165,219-226`), `sqrf`/`mixf`
-//! (`common/math.h:135-145`), `DT_RCD_TILESIZE`
-//! (`common/darktable.h:286`), `DT_FMA` (`:318-322`, `fmaf` on ARM64).
+//! (`common/math.h:137-150`), `DT_RCD_TILESIZE` (`common/darktable.h:286`).
 use rayon::prelude::*;
 
 /// RCD tile edge (`DT_RCD_TILESIZE`).
@@ -43,9 +44,16 @@ fn sqrf(a: f32) -> f32 {
     a * a
 }
 
-/// Mix, verbatim `mixf`: one fused multiply-add (`DT_FMA` is `fmaf` where
-/// `FP_FAST_FMAF` holds, which covers ARM64 and x86-64 with FMA).
+/// Mix, verbatim `mixf` (`math.h:143-150`): the endpoint early exits make
+/// `a == 0`/`a == 1` bit-exact, everything else is one fused multiply-add.
+#[expect(clippy::float_cmp)] // Exact endpoint tests are the upstream semantics.
 fn mixf(x: f32, y: f32, a: f32) -> f32 {
+    if a == 0.0 {
+        return x;
+    }
+    if a == 1.0 {
+        return y;
+    }
     a.mul_add(y - x, x)
 }
 
@@ -58,13 +66,13 @@ fn clip01(x: f32) -> f32 {
     }
 }
 
-/// Non-negative normalize, verbatim `_safe_in` (`rcd.c:80-83`).
+/// Non-negative normalize, verbatim `_safe_in` (`rcd.c:59-62`).
 fn safe_in(a: f32, scale: f32) -> f32 {
     a.max(0.0) * scale
 }
 
 /// Gradient-adaptive cardinal epsilon, verbatim `_cardinal_eps`
-/// (`rcd.c:130-140`).
+/// (`rcd.c:109-119`).
 fn cardinal_eps(grad: f32) -> f32 {
     let flat_end = EPS + 1e-4;
     let edge_start = EPS + 1e-3;
@@ -321,7 +329,7 @@ impl RcdScratch {
 }
 
 /// Runs one RCD tile over `input` into `out`, verbatim steps 0-4 plus the
-/// valid-rect writeback (`rcd.c:187-407`). `row_start`/`col_start` anchor
+/// valid-rect writeback (`rcd.c:166-386`). `row_start`/`col_start` anchor
 /// the tile; `out` is the band slice starting at `out_top`, so absolute
 /// rows shift by it; tile buffers index relatively (`idx`).
 /// `first_v`/`last_v`/`first_h`/`last_h` bound the valid rect this tile owns.
@@ -653,7 +661,7 @@ fn rcd_tile(
     }
 }
 
-/// RCD demosaic driver, verbatim `rcd_demosaic` (`rcd.c:143-417`): the PPG
+/// RCD demosaic driver, verbatim `rcd_demosaic` (`rcd.c:122-396`): the PPG
 /// pre-pass first (it owns the border the tiles discard), then one tile
 /// per 92 valid pixels. Bands (tile rows) run in parallel over disjoint
 /// output row ranges; tiles inside a band run serially, sharing one
@@ -1017,5 +1025,16 @@ pub(crate) fn color_smoothing(out: &mut [f32], width: usize, height: usize, pass
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::mixf;
+
+    #[test]
+    fn mixf_endpoints_are_exact() {
+        assert_eq!(mixf(1.5, 2.5, 0.0), 1.5);
+        assert_eq!(mixf(1.5, 2.5, 1.0), 2.5);
     }
 }

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/hotpixels.c @ 679d594f5d
+// Transcribed from darktable src/iop/hotpixels.c @ 0217b5f1d5
 // (Copyright (C) 2011-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (bayer/mono/xtrans
 // legs, commit incl. kind-gated markfixed; pixel-fix count, GUI not transcribed).
@@ -7,7 +7,7 @@
 // touched GUI and OpenCL only; no pixel change to transcribe).
 //! `hotpixels`: dampen abnormally bright pixels with their neighbors.
 //!
-//! Upstream anchors (`src/iop/hotpixels.c` @ `679d594f5d`): `process`
+//! Upstream anchors (`src/iop/hotpixels.c` @ `0217b5f1d5`): `process`
 //! `:333-364`, `commit_params` `:474-491`, `reload_defaults` `:464-472`,
 //! `_process_bayer` `:111-164`, `_process_monochrome` `:167-222`,
 //! `_process_xtrans` `:225-331`, `init_pipe`/`cleanup_pipe` `:493-502`.

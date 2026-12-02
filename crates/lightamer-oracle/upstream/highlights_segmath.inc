@@ -9,8 +9,6 @@ static inline float sqrf(const float a)
 {
   return a * a;
 }
-#ifdef _DARKTABLE_RELEASE
-
 // a faster, vectorizable version of hypotf() when we know that there
 // won't be overflow, NaNs or infinities. Looses some precision for very small inputs
 DT_OMP_DECLARE_SIMD()
@@ -18,15 +16,6 @@ static inline float dt_fast_hypotf(const float x, const float y)
 {
   return sqrtf(x * x + y * y);
 }
-
-#else
-
-static inline float dt_fast_hypotf(const float x, const float y)
-{
-  return hypotf(x, y);
-}
-
-#endif
 static inline float scharr_gradient(const float *p, const int w)
 {
   /** Use these as the compiler folding precision depends on math compiler flags
@@ -39,5 +28,5 @@ static inline float scharr_gradient(const float *p, const int w)
                 + c162 * (p[-1] - p[1]);
   const float gy = c47 * (p[-w-1] - p[w-1]  + p[-w+1] - p[w+1])
                 + c162 * (p[-w] - p[w]);
-  return hypotf(gx, gy);
+  return sqrt(gx * gx + gy * gy);
 }

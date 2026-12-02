@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/demosaic.c @ 679d594f5d
+// Transcribed from darktable src/iop/demosaic.c @ 0217b5f1d5
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (method commit,
 // RCD + passthrough + monochrome legs, green equilibration, color
@@ -7,7 +7,7 @@
 // X-Trans algorithms/capture/GUI/OpenCL not transcribed).
 //! `demosaic`: reconstruct full RGB pixels from the sensor mosaic.
 //!
-//! Upstream anchors (`src/iop/demosaic.c` @ `679d594f5d`): `process`
+//! Upstream anchors (`src/iop/demosaic.c` @ `0217b5f1d5`): `process`
 //! `:811-1133`, `commit_params` `:1736-1829`, `reload_defaults`
 //! `:1842-1873` (method defaults only; the threshold helper lives in the
 //! oracle), `modify_roi_out`/`modify_roi_in` `:612-634`,

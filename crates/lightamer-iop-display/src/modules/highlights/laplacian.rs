@@ -4,25 +4,28 @@
 // dwt_interleave_rows from src/common/dwt.h, interpolate_bilinear from
 // src/common/fast_guided_filter.h, the poisson noise leg from
 // src/develop/noise_generator.h, and dt_box_mean from
-// src/common/box_filters.cc @ 679d594f5d
+// src/common/box_filters.cc @ 0217b5f1d5
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (guided-laplacian
 // wavelet leg with its bspline/dwt/bilinear/noise/box-mean dependencies).
 // Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (loop-constant
 // hoist needs no code change: pure-function values, identical; the gates
 // prove it).
+// Modified for Lightamer: 2026-12-02 re-pinned to 0217b5f1d5 (`_remosaic_and_replace`
+// blends through `mixf` with endpoint early exits; upstream box-mean/blur
+// pragmas are gone, so the oracle compiles them with its strict flags).
 //! Guided-laplacian highlight reconstruction: the Bayer wavelet leg.
 //!
-//! Anchors (`src/iop/hlreconstruct/laplacian.c` @ `679d594f5d`):
-//! `process_laplacian_bayer` `:592-691`, `_interpolate_and_mask` `:43-177`,
-//! `_remosaic_and_replace` `:179-200`, `guide_laplacians` `:202-382`,
-//! `heat_PDE_diffusion` `:385-517`, `wavelets_process` `:519-589`,
+//! Anchors (`src/iop/hlreconstruct/laplacian.c` @ `0217b5f1d5`):
+//! `process_laplacian_bayer` `:591-690`, `_interpolate_and_mask` `:43-177`,
+//! `_remosaic_and_replace` `:179-199`, `guide_laplacians` `:201-381`,
+//! `heat_PDE_diffusion` `:384-516`, `wavelets_process` `:518-588`,
 //! `scale_type` `:35-41`; `decompose_2D_Bspline` et al
 //! (`src/common/bspline.h:69-139,178-220`), `dwt_interleave_rows`
 //! (`src/common/dwt.h:87-98`), `interpolate_bilinear`
-//! (`src/common/fast_guided_filter.h:93-151`), the poisson leg
+//! (`src/common/fast_guided_filter.h:92-150`), the poisson leg
 //! (`src/develop/noise_generator.h:192-267`), `dt_box_mean`
-//! (`src/common/box_filters.cc:602-631` with its templates).
+//! (`src/common/box_filters.cc:598-627` with its templates).
 //!
 //! Scheduling mirrors the oracle build (no OpenMP there): every row loop
 //! runs row-parallel (rayon, disjoint rows). One lane loop is order
@@ -65,12 +68,12 @@ const B_SPLINE_TO_LAPLACIAN: f32 = 3.182727439285017;
 /// B-spline 5-tap filter (`bspline.h:73-77`): exact binary fractions, so the
 /// quotients equal the compiler-folded C constants.
 const BSPLINE_TAPS: [f32; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0];
-/// 2π float (`math.h:60`, all digits).
+/// 2π float (`math.h:61`, all digits).
 #[allow(clippy::unreadable_literal, clippy::excessive_precision, clippy::approx_constant)]
 // Verbatim upstream decimals (see above); not folded to `TAU` so the text
 // matches the C header digit for digit.
 const TWO_PI: f32 = 6.28318530717958647693;
-/// Box-mean vector width (`box_filters.cc:41`): 16 on every platform (the
+/// Box-mean vector width (`box_filters.cc:37`): 16 on every platform (the
 /// Apple-32 branch stays commented out upstream).
 const MAX_VECT: usize = 16;
 /// 2^-24 (`noise_generator.h:65`, `0x1.0p-24f`): exact scaling, so the
@@ -263,7 +266,7 @@ fn poisson_noise_simd(
 }
 
 /// Box-mean scratch floats for one thread (`_alloc_scratch_space`,
-/// `box_filters.cc:345-357`): one row plus the vertical circular window.
+/// `box_filters.cc:341-353`): one row plus the vertical circular window.
 fn box_scratch_len(channels: usize, height: usize, width: usize, radius: usize) -> usize {
     let mut effective = 2usize;
     let mut span = 2usize.saturating_mul(radius).saturating_add(1);
@@ -277,7 +280,7 @@ fn box_scratch_len(channels: usize, height: usize, width: usize, radius: usize) 
         .max(height.max(MAX_VECT.saturating_mul(effective)))
 }
 
-/// Adds one value set to the moving sum (`_load_add`, `box_filters.cc:47-77`,
+/// Adds one value set to the moving sum (`_load_add`, `box_filters.cc:43-73`,
 /// plain leg): the scratch keeps the values for the trailing subtraction.
 /// `at` is the absolute float offset into `buf`, `keep_at` the group index
 /// into `scratch` (linear for horizontal rows, circular-masked for columns).
@@ -329,7 +332,7 @@ fn blur_store<const LANES: usize>(buf: &mut [f32], acc: &[f32; LANES], at: usize
 }
 
 /// One horizontal box pass over a row (`_blur_horizontal`,
-/// `box_filters.cc:183-238`, 4 lanes).
+/// `box_filters.cc:179-234`, 4 lanes).
 fn blur_horizontal(buf: &mut [f32], width: usize, radius: usize, scratch: &mut [f32]) {
     let mut acc = [0.0f32; 4];
     let mut hits = 0usize;
@@ -364,7 +367,7 @@ fn blur_horizontal(buf: &mut [f32], width: usize, radius: usize, scratch: &mut [
     }
 }
 /// One vertical box pass over a column group (`_blur_vertical`,
-/// `box_filters.cc:241-304`): the scratch is a power-of-two circular window
+/// `box_filters.cc:237-300`): the scratch is a power-of-two circular window
 /// (the mask keeps the index arithmetic division-free, like upstream).
 /// `buf` starts at the group's first column, `stride` is the full row width
 /// in floats.
@@ -415,7 +418,7 @@ fn blur_vertical<const LANES: usize>(
 }
 
 /// One vertical column group (`_blur_vertical_1ch` body,
-/// `box_filters.cc:306-333`, plain leg): the caller picks the lane count
+/// `box_filters.cc:302-329`, plain leg): the caller picks the lane count
 /// (16-wide groups, the ragged tail in 4s then singly).
 #[allow(clippy::too_many_arguments)]
 // One column group plus its plane geometry; splitting would scatter the
@@ -441,7 +444,7 @@ fn blur_column_group(
     });
 }
 
-/// In-place 4-lane box mean (`_box_mean<4>`, `box_filters.cc:359-386`):
+/// In-place 4-lane box mean (`_box_mean<4>`, `box_filters.cc:355-382`):
 /// one horizontal pass per row, then the vertical column groups, per
 /// iteration. Rows and column groups are disjoint, so both run parallel.
 fn box_mean_4(buf: &mut [f32], height: usize, width: usize, radius: usize, iterations: u32) {
@@ -592,7 +595,7 @@ fn decompose_2d_bspline(
         });
 }
 /// Bilinear resample (`interpolate_bilinear`,
-/// `fast_guided_filter.h:94-152`): per-pixel independent, so rows run
+/// `fast_guided_filter.h:92-150`): per-pixel independent, so rows run
 /// parallel. Coordinates divide in `f32`, like upstream.
 #[allow(clippy::too_many_arguments)]
 // Source plus destination geometry; splitting would scatter the resample
@@ -892,7 +895,20 @@ fn interpolate_and_mask(
         });
 }
 
-/// Remosaics the reconstruction (`_remosaic_and_replace`, `:179-200`): the
+/// Mix, verbatim `mixf` (`math.h:143-150`): the endpoint early exits make
+/// `a == 0`/`a == 1` bit-exact, everything else is one fused multiply-add.
+#[expect(clippy::float_cmp)] // Exact endpoint tests are the upstream semantics.
+fn mixf(x: f32, y: f32, a: f32) -> f32 {
+    if a == 0.0 {
+        return x;
+    }
+    if a == 1.0 {
+        return y;
+    }
+    a.mul_add(y - x, x)
+}
+
+/// Remosaics the reconstruction (`_remosaic_and_replace`, `:179-199`): the
 /// blurred mask opacity blends reconstructed sensels over the input.
 #[allow(clippy::too_many_arguments)]
 // Input, reconstruction, mask, output, geometry: the whole remosaic step.
@@ -918,7 +934,7 @@ fn remosaic_and_replace(
                 let pixel = row.saturating_mul(width).saturating_add(col);
                 let mask_px = read_pixel(mask, pixel);
                 let interp_px = read_pixel(interpolated, pixel);
-                // The `CLIP` macro (`math.h:73`), explicit: NaN reads 0.
+                // The `CLIP` macro (`math.h:76`), explicit: NaN reads 0.
                 let opacity = if mask_px.get(3).copied().unwrap_or(0.0) >= 0.0 {
                     if mask_px.get(3).copied().unwrap_or(0.0) <= 1.0 {
                         mask_px.get(3).copied().unwrap_or(0.0)
@@ -931,7 +947,7 @@ fn remosaic_and_replace(
                 let entry = input.get(row.saturating_mul(src_stride).saturating_add(col)).copied().unwrap_or(0.0);
                 let rebuilt = (interp_px.get(color).copied().unwrap_or(0.0) * white.get(color).copied().unwrap_or(1.0)).max(0.0);
                 if let Some(slot) = out_row.get_mut(col) {
-                    *slot = opacity * rebuilt + (1.0 - opacity) * entry;
+                    *slot = mixf(entry, rebuilt, opacity);
                 }
             }
         });
@@ -1061,7 +1077,7 @@ fn apply_last_scale_noise(
         }
     }
 }
-/// Guided-laplacian reconstruction pass (`guide_laplacians`, `:202-382`):
+/// Guided-laplacian reconstruction pass (`guide_laplacians`, `:201-381`):
 /// per-pixel guided fit where the mask is open, scale accumulation, then
 /// the last-scale residual, noise, and ratio split. Rows run parallel in
 /// physical order (see [`decompose_2d_bspline`]).
@@ -1140,7 +1156,7 @@ fn guide_laplacians(
         });
 }
 
-/// Heat-diffusion reconstruction pass (`heat_PDE_diffusion`, `:385-517`):
+/// Heat-diffusion reconstruction pass (`heat_PDE_diffusion`, `:384-516`):
 /// anisotropic laplacian diffusion where the mask is open (the norm lane
 /// restores after), scale accumulation, then the last-scale residual,
 /// renormalization, and RGB rebuild.
@@ -1235,7 +1251,7 @@ fn heat_pde_diffusion(
             }
         });
 }
-/// Wavelet reconstruction driver (`wavelets_process`, `:519-589`): per
+/// Wavelet reconstruction driver (`wavelets_process`, `:518-588`): per
 /// scale, decompose into the ping-pong low buffers plus `high`, then run
 /// the guided (`rgb` true) or heat pass. The upstream `gint` success is a
 /// constant true with no reader, so this returns nothing.
@@ -1423,4 +1439,14 @@ pub(super) fn run(
     interpolate_bilinear(&ds_interpolated, ds_width, ds_height, &mut interpolated, width, rows);
     remosaic_and_replace(src, &interpolated, &mask, dst, white, width, rows, src_stride, dst_stride, cfa);
     Ok(())
+}
+#[cfg(test)]
+mod tests {
+    use super::mixf;
+
+    #[test]
+    fn mixf_endpoints_are_exact() {
+        assert_eq!(mixf(1.5, 2.5, 0.0), 1.5);
+        assert_eq!(mixf(1.5, 2.5, 1.0), 2.5);
+    }
 }

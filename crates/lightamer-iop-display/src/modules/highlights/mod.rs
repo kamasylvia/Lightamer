@@ -6,7 +6,7 @@
 // interpolate_bilinear from src/common/fast_guided_filter.h, the poisson
 // noise leg from src/develop/noise_generator.h, dt_box_mean from
 // src/common/box_filters.cc, and _calc_refavg from
-// src/iop/hlreconstruct/segbased.c @ 679d594f5d
+// src/iop/hlreconstruct/segbased.c @ 0217b5f1d5
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (clip/LCH/opposed
 // methods incl. commit, roi pair, tiling; inpaint/laplacian/segmentation
@@ -24,7 +24,7 @@
 // drops the blend weights, commit falls back to clip on 4Bayer, late legs
 // read pipe->wb via the enabled gate; opposed/segmentation follow the
 // reworked mask, double-sum, and candidate code).
-//! Upstream anchors (`src/iop/highlights.c` @ `679d594f5d`): `process`
+//! Upstream anchors (`src/iop/highlights.c` @ `0217b5f1d5`): `process`
 //! `:859-1049`, `process_clip` `:751-802`, `commit_params` `:1051-1099`,
 //! `modify_roi_out` `:371-380`, `modify_roi_in` `:385-417`, `tiling_callback`
 //! `:419-490`, `init_pipe`/`cleanup_pipe` `:1182-1191`. The LCH legs come

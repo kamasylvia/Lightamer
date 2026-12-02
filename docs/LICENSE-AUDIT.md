@@ -1233,3 +1233,11 @@
 - 用途：整条管线（B5 起的 colorin / colorout / gamma 及其后全链）的 CPU 对照；只在开发机当对照工具用，**不进产物、不分发**。它是本机路径上的独立二进制，不被 `lightamer-cli`、`crates/` 或发布物引用。
 - 许可义务：源码构建物随源码受 GPL-3.0-or-later 约束；本仓库只提交钉点文件 `Scripts/oracle-baseline.lock`（版本/提交/选项事实），不提交二进制，也不把它链接进本项目。构建所需依赖全部是本机已有的 Homebrew/系统库，未新增任何 crate，`Cargo.lock` 不变。
 - 构建选项（事实）：`Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，`USE_LIBRAW=ON` + `DONT_USE_INTERNAL_LIBRAW=ON`（系统 LibRaw 0.22.1；该提交关掉 LibRaw 会编译失败），OpenMP 走 `/opt/homebrew/opt/libomp`。细节与验收输出见 `.work/gsd/phases/rust-core/waves/B50-REPORT.md`。
+
+## §21 换钉至 0217b5f1d5 与 rawspeed b94b92bf6（2026-12-02，lane UP2-a，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01；`git describe` = `release-5.7.0-2346-g0217b5f1d5`），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块升到该提交 gitlink 的 `b94b92bf65996b7364b1f62950578fefea1fd299`（LGPL-2.1-or-later，见 NOTICE 的 rawspeed 条）。
+- 范围：对照架 `crates/lightamer-oracle/` 全部 164 行清单换钉（156 个 `.inc`，其中 2 行是同一个新的 `mixf.inc`，分属 highlights 与 colorin 清单）；14 个上游文件的 blob 与行范围变化（`math.h`、`darktable.h`、`box_filters.cc`、`fast_guided_filter.h`、`colorspaces.h`、`colorspaces_inline_conversions.h`、`iop_profile.c/.h`、`colorin.c`、`demosaic` 的 `rcd.c`/`capture.c`、`laplacian.c`、`temperature.c`、`pixelpipe_hb.c`）。`rcd.c`/`capture.c`/`box_filters.cc`/`iop_profile.c` 的文件内 pragma 被上游删除，对照架片段随之去掉；oracle 原本就用 `-ffp-contract=off -fno-fast-math` 编译，现在这些文件与上游按目标关闭 fast-math 的浮点身份收敛。
+- 许可不变：darktable 片段仍 GPL-3.0-or-later、rawspeed `shiftDcrawFilter` 仍 LGPL-2.1-or-later；只进测试二进制，不进产物。逐字片段保留原版权头，转写文件补 `Modified for Lightamer: 2026-12-02 re-pinned …`。
+- 依赖：零新增，`Cargo.lock` 不变；`external/rawspeed` 只是 gitlink 升级（`data/cameras.xml`、`data/cameras.xsd`、`ArwDecoder.cpp` 4 行；`ColorFilterArray.cpp` 零改动）。
+- 验证：六模块 `tools/extract.sh <m> --check` 全 `OK`，`--pins` 仅显示 `dt|0217b5f1d5` 与 `rs|b94b92bf…`，`--pincheck` 输出 `PINCHECK OK`；六模块对照门与六模块链门 `max_abs=0`、`bitwise=1.0`；`lightamer-decode` 重编后 `cameras.xml` 与子模块文件 sha256 相同（`ed2c24f0…8f2f86b`）。

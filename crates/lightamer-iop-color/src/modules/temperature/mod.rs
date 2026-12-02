@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/temperature.c @ 679d594f5d
+// Transcribed from darktable src/iop/temperature.c @ 0217b5f1d5
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (process three
 // legs, commit, _publish_chroma, _find_coeffs incl. bogus daylight, the
@@ -10,7 +10,7 @@
 // late flag on the checkbox; camera-preset table still not transcribed).
 //! `temperature`: scale raw channels to balance white.
 //!
-//! Upstream anchors (`src/iop/temperature.c` @ `679d594f5d`): `process`
+//! Upstream anchors (`src/iop/temperature.c` @ `0217b5f1d5`): `process`
 //! `:621-728`, `commit_params` `:776-817`, `_update_pipe_dsc` `:545-556`,
 //! `_own_coeffs` `:562-572`, `_params_mode` `:578-590`, `_wb_from_params`
 //! `:595-619`, `_find_coeffs` `:1550-1613`, `_calculate_bogus_daylight_wb`
@@ -630,7 +630,7 @@ pub fn coeffs_to_temp_tint(
     xyz_to_temperature(mul_to_xyz(coeffs, &inverse))
 }
 
-/// Float equality within 1e-5 (`feqf`, `math.h:127-132`): strict less-than
+/// Float equality within 1e-5 (`feqf`, `math.h:130-135`): strict less-than
 /// on the absolute difference, like C `fabsf`.
 fn feqf(left: f32, right: f32) -> bool {
     (left - right).abs() < 1e-5

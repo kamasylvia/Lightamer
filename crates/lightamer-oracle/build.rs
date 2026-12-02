@@ -88,6 +88,7 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/iopprofile_unbounded.inc",
     "upstream/iopprofile_workpipe.inc",
     "upstream/mat3inverse.inc",
+    "upstream/mixf.inc",
     "upstream/padded_matrix.inc",
     "upstream/pipe_final_pred.inc",
     "upstream/processed_max.inc",

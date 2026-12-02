@@ -404,7 +404,7 @@ legal advice). Policy summary:
 
 darktable attribution method (source-level porting):
 
-  Upstream: darktable master @ 679d594f5d (release-5.7.0-2234)
+  Upstream: darktable master @ 0217b5f1d5 (release-5.7.0-2346; UP2-a re-pin)
   License: GPL-3.0-or-later (LICENSE = GPLv3 text; per-file headers grant
     "either version 3 ... or (at your option) any later version").
   Every ported file keeps the original copyright header verbatim, appends
@@ -412,9 +412,9 @@ darktable attribution method (source-level porting):
 
 rawspeed entry:
 
-  Pinned commit: 0c16fee7772594e98897bded01fc31bc3409b4cb
-    (darktable 679d594f5d gitlink src/external/rawspeed)
-  Submodule: external/rawspeed @ 0c16fee7772594e98897bded01fc31bc3409b4cb
+  Pinned commit: b94b92bf65996b7364b1f62950578fefea1fd299
+    (darktable 0217b5f1d5 gitlink src/external/rawspeed; UP2-a, 2026-12-02)
+  Submodule: external/rawspeed @ b94b92bf65996b7364b1f62950578fefea1fd299
     (B2-a, 2026-11-27; data/cameras.xml copied into the build output)
   License: LGPL-2.1-or-later (LICENSE file = LGPL-2.1 text; 244 source
     headers "version 2 ... or any later", 8 headers "version 2.1 ... or
@@ -542,14 +542,14 @@ C and C++ appear only as external libraries linked into the product
 which is never shipped. No upstream C is compiled into any product
 binary; every darktable module the product runs is transcribed to Rust.
 
-Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b/UP1-c, B4-1, UP1-colorin, 2026-12-02; test-only, never shipped):
+Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b/UP1-c, B4-1, UP1-colorin, UP2-a, 2026-12-02; test-only, never shipped):
 
   Upstream: darktable (GPL-3.0-or-later, Copyright (C) 2009-2026 darktable
   developers), pinned per module: rawprepare + hotpixels + temperature +
-  highlights + demosaic + colorin, every fragment at 679d594f5d (UP1-c retired
-  the last waits); and rawspeed @ 0c16fee7 (LGPL-2.1-or-later, see the rawspeed
-  entry above). Verbatim fragments in
-  crates/lightamer-oracle/upstream/*.inc (155 files; per-file path, pin,
+  highlights + demosaic + colorin, every fragment at 0217b5f1d5 (UP2-a moved
+  all 164 manifest lines, no waits left); and rawspeed @ b94b92bf6
+  (LGPL-2.1-or-later, see the rawspeed entry above). Verbatim fragments in
+  crates/lightamer-oracle/upstream/*.inc (156 files; per-file path, pin,
   blob hash, and line ranges in upstream/MANIFEST.md; re-extractable via
   crates/lightamer-oracle/tools/extract.sh):
   rawprepare.c (params/data structs, _compute_proper_crop, modify_roi
@@ -619,7 +619,7 @@ Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b/UP1-c, B
   writeback), demosaicing/capture.c (_get_variance_threshold only),
   image.c (dt_image_is_monochrome), imageop_math.h (FC, color tags,
   processed min/max, FCNxtrans, fcol), math.h (feqf, sqrf, mixf),
-  darktable.h (DT_RCD_TILESIZE, DT_FMA, aligned float allocs),
+  darktable.h (DT_RCD_TILESIZE, aligned float allocs),
   imagebuf.h (dt_iop_image_alloc), dttypes.h (cacheline width,
   aligned-pixel attribute, SIMD lanes, for_each_channel, max3f/min3f),
   pixelpipe_hb.h (dt_pipe_no_mask_display); plus wave UP1-colorin:
