@@ -336,3 +336,9 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
   - **参数版本号一个都没动**（colorin / colorout / gamma / temperature / highlights / demosaic / rawprepare / hotpixels 都没有 `.version` 改动）。
 - **UP2 的范围（任务书在 B5-1 收割后写）**：对照架全部片段按新钉重抽并逐个比对（多数只是行号与 blob 变，内容变的是 `demosaic_math` / `rcddefs` / `rcd` / `highlights_segmath` / `highlights_boxmean_tpl` / `highlights_bilinear` 与 colorin 的片段）；Rust 侧四处像素改动（`rcd.rs` 的 `mixf`、`segments.rs` 的 `scharr`、colorin 的两处 `lerp_lut`、以及对照架去掉 pragma 后若有不再逐位的地方）；`external/rawspeed` 升到新钉的 gitlink 并重跑解码门；自建二进制按新钉重建并换锁；六个模块的门全部重跑；文档与许可审计同步。估一到两条 lane。
 - **这条不收回 A-29 的规矩**（「什么时候再换钉子由用户定」）：用户这次定的就是时机——B5-1 之后，以后再换仍由用户定。
+
+## A-34 B5-1 结束后暂停（2026-12-02，用户指令）
+
+- 用户令「B5-1 结束后暂停」。**在飞的 B5-1（colorin）跑完为止**；塔台收割核验之后**不派 UP2（换钉子）、不派 B5-2、不派任何新 lane**，直到用户示意继续。A-33 定的「B5-1 之后立刻换钉子」**顺延到恢复之后**，钉的是恢复那一刻的 `github/master`（不是今天早上的 `0217b5f1d5`）。
+- `.work/config.toml [gsd] paused` 已置 `true`（守卫脚本不读这个字段，不影响在飞 lane）；它只表达「不派新 lane」，B5-1 自己的收尾（自审、全套重跑、提交、推送）照常做完。
+- 恢复 = 用户示意；届时先改回 `false`，再按 A-33 派 UP2。
