@@ -809,3 +809,16 @@
   5. 参数迁移：设置模型没有 v1..v8 的迁移，键按 v8 命名——B12 读旧历史要补迁移层。
 - **过程纪律**：lane 多次用裸 `python3` 做字符串替换（违反「Python 一律 uv run」），自记。连续三条 lane 都犯——以后任务书把这条写进「先读」的第一行，并给出等价命令（`perl` / 编辑工具）。
 - **暂停**：按用户令 A-34，此后不派任何 lane（UP2 换钉子、B5-2 都等用户示意）。
+
+## UP2-a 收口：代码、对照架与 rawspeed 换钉至 `0217b5f1d5`（2026-12-02 晚，lane UP2a，提交 `84ef363a`）
+
+- **结论**：对照架全部 164 行清单（156 个 `.inc`）换钉到 darktable `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（+112），`external/rawspeed` 升到 `b94b92bf65996b7364b1f62950578fefea1fd299`（+17），Rust 四处像素同步落地（`rcd.rs::mixf`、`highlights/segments.rs::scharr_gradient`、`highlights/laplacian.rs::remosaic_and_replace`、`lightamer-color/src/profile.rs::extrapolate_lut`）。去 pragma 后六模块对照门与六模块链门依然全部逐位相等（`max_abs=0`）。lane 18:27 起、20:25 收（1 小时 58 分），44 个文件全在允许路径内，`Cargo.lock` 零改动，双远端同步在 `84ef363a`。未违反「Python 一律 uv run」纪律。
+- **塔台重跑**（20:49 完）：`cargo build --workspace --all-targets --locked -j6` 退出 0；`cargo test --workspace --locked --no-fail-fast -j6` **984 过 / 0 败 / 12 忽略**（基线 981 + 新增 3 条 `mixf`/`extrapolate_lut` 端点精确单测）；非增量六条不崩溃 lint + `clippy::perf` 退出 0；`cargo doc -D warnings` 0 警告；`cargo fmt --check` 0；`xtask layers`（30 crates）/ `check-order-sync`（97 模块，夹具 `dt-order-679d594f5d.json`）/ `check-no-iop-names`（97 名）全过；`cargo deny check`（带代理）四项 ok；六模块 `extract.sh --check` 共 164 行全 `OK`（15+12+28+42+23+44），`--pins` 仅剩 `dt|0217b5f1d5: 163` 与 `rs|b94b92bf…: 1`，`--pincheck` = `PINCHECK OK: all dt fragments at 0217b5f1d5`；五个演示脚本全 `ALL GREEN`；`colorin_chain_oracle` 复跑 3 轮全 4 块瓦片 `max_abs=0.000e0`、`bitwise=262144/262144`；`external/rawspeed/data/cameras.xml` 与全部 `OUT_DIR/cameras.xml` 的 sha256 一致（`ed2c24f0…8f2f86b`）。`docs/LICENSE-AUDIT.md` 纯新增 8 行（§21）。
+- **六模块链偶发不逐位的根因已由塔台查明**：lane 复审后重跑曾遇到一次 `colorin_chain_oracle` 的 `brightest` 瓦片 `in_tol=0.999691`、`max_abs=5.72e-2`（隔离重跑 3 次及随后全套均逐位）。塔台追查源码确认是对照架缺陷而非换钉回归：
+  - `crates/lightamer-oracle/csrc/chain.c:647` 用未清零的 **`malloc`** 分配中间段缓冲；
+  - 上游 `demosaic_ppg.inc:28-35` 写最外圈 3 像素边界时只写 RGB 三通道、从不写第 4 通道，`demosaic_ppg.inc:131,199` 再读回 `fmaxf(0.0f, buf[3])` 写回，`colorin` 随后原样复制第 4 通道；
+  - 五模块链里 `demosaic` 是尾级，落进 Rust 清零的输出切片；六模块链里 `demosaic` 是中间级，落进 `malloc` 缓冲——同进程并发测试释放的脏缓冲被复用即触发最外圈约 81 个第 4 通道非零（`1 - 81/262144 = 0.999691`）。
+  - **处置**：排进 B5-2 任务书首项把 `chain.c:647` 的 `malloc` 改 `calloc`，不放宽门。
+- **自审对账记录**（不改报告原文，记此为准）：`UP2a-review.log` 结论头实为 `FAIL / 1 error + 9 minor`（报告 §7 误写 `8 minor`）。1 error（`MANIFEST.md` 18 行旧 blob）已亲核清零（`grep` 命中 0）；9 minor 中 5 条已修进 `84ef363a`，剩 1 处注释行号（`crates/lightamer-color/src/profile.rs:44,50` 仍写 `colorspaces.h:40/37`，新钉为 `46/43`，交 B5-2 顺手改）和报告正文 3 处数字笔误（§5 `demosaic_chain_oracle` 与 `colorin_chain_oracle` 测试数 1/2 互换；§1 `data/cameras.xml` 应为 +189/−162 非四文件总计 +193/−165；§1 `capture.c` 总删除 10 行非 5 行）。
+- **下一步**：立即派 **UP2-b**（用 `0217b5f1d5` 源码重建自建 `darktable-cli`，换锁 + 冒烟 + 旧/新基线像素对照 + 清旧 `dt-679d594f5d`），随后进 **B5-2**（colorout + gamma + 整链门）。
+
