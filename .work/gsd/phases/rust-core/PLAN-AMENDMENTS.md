@@ -293,3 +293,17 @@
 ### A-31.4 不跟的（明确写下，免得下次再判一遍）
 
 OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316`、`e1fd3ca5b6`、`46a5176e7e`、`f93eeaa262`、`c247126f9a`、`622a781a8c`、`785c62fd1d`、`5a8d1e9077`、`fa210c321a`、`7134d4fa81`、`9fbe55e68`、`d9fbe55e68` 等）；GUI/CSS/翻译/文档（`e7de1cb11b` 历史标记分类、`b5a268e780` 渐变控件顺序、`665db14c57`、`9fa517f024`、`b8892b89d8`、各 `.po`）；打包/CI（`4d7b33f2bd` SDL3、`337d47b88e` ONNXRuntime NuGet）；`satcurvergb` 的 QAP 曝光（`d6fe2d74d6`，模块未转写）。
+
+## A-32 去马赛克范围外的算法不阻塞 B5；拜耳可选算法立 B12a（2026-12-02，用户裁决 + 塔台核对）
+
+用户问「去马赛克的其它算法只是 X-Trans 适配吗？不影响索尼 A7R5 就先进 B5，否则先补」。塔台按基线源码核对后的答复与落点：
+
+- **不是只有 X-Trans**，但对 A7R5 的**默认路径零影响**，所以进 B5。逐类：
+  1. **X-Trans 专用**（Markesteijn 1/3-pass、frequency domain chroma、Markesteijn 3-pass 的 dual、`demosaicing/xtrans.c`）：A7R5 是拜耳，上游 `commit_params` 自己会把「拜耳机上选了 X-Trans 算法」换回 RCD，我们照抄了（`mod.rs` 的 `bayer && xmethod`）。**不排**（第 0 期只保证 A7R5，A-27）。
+  2. **拜耳可选算法**（PPG、VNG4、AMaZE、LMMSE、RCD-dual、AMaZE-dual）：A7R5 的下拉菜单里能选，但默认是 RCD；只有「用户在 dt 里显式选过」的图才碰到，碰到是 demosaic 模块类型化拒绝。**第一次真正读到用户旧历史的是 B12**，所以**新立 B12a 排在 B12 之前**（5 lane × 3 h 估算）。PPG 那一遍 RCD 路径里已经在跑，独立成方法只是接线，便宜。
+  3. **捕获锐度**（`cs_enabled`，上游默认 `FALSE`）：拜耳功能，用户开过才碰到。并入 B12a。
+  4. **四拜耳、单色 sRAW**：A7R5 没有，拒绝照旧。
+- **核出一条不在原清单里、A7R5 默认会走的路**：缩略图管线里的**半尺寸近似去马赛克**。上游 `demosaic.c` 的 `_demosaic_full` 对 thumbnail 按 `_get_thumb_quality` 判定，看的是 `plugins/lighttable/thumbnail_hq_min_level`（基线默认 `720p`）——**比 720p 小的缩略图不走完整 RCD，走 `dt_iop_clip_and_zoom_demosaic_half_size_f`**；暗房预览、全尺寸、导出恒走完整 RCD（`_demosaic_full` 对它们返回 TRUE）。A7R5 在灯箱里默认会碰到它；我们的缩略图管线现在跑完整 RCD（`run_fast` 只认 Preview），能出图、更慢、和 dt 的缩略图不逐位。**归 B15**（已写进卡片风险项）：要么转写那条近似路，要么明确接受「比上游好但慢」并量代价。
+- **顺手记两条上游细节**（B15/B12a 转写时用）：上游 `run_fast = dt_pipe_is_fast(pipe) || dt_pipe_is_preview(pipe)`，fast 是管线类型里的一个独立标志位（快速滚动时用），我们只认了 Preview；上游宽或高小于 16 像素的块会改用 VNG4，我们拒绝。
+- **B5-0 已派**（2026-12-02）：用 `679d594f5d` 的源码在隔离目录自建一份 `darktable-cli`（Release、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、libomp），装到 `Lightamer-rust-spike/oracle/dt-679d594f5d/`，新锁文件 `Scripts/oracle-baseline.lock`（不动官方包的 `oracle.lock`），冒烟含确定性双跑——上游 RCD 之后那遍 PPG 有数据竞争，多线程两次可能不逐位，这个数正好给 B4 耗时门的（甲/乙）当证据。
+- 计划正文同步：§0 表与 §3 标题、§5.3 检查点计数改为 21 波 / 81 lane；新增 B12a 卡片；B4 范围行、B15 风险行、抬头各加一句。

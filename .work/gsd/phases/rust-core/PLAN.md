@@ -1,6 +1,6 @@
 # PLAN — Rust 全量重写的分波开发计划（darktable 功能面 + gpui 界面）
 
-> **本计划有修订，执行前必须连同 `PLAN-AMENDMENTS.md` 一起读**：基线改为上游 master 的 `679d594f5d`（不钉 `release-5.7.0` tag），阶段 A 连跑，脚本统一放 `Scripts/`，rawspeed 钉 `0c16fee77`。**2026-12-01 追加（A-31）**：上游已走到 `bca8212f62`（+96 提交，rawspeed 子模块换到 `b94b92bf6`），已转写模块有 4 处像素相关改动；**执行仍以 `679d594f5d` 为准**，换钉子时机由用户定——但 A-31.1 列出的 `mixf`/`scharr_gradient` 两条语义差异必须在下次换钉子时改并重跑门。
+> **本计划有修订，执行前必须连同 `PLAN-AMENDMENTS.md` 一起读**：基线改为上游 master 的 `679d594f5d`（不钉 `release-5.7.0` tag），阶段 A 连跑，脚本统一放 `Scripts/`，rawspeed 钉 `0c16fee77`。**2026-12-01 追加（A-31）**：上游已走到 `bca8212f62`（+96 提交，rawspeed 子模块换到 `b94b92bf6`），已转写模块有 4 处像素相关改动；**执行仍以 `679d594f5d` 为准**，换钉子时机由用户定——但 A-31.1 列出的 `mixf`/`scharr_gradient` 两条语义差异必须在下次换钉子时改并重跑门。**2026-12-02 追加（A-32）**：去马赛克范围外的算法不阻塞 B5；拜耳可选算法与捕获锐度新立 B12a 排在 B12 之前；缩略图的半尺寸近似去马赛克归 B15。
 
 > 本文件是可照着派活的计划，不是调研。调研正本在上一级 `.work/gsd/phases/rust-core/`：`FEATURE-SCOPE.md`、`HISTORY-COMPAT.md`、`SPIKE-RUST-APPLE.md`、`CORE-DESIGN.md`、`VERIFY.md`；界面调研在同级的 `.work/gsd/phases/{gpui-spike,gpui-fast-scout,gpui-viewport,appkit-migration}/`（与本目录平级，不在本目录内）。
 > 落盘基线：仓库 HEAD `1f9c1adb83399b5e403a8419d5fc65859c9f5a2f`（本 lane 执行 `git rev-parse HEAD` 亲核）。
@@ -18,8 +18,8 @@
 | 阶段 | 内容 | 波数 | lane | lane 墙钟 |
 |---|---|---:|---:|---:|
 | A 地基 | 许可/骨架/自动发现/历史/对照工具/Apple 边界/核心-界面/视口 | 9 | 17 | 43.5 h |
-| B 第 0 期 | 21 模块 + 管线 + 解码 + 历史 + 蒙版 + 图库 + 导出 + 暗房 UI | 20 | 76 | 208 h |
-| **A+B** | **第一个能日常修图的版本** | **29** | **93** | **251.5 h（含自审 ≈302 h ≈ 38 个 8h 日）** |
+| B 第 0 期 | 21 模块 + 管线 + 解码 + 历史 + 蒙版 + 图库 + 导出 + 暗房 UI（含 A-32 新增的 B12a 去马赛克可选算法） | 21 | 81 | 223 h |
+| **A+B** | **第一个能日常修图的版本** | **30** | **98** | **266.5 h（含自审 ≈320 h ≈ 40 个 8h 日）** |
 | C 第 1 期 | 调色全量、修饰、HDR/软打样、检索标签、批量导出、独有功能 | ≈22 | ≈130 | ≈325 h |
 | D 第 2 期 | 打印、联机、地图、幻灯片、Lua、20 个长尾模块 | ≈10 | ≈60 | ≈150 h |
 
@@ -292,7 +292,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 9. **风险**：`on_input` 未实测、浮层点击穿透未验证 → 本波就是为它设的；若两条路都不可用，退到 `deferred` 浮层 + 全局快捷键（视口不做局部交互），并把结论上报；**需要用户裁决？仅当两条路都不成立**。
 10. **任务书草案**：输入 = SPIKE-VIEWPORT 源码与 V1/V3 读数；变换规则 = 原生表面 + 自建层、`on_input` 优先、NSView 子类兜底、独立 16 ms 循环；验收 = 四条探针；产出 = 窗口 + 结论。
 
-### 阶段 B — 第 0 期（20 波，76 lane）
+### 阶段 B — 第 0 期（21 波，81 lane；B12a 为 A-32 新增）
 
 > 里程碑：B11 后 CLI 能逐模块过 golden；B16 后无界面全链闭环；**B20 后第一个能日常修图的版本**。
 > 每个模块波的「对照」默认 = `Scripts/oracle.sh compare --module <op> --fixture fixtures/xmp/<op>-default.xmp --image <CC0 A7R5>`；「回退」默认 = 单模块目录删除 + `fixtures` 还原（每模块独立目录，互不牵连），下面不再重复。
@@ -335,7 +335,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 
 #### B4 demosaic（RCD + passthrough）
 1. **目标**：RCD 与 dt 的默认算法逐像素一致；passthrough 供调试；X-Trans 明确回退。
-2. **范围**：`dt-iop-raw` 的 demosaic；`data/kernels/demosaic_rcd.cl` 的算法与 `demosaic.c` 的调度/回退语义。不做：AMaZE/PPG/VNG/Markesteijn/LMMSE、GPU、捕获锐化。
+2. **范围**：`dt-iop-raw` 的 demosaic；`data/kernels/demosaic_rcd.cl` 的算法与 `demosaic.c` 的调度/回退语义。不做：AMaZE/PPG/VNG/Markesteijn/LMMSE、GPU、捕获锐化（拜耳的那几样后来立了 B12a，A-32；X-Trans 的算法不排）。
 3. **输入**：T7 第 6 行；`demosaic.c` + `demosaic_rcd.cl`；`CORE-DESIGN-TABLES.md` 的 T3 计时表（MHC 43.4 ms 为量级参考；注意与本文件 PLAN-TABLES 的 T3=描述字段 同名不同物）。
 4. **产出**：RCD（绿地插值 + 色差 + 方向判决的完整移植）+ passthrough + 边界/裁剪（dt 的 4 像素边框）+ X-Trans 检测与警告。
 5. **验收**：`oracle compare --module demosaic`（RCD 默认）过门；A7R5 全分辨率 RCD 单次 ≤ 120 ms（10 核）；passthrough 与输入马赛克逐位相同；X-Trans 文件走 passthrough 且日志有 warning；边界 8 例（奇偶宽高/裁剪框）无越界。
@@ -429,6 +429,18 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 9. **风险**：dt 的 `tonecurve` 有 LUT 化路径（commit 预计算），必须同样 LUT 化否则性能与数值都不对；**否**。
 10. **任务书草案**：输入 = 三源文件 + T5 字节；变换规则 = 曲线求值逐行、LUT 化保留；验收 = 六 oracle + 边界；产出 = 三模块 + 求值器。
 
+#### B12a 去马赛克的可选算法（拜耳）与捕获锐度（A-32 新增，排在 B12 之前）
+1. **目标**：A7R5 上 dt 下拉菜单里能选的拜耳算法都和上游逐像素一致；用户在 dt 里选过非默认算法的旧图不再被拒。
+2. **范围**：`dt-iop-raw` 的 demosaic：PPG、VNG4、AMaZE、LMMSE、两种 dual（RCD-dual / AMaZE-dual）、捕获锐度（`capture.c`，拜耳）。**不做**：X-Trans 的算法（Markesteijn 1/3-pass、FDC、Markesteijn-dual——第 0 期只保证 A7R5，A-27；等用户有富士机身的需求再排）、四拜耳、GPU。
+3. **输入**：`demosaic.c` 的 `process` 各算法分支与 `commit_params` 的解析；`demosaicing/ppg.c`（RCD 之后那一遍已经转写，独立方法只是接线）、`vng.c`、`amaze.cc`、`lmmse.c`、`dual.c`、`capture.c`；对照架按 README 六步加片段。
+4. **产出**：六条算法臂 + 捕获锐度 + 各自的对照测试；原来「分了类型的拒绝」收窄到只剩 X-Trans 与四拜耳。
+5. **验收**：每个算法在 B4-1 的 6 块真瓦片 + 9 幅合成图上过门（AMaZE / LMMSE 是迭代类，先量出最大绝对差再定门，报告里写清）；dual 的阈值两档各一例；捕获锐度三档（阈值 / 半径 / 提升）各一例；分块与整帧逐字节相等（迭代类若有上游自己的块缝，用上游的分块仿真证明，不加大余量混门）；耗时各记一帧。
+6. **对照**：对照架（单模块）。
+7. **回退**：每个算法一个文件，删掉即回到拒绝。
+8. **估时**：5 lane × 3 h（估算；VNG4 / PPG / dual 合一段，AMaZE、LMMSE、捕获锐度各一段）。
+9. **风险**：AMaZE 与 LMMSE 的迭代和浮点顺序最 fragile，换编译器就可能不逐位 → 先在对照架里钉住串行版，门按实测带定；**否**。
+10. **任务书草案**：输入 = 六个源文件 + B4-1 的测试骨架；变换规则 = 逐行转写、每条臂独立可删；验收 = 各算法过门 + 分块等价；产出 = 六条臂 + 测试。
+
 #### B12 历史读（XMP → 栈）
 1. **目标**：打开一张 dt 修过的图，模块栈、顺序、多实例、blend/蒙版记录、`history_end` 全部就位。
 2. **范围**：`dt-history` 的 XMP 读取器（A4a 选定的库）+ 栈构建 + `dt-cli open --print-stack`。不做：写 XMP（B13）、渲染（B13 之后接管线）。
@@ -474,7 +486,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 6. **对照**：dt 的 101 张 <4.7 s、80 ms/张。
 7. **回退**：库是新增文件；导入器可禁用。
 8. **估时**：4 lane × 3 h（估算）。
-9. **风险**：缩略图的 mip 策略（内嵌 JPEG 够不够大）→ 先内嵌 JPEG，再管线；不做 mip-from-mip（C）；**否**。
+9. **风险**：缩略图的 mip 策略（内嵌 JPEG 够不够大）→ 先内嵌 JPEG，再管线；不做 mip-from-mip（C）；**否**。**A-32 核出的一条**：上游缩略图管线里，去马赛克有一条「半尺寸近似」路（`demosaic.c` 的 `_demosaic_full` → `_get_thumb_quality`；`plugins/lighttable/thumbnail_hq_min_level` 默认 `720p`）：**比 720p 小的缩略图不走完整 RCD，走 `dt_iop_clip_and_zoom_demosaic_half_size_f`**；暗房预览、全尺寸、导出恒走完整 RCD。A7R5 在灯箱里默认会碰到它，而我们的缩略图管线现在跑的是完整 RCD——能出图、更慢、和 dt 的缩略图不逐位。这一条**归本波**：要么转写那条近似路，要么明确接受「缩略图比上游好但慢」并量出代价，二选一在任务书里定。
 10. **任务书草案**：输入 = #28 教训 + dt 数字；变换规则 = 内嵌 JPEG 优先、后台管线补、评分/色标入 DB；验收 = 四条；产出 = 库 + 导入 + 缩略图。
 
 #### B16 导出
@@ -597,7 +609,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 ### §5.3 检查点
 
 - **阶段 A：每一波之后停**（A1–A7b，9 次）。汇报：本波产出、验收命令与结果、下一波摘要、需用户裁决项（几乎没有）。
-- **阶段 B：每一波之后停**（B1–B20，20 次）。模块波汇报 oracle 的门数与失败项；UI 波附截图。
+- **阶段 B：每一波之后停**（B1–B20 加 B12a，21 次）。模块波汇报 oracle 的门数与失败项；UI 波附截图。
 - **阶段 C 起：连跑**，每完成一波在 issue 记一行，每周一次汇总；只在「需用户裁决」（EDR 验收、性能门是否放宽、范围变更）时停。
 
 ### §5.4 存量 Metal 着色器的用法（73 个，逐名见 T9）
