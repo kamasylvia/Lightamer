@@ -316,3 +316,23 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
 - **`_DARKTABLE_RELEASE` 只在 C 翻译单元** → `dt_fast_hypotf` 的快腿只在 C 文件里成立。已转写的五个模块里没人经它；**B10 的 ashift、B14 的蒙版用到它**，到时候对照架的片段要按 Release 的腿编（给来自 C 文件的片段定义 `_DARKTABLE_RELEASE`）。已写进 B10 卡。
 - **对 B4 耗时门的新证据**：上游 Release 二进制在默认链、主样张上，**多线程与单线程逐字节相同，七次运行全同**。B4-1「上游多线程的输出随调度而变」的推断在这张图上没有表现出来。方案（乙）失去了对照上的理由；塔台改推荐（甲）（保留串行、门按实测定）。**裁决仍归用户。**
 - **CLI 用法两条（给后面的任务书）**：16 位 PNG 用 `--core --conf plugins/imageio/format/png/bpp=16`；`--threads N` 是核心选项，**必须紧跟 `--core`**，放在 `--conf` 之后会打成用法并退出 1。
+
+## A-33 B4 的耗时门定甲；换钉子尽早、卡在 B5-1 之后（2026-12-02，用户裁决）
+
+- **耗时门：甲**（用户 2026-12-02）。RCD 之后那遍 PPG **保留串行**，代码零改动。理由有了实测支撑：上游 Release 二进制在默认链上多线程与单线程逐字节相同（A-32.1），我们的串行结果就是上游实际给出的结果；（乙）「按行带并行」不做。卡片上「A7R5 全分辨率 ≤ 120 ms」作废，**门 = 安静机器上复测的基线 × 1.25**；复测前以 423 ms（10 线程）/ 948 ms（单线程）为临时基线。超门 = 退化要查；低于基线不要求继续提速。复测排在机器没有别的重活的时候（B5-1 在飞时负载高，不测）。
+- **换钉子时机：尽早，卡在 B5-1 收割之后、B5-2 派出之前**（UP2）。理由三条：
+  1. **在飞的不动**：B5-1 正按 `679d594f5d` 转 colorin，在飞纪律是跑完；同一工作树、一次一个重活，UP2 不能与它并行。
+  2. **存量越小越便宜**：现在是五个模块 + 对照架 90 个片段；每多收一波就多一波要追。B5-2（colorout / gamma / 整链门）直接从新钉子做，不产生新的存量。
+  3. **换钉子后两个对照的身份趋同**：上游给 `demosaic` / `highlights` 按目标关了 fast-math，对照架片段去掉 pragma 之后两边都严格编，模块级门和整链门在去马赛克与高光上不再有身份分歧（别的 C 模块仍带全局 `-ffast-math`）。
+- **钉哪个提交**：**UP2 开工那一刻的 `github/master`**（今天早上是 `0217b5f1d5`，2026-12-01 21:50），开工时亲核并写进 A-34。此后每天 09:00 的追踪报增量；**不再为追新推迟换钉子**——上游一直在动，钉的是一个时刻。
+- **存量里要追的实质改动（已核，钉子 `679d594f5d` → `0217b5f1d5`）**：
+  - `src/common/math.h`：`mixf` 加 `a==0 → x`、`a==1 → y` 早退并用 `fmaf`；`scharr_gradient` 从 `hypotf(gx,gy)` 改 `sqrt(gx*gx+gy*gy)`；`dt_fast_hypotf` 收成单腿 `sqrtf(x²+y²)`；新增 `dt_mitchell_weight`（只有 `spektra_sim.c` 用）。`darktable.h` 删 `DT_FMA` 宏。
+  - `src/iop/demosaicing/rcd.c`、`capture.c`、`lmmse.c`：删文件内 fast-math pragma；CMake 给 `demosaic` 加 `-fno-fast-math -ffp-contract=off`。
+  - `src/common/box_filters.cc`：删 fast-math pragma；`fast_guided_filter.h` 的 `MIN_FLOAT` 改字面量（值相同）。
+  - `src/common/colorspaces_inline_conversions.h`：`dt_XYZ_to_Lab()` 在 SSE 上的精确路径（+19）。
+  - **`src/iop/colorin.c` 与 `colorout.c` 各 2 行**（`50ad1e5142`）：LUT 插值 `lerp_lut` / `_lerp_lut` 从 `l1 * (1.0f - f) + l2 * f` 改成 `mixf(l1, l2, f)`。**这是 B5-1 正在转的模块**——它的产物换钉后要补这两行并重跑门。
+  - `src/iop/hlreconstruct/laplacian.c`、`pixelpipe_hb.c`、`tiling.c`：OpenCL 与日志，不跟。
+  - rawspeed 子模块 `0c16fee77` → `b94b92bf6`（17 个相机数据提交，Hasselblad / Canon 老机型；A7R5 与 Z8 不在其中）。
+  - **参数版本号一个都没动**（colorin / colorout / gamma / temperature / highlights / demosaic / rawprepare / hotpixels 都没有 `.version` 改动）。
+- **UP2 的范围（任务书在 B5-1 收割后写）**：对照架全部片段按新钉重抽并逐个比对（多数只是行号与 blob 变，内容变的是 `demosaic_math` / `rcddefs` / `rcd` / `highlights_segmath` / `highlights_boxmean_tpl` / `highlights_bilinear` 与 colorin 的片段）；Rust 侧四处像素改动（`rcd.rs` 的 `mixf`、`segments.rs` 的 `scharr`、colorin 的两处 `lerp_lut`、以及对照架去掉 pragma 后若有不再逐位的地方）；`external/rawspeed` 升到新钉的 gitlink 并重跑解码门；自建二进制按新钉重建并换锁；六个模块的门全部重跑；文档与许可审计同步。估一到两条 lane。
+- **这条不收回 A-29 的规矩**（「什么时候再换钉子由用户定」）：用户这次定的就是时机——B5-1 之后，以后再换仍由用户定。

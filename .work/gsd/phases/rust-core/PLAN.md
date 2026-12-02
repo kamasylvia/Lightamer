@@ -1,6 +1,6 @@
 # PLAN — Rust 全量重写的分波开发计划（darktable 功能面 + gpui 界面）
 
-> **本计划有修订，执行前必须连同 `PLAN-AMENDMENTS.md` 一起读**：基线改为上游 master 的 `679d594f5d`（不钉 `release-5.7.0` tag），阶段 A 连跑，脚本统一放 `Scripts/`，rawspeed 钉 `0c16fee77`。**2026-12-01 追加（A-31）**：上游已走到 `bca8212f62`（+96 提交，rawspeed 子模块换到 `b94b92bf6`），已转写模块有 4 处像素相关改动；**执行仍以 `679d594f5d` 为准**，换钉子时机由用户定——但 A-31.1 列出的 `mixf`/`scharr_gradient` 两条语义差异必须在下次换钉子时改并重跑门。**2026-12-02 追加（A-32）**：去马赛克范围外的算法不阻塞 B5；拜耳可选算法与捕获锐度新立 B12a 排在 B12 之前；缩略图的半尺寸近似去马赛克归 B15。
+> **本计划有修订，执行前必须连同 `PLAN-AMENDMENTS.md` 一起读**：基线改为上游 master 的 `679d594f5d`（不钉 `release-5.7.0` tag），阶段 A 连跑，脚本统一放 `Scripts/`，rawspeed 钉 `0c16fee77`。**2026-12-01 追加（A-31）**：上游已走到 `bca8212f62`（+96 提交，rawspeed 子模块换到 `b94b92bf6`），已转写模块有 4 处像素相关改动；**执行仍以 `679d594f5d` 为准**，换钉子时机由用户定——但 A-31.1 列出的 `mixf`/`scharr_gradient` 两条语义差异必须在下次换钉子时改并重跑门。**2026-12-02 追加（A-32）**：去马赛克范围外的算法不阻塞 B5；拜耳可选算法与捕获锐度新立 B12a 排在 B12 之前；缩略图的半尺寸近似去马赛克归 B15。**同日追加（A-33）**：B4 耗时门定甲（PPG 那遍保留串行，120 ms 作废，门 = 安静复测基线 × 1.25）；换钉子排在 B5-1 收割之后、B5-2 之前（UP2），钉开工那一刻的 `github/master`——在那之前各波仍以 `679d594f5d` 为准。
 
 > 本文件是可照着派活的计划，不是调研。调研正本在上一级 `.work/gsd/phases/rust-core/`：`FEATURE-SCOPE.md`、`HISTORY-COMPAT.md`、`SPIKE-RUST-APPLE.md`、`CORE-DESIGN.md`、`VERIFY.md`；界面调研在同级的 `.work/gsd/phases/{gpui-spike,gpui-fast-scout,gpui-viewport,appkit-migration}/`（与本目录平级，不在本目录内）。
 > 落盘基线：仓库 HEAD `1f9c1adb83399b5e403a8419d5fc65859c9f5a2f`（本 lane 执行 `git rev-parse HEAD` 亲核）。
@@ -338,7 +338,7 @@ gpui-kit 0.11.0 + `gpui-fast` feature（`gpui-fast 0.1.19`），版本锁死并�
 2. **范围**：`dt-iop-raw` 的 demosaic；`data/kernels/demosaic_rcd.cl` 的算法与 `demosaic.c` 的调度/回退语义。不做：AMaZE/PPG/VNG/Markesteijn/LMMSE、GPU、捕获锐化（拜耳的那几样后来立了 B12a，A-32；X-Trans 的算法不排）。
 3. **输入**：T7 第 6 行；`demosaic.c` + `demosaic_rcd.cl`；`CORE-DESIGN-TABLES.md` 的 T3 计时表（MHC 43.4 ms 为量级参考；注意与本文件 PLAN-TABLES 的 T3=描述字段 同名不同物）。
 4. **产出**：RCD（绿地插值 + 色差 + 方向判决的完整移植）+ passthrough + 边界/裁剪（dt 的 4 像素边框）+ X-Trans 检测与警告。
-5. **验收**：`oracle compare --module demosaic`（RCD 默认）过门；A7R5 全分辨率 RCD 单次 ≤ 120 ms（10 核）；passthrough 与输入马赛克逐位相同；X-Trans 文件走 passthrough 且日志有 warning；边界 8 例（奇偶宽高/裁剪框）无越界。
+5. **验收**：`oracle compare --module demosaic`（RCD 默认）过门；A7R5 全分辨率 RCD 单次 ≤ 120 ms（10 核）；passthrough 与输入马赛克逐位相同；X-Trans 文件走 passthrough 且日志有 warning；边界 8 例（奇偶宽高/裁剪框）无越界。**耗时门按 A-33 改（用户 2026-12-02 裁决甲）**：RCD 之后那遍 PPG **保留串行**（与上游实际输出一致——上游 Release 二进制多线程与单线程逐字节相同，见 VERIFY 的 B5-0 节）；120 ms 这个数作废，门改为**安静机器上复测的基线 × 1.25**（复测前以实测 423 ms / 10 线程、948 ms / 单线程为临时基线；超门 = 退化，要查；低于基线不要求继续提速）。
 6. **对照**：oracle 的 RCD 输出；另外用 dt 的 `--conf plugins/darkroom/demosaic/quality=...` 不设门（只记录）。
 7. **回退**：demosaic 目录删除，管线退 passthrough。
 8. **估时**：4 lane × 3 h（估算；RCD 是本阶段最大的单点）。
