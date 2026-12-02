@@ -229,6 +229,13 @@ unsafe extern "C" {
         params: *const c_void,
         out: *mut f32,
     ) -> c_int;
+    fn oracle_colorout_fill(
+        out: *mut c_void,
+        profile_type: c_int,
+        filename: *const c_char,
+        intent: c_int,
+    );
+    fn oracle_gamma_fill(out: *mut c_void, gamma: f32, linear: f32);
     fn oracle_highlights_fill(
         out: *mut c_void,
         mode: c_int,
@@ -745,6 +752,12 @@ pub const DEMOSAIC: &CStr = c"demosaic";
 
 /// Module table name of the sixth transcribed module.
 pub const COLORIN: &CStr = c"colorin";
+
+/// Module table name of `colorout`.
+pub const COLOROUT: &CStr = c"colorout";
+
+/// Module table name of `gamma`.
+pub const GAMMA: &CStr = c"gamma";
 
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
@@ -2379,16 +2392,275 @@ pub fn run_raw_temperature_highlights_hotpixels_demosaic_colorin(
         .map(|(output, state)| (output, state, rout))
 }
 
+// ---- colorout / gamma (UP1 colorout, 2026-12-02) ----
+
+/// colorout parameters, field for field the v5 struct (`colorout.c:89-94`):
+/// output profile type, its ICC file name, and the rendering intent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColoroutParams {
+    /// Output profile type (`dt_colorspaces_color_profile_type_t` value).
+    pub profile_type: i32,
+    /// Output ICC file name (type `DT_COLORSPACE_FILE`).
+    pub filename: String,
+    /// Rendering intent (`dt_iop_color_intent_t` value).
+    pub intent: i32,
+}
+
+impl ColoroutParams {
+    /// Upstream's introspection default: sRGB, perceptual.
+    #[must_use]
+    pub fn defaults() -> Self {
+        Self {
+            profile_type: 1, // DT_COLORSPACE_SRGB
+            filename: String::new(),
+            intent: 0, // DT_INTENT_PERCEPTUAL
+        }
+    }
+}
+
+#[expect(unsafe_code)]
+// Two C strings outlive the call; the blob is sized by the C params table.
+fn fill_coloroutparams(params: &ColoroutParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(COLOROUT.as_ptr()) };
+    if size <= 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    let mut blob = vec![0u8; size];
+    let filename = CString::new(params.filename.as_str())
+        .map_err(|_| OracleError::BadInput("colorout filename holds NUL"))?;
+    unsafe {
+        oracle_colorout_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            params.profile_type,
+            filename.as_ptr(),
+            params.intent,
+        );
+    }
+    Ok(blob)
+}
+
+/// gamma parameters, field for field the v1 struct (`gamma.c:35-38`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GammaParams {
+    /// The `gamma` float (unused in normal mode).
+    pub gamma: f32,
+    /// The `linear` float (unused in normal mode).
+    pub linear: f32,
+}
+
+impl GammaParams {
+    /// Upstream's defaults: both zero.
+    #[must_use]
+    pub fn defaults() -> Self {
+        Self {
+            gamma: 0.0,
+            linear: 0.0,
+        }
+    }
+}
+
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes and the fill helper writes
+// that struct alone.
+fn fill_gammaparams(params: &GammaParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(GAMMA.as_ptr()) };
+    if size <= 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_gamma_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            params.gamma,
+            params.linear,
+        );
+    }
+    Ok(blob)
+}
+
+/// Runs verbatim `colorout` over one 4-wide tile (Lab in, output RGB out).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_colorout(
+    facts: &ColorFacts,
+    params: &ColoroutParams,
+    kind: PipeType,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_coloroutparams(params)?;
+    let names = [COLOROUT.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    run_color_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        kind,
+        4,
+    )
+}
+
+/// Runs verbatim `gamma` over one 4-wide tile.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_gamma(
+    facts: &ColorFacts,
+    params: &GammaParams,
+    kind: PipeType,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_gammaparams(params)?;
+    let names = [GAMMA.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    run_color_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        kind,
+        4,
+    )
+}
+
+/// Runs the full RAW chain through `colorout`: `rawprepare` → `temperature`
+/// → `highlights` → `hotpixels` → `demosaic` → `colorin` → automatic
+/// RGB→Lab → `colorout`. Output is 4-wide RGB.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_raw_temperature_highlights_hotpixels_demosaic_colorin_colorout(
+    facts: &ColorFacts,
+    rawprepare: &Params,
+    temperature: &TempParams,
+    highlights: &HlParams,
+    hotpixels: &HotParams,
+    demosaic: &DemoParams,
+    colorin: &ColorParams,
+    colorout: &ColoroutParams,
+    kind: PipeType,
+    input: TileInput<'_>,
+    rin: Roi,
+) -> Result<(Vec<f32>, StateOut, Roi), OracleError> {
+    let raw_blob = fill_params(rawprepare)?;
+    let temp_blob = fill_tempparams(temperature)?;
+    let high_blob = fill_hlparams(highlights)?;
+    let hot_blob = fill_hotparams(hotpixels)?;
+    let demo_blob = fill_demoparams(demosaic)?;
+    let color_blob = fill_colorparams(colorin)?;
+    let out_blob = fill_coloroutparams(colorout)?;
+    let rout = rawprepare_roi_out(&facts.base, rawprepare, rin)?;
+    let names = [
+        RAWPREPARE.as_ptr(),
+        TEMPERATURE.as_ptr(),
+        HIGHLIGHTS.as_ptr(),
+        HOTPPIXELS.as_ptr(),
+        DEMOSAIC.as_ptr(),
+        COLORIN.as_ptr(),
+        COLOROUT.as_ptr(),
+    ];
+    let blobs = [
+        raw_blob.as_ptr().cast::<c_void>(),
+        temp_blob.as_ptr().cast::<c_void>(),
+        high_blob.as_ptr().cast::<c_void>(),
+        hot_blob.as_ptr().cast::<c_void>(),
+        demo_blob.as_ptr().cast::<c_void>(),
+        color_blob.as_ptr().cast::<c_void>(),
+        out_blob.as_ptr().cast::<c_void>(),
+    ];
+    run_color_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 4)
+        .map(|(output, state)| (output, state, rout))
+}
+
+/// Same chain plus the trailing `gamma` stage (8 modules).
+///
+/// # Errors
+///
+/// Same contract as
+/// [`run_raw_temperature_highlights_hotpixels_demosaic_colorin_colorout`].
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_raw_temperature_highlights_hotpixels_demosaic_colorin_colorout_gamma(
+    facts: &ColorFacts,
+    rawprepare: &Params,
+    temperature: &TempParams,
+    highlights: &HlParams,
+    hotpixels: &HotParams,
+    demosaic: &DemoParams,
+    colorin: &ColorParams,
+    colorout: &ColoroutParams,
+    gamma: &GammaParams,
+    kind: PipeType,
+    input: TileInput<'_>,
+    rin: Roi,
+) -> Result<(Vec<f32>, StateOut, Roi), OracleError> {
+    let raw_blob = fill_params(rawprepare)?;
+    let temp_blob = fill_tempparams(temperature)?;
+    let high_blob = fill_hlparams(highlights)?;
+    let hot_blob = fill_hotparams(hotpixels)?;
+    let demo_blob = fill_demoparams(demosaic)?;
+    let color_blob = fill_colorparams(colorin)?;
+    let out_blob = fill_coloroutparams(colorout)?;
+    let gamma_blob = fill_gammaparams(gamma)?;
+    let rout = rawprepare_roi_out(&facts.base, rawprepare, rin)?;
+    let names = [
+        RAWPREPARE.as_ptr(),
+        TEMPERATURE.as_ptr(),
+        HIGHLIGHTS.as_ptr(),
+        HOTPPIXELS.as_ptr(),
+        DEMOSAIC.as_ptr(),
+        COLORIN.as_ptr(),
+        COLOROUT.as_ptr(),
+        GAMMA.as_ptr(),
+    ];
+    let blobs = [
+        raw_blob.as_ptr().cast::<c_void>(),
+        temp_blob.as_ptr().cast::<c_void>(),
+        high_blob.as_ptr().cast::<c_void>(),
+        hot_blob.as_ptr().cast::<c_void>(),
+        demo_blob.as_ptr().cast::<c_void>(),
+        color_blob.as_ptr().cast::<c_void>(),
+        out_blob.as_ptr().cast::<c_void>(),
+        gamma_blob.as_ptr().cast::<c_void>(),
+    ];
+    run_color_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 4)
+        .map(|(output, state)| (output, state, rout))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
-        BufferType, ColorFacts, ColorParams, DEMOSAIC_PASSTHROUGH_MONOCHROME, DT_IMAGE_MONOCHROME,
-        DT_IMAGE_S_RAW, DemoFacts, DemoParams, Facts, HlParams, HotParams, OracleError, Params,
-        PipeType, Roi, TempFacts, TempParams, TileInput, demosaic_roi_in, demosaic_roi_out,
-        rawprepare_defaults, run_colorin, run_demosaic, run_highlights, run_hotpixels,
-        run_rawprepare, run_rawprepare_hotpixels, run_temperature, segmentize_probe,
-        temperature_bogus, temperature_find_coeffs, temperature_tint_xyz,
+        BufferType, ColorFacts, ColorParams, ColoroutParams, DEMOSAIC_PASSTHROUGH_MONOCHROME,
+        DT_IMAGE_MONOCHROME, DT_IMAGE_S_RAW, DemoFacts, DemoParams, Facts, GammaParams, HlParams,
+        HotParams, OracleError, Params, PipeType, Roi, TempFacts, TempParams, TileInput,
+        demosaic_roi_in, demosaic_roi_out, rawprepare_defaults, run_colorin, run_colorout,
+        run_demosaic, run_gamma, run_highlights, run_hotpixels, run_rawprepare,
+        run_rawprepare_hotpixels, run_temperature, segmentize_probe, temperature_bogus,
+        temperature_find_coeffs, temperature_tint_xyz,
     };
 
     // ARW-shaped facts: RGGB Bayer, black 512, white 15360, no loader crop.
@@ -2992,6 +3264,67 @@ mod tests {
             assert_eq!(pixel[3], 1.0, "alpha at {i}");
         }
         assert_ne!(output, input, "color conversion must change pixels");
+    }
+
+    #[test]
+    fn colorout_srgb_runs_finite_and_zeroes_alpha() {
+        let facts = color_facts();
+        let params = ColoroutParams::defaults();
+        let input = vec![50.0f32, 10.0, -20.0, 0.7, 20.0, 0.0, 0.0, 0.1];
+        let roi = Roi {
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 1,
+            scale: 1.0,
+        };
+        let (output, state) =
+            run_colorout(&facts, &params, PipeType::Full, &input, roi, roi).expect("oracle runs");
+        assert!(state.enabled);
+        assert!(output.iter().all(|v| v.is_finite()), "{output:?}");
+        // Upstream's matrix arm writes four lanes with the padded matrix's
+        // zero fourth column; pinned so the Rust port matches.
+        assert_eq!(output[3], 0.0);
+        assert_eq!(output[7], 0.0);
+    }
+
+    #[test]
+    fn colorout_lab_passes_all_four_lanes() {
+        let facts = color_facts();
+        let params = ColoroutParams {
+            profile_type: 6, // DT_COLORSPACE_LAB
+            filename: String::new(),
+            intent: 0,
+        };
+        let input = vec![50.0f32, 10.0, -20.0, 0.3];
+        let roi = Roi {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+            scale: 1.0,
+        };
+        let (output, _) =
+            run_colorout(&facts, &params, PipeType::Full, &input, roi, roi).expect("oracle runs");
+        assert_eq!(output, input);
+    }
+
+    #[test]
+    fn gamma_copies_channels_and_sets_alpha() {
+        let facts = color_facts();
+        let params = GammaParams::defaults();
+        let input = vec![0.1f32, 0.2, 0.3, 0.0, 2.0, -1.0, 0.5, 0.4];
+        let roi = Roi {
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 1,
+            scale: 1.0,
+        };
+        let (output, state) =
+            run_gamma(&facts, &params, PipeType::Full, &input, roi, roi).expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(output, [0.1, 0.2, 0.3, 1.0, 2.0, -1.0, 0.5, 1.0]);
     }
 
     #[test]

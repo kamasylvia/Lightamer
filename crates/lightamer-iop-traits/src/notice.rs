@@ -20,6 +20,12 @@ pub enum RenderNotice {
         /// The method that rendered.
         applied: i32,
     },
+    /// `colorout`'s requested output profile was missing or unsupported and
+    /// sRGB replaced it (upstream logs and proceeds the same way).
+    OutputProfileFallback {
+        /// Requested `dt_colorspaces_color_profile_type_t` value (`0` = FILE).
+        requested: i32,
+    },
 }
 
 #[cfg(test)]

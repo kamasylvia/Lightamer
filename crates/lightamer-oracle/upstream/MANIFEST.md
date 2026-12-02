@@ -259,3 +259,48 @@ legs (the oracle always runs full scale).
 | `pipe_final_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-408 (preview/image-final predicates) |
 | `copy_pixel.inc` | `src/common/darktable.h` | `ddd30bdd` | 907-911 (`copy_pixel`) |
 | `strlcpy_fixed.inc` | `src/common/utility.c` | `9cb7dc54` | 365-376 (`dt_strlcpy_fixed_to_fixed`) |
+
+## colorout
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `colorout_defs.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 44-45 (`DT_IOP_COLOR_ICC_LEN`, `LUT_SAMPLES`) |
+| `colorout_data.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 51-81 (commit data struct) |
+| `colorout_types.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 89-94 (v5 params struct) |
+| `colorout_desc.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 119-159 (`default_group`, `flags`, the three colorspace callbacks) |
+| `colorout_lerp.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 307-331 (`_lerp_u_lut`, `_lerp_lut`) |
+| `colorout_process.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 457-595 (tone-curve fast path, cmatrix linear/tonecurve/dispatch, `_transform_lcms`) |
+| `colorout_tooutput.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 598-768 (gamut/proof helpers, `_encode`, `_to_output`) |
+| `colorout_build.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 807-927 (`_matrix_like_lcms`, `_matrix_path`, `_encoding_scale`, `_delete_transforms`, `_create_transforms`) |
+| `colorout_unbounded.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 1306-1320 (the unbounded-fit loop, included inside the glue commit) |
+
+Deliberately not extracted: GUI, OpenCL (`process_cl`, `_bake_clut`), the
+export-request/publication blocks (`_request_output`, `_publish_output`),
+`process` (the TU's glue wrapper calls the verbatim `_to_output` normal
+arm), `legacy_params`, and the `name`/`description` metadata.
+
+## gamma
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `gamma_types.inc` | `src/iop/gamma.c` | `18f7bb23` | 35-38 (v1 params struct) |
+| `gamma_desc.inc` | `src/iop/gamma.c` | `18f7bb23` | 45-63 (`default_group`, `flags`, `default_colorspace`) |
+| `gamma_copy.inc` | `src/iop/gamma.c` | `18f7bb23` | 262-274 (`_copy_output`) |
+
+Not extracted: the mask/channel display arms (`_write_pixel`,
+`_normalize_color`, `_channel_display_*`, `_mask_display`),
+`dt_ioppr_device_to_output`, GUI and `init`.
+
+## Shared: the CPU RGB <-> Lab transform
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `iopprofile_hdr.inc` | `src/common/iop_profile.c` | `0d6639e4` | 54-85 (`_transform_hdr_lcms`) |
+| `iopprofile_lcms2rgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 87-168 (`_transform_from_to_rgb_lab_lcms2`) |
+| `iopprofile_lcms2.inc` | `src/common/iop_profile.c` | `0d6639e4` | 263-297 (`_transform_lcms2` dispatch) |
+| `iopprofile_matrix.inc` | `src/common/iop_profile.c` | `0d6639e4` | 345-379 (`_transform_rgb_to_lab_matrix`, `_transform_lab_to_rgb_matrix`) |
+| `iopprofile_matrixdispatch.inc` | `src/common/iop_profile.c` | `0d6639e4` | 403-429 (`_transform_matrix` dispatch) |
+| `iopprofile_transform.inc` | `src/common/iop_profile.c` | `0d6639e4` | 1134-1214 (`dt_ioppr_transform_image_colorspace`) |
+| `iop_instance_id.inc` | `src/develop/imageop.c` | `f393c354` | 4553-4558 (`dt_iop_get_instance_id`) |
+| `iop_colorspace_name.inc` | `src/develop/imageop.c` | `f393c354` | 4626-4646 (`dt_iop_colorspace_to_name`) |
+| `colorspaces_lablinear.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 228-255 (`dt_Lab_to_linearRGB`, used by the dead tonecurve arm) |

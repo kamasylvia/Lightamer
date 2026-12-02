@@ -117,7 +117,28 @@ RAW 输入由解码 crate 的 `pipe_input` 喂入（`MonoF32` 帧 + `RawFacts`�
 `lightamer-pipeline::negotiate`。每个节点报自己的
 （输入空间，输出空间）；`negotiate` 顺链走一遍，相邻两节点
 首尾空间不一致就在它们之间记一笔 `ColorStep { after, from, to }`。
-全链同空间时零笔。这一波只出计划（`ColorPlan`），变换本身在 B5。
+全链同空间时零笔。
+
+计划只有 RGB ↔ Lab 两种边界可执行（`plan_conversions`）；前提是
+建链期的 `PipeState::work_profile` 不是 `WorkProfile::None`。工作空间由
+`colorin` 的提交发布（上游 `dt_ioppr_set_pipe_work_profile_info` 的返回
+值，含回退到 linear Rec2020 的实际情况）：内建类型记成
+`WorkProfile::Builtin(类型号)`，ICC 文件记成 `WorkProfile::File(路径)`
+（`Arc<str>`，克隆 O(1)）。其余空间对（`Hsl → Lab`、`Raw → Lab`）以及
+没有工作空间时的任何一步都仍是 `RenderError::ColorGap`。
+
+转换器整轮只建一次（`LabConverter`，矩阵快路径：输入 TRC → 转置矩阵 →
+XYZ→Lab；取不到矩阵时退回 lcms2，`cmsFLAGS_COPY_ALPHA`，与上游
+`_transform_from_to_rgb_lab_lcms2` 同形），绝不按瓦片重建 LUT/ICC。
+- **整帧**（`run_untiled`）：分配一张受预算的临时平面，拷入上游平面后
+  原地转换，送给节点 `process`；上游缓存平面一个字节都不改。
+- **分块**（`run_tiled`）：转换在瓦片自己的 `scratch_in` 上原地做
+  （零额外分配）。给该节点调 `decide()` 时 `treq.factor` 加 1，61 MP 帧
+  因此自动走分块路径，不会为了临时全帧平面 OOM。
+- **流式**（`run_stream_piece`）：对这一片专属的输入缓冲原地转换，
+  零额外缓冲。
+三种路径逐字节相等（转换是纯逐像素、无 overlap；`tests/colorout_chain_oracle.rs`
+与 `lightamer-pipeline` 的单测都钉死）。
 
 ## 分块
 
@@ -524,3 +545,33 @@ RGB→RGB（上游默认回调）；`type=LAB` / `output_rgb=false` 的遗留臂
 lcms2 档案机制），ICC/LUT 输入走同库变换。`tiling()` 沿用上游默认
 （factor 2、overlap 0），因此规划器的 no-gain 门（上游 2.2）不会切它；
 被强行分块时逐字节等于整帧（点wise，`tests/colorin_oracle.rs` 验）。
+
+## colorout（B5-2）
+
+`colorout` 把管线参考 Lab 变到输出的 RGB。静态声明 Lab→RGB；`type=LAB`
+的提交经 `colorspaces_for` 覆盖为 Lab→Lab（四通道原样复制），
+`type=NONE`（上游把该件剔除、像素留在工作 RGB）覆盖为 RGB→RGB 并原样
+复制。矩阵快路径取输出档案的 XYZ→RGB 矩阵与反向 TRC
+（`_matrix_path` / `get_matrix_from_profile(output, false, LUT_SAMPLES)`）：
+Lab→XYZ → 行点积 → `v < 1` 走 LUT、`v >= 1` 走无界指数外推
+（`_process_fastpath_apply_tonecurves` 的同形实现），第四通道写 0
+（上游转置矩阵第 4 列为零，oracle 逐位钉死）。取不到矩阵时走 lcms2
+（`Lab → output`，`TYPE_RGBA_FLT`；XYZ 输出 `TYPE_XYZA_FLT`），alpha 与
+oracle 一致置 0。缺失/不支持的外部 ICC 按上游回退 sRGB，并通过
+`RenderNotice::OutputProfileFallback { requested }` 上报（不静默）。
+本波明确拒绝（`PipeError::Backend`）：HDR 22..=25、显示/软打样/导出
+伪类型。`tiling()` 用上游默认 factor 2；被强制分块时
+逐字节等于整帧（`crates/lightamer-iop-color/tests/colorout_oracle.rs`
+覆盖 sRGB/AdobeRGB/LinearRec709/LinearRec2020/Rec709/ProPhoto/DisplayP3/
+XYZ/Lab/CLUT ICC/缺文件）。
+
+## gamma（B5-2）
+
+`gamma` 是显示编码尾件：正常模式只做 `_copy_output`（通道 0..3 复制、
+通道 3 置 1.0），四通道与等形检查照上游 `process`；参数 `gamma`/`linear`
+校验有限后照上游忽略。掩膜/通道显示覆盖层归 B14，本波返回正常复制。
+`colorspaces = RGB → RGB`，flags 只带 `HIDDEN`（上游另有
+`ONE_INSTANCE`/`FENCE`/`UNSAFE_COPY`/`WRITE_PIPECACHE`，词汇表未收），
+不标 `TILING`；`overlap = 0`，流式按 64 行条带即可。整帧 61 MP 的
+`2 × 0.91 GiB + 0.19 GiB` 在 2.56 GiB 预算内。
+`crates/lightamer-iop-display/tests/gamma_oracle.rs` 对上游逐位比对。

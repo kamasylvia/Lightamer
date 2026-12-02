@@ -51,7 +51,7 @@ pub use parallel::par_map_rows;
 pub use params::{get_bool, get_float, get_floats, get_int, get_text};
 pub use plane::{Plane, PlaneMut};
 pub use roi::Roi;
-pub use state::{BufferDataType, PipeState, TemperatureState};
+pub use state::{BufferDataType, PipeState, TemperatureState, WorkProfile};
 pub use stats::{OverlapError, StatsNeeds, check_overlap_covers};
 pub use tiling::TilingReq;
 
@@ -124,6 +124,9 @@ pub enum ParamType {
     Enum,
     /// Editable curve; the point payload lands with the settings model.
     Curve,
+    /// Free string (a profile file name and the like); empty is a valid
+    /// value, matching the built-in-profile default `filename == ""`.
+    Text,
 }
 
 /// Parameter description of one module: our own settings, not C layout.

@@ -164,3 +164,30 @@ GPL-3.0-or-later; rawspeed `shiftDcrawFilter` LGPL-2.1-or-later),
 distributed as part of this GPL-3.0-or-later whole; see `NOTICE` and
 `docs/LICENSE-AUDIT.md`. Glue, stubs, and Rust are Lightamer
 GPL-3.0-or-later.
+
+## B5-2 additions (colorout, gamma, the CPU RGB <-> Lab transform)
+
+- `csrc/colorout_tu.c` compiles the verbatim colorout fragments and carries
+  a documented glue commit: it pins the **normal export arm** (requested
+  type/filename/intent in; the same profile lookup, `_matrix_path`, lcms2
+  fallback, sRGB substitution and unbounded fits as `_build_transforms`).
+  Soft proofing, the gamut check, display windows and HDR PQ/HLG stay out:
+  the glue sets `mode = DT_PROFILE_NORMAL`, `clip = FALSE`,
+  `hdr_transfer = DT_HDR_NONE` and passes a NULL mark sink to `_to_output`.
+- `csrc/gamma_tu.c` compiles `gamma_types/desc/copy` and a glue `process`
+  that runs upstream's 4-channel/equal-shape gate then `_copy_output`; the
+  mask/channel display arms are not extracted (B14).
+- `csrc/chain.c` now tracks `cur_cst` per stage through each row's
+  `input_cst`/`output_cst` callbacks (verbatim for colorin/colorout/gamma,
+  RAW for the raw modules, RAW-in/RGB-out for demosaic) and calls the
+  verbatim `dt_ioppr_transform_image_colorspace` on the stage input when
+  they disagree. The work profile is the one colorin's commit publishes.
+- `csrc/iop_profile_tu.c` additionally compiles the CPU transform path
+  (`iopprofile_hdr/lcms2rgb/lcms2/matrix/matrixdispatch/transform.inc`)
+  plus `iop_instance_id`/`iop_colorspace_name`. The perf timers and
+  `dt_cacheline_chunks` are shim stand-ins (their only reader is a silent
+  perf log); `dt_hdr_hlg_luminance`/`dt_hdr_hlg_scene_scale` are stubs
+  reachable only from a gamut check, which never runs.
+- The profile registry now also registers `DT_COLORSPACE_REC709` (20),
+  `DT_COLORSPACE_PROPHOTO_RGB` (21) and `DT_COLORSPACE_DISPLAY_P3` (26), so
+  colorin work-profile and colorout output tests can name them.

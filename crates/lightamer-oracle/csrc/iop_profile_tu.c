@@ -20,6 +20,7 @@
 #include "pipe_final_pred.inc"
 #include "colorspaces_apply.inc"
 #include "mixf.inc"
+#include "highlights_thread.inc"
 #include "iopprofile_inline.inc"
 
 #include "iopprofile_statics.inc"
@@ -27,3 +28,15 @@
 #include "iopprofile_init.inc"
 #include "iopprofile_list.inc"
 #include "iopprofile_workpipe.inc"
+
+// CPU RGB <-> Lab conversion (`dt_ioppr_transform_image_colorspace`): the
+// matrix fast path and the lcms2 fallback, plus the name/id helpers its log
+// gates call.
+#include "iopprofile_hdr.inc"
+#include "iopprofile_lcms2rgb.inc"
+#include "iopprofile_lcms2.inc"
+#include "iopprofile_matrix.inc"
+#include "iopprofile_matrixdispatch.inc"
+#include "iopprofile_transform.inc"
+#include "iop_instance_id.inc"
+#include "iop_colorspace_name.inc"

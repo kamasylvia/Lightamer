@@ -64,6 +64,12 @@ cmsHPROFILE oracle_colorspaces_create_builtin(const int type)
       return dt_colorspaces_create_linear_rec709_rgb_profile();
     case DT_COLORSPACE_LIN_REC2020:
       return _colorspaces_create_linear_rec2020_rgb_profile();
+    case DT_COLORSPACE_REC709:
+      return _colorspaces_create_gamma_rec709_rgb_profile();
+    case DT_COLORSPACE_PROPHOTO_RGB:
+      return _colorspaces_create_linear_prophoto_rgb_profile();
+    case DT_COLORSPACE_DISPLAY_P3:
+      return _colorspaces_create_display_p3_rgb_profile();
     case DT_COLORSPACE_XYZ:
       return _colorspaces_create_xyz_profile();
     case DT_COLORSPACE_LAB:

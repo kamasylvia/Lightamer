@@ -1248,3 +1248,11 @@
 - 用途：整条管线（B5 起的 colorin / colorout / gamma 及其后全链）的 CPU 对照；只在开发机当对照工具用，**不进产物、不分发**。它是本机路径上的独立二进制，不被 `lightamer-cli`、`crates/` 或发布物引用。
 - 许可义务：源码构建物随源码受 GPL-3.0-or-later 约束；本仓库只提交钉点文件 `Scripts/oracle-baseline.lock`（版本/提交/选项事实），不提交二进制，也不把它链接进本项目。构建所需依赖全部是本机已有的 Homebrew/系统库，未新增任何 crate，`Cargo.lock` 不变。
 - 构建选项（事实）：`Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，`USE_LIBRAW=ON` + `DONT_USE_INTERNAL_LIBRAW=ON`（系统 LibRaw 0.22.1），OpenMP 走 `/opt/homebrew/opt/libomp`；额外 `-Wno-unused-function`（该提交在 `USE_OPENCL=OFF` 下 `src/develop/tiling.c` 的 OpenCL 专属静态函数触发上游 `-Werror`；只压诊断，不改代码生成与优化/浮点旗标）。细节与验收输出见 `.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`。
+
+## §23 colorout / gamma / iop_profile 转写与对照（2026-12-02，lane B5-2，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写（产品纯 Rust）：`src/iop/colorout.c` 的 CPU 路径（v5 参数、Lab 直通、NONE 直通、矩阵快路径 + 无界 TRC 外推、lcms2 回退；GUI/OpenCL/软打样/色域警告/显示窗口/HDR PQ-HLG 不转写，按类型拒绝）→ `crates/lightamer-iop-color/src/modules/colorout/mod.rs`；`src/iop/gamma.c` 的正常 `_copy_output` 路径（掩膜/通道显示留 B14）→ `crates/lightamer-iop-display/src/modules/gamma/mod.rs`；`src/common/iop_profile.c` 的 `dt_ioppr_transform_image_colorspace` CPU 路径（RGB→Lab / Lab→RGB 的矩阵腿与 lcms2 腿）→ `crates/lightamer-color/src/transform.rs`。保留原版权声明与 GPL-3.0-or-later，文件头标注 `Modified for Lightamer`。
+- 对照架（只进测试）：新增 20 个逐字片段（`colorout_*` 9 个、`gamma_*` 3 个、`iopprofile_hdr/lcms2rgb/lcms2/matrix/matrixdispatch/transform` 6 个、`iop_instance_id`/`iop_colorspace_name` 2 个、`colorspaces_lablinear` 1 个），全部钉 `0217b5f1d5`；`tools/extract.sh` 清单 164 → 185 行，`--pincheck` 通过。对照架链接系统 lcms2（Homebrew），与 Rust 侧同一动态库。
+- 依赖：零新增外部 crate。`Cargo.lock` 只更新工作区成员的内部边：`lightamer-cli`（+geom/pipeline/iop-raw/iop-color/iop-display）、`lightamer-color`（+rayon）、`lightamer-pipeline`（+lightamer-color）；包集合与版本零变化。
+- 验证：`colorin → RGB↔Lab → colorout` 全链在 A7R5 真瓦片上对 `dt-0217b5f1d5` 整链门 `mean_lsb < 1.0`、`in_tol > 0.9999`、通道均值差 `< 1/255`；模块级 `colorout`/`gamma` 对对照架 `max_abs = 0`；整帧/分块/流式三路逐字节相等。

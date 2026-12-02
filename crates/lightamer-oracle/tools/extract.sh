@@ -173,6 +173,35 @@ dt|0217b5f1d5|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|43-5
 dt|0217b5f1d5|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|409-412|demosaic_pipepred.inc
 EOF
       ;;
+    colorout)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|44-45|colorout_defs.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|51-81|colorout_data.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|89-94|colorout_types.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|119-159|colorout_desc.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|307-331|colorout_lerp.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|457-595|colorout_process.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|598-768|colorout_tooutput.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|807-927|colorout_build.inc
+dt|0217b5f1d5|src/iop/colorout.c|8cdc7ec92c14006c5b95d69f3a13005b092f8bd3|1306-1320|colorout_unbounded.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|54-85|iopprofile_hdr.inc
+dt|0217b5f1d5|src/common/colorspaces_inline_conversions.h|450cfcf9bc176f192daf67dd5838c1183dc5ee5f|228-255|colorspaces_lablinear.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|87-168|iopprofile_lcms2rgb.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|263-297|iopprofile_lcms2.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|345-379|iopprofile_matrix.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|403-429|iopprofile_matrixdispatch.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|1134-1214|iopprofile_transform.inc
+dt|0217b5f1d5|src/develop/imageop.c|f393c35472cc123904a41176b7ad0ae6fa7d14e1|4553-4558|iop_instance_id.inc
+dt|0217b5f1d5|src/develop/imageop.c|f393c35472cc123904a41176b7ad0ae6fa7d14e1|4626-4646|iop_colorspace_name.inc
+EOF
+      ;;
+    gamma)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/gamma.c|18f7bb234d06b5187fb2a6a5f6525c9004a96cbe|35-38|gamma_types.inc
+dt|0217b5f1d5|src/iop/gamma.c|18f7bb234d06b5187fb2a6a5f6525c9004a96cbe|45-63|gamma_desc.inc
+dt|0217b5f1d5|src/iop/gamma.c|18f7bb234d06b5187fb2a6a5f6525c9004a96cbe|262-274|gamma_copy.inc
+EOF
+      ;;
     colorin)
       cat <<'EOF'
 dt|0217b5f1d5|src/iop/colorin.c|4946acf09d2d0dfab2ef63d5bca2c7aee5c024a7|62-68,74-81,83-94|colorin_types.inc
@@ -241,7 +270,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "164" ]; then echo "extract.sh: manifest has $n lines, want 164" >&2; exit 1; fi
+  if [ "$n" != "185" ]; then echo "extract.sh: manifest has $n lines, want 185" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

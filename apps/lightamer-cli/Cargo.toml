@@ -22,6 +22,12 @@ lightamer-raster = { path = "../../crates/lightamer-raster" }
 lightamer-catalog = { path = "../../crates/lightamer-catalog" }
 # B2-a: `decode --dump` developer probe over the rawspeed wrapper.
 lightamer-decode = { path = "../../crates/lightamer-decode" }
+# B5-2: `develop-probe` runs the export chain over the real modules.
+lightamer-geom = { path = "../../crates/lightamer-geom" }
+lightamer-pipeline = { path = "../../crates/lightamer-pipeline" }
+lightamer-iop-raw = { path = "../../crates/lightamer-iop-raw" }
+lightamer-iop-color = { path = "../../crates/lightamer-iop-color" }
+lightamer-iop-display = { path = "../../crates/lightamer-iop-display" }
 serde_json = "1"
 
 [features]

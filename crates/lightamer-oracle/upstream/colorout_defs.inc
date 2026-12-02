@@ -1,0 +1,2 @@
+#define DT_IOP_COLOR_ICC_LEN 512
+#define LUT_SAMPLES 0x10000

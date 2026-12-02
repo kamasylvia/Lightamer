@@ -29,8 +29,8 @@ macro_rules! print {
 }
 
 use lightamer_cli::{
-    bench, capabilities, cmp, commands, decode, fetch, render, render_demo, selftest, stream_demo,
-    util, xmp,
+    bench, capabilities, cmp, commands, decode, develop_probe, fetch, render, render_demo,
+    selftest, stream_demo, util, xmp,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -62,6 +62,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      render-demo [--size N]                              B1 render pipeline demo on synthetic pixels
      stream-demo [--mp N] [--only strip|block]           B1d streaming demo on synthetic pixels
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
+     develop-probe --input RAW --out PNG [--with-gamma]   export chain -> 16-bit RGB PNG (dev tool)
      run on a real session prints the file's photo ids shortened to 8 chars
      \n\
      exit: 0 ok; 1 check failed; 2 usage/IO error";
@@ -529,6 +530,27 @@ fn cmd_stream_demo(args: &Args) -> Result<(), Failure> {
     Ok(())
 }
 
+fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
+    args.check_only(&["--input", "--out", "--with-gamma"])?;
+    if !args.positionals.is_empty() {
+        return Err(Failure::Usage(
+            "develop-probe takes no positionals".to_owned(),
+        ));
+    }
+    let input = args
+        .value("--input")?
+        .ok_or_else(|| Failure::Usage("--input <RAW> is required".to_owned()))?;
+    let out = args
+        .value("--out")?
+        .ok_or_else(|| Failure::Usage("--out <PNG> is required".to_owned()))?;
+    develop_probe::run(&develop_probe::ProbeRequest {
+        input: PathBuf::from(input),
+        out: PathBuf::from(out),
+        with_gamma: args.present("--with-gamma"),
+    })?;
+    Ok(())
+}
+
 fn cmd_decode(args: &Args) -> Result<(), Failure> {
     args.check_only(&["--dump", "--thumb", "--repeat"])?;
     if !args.positionals.is_empty() {
@@ -572,6 +594,7 @@ fn run(raw: &[String]) -> Result<(), Failure> {
         "render-demo" => cmd_render_demo(&split_args(rest)),
         "stream-demo" => cmd_stream_demo(&split_args(rest)),
         "decode" => cmd_decode(&split_args(rest)),
+        "develop-probe" => cmd_develop_probe(&split_args(rest)),
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(())

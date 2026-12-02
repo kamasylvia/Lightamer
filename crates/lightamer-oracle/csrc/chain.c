@@ -37,6 +37,10 @@ typedef struct oracle_vtab
   // through (every module but demosaic), else the fixed output width
   // (demosaic always emits 4, mono or mosaic in).
   int out_planes;
+  // Upstream `input_colorspace()` / `output_colorspace()`: the chain runs
+  // `dt_ioppr_transform_image_colorspace` between stages when they disagree.
+  dt_iop_colorspace_type_t (*input_cst)(dt_iop_module_t *, dt_dev_pixelpipe_t *, dt_dev_pixelpipe_iop_t *);
+  dt_iop_colorspace_type_t (*output_cst)(dt_iop_module_t *, dt_dev_pixelpipe_t *, dt_dev_pixelpipe_iop_t *);
 } oracle_vtab_t;
 
 // --- rawprepare row (verbatim functions, declared here, defined in the .inc TUs) ---
@@ -135,6 +139,63 @@ void demosaic_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece
                             const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
 size_t oracle_demosaic_params_size(void);
 
+// --- colorin row (rename in colorin_tu.c; the colorspace callbacks are
+// verbatim, so the chain can track the real spaces) ---
+void colorin_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                       dt_dev_pixelpipe_iop_t *piece);
+void colorin_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                          dt_dev_pixelpipe_iop_t *piece);
+void colorin_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                           dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void colorin_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                     const void *const ivoid, void *const ovoid,
+                     const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+size_t oracle_colorin_params_size(void);
+dt_iop_colorspace_type_t colorin_input_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                             dt_dev_pixelpipe_iop_t *piece);
+dt_iop_colorspace_type_t colorin_output_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                              dt_dev_pixelpipe_iop_t *piece);
+
+// --- colorout row (glue commit + verbatim process arms in colorout_tu.c) ---
+void colorout_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                        dt_dev_pixelpipe_iop_t *piece);
+void colorout_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                           dt_dev_pixelpipe_iop_t *piece);
+void colorout_reload_defaults(dt_iop_module_t *self);
+void colorout_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                            dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void colorout_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                      const void *const ivoid, void *const ovoid,
+                      const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void colorout_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                             dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void colorout_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                            const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_colorout_params_size(void);
+dt_iop_colorspace_type_t colorout_input_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                              dt_dev_pixelpipe_iop_t *piece);
+dt_iop_colorspace_type_t colorout_output_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                               dt_dev_pixelpipe_iop_t *piece);
+
+// --- gamma row (glue in gamma_tu.c; the process normal arm is verbatim) ---
+void gamma_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                     dt_dev_pixelpipe_iop_t *piece);
+void gamma_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                        dt_dev_pixelpipe_iop_t *piece);
+void gamma_reload_defaults(dt_iop_module_t *self);
+void gamma_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                         dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void gamma_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                   const void *const ivoid, void *const ovoid,
+                   const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void gamma_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                          dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void gamma_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                         const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_gamma_params_size(void);
+dt_iop_colorspace_type_t gamma_default_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                             dt_dev_pixelpipe_iop_t *piece);
+
 // rawprepare always emits mono float (the u16 leg converts on the way out).
 static void rawprepare_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
 {
@@ -214,7 +275,7 @@ static void colorin_reload_defaults(struct dt_iop_module_t *self)
 // Demosaic reads the derived piece CFA on its mosaic legs (and answers RAW
 // on input upstream for those), so deriving for it is required, not just
 // unobservable.
-static int oracle_raw_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+static dt_iop_colorspace_type_t oracle_raw_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
                                  dt_dev_pixelpipe_iop_t *piece)
 {
   (void)self;
@@ -223,29 +284,52 @@ static int oracle_raw_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe
   return IOP_CS_RAW;
 }
 
+// demosaic answers RGB on output (`demosaic.c:589-593`); its input is RAW
+// for every non-mono-sRAW run, which is every oracle run
+// (`demosaic.c:582-587`).
+static dt_iop_colorspace_type_t demosaic_output_colorspace(dt_iop_module_t *self,
+                                                           dt_dev_pixelpipe_t *pipe,
+                                                           dt_dev_pixelpipe_iop_t *piece)
+{
+  (void)self;
+  (void)pipe;
+  (void)piece;
+  return IOP_CS_RGB;
+}
+
 static const oracle_vtab_t MODULES[] = {
   { "rawprepare", oracle_rawprepare_params_size, init_pipe, cleanup_pipe, reload_defaults,
-    commit_params, process, modify_roi_out, modify_roi_in, rawprepare_output_dsc, -1 },
+    commit_params, process, modify_roi_out, modify_roi_in, rawprepare_output_dsc, -1,
+    oracle_raw_colorspace, oracle_raw_colorspace },
   { "hotpixels", oracle_hotpixels_params_size, hotpixels_init_pipe, hotpixels_cleanup_pipe,
     hotpixels_reload_defaults, hotpixels_commit_params, hotpixels_process,
-    hotpixels_modify_roi_out, hotpixels_modify_roi_in, hotpixels_output_dsc, -1 },
+    hotpixels_modify_roi_out, hotpixels_modify_roi_in, hotpixels_output_dsc, -1,
+    oracle_raw_colorspace, oracle_raw_colorspace },
   { "temperature", oracle_temperature_params_size, temperature_init_pipe,
     temperature_cleanup_pipe, temperature_reload_defaults, temperature_commit_params,
     temperature_process, temperature_modify_roi_out, temperature_modify_roi_in,
-    temperature_output_dsc, -1 },
+    temperature_output_dsc, -1, oracle_raw_colorspace, oracle_raw_colorspace },
   { "highlights", oracle_highlights_params_size, highlights_init_pipe,
     highlights_cleanup_pipe, highlights_reload_defaults, highlights_commit_params,
     highlights_process, highlights_modify_roi_out, highlights_modify_roi_in,
-    highlights_output_dsc, -1 },
+    highlights_output_dsc, -1, oracle_raw_colorspace, oracle_raw_colorspace },
   { "demosaic", oracle_demosaic_params_size, demosaic_init_pipe,
     demosaic_cleanup_pipe, demosaic_reload_defaults, demosaic_commit_params,
     demosaic_process, demosaic_modify_roi_out, demosaic_modify_roi_in,
-    demosaic_output_dsc, 4 },
+    demosaic_output_dsc, 4, oracle_raw_colorspace, demosaic_output_colorspace },
   { "colorin", oracle_colorin_params_size, colorin_init_pipe,
     colorin_cleanup_pipe, colorin_reload_defaults, colorin_commit_params,
     colorin_process, colorin_modify_roi_out, colorin_modify_roi_in,
-    colorin_output_dsc, -1 },
-  { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1 },
+    colorin_output_dsc, -1, colorin_input_colorspace, colorin_output_colorspace },
+  { "colorout", oracle_colorout_params_size, colorout_init_pipe,
+    colorout_cleanup_pipe, colorout_reload_defaults, colorout_commit_params,
+    colorout_process, colorout_modify_roi_out, colorout_modify_roi_in,
+    colorin_output_dsc, -1, colorout_input_colorspace, colorout_output_colorspace },
+  { "gamma", oracle_gamma_params_size, gamma_init_pipe, gamma_cleanup_pipe,
+    gamma_reload_defaults, gamma_commit_params, gamma_process, gamma_modify_roi_out,
+    gamma_modify_roi_in, colorin_output_dsc, -1, gamma_default_colorspace,
+    gamma_default_colorspace },
+  { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1, NULL, NULL },
 };
 
 static const oracle_vtab_t *find_module(const char *name)
@@ -586,9 +670,12 @@ static int run_impl(const char **names, const void **params_list, int count,
   {
     oracle_stage_t *st = &stages[i];
     st->module.dev = &dev;
+    st->module.op = names[i];
+    st->module.multi_priority = 0;
+    st->module.params = (void *)st->params;
     st->module.widget = NULL;
-    st->module.input_colorspace = oracle_raw_colorspace;
-    st->module.default_colorspace = oracle_raw_colorspace;
+    st->module.input_colorspace = st->vtab->input_cst;
+    st->module.default_colorspace = st->vtab->input_cst;
     st->piece.module = &st->module;
     st->default_params = calloc(1, st->vtab->params_size());
     st->module.default_params = st->default_params;
@@ -644,7 +731,10 @@ static int run_impl(const char **names, const void **params_list, int count,
       {
         size_t n = (size_t)stages[i - 1].rout.width * (size_t)stages[i - 1].rout.height
                    * (size_t)pwidth[i];
-        bufs[i] = malloc(n * sizeof(float));
+        // Zeroed: demosaic_ppg leaves the outer 3px ring's channel 3
+        // unwritten and colorin copies channel 3, so a dirty malloc read
+        // there made the oracle's brightest probe jitter (UP2-a root cause).
+        bufs[i] = calloc(n, sizeof(float));
         if(!bufs[i]) rc = 4;
       }
     }
@@ -652,6 +742,8 @@ static int run_impl(const char **names, const void **params_list, int count,
 
   // Process phase: in chain order, pipe->dsc evolving stage by stage.
   int all_enabled = 1;
+  dt_iop_colorspace_type_t cur_cst =
+    stages[0].vtab->input_cst(&stages[0].module, &pipe, &stages[0].piece);
   if(!rc)
   {
     for(int i = 0; i < count && !rc; i++)
@@ -675,6 +767,21 @@ static int run_impl(const char **names, const void **params_list, int count,
       }
       else
       {
+        // Colorspace conversion before the node, like
+        // `_dev_pixelpipe_process_rec` (`pixelpipe_hb.c:1830-1860`): the
+        // node's declared input space differs from the buffer's. The
+        // conversion is in place on this stage's input buffer; the work
+        // profile arrives from colorin's commit.
+        const dt_iop_colorspace_type_t want =
+          st->vtab->input_cst(&st->module, &pipe, &st->piece);
+        if(cur_cst != want)
+        {
+          dt_iop_colorspace_type_t converted = cur_cst;
+          dt_ioppr_transform_image_colorspace(&st->module, bufs[i], bufs[i],
+                                              st->rin.width, st->rin.height, cur_cst, want,
+                                              &converted, pipe.work_profile_info);
+          cur_cst = converted;
+        }
         // Per-piece CFA from the current dsc, like upstream ahead of every
         // process call (pixelpipe_hb.c:1391, roi_in). The lane count is the
         // stage's input width (upstream `default_input_format` derives it
@@ -683,6 +790,7 @@ static int run_impl(const char **names, const void **params_list, int count,
         dt_dev_prepare_piece_cfa(&st->piece, &st->rin);
         st->vtab->process(&st->module, &st->piece, bufs[i], bufs[i + 1], &st->rin, &st->rout);
         st->vtab->output_dsc(&pipe.dsc.channels, &pipe.dsc.datatype);
+        cur_cst = st->vtab->output_cst(&st->module, &pipe, &st->piece);
       }
     }
   }

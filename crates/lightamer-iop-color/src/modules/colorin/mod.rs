@@ -41,8 +41,8 @@ use lightamer_color::profile::{
 use lightamer_iop_traits::{
     ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo, IopModule, ModuleDesc,
     ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc, PipeError,
-    PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SharedModule, get_bool, get_int,
-    get_text,
+    PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SharedModule, WorkProfile, get_bool,
+    get_int, get_text,
 };
 use serde_json::{Map, Value};
 
@@ -50,14 +50,10 @@ use serde_json::{Map, Value};
 const TYPE_FILE: i32 = 0;
 /// `DT_COLORSPACE_SRGB`.
 const TYPE_SRGB: i32 = 1;
-/// `DT_COLORSPACE_ADOBERGB`.
-const TYPE_ADOBERGB: i32 = 2;
 /// `DT_COLORSPACE_LIN_REC709`.
 const TYPE_LIN_REC709: i32 = 3;
 /// `DT_COLORSPACE_LIN_REC2020`.
 const TYPE_LIN_REC2020: i32 = 4;
-/// `DT_COLORSPACE_XYZ`.
-const TYPE_XYZ: i32 = 5;
 /// `DT_COLORSPACE_LAB`.
 const TYPE_LAB: i32 = 6;
 /// `DT_COLORSPACE_EMBEDDED_ICC`.
@@ -88,13 +84,16 @@ const NORMALIZE_LIN_REC709: i32 = 3;
 /// `DT_NORMALIZE_LINEAR_REC2020_RGB`.
 const NORMALIZE_LIN_REC2020: i32 = 4;
 
-/// Settings: the v8 struct's scalars. The two ICC file-name settings
-/// (`filename`, `filename_work`) ride the params object as text but stay
-/// out of [`ParamsDesc`]: our settings model has no text field type yet.
+/// Settings: the v8 struct's scalars plus the two ICC file names, now that
+/// the settings model has a text type (empty = a built-in profile).
 static FIELDS: &[ParamField] = &[
     ParamField {
         name: "type",
         ty: ParamType::Int,
+    },
+    ParamField {
+        name: "filename",
+        ty: ParamType::Text,
     },
     ParamField {
         name: "intent",
@@ -111,6 +110,10 @@ static FIELDS: &[ParamField] = &[
     ParamField {
         name: "type_work",
         ty: ParamType::Int,
+    },
+    ParamField {
+        name: "filename_work",
+        ty: ParamType::Text,
     },
     ParamField {
         name: "output_rgb",
@@ -286,15 +289,7 @@ fn normalize_profile(normalize: i32) -> Option<BuiltinProfile> {
 }
 
 fn builtin(kind: i32) -> Option<BuiltinProfile> {
-    match kind {
-        TYPE_SRGB => Some(BuiltinProfile::Srgb),
-        TYPE_ADOBERGB => Some(BuiltinProfile::AdobeRgb),
-        TYPE_LIN_REC709 => Some(BuiltinProfile::LinearRec709),
-        TYPE_LIN_REC2020 => Some(BuiltinProfile::LinearRec2020),
-        TYPE_XYZ => Some(BuiltinProfile::Xyz),
-        TYPE_LAB => Some(BuiltinProfile::Lab),
-        _ => None,
-    }
+    BuiltinProfile::from_dt_type(kind)
 }
 
 /// `dt_image_is_matrix_correction_supported`: RAW-ish and not monochrome.
@@ -426,14 +421,19 @@ fn resolve_input_profile(
 }
 
 /// Resolves the working profile, falling back to linear Rec2020 like
-/// `dt_ioppr_set_pipe_work_profile_info`.
-fn resolve_work_profile(kind: i32, filename: &str) -> Result<ProfileInfo, PipeError> {
-    // Upstream registers these as work profiles; this pipe does not build
-    // them, so a request must fail loudly instead of silently landing on
-    // Rec2020.
-    if (20..=26).contains(&kind) {
+/// `dt_ioppr_set_pipe_work_profile_info` (which also returns the profile
+/// actually in effect). The resolved profile rides
+/// [`PipeState::work_profile`] so the pipe's RGB <-> Lab conversions use the
+/// same matrices this commit does.
+fn resolve_work_profile(
+    kind: i32,
+    filename: &str,
+) -> Result<(WorkProfile, ProfileInfo), PipeError> {
+    // The HDR working spaces (PQ/HLG, 22..=25) are not transcribed; a
+    // request must fail loudly instead of silently landing on Rec2020.
+    if (22..=25).contains(&kind) {
         return Err(PipeError::Backend(format!(
-            "colorin: work profile type {kind} is not transcribed"
+            "colorin: HDR work profile type {kind} is not transcribed"
         )));
     }
     let profile = if let Some(builtin_kind) = builtin(kind) {
@@ -443,15 +443,20 @@ fn resolve_work_profile(kind: i32, filename: &str) -> Result<ProfileInfo, PipeEr
     } else {
         None
     };
-    if let Some(info) = profile.and_then(|profile| profile::profile_info(&profile, LUT_SAMPLES)) {
-        return Ok(info);
+    if let Some(info) = profile.and_then(|p| profile::profile_info(&p, LUT_SAMPLES)) {
+        let published = if kind == TYPE_FILE {
+            WorkProfile::File(std::sync::Arc::from(filename))
+        } else {
+            WorkProfile::Builtin(kind)
+        };
+        return Ok((published, info));
     }
     let rec2020 = profile::builtin_profile(BuiltinProfile::LinearRec2020)
-        .and_then(|profile| profile::profile_info(&profile, LUT_SAMPLES))
+        .and_then(|p| profile::profile_info(&p, LUT_SAMPLES))
         .ok_or_else(|| {
             PipeError::Backend("colorin: linear Rec2020 work profile refused".to_owned())
         })?;
-    Ok(rec2020)
+    Ok((WorkProfile::Builtin(TYPE_LIN_REC2020), rec2020))
 }
 
 fn lcms_intent(intent: i32) -> profile::Intent {
@@ -481,7 +486,7 @@ fn transform(
 fn resolve_commit(
     params: &Map<String, Value>,
     image: &ImageInfo,
-    _state: &mut PipeState,
+    state: &mut PipeState,
     _kind: PipeKind,
 ) -> Result<ColorinCommit, PipeError> {
     let requested = opt_int(params, "type")?.unwrap_or(TYPE_ENHANCED_MATRIX);
@@ -498,7 +503,10 @@ fn resolve_commit(
     let filename_work = opt_text(params, "filename_work")?;
     let raw = image.raw.as_ref();
     let blue_ok = matrix_supported(raw);
-    let work = resolve_work_profile(type_work, filename_work)?;
+    let (work_kind, work) = resolve_work_profile(type_work, filename_work)?;
+    // `dt_ioppr_set_pipe_work_profile_info` publishes the effective profile
+    // on the pipe; the RGB <-> Lab conversions read it from there.
+    state.work_profile = work_kind;
 
     if requested == TYPE_LAB {
         return Ok(ColorinCommit {
@@ -1242,10 +1250,44 @@ mod tests {
     }
 
     #[test]
-    fn untranscribed_work_profile_is_refused() {
-        let params = json!({ "type_work": {"type": "int", "value": 21} });
-        let err = commit_of(params.as_object().expect("object"), &raw_image()).unwrap_err();
-        assert!(matches!(err, PipeError::Backend(_)), "{err}");
+    fn hdr_work_profile_is_refused() {
+        for kind in [22, 25] {
+            let params = json!({ "type_work": {"type": "int", "value": kind} });
+            let err = commit_of(params.as_object().expect("object"), &raw_image()).unwrap_err();
+            assert!(matches!(err, PipeError::Backend(_)), "{kind}: {err}");
+        }
+    }
+
+    #[test]
+    fn sdr_work_profiles_publish_their_kind() {
+        for kind in [4, 20, 21, 26] {
+            let params = json!({ "type_work": {"type": "int", "value": kind} });
+            let image = raw_image();
+            let mut state = PipeState::from_image(&image);
+            super::resolve_commit(params.as_object().expect("object"), &image, &mut state, PipeKind::Full)
+                .expect("commit");
+            assert_eq!(
+                state.work_profile,
+                lightamer_iop_traits::WorkProfile::Builtin(kind),
+                "type_work {kind}"
+            );
+        }
+    }
+
+    #[test]
+    fn work_profile_falls_back_to_rec2020_and_says_so() {
+        let params = json!({
+            "type": {"type": "int", "value": TYPE_SRGB},
+            "type_work": {"type": "int", "value": 8},
+        });
+        let image = raw_image();
+        let mut state = PipeState::from_image(&image);
+        super::resolve_commit(params.as_object().expect("object"), &image, &mut state, PipeKind::Full)
+            .expect("commit");
+        assert_eq!(
+            state.work_profile,
+            lightamer_iop_traits::WorkProfile::Builtin(TYPE_LIN_REC2020)
+        );
     }
 
     #[test]

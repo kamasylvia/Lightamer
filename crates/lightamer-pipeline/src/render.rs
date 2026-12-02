@@ -8,7 +8,7 @@
 //! the cache-first recursion plus `:2575-2600` for the
 //! `modify_roi_in`/recurse/process order), minus what B1-b does not have yet
 //! (no decode leg — the caller hands in the input plane; no colorspace
-//! transforms — a non-empty [`ColorPlan`](super::negotiate::ColorPlan) is a typed
+//! transforms — a non-empty [`ColorPlan`] is a typed
 //! error; no `OpenCL`, blending, masks, or histograms):
 //!
 //! build the chain and commit → push geometry forward (check it backward) →
@@ -33,10 +33,12 @@ use std::fmt;
 use std::sync::Arc;
 use std::time::Instant;
 
+use lightamer_color::profile::{BuiltinProfile, LUT_SAMPLES, Profile, builtin_profile};
+use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     ColorSpace, ImageInfo, PipeError, PipeState, PixelFormat as WireFormat, Plane, PlaneMut,
-    RenderNotice, Roi as WireRoi,
+    RenderNotice, Roi as WireRoi, WorkProfile,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use lightamer_sysmem::Budget;
@@ -48,7 +50,7 @@ use super::chain::{
     format_from_wire, format_to_wire, forward, to_wire,
 };
 use super::kinds::{PipeKind, quota, quota_for, singlebuffer_floor, system_physical_memory};
-use super::negotiate::negotiate as negotiate_plan;
+use super::negotiate::{ColorPlan, negotiate as negotiate_plan};
 use super::stream::StreamRefusal;
 use super::tiling::{Tile, TileGrid, TilingDecision, decide};
 
@@ -423,13 +425,11 @@ impl Pipe {
                 geos: 0,
             }))?;
         backward_check(&chain, &geos, &first.input).map_err(RenderError::Chain)?;
-        if let Some(step) = negotiate_plan(&chain).steps.first() {
-            return Err(RenderError::ColorGap {
-                after: step.after,
-                from: step.from,
-                to: step.to,
-            });
-        }
+        // One converter for the whole run, built from the working profile
+        // the commits published (never per tile).
+        let converter = work_converter(&state.work_profile);
+        let convert_before =
+            plan_conversions(&negotiate_plan(&chain), chain.len(), converter.as_ref())?;
         let keys = chain_keys_with_image(
             self.kind,
             req.input_id,
@@ -449,7 +449,9 @@ impl Pipe {
         // Running input format: node 0 reads the caller's frame, later nodes
         // read the previous node's output. Advanced on hits and misses alike.
         let mut in_wire = input_wire;
-        for ((node, geo), key) in chain.iter().zip(geos.iter()).zip(keys.iter()) {
+        for (index, ((node, geo), key)) in
+            chain.iter().zip(geos.iter()).zip(keys.iter()).enumerate()
+        {
             if (req.cancel)() {
                 return Err(RenderError::Cancelled);
             }
@@ -467,7 +469,7 @@ impl Pipe {
                     self.last_trace
                         .push(NodeReport::for_node(node, true, 0, 0.0));
                     // The plane resumes with the state its run left behind.
-                    state = hit.state;
+                    state = hit.state.clone();
                     prev = Some(hit.plane);
                     in_wire = out_wire;
                     continue;
@@ -480,9 +482,17 @@ impl Pipe {
             // The node reads the descriptor of the buffer it is given, like
             // `output_format` feeding `pipe->dsc` (`pixelpipe_hb.c:2006`).
             state.set_input(in_wire);
-            let treq = node
-                .module
-                .tiling(&node.data, &to_wire(&geo.input), &to_wire(&geo.output));
+            let convert = convert_before.get(index).copied().flatten();
+            let mut treq =
+                node.module
+                    .tiling(&node.data, &to_wire(&geo.input), &to_wire(&geo.output));
+            if convert.is_some() {
+                // A whole-frame run needs one more full plane for the
+                // converted copy (the upstream plane is never mutated), so
+                // big frames route to the tiled path, where the conversion
+                // happens in the tile scratch.
+                treq.factor += 1.0;
+            }
             let frame_bytes = plane_bytes(&geo.output, out_format.bytes_per_pixel())?;
             let decision = decide(
                 &treq,
@@ -505,6 +515,8 @@ impl Pipe {
                         format_from_wire(in_wire),
                         out_format,
                         &mut state,
+                        convert,
+                        converter.as_ref(),
                     )?;
                     (plane, 1)
                 }
@@ -520,6 +532,8 @@ impl Pipe {
                     format_from_wire(in_wire),
                     out_format,
                     &mut state,
+                    convert,
+                    converter.as_ref(),
                 )?,
             };
             self.last_trace.push(NodeReport::for_node(
@@ -533,7 +547,7 @@ impl Pipe {
             // state the node left: the next node (or the next render) reuses
             // both, and a later cancel or failure keeps them. `false` = no
             // room: the render still succeeds, uncached.
-            let _ = self.cache.insert(*key, Arc::clone(&plane), state);
+            let _ = self.cache.insert(*key, Arc::clone(&plane), state.clone());
             prev = Some(plane);
             in_wire = out_wire;
         }
@@ -596,6 +610,65 @@ pub(crate) fn geo_extent(roi: &GeomRoi) -> Result<FrameExtent, RenderError> {
         detail: format!("region height {} is not a frame height", roi.height),
     })?;
     Ok(FrameExtent::new(roi.x, roi.y, width, height))
+}
+
+/// Builds the RGB <-> Lab converter from the working profile a `colorin`
+/// commit published (`pipe->work_profile_info`). [`None`] until one is
+/// published; a published profile that will not build also yields [`None`],
+/// so the caller's plan check keeps refusing the step as [`RenderError::ColorGap`].
+pub(crate) fn work_converter(profile: &WorkProfile) -> Option<LabConverter> {
+    let builtin = match profile {
+        WorkProfile::None => return None,
+        WorkProfile::Builtin(kind) => builtin_profile(BuiltinProfile::from_dt_type(*kind)?)?,
+        WorkProfile::File(path) => Profile::new_file(&**path).ok()?,
+    };
+    LabConverter::new(
+        &builtin,
+        LUT_SAMPLES,
+        lightamer_color::profile::Intent::Perceptual,
+    )
+    .ok()
+}
+
+/// Maps each plan step onto the node that consumes the converted plane.
+///
+/// Only the pixel-local RGB <-> Lab pair is executable; every other space
+/// pair (and either pair without a working profile) keeps the typed gap.
+pub(crate) fn plan_conversions(
+    plan: &ColorPlan,
+    chain_len: usize,
+    converter: Option<&LabConverter>,
+) -> Result<Vec<Option<LabDirection>>, RenderError> {
+    let mut before = vec![None; chain_len];
+    for step in &plan.steps {
+        let direction = match (step.from, step.to) {
+            (ColorSpace::Rgb, ColorSpace::Lab) => LabDirection::RgbToLab,
+            (ColorSpace::Lab, ColorSpace::Rgb) => LabDirection::LabToRgb,
+            _ => {
+                return Err(RenderError::ColorGap {
+                    after: step.after,
+                    from: step.from,
+                    to: step.to,
+                });
+            }
+        };
+        if converter.is_none() {
+            return Err(RenderError::ColorGap {
+                after: step.after,
+                from: step.from,
+                to: step.to,
+            });
+        }
+        let Some(slot) = before.get_mut(step.after.saturating_add(1)) else {
+            return Err(RenderError::ColorGap {
+                after: step.after,
+                from: step.from,
+                to: step.to,
+            });
+        };
+        *slot = Some(direction);
+    }
+    Ok(before)
 }
 
 /// Bytes of one full plane at `roi` at `bpp` bytes per pixel.
@@ -748,6 +821,8 @@ fn run_untiled(
     in_format: PixelFormat,
     out_format: PixelFormat,
     state: &mut PipeState,
+    convert: Option<LabDirection>,
+    converter: Option<&LabConverter>,
 ) -> Result<SharedFrame, RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -759,6 +834,27 @@ fn run_untiled(
         &node.id,
     )?;
     let in_extent = input.extent();
+    // A colorspace step feeds this node a converted copy: the upstream
+    // plane may sit in the cache, so it is never mutated in place. The copy
+    // is budgeted and dropped when this node returns.
+    let converted_plane = match (convert, converter) {
+        (Some(direction), Some(conv)) if !in_extent.is_empty() => {
+            let mut plane = alloc_room(budget, cache, protected, in_extent, in_format, &node.id)?;
+            plane
+                .frame
+                .copy_from(input)
+                .map_err(|err| RenderError::Frame {
+                    detail: format!("node '{}' converted copy would not build: {err}", node.id),
+                })?;
+            let width = usize::try_from(in_extent.width).map_err(|_| RenderError::Frame {
+                detail: format!("node '{}' conversion width overflows", node.id),
+            })?;
+            conv.convert_in_place(direction, plane.frame.as_mut_slice(), width);
+            Some(plane)
+        }
+        _ => None,
+    };
+    let input_frame = converted_plane.as_ref().map_or(input, |plane| &plane.frame);
     let in_plane = if geo.input.is_empty() {
         Plane::from_slice_channels(&[], 0, 0, 0, in_format.channel_count()).map_err(|err| {
             RenderError::Frame {
@@ -770,10 +866,10 @@ fn run_untiled(
         })?
     } else {
         Plane::from_slice_channels(
-            input.as_slice(),
+            input_frame.as_slice(),
             in_extent.width,
             in_extent.height,
-            input.row_stride(),
+            input_frame.row_stride(),
             in_format.channel_count(),
         )
         .map_err(|err| RenderError::Frame {
@@ -831,6 +927,8 @@ fn run_tiled(
     in_format: PixelFormat,
     out_format: PixelFormat,
     state: &mut PipeState,
+    convert: Option<LabDirection>,
+    converter: Option<&LabConverter>,
 ) -> Result<(SharedFrame, u32), RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -888,6 +986,8 @@ fn run_tiled(
         scratch_out: &mut scratch_out.frame,
         out: &mut out.frame,
         state,
+        convert,
+        converter,
     };
     let mut calls: u32 = 0;
     for tile in &grid.tiles {
@@ -914,6 +1014,9 @@ struct TileRun<'a> {
     scratch_out: &'a mut Frame,
     out: &'a mut Frame,
     state: &'a mut PipeState,
+    /// Colorspace step this node's input needs (applied to the tile copy).
+    convert: Option<LabDirection>,
+    converter: Option<&'a LabConverter>,
 }
 
 /// One tile's dimensions as frame widths.
@@ -930,6 +1033,26 @@ fn tile_dims(id: &str, tile: &Tile) -> Result<(u32, u32), RenderError> {
 /// Runs one tile: fill its input, call `process`, copy its good part back.
 fn run_tile(run: &mut TileRun<'_>, tile: &Tile) -> Result<(), RenderError> {
     let in_len = fill_tile_input(run, tile)?;
+    // The tile's copied input is piece-local, so the colorspace step runs in
+    // place here (no extra plane).
+    if let (Some(direction), Some(converter)) = (run.convert, run.converter) {
+        let (width, height) = tile_dims(&run.node.id, tile)?;
+        let width = usize::try_from(width).map_err(|_| RenderError::Frame {
+            detail: format!("node '{}' tile width overflows", run.node.id),
+        })?;
+        let height = usize::try_from(height).map_err(|_| RenderError::Frame {
+            detail: format!("node '{}' tile height overflows", run.node.id),
+        })?;
+        let stride = run.scratch_in.row_stride();
+        let slice = run
+            .scratch_in
+            .as_mut_slice()
+            .get_mut(..in_len)
+            .ok_or_else(|| RenderError::Frame {
+                detail: format!("node '{}' tile input exceeds its scratch", run.node.id),
+            })?;
+        converter.convert_rows_in_place(direction, slice, height, width, stride);
+    }
     let oroi = process_tile(run, tile, in_len)?;
     let stride = run.scratch_out.row_stride();
     // Good part back into the full output plane (leading overlap trimmed;
@@ -1165,8 +1288,10 @@ fn copy_good_part(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
+    use lightamer_color::profile::{BuiltinProfile, Intent, LUT_SAMPLES, builtin_profile};
+    use lightamer_color::transform::{LabConverter, LabDirection};
     use lightamer_geom::Roi as GeomRoi;
-    use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeState};
+    use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeState, WorkProfile};
     use lightamer_raster::{Frame, FrameExtent, PixelFormat};
     use lightamer_testkit::IdentityModule;
     use serde_json::json;
@@ -2050,6 +2175,146 @@ mod tests {
         assert!(err.to_string().contains("Rgb"));
         assert_eq!(pipe.budget().used(), 0);
         assert_eq!(pipe.cache_len(), 0);
+    }
+
+    fn rec2020_converter() -> LabConverter {
+        let profile = builtin_profile(BuiltinProfile::LinearRec2020).expect("profile");
+        LabConverter::new(&profile, LUT_SAMPLES, Intent::Perceptual).expect("converter")
+    }
+
+    #[test]
+    fn working_profile_step_converts_the_next_node_input() {
+        let lookup = table(vec![
+            Arc::new(
+                FakeCopy::new("mod_pub", Arc::new(Probe::new()))
+                    .with_work_profile(WorkProfile::Builtin(4)),
+            ),
+            Arc::new(
+                FakeCopy::new("mod_lab", Arc::new(Probe::new()))
+                    .with_colors(ColorSpace::Lab, ColorSpace::Lab),
+            ),
+        ]);
+        let image = image();
+        let input = pattern_frame(8, 8);
+        let mut expected = input.as_slice().to_vec();
+        rec2020_converter().convert_in_place(LabDirection::RgbToLab, &mut expected, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &[node("mod_pub"), node("mod_lab")],
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: geom(0, 0, 8, 8),
+            cancel: &no_cancel,
+        };
+        let out = pipe.render(&req).expect("render");
+        assert_eq!(out.frame().as_slice(), expected.as_slice(), "untiled");
+        // The upstream Rgb plane is never mutated: a single-node re-render
+        // returns the source bytes again.
+        let single = table(vec![Arc::new(
+            FakeCopy::new("mod_pub", Arc::new(Probe::new()))
+                .with_work_profile(WorkProfile::Builtin(4)),
+        )]);
+        let single_req = RenderRequest {
+            nodes: &[node("mod_pub")],
+            lookup: &single,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: geom(0, 0, 8, 8),
+            cancel: &no_cancel,
+        };
+        let cached = pipe.render(&single_req).expect("cached render");
+        assert_eq!(cached.frame().as_slice(), input.as_slice());
+    }
+
+    #[test]
+    fn tiled_conversion_matches_the_whole_frame() {
+        let lookup = table(vec![
+            Arc::new(
+                FakeCopy::new("mod_pub", Arc::new(Probe::new()))
+                    .with_work_profile(WorkProfile::Builtin(4)),
+            ),
+            Arc::new(
+                FakeCopy::new("mod_lab", Arc::new(Probe::new()))
+                    .with_colors(ColorSpace::Lab, ColorSpace::Lab),
+            ),
+        ]);
+        let image = image();
+        let input = pattern_frame(64, 64);
+        let nodes = [node("mod_pub"), node("mod_lab")];
+        let no_cancel = || false;
+        let frame_bytes = 64 * 64 * 4 * 4;
+        let mut tiled = Pipe::with_budget_and_floor(PipeKind::Full, frame_bytes * 5 / 2, 0);
+        let tiled_req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: geom(0, 0, 64, 64),
+            cancel: &no_cancel,
+        };
+        let tiled_out = tiled.render(&tiled_req).expect("tiled render");
+        assert!(
+            tiled
+                .last_trace()
+                .get(1)
+                .is_some_and(|report| report.process_calls > 1),
+            "the conversion step routes big frames to tiles"
+        );
+        let mut whole = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let whole_out = whole.render(&tiled_req).expect("whole render");
+        assert_eq!(
+            tiled_out.frame().as_slice(),
+            whole_out.frame().as_slice(),
+            "tiles and whole frame agree bitwise"
+        );
+    }
+
+    #[test]
+    fn unsupported_space_pair_still_gaps_with_a_profile() {
+        let lookup = table(vec![
+            Arc::new(
+                FakeCopy::new("mod_hsl", Arc::new(Probe::new()))
+                    .with_colors(ColorSpace::Hsl, ColorSpace::Hsl)
+                    .with_work_profile(WorkProfile::Builtin(4)),
+            ),
+            Arc::new(
+                FakeCopy::new("mod_lab", Arc::new(Probe::new()))
+                    .with_colors(ColorSpace::Lab, ColorSpace::Lab),
+            ),
+        ]);
+        let image = image();
+        let input = pattern_frame(8, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &[node("mod_hsl"), node("mod_lab")],
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: geom(0, 0, 8, 8),
+            cancel: &no_cancel,
+        };
+        let err = pipe.render(&req).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                RenderError::ColorGap {
+                    from: ColorSpace::Hsl,
+                    ..
+                }
+            ),
+            "expected an Hsl gap, got {err:?}"
+        );
     }
 
     #[test]

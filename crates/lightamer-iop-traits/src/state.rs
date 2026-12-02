@@ -26,7 +26,28 @@
 //! `pipe->dsc` at `pixelpipe_hb.c:2006`); every other field is a module's to
 //! read or write.
 
+use std::sync::Arc;
+
 use super::{CfaPattern, ImageInfo, PixelFormat};
+
+/// The pipeline working profile a `colorin` commit resolved and published:
+/// what the automatic RGB <-> Lab conversions use (upstream's
+/// `pipe->work_profile_info`).
+///
+/// [`None`] until a commit publishes one, so a chain without `colorin` keeps
+/// the typed "colorspace conversion unavailable" refusal. Built-in kinds
+/// store the `dt_colorspaces_color_profile_type_t` value actually in effect
+/// (including the linear Rec2020 fallback `4`); an ICC file stores its path
+/// in a shared string, so cloning a chain state stays O(1).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WorkProfile {
+    /// No working profile published yet.
+    None,
+    /// Built-in profile type (`DT_COLORSPACE_*` value).
+    Builtin(i32),
+    /// ICC file profile, by path.
+    File(Arc<str>),
+}
 
 /// Scalar type of the buffer flowing through the pipe: what `commit` and
 /// `process` compare when they branch on it (rawprepare's `TYPE_UINT16` vs
@@ -71,9 +92,10 @@ pub struct TemperatureState {
     pub d65_coeffs: [f64; 4],
 }
 
-/// Facts modules pass along the chain: plain data, stack-resident,
-/// [`Copy`]. No allocation behind any field.
-#[derive(Debug, Clone, Copy, PartialEq)]
+/// Facts modules pass along the chain: plain data. [`Clone`], not [`Copy`]:
+/// the published [`WorkProfile`] may hold a shared ICC path, whose clone is
+/// one atomic increment.
+#[derive(Debug, Clone, PartialEq)]
 pub struct PipeState {
     /// CFA layout of the current buffer (Bayer cells already crop-adjusted
     /// by rawprepare's processing, like `pipe->dsc.filters`).
@@ -89,6 +111,9 @@ pub struct PipeState {
     pub processed_maximum: [f32; 4],
     /// White-balance facts (`dsc.temperature`).
     pub temperature: TemperatureState,
+    /// The working profile a `colorin` commit resolved, for the automatic
+    /// RGB <-> Lab conversions (`pipe->work_profile_info`).
+    pub work_profile: WorkProfile,
 }
 
 impl PipeState {
@@ -115,6 +140,7 @@ impl PipeState {
                 as_shot: [1.0; 4],
                 d65_coeffs: [1.0; 4],
             },
+            work_profile: WorkProfile::None,
         }
     }
 
@@ -131,7 +157,7 @@ impl PipeState {
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::super::{CfaColor, ColorSpace, RawFacts};
-    use super::{BufferDataType, CfaPattern, ImageInfo, PipeState, PixelFormat};
+    use super::{BufferDataType, CfaPattern, ImageInfo, PipeState, PixelFormat, WorkProfile};
 
     fn raw_info(cfa: CfaPattern) -> ImageInfo {
         ImageInfo::new(64, 64, ColorSpace::Raw)
@@ -174,6 +200,7 @@ mod tests {
         assert_eq!(state.processed_maximum, [1.0; 4]);
         assert!(!state.temperature.enabled);
         assert_eq!(state.temperature.coeffs, [1.0; 4]);
+        assert_eq!(state.work_profile, WorkProfile::None);
     }
 
     #[test]
@@ -193,6 +220,8 @@ mod tests {
 
     #[test]
     fn stays_stack_sized() {
-        assert!(size_of::<PipeState>() <= 152);
+        // Grown by the shared work-profile slot (24 bytes on 64-bit); the
+        // rest stays stack-resident.
+        assert!(size_of::<PipeState>() <= 200);
     }
 }

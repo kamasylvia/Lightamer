@@ -1,0 +1,26 @@
+**PASS / 0 error + 2 minor**
+
+## error（无）
+
+无。逐项抽查结果与报告一致：
+
+| 抽查项 | 证据 |
+|---|---|
+| 禁改清单 | `git diff --name-only HEAD~1` 对 `Scripts/oracle.lock`/`oracle.sh`/`oracle-baseline.lock`/`VERIFY.md`/`dt-order-679d594f5d.json` 零命中 |
+| `Cargo.lock` | 仅工作区成员内部边（cli/color/pipeline 三处 `dependencies`）；`rayon` 在 HEAD~1 已在 lock（`name = "rayon"` 计数前后均 1），无外部包增删升版 |
+| colorout 行点积 / 第 4 通道 | `colorout/mod.rs:263-266` 行点积 `matrix[r]·xyz` 只写 lane 0..3（`take(3)`，`rgb[3]` 保持 0）；`mod.rs:311-313` lcms 臂显式 `pixel[3] = 0.0`（上游未带 `COPY_ALPHA`，语义对位） |
+| colorout TRC 分支 | `mod.rs:221-227` `pixel[c] < 1.0` → `lerp_lut`，否则 `eval_exp(unbounded[c], …)`；`lerp_lut` 上界 t+1 ≤ 65535（`LUT_SAMPLES = 0x10000`，`profile.rs:35`），无越界 |
+| gamma `_copy_output` | `gamma/mod.rs:133-134` `slot[..3].copy_from_slice` + `slot[3] = 1.0`；参数经 `opt_float` 有限性校验后忽略（`mod.rs:105-114`） |
+| pipeline 分块原位 | `render.rs:494` `treq.factor += 1.0`；`scratch_in` 原地转换见 `render.rs:1046-1095`（stride/channel 取自 `run.scratch_in`） |
+| WorkProfile 发布 | `colorin/mod.rs:434` `(22..=25)` HDR 拒绝 → `:506-509` `resolve_work_profile` 后 `state.work_profile = work_kind`（含 Rec2020 回退，`:1278` 有测） |
+| `ParamType::Text` | `settings.rs:161` `(SettingValue::Text(_), ParamType::Text)` 合法；空串/双向错配两测（`:757`、`:769`）在册 |
+| 文档对照 | `docs/PIPELINE.md` 新增 colorout/gamma/ColorStep 三节与报告 §3/§4 无矛盾；oracle README「行为替身登记」与报告 §5 一致；`crates/lightamer-color/src/transform.rs:124` `NO_CACHE | COPY_ALPHA` 与报告 §3 对位 |
+
+## minor
+
+1. `.work/gsd/phases/rust-core/waves/B52-REPORT.md:§5` — 「新增 20 行逐字片段（manifest 164 → 185）」与实际不符。实测 `MANIFEST.md` 表行 `156 → 177`（+21 行），文件行数 `261 → 306`；同条自身枚举 9+3+6+2+1 = 21，也和「164 → 185」的 +21 一致，只有「20 行」这个数错。建议改为「21 行逐字片段（表行 156 → 177）」。
+2. `crates/lightamer-iop-color/src/modules/colorout/mod.rs:82`（对照 `:102`）— 注释声明上游 `flags() = ALLOW_TILING | ONE_INSTANCE`，实现只落 `ModuleFlags::TILING`；报告 §4 同样只写「flags TILING」，未像 gamma（偏差 6）那样登记 `ONE_INSTANCE` 词汇表缺口。建议把 colorout 的 `ONE_INSTANCE` 并入偏差 6 的同一注记，避免读者误以为 colorout flags 已全量对位。
+
+## 覆盖说明
+
+只读抽查限于：报告结论/偏差/风险三节、`git status` 与 `HEAD~1` diff stat、`Cargo.lock` diff、禁改清单、colorout 矩阵/TRC/lcms 臂、gamma 复制与参数校验、pipeline `factor`/`scratch_in`、`WorkProfile` 发布与 HDR 拒绝、`ParamType::Text` 校验、`MANIFEST.md` 表行计数、`docs/PIPELINE.md` 与 oracle README 增量。未复跑构建/测试/oracle/整链门（本 lane 为只读自审，重活归执行面）,故报告 §6.4/§7 的数字属未验项,不在此背书。

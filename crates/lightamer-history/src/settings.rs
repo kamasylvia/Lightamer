@@ -111,10 +111,9 @@ impl ProcessVersion {
 ///
 /// The kinds line up with [`ParamType`]: `Bool`/`Int`/`Float`/`Enum` match by
 /// name, [`SettingValue::Floats`] carries a [`ParamType::Curve`] (curve and
-/// control-point payloads are plain float lists). [`SettingValue::Text`] has
-/// no [`ParamType`] counterpart today, so a declared field can never hold one
-/// (see [`ModuleInstance::validate`]); free strings round-trip as undeclared
-/// parameters until a later wave extends the description vocabulary.
+/// control-point payloads are plain float lists), and [`SettingValue::Text`]
+/// carries a [`ParamType::Text`] (free strings such as ICC file names; the
+/// empty string is a legal value, the built-in-profile default).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", content = "value", rename_all = "snake_case")]
 pub enum SettingValue {
@@ -159,6 +158,7 @@ impl SettingValue {
                 | (SettingValue::Float(_), ParamType::Float)
                 | (SettingValue::Enum(_), ParamType::Enum)
                 | (SettingValue::Floats(_), ParamType::Curve)
+                | (SettingValue::Text(_), ParamType::Text)
         );
         if !kind_ok {
             return Err(SettingsError::TypeMismatch {
@@ -658,6 +658,14 @@ mod tests {
         name: "p_floats",
         ty: ParamType::Curve,
     }];
+    static INT_FIELD: &[ParamField] = &[ParamField {
+        name: "p_int",
+        ty: ParamType::Int,
+    }];
+    static TEXT_FIELD: &[ParamField] = &[ParamField {
+        name: "p_text",
+        ty: ParamType::Text,
+    }];
 
     fn instance_with(value: SettingValue) -> ModuleInstance {
         let name = if matches!(value, SettingValue::Enum(_)) {
@@ -731,6 +739,38 @@ mod tests {
         let instance = instance_with(SettingValue::Enum(String::new()));
         let err = instance.validate(desc_of(ENUM_FIELD)).unwrap_err();
         assert!(matches!(err, SettingsError::OutOfRange { .. }), "{err:?}");
+    }
+
+    fn text_instance(name: &str, value: SettingValue) -> ModuleInstance {
+        ModuleInstance {
+            module: "mod_a".to_owned(),
+            multi: 0,
+            name: None,
+            enabled: true,
+            params: [(name.to_owned(), value)].into_iter().collect(),
+        }
+    }
+
+    #[test]
+    fn validation_accepts_text_including_empty() {
+        for value in ["", "profile.icc"] {
+            let instance = text_instance("p_text", SettingValue::Text(value.to_owned()));
+            assert!(instance.validate(desc_of(TEXT_FIELD)).is_ok(), "{value:?}");
+        }
+    }
+
+    #[test]
+    fn text_and_int_do_not_cross() {
+        let int_in_text = text_instance("p_text", SettingValue::Int(1));
+        assert!(matches!(
+            int_in_text.validate(desc_of(TEXT_FIELD)).unwrap_err(),
+            SettingsError::TypeMismatch { .. }
+        ));
+        let text_in_int = text_instance("p_int", SettingValue::Text("x".to_owned()));
+        assert!(matches!(
+            text_in_int.validate(desc_of(INT_FIELD)).unwrap_err(),
+            SettingsError::TypeMismatch { .. }
+        ));
     }
 
     #[test]

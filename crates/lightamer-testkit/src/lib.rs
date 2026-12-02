@@ -41,10 +41,12 @@ use std::fmt::Write as _;
 use std::io::Write as _;
 use std::path::Path;
 
+mod clut_icc;
 mod compare;
 mod identity;
 mod raw_sample;
 
+pub use clut_icc::{clut_icc_bytes, write_clut_icc};
 pub use compare::{Comparison, IN_TOLERANCE_GATE, MEAN_ABS_GATE, TOLERANCE, compare_planes};
 pub use identity::{IdentityCommit, IdentityModule};
 pub use raw_sample::{RawSample, load_raw_sample, sample_path};

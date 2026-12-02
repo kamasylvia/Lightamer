@@ -196,7 +196,7 @@ fn lookup_and_tables_cover_colorin() {
             .any(|desc| desc.id == "colorin"),
         "descriptor table holds colorin"
     );
-    assert_eq!(module.desc().params.fields.expect("fields").len(), 6);
+    assert_eq!(module.desc().params.fields.expect("fields").len(), 8);
     assert_eq!(
         module.colorspaces(),
         (ColorSpace::Rgb, ColorSpace::Rgb),

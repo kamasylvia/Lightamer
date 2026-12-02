@@ -71,6 +71,42 @@ struct _GList
 // CPU-dispatch cloning (`src/common/darktable.h:155`): empty off x86, which
 // is the branch ARM64 macOS takes upstream (`interpolate_bilinear`).
 #define __DT_CLONE_TARGETS__
+// Timing snapshot (`src/common/darktable.h:522-526`): the perf log is
+// silent here, so the timers only need to exist; `dt_ioppr_transform_image_colorspace`
+// prints through them.
+typedef struct
+{
+  double clock;
+  double user;
+} dt_times_t;
+static inline void dt_get_perf_times(dt_times_t *t)
+{
+  (void)t;
+}
+static inline double dt_get_lap_time(double *time)
+{
+  (void)time;
+  return 0.0;
+}
+static inline double dt_get_lap_utime(double *time)
+{
+  (void)time;
+  return 0.0;
+}
+// Per-thread chunk size (`src/common/dttypes.h:69-75`): no OpenMP here, so
+// the transform runs one chunk per row anyway.
+#if defined(__APPLE__) && defined(__aarch64__)
+#define ORACLE_CACHELINE_PIXELS 8
+#else
+#define ORACLE_CACHELINE_PIXELS 4
+#endif
+static inline size_t dt_cacheline_chunks(const size_t npixels, const size_t nthreads)
+{
+  if(nthreads == 0) return npixels;
+  return ORACLE_CACHELINE_PIXELS
+         * ((((npixels + nthreads - 1) / nthreads) + (ORACLE_CACHELINE_PIXELS - 1))
+            / ORACLE_CACHELINE_PIXELS);
+}
 // Clamp to unit (`src/common/math.h:76`); the one call site passes a
 // side-effect-free argument.
 #define CLIP(x) (((x) >= 0) ? ((x) <= 1 ? (x) : 1) : 0)
@@ -122,6 +158,7 @@ typedef enum
   DT_DEBUG_ALWAYS = 0,
   DT_DEBUG_IMAGEIO = 1 << 18, // src/common/darktable.h:386 (gain-map diagnostics use it)
   DT_DEBUG_PERF = 1 << 4,
+  DT_DEBUG_DEV = 1 << 0, // log gate only (value unread; dt_print is silent)
   DT_DEBUG_TILING = 1 << 23, // src/common/darktable.h:391 (the demosaic tiling report uses it)
   DT_DEBUG_VERBOSE = 1 << 24, // src/common/darktable.h:392 (same report)
   DT_DEBUG_PIPE = 1 << 25,
@@ -263,6 +300,11 @@ typedef enum
 // src/develop/imageop.h iop_flags (only the two flags() returns).
 #define IOP_FLAGS_ALLOW_TILING (1 << 2)
 #define IOP_FLAGS_ONE_INSTANCE (1 << 5)
+#define IOP_FLAGS_HIDDEN (1 << 4)
+#define IOP_FLAGS_FENCE (1 << 11)
+#define IOP_FLAGS_UNSAFE_COPY (1 << 13)
+#define IOP_FLAGS_WRITE_PIPECACHE_IN (1 << 21)
+#define IOP_FLAGS_WRITE_PIPECACHE (1 << 22)
 
 #define DT_IOP_COLOR_ICC_LEN 512
 
@@ -311,6 +353,14 @@ typedef enum dt_colorspaces_color_profile_type_t
   DT_COLORSPACE_DNG_LOOK = 28,
   DT_COLORSPACE_LAST = 29
 } dt_colorspaces_color_profile_type_t;
+
+// src/common/colorspaces.h dt_colorspaces_color_mode_t
+typedef enum dt_colorspaces_color_mode_t
+{
+  DT_PROFILE_NORMAL = 0,
+  DT_PROFILE_SOFTPROOF,
+  DT_PROFILE_GAMUTCHECK
+} dt_colorspaces_color_mode_t;
 
 // src/common/colorspaces.h dt_colorspaces_profile_direction_t
 typedef enum dt_colorspaces_profile_direction_t
@@ -399,6 +449,20 @@ static inline int dt_colorspaces_hdr_transfer(const dt_colorspaces_color_profile
 }
 void dt_hdr_decode(float *const pixel, const int hdr_transfer);
 void dt_hdr_encode(float *const pixel, const int hdr_transfer);
+// Gamut-check helpers (`src/common/hdr-transfer.h:43,103-116`): only the
+// out-of-gamut test names them, and the oracle never runs a gamut check.
+#define DT_HDR_PQ_WHITE_SCALE 0x1.4c986p-6f
+static inline float dt_hdr_hlg_luminance(const float rgb[3], const int transfer)
+{
+  (void)rgb;
+  (void)transfer;
+  return 0.0f;
+}
+static inline float dt_hdr_hlg_scene_scale(const float y)
+{
+  (void)y;
+  return 0.0f;
+}
 
 typedef int32_t dt_imgid_t; // src/common/darktable.h:165
 typedef void dt_iop_params_t; // src/develop/pixelpipe.h:120
@@ -534,6 +598,10 @@ typedef struct dt_iop_module_t
 {
   struct dt_develop_t *dev;
   void *default_params;
+  const char *op; // operation name for log gates (`dt_ioppr_transform_image_colorspace`)
+  const char *multi_name; // instance name for log gates
+  int multi_priority; // instance index (`dt_iop_get_instance_id`)
+  void *params; // stored params (colorout's `output_colorspace` without a piece)
   gboolean hide_enable_button;
   gboolean default_enabled;
   void *widget;
@@ -718,6 +786,10 @@ gboolean dt_iop_have_required_input_format(const int required_ch, struct dt_iop_
                                            const int colors, const void *const ivoid,
                                            void *const ovoid, const dt_iop_roi_t *const roi_in,
                                            const dt_iop_roi_t *const roi_out);
+// Log-gate helpers of `dt_ioppr_transform_image_colorspace`
+// (`src/develop/imageop.c:4553,4626`), both verbatim fragments.
+const char *dt_iop_get_instance_id(const struct dt_iop_module_t *module);
+const char *dt_iop_colorspace_to_name(const dt_iop_colorspace_type_t type);
 // Profile registry and info (`src/common/colorspaces.c`, `src/common/iop_profile.c`):
 // the verbatim profile machinery; the registry itself is the glue table in
 // csrc/colorin_glue.c (built-ins only, see README).
@@ -766,6 +838,15 @@ dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_work_profile_info(
 dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_input_profile_info(
     dt_develop_t *dev, dt_dev_pixelpipe_t *pipe, dt_colorspaces_color_profile_type_t type,
     const char *filename, const int intent, const dt_colormatrix_t matrix_in);
+// The CPU RGB <-> Lab conversion the chain runs between disagreeing stages
+// (`src/common/iop_profile.c:1135`), verbatim in iopprofile_tu.c.
+void dt_ioppr_transform_image_colorspace(struct dt_iop_module_t *self,
+                                         const float *const image_in, float *const image_out,
+                                         const int width, const int height,
+                                         const dt_iop_colorspace_type_t cst_from,
+                                         const dt_iop_colorspace_type_t cst_to,
+                                         dt_iop_colorspace_type_t *converted_cst,
+                                         const dt_iop_order_iccprofile_info_t *const profile_info);
 
 // --- colorin chain row (renamed in colorin_tu.c) ---
 void colorin_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,

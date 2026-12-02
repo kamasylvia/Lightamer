@@ -3902,7 +3902,12 @@ dependencies = [
  "lightamer-catalog",
  "lightamer-decode",
  "lightamer-engine",
+ "lightamer-geom",
+ "lightamer-iop-color",
+ "lightamer-iop-display",
+ "lightamer-iop-raw",
  "lightamer-iop-traits",
+ "lightamer-pipeline",
  "lightamer-raster",
  "png 0.18.1",
  "serde_json",
@@ -3913,6 +3918,7 @@ name = "lightamer-color"
 version = "0.1.0"
 dependencies = [
  "lcms2",
+ "rayon",
 ]
 
 [[package]]
@@ -4055,6 +4061,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "libc",
+ "lightamer-color",
  "lightamer-geom",
  "lightamer-iop-traits",
  "lightamer-raster",

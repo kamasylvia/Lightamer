@@ -41,13 +41,13 @@ pub const LABA_FLT: PixelFormat = PixelFormat::LabA_FLT;
 /// `TYPE_XYZA_FLT` (`colorspaces.h:31-33`: PT_XYZ 9, float, 3 channels + alpha).
 pub const XYZA_FLT: PixelFormat = PixelFormat(0x0049_009C);
 
-/// D65 white point (`D65xyY`, `colorspaces.h:40`).
+/// D65 white point (`D65xyY`, `colorspaces.h:46`).
 pub const D65: CIExyY = CIExyY {
     x: 0.31271,
     y: 0.32902,
     Y: 1.0,
 };
-/// D50 white point (`D50xyY`, `colorspaces.h:37`).
+/// D50 white point (`D50xyY`, `colorspaces.h:43`).
 pub const D50: CIExyY = CIExyY {
     x: 0.34567,
     y: 0.35850,
@@ -106,6 +106,40 @@ const ADOBE_PRIMARIES: CIExyYTRIPLE = CIExyYTRIPLE {
         Y: 1.0,
     },
 };
+const P3_PRIMARIES: CIExyYTRIPLE = CIExyYTRIPLE {
+    Red: CIExyY {
+        x: 0.680,
+        y: 0.320,
+        Y: 1.0,
+    },
+    Green: CIExyY {
+        x: 0.265,
+        y: 0.690,
+        Y: 1.0,
+    },
+    Blue: CIExyY {
+        x: 0.150,
+        y: 0.060,
+        Y: 1.0,
+    },
+};
+const PROPHOTO_PRIMARIES: CIExyYTRIPLE = CIExyYTRIPLE {
+    Red: CIExyY {
+        x: 0.734_699,
+        y: 0.265_301,
+        Y: 1.0,
+    },
+    Green: CIExyY {
+        x: 0.159_597,
+        y: 0.840_403,
+        Y: 1.0,
+    },
+    Blue: CIExyY {
+        x: 0.036_598,
+        y: 0.000_105,
+        Y: 1.0,
+    },
+};
 
 /// Built-in profiles colorin can name (`dt_colorspaces_color_profile_type_t`
 /// values this pipe supports).
@@ -119,10 +153,38 @@ pub enum BuiltinProfile {
     LinearRec709,
     /// `DT_COLORSPACE_LIN_REC2020`.
     LinearRec2020,
+    /// `DT_COLORSPACE_REC709` (20): Rec709 gamma, D65.
+    Rec709,
+    /// `DT_COLORSPACE_PROPHOTO_RGB` (21): linear ProPhoto, D50.
+    ProPhotoRgb,
+    /// `DT_COLORSPACE_DISPLAY_P3` (26): Display P3, D65.
+    DisplayP3,
     /// `DT_COLORSPACE_XYZ`.
     Xyz,
     /// `DT_COLORSPACE_LAB`.
     Lab,
+}
+
+impl BuiltinProfile {
+    /// Built-in profile named by a `dt_colorspaces_color_profile_type_t`
+    /// value: the seven SDR profiles this crate builds (`colorspaces.c`
+    /// registry entries). `DT_COLORSPACE_NONE`/`FILE` and the HDR/gamut
+    /// kinds answer [`None`].
+    #[must_use]
+    pub fn from_dt_type(kind: i32) -> Option<Self> {
+        match kind {
+            1 => Some(Self::Srgb),
+            2 => Some(Self::AdobeRgb),
+            3 => Some(Self::LinearRec709),
+            4 => Some(Self::LinearRec2020),
+            5 => Some(Self::Xyz),
+            6 => Some(Self::Lab),
+            20 => Some(Self::Rec709),
+            21 => Some(Self::ProPhotoRgb),
+            26 => Some(Self::DisplayP3),
+            _ => None,
+        }
+    }
 }
 
 fn rgb_profile(
@@ -165,6 +227,32 @@ pub fn builtin_profile(kind: BuiltinProfile) -> Option<Profile> {
         BuiltinProfile::LinearRec2020 => {
             let curve = ToneCurve::new(1.0);
             rgb_profile(&D65, &REC2020_PRIMARIES, &curve, 2.4)
+        }
+        BuiltinProfile::Rec709 => {
+            // `_colorspaces_create_gamma_rec709_rgb_profile` (`colorspaces.c:430-444`):
+            // parametric curve type 4 with the Rec709 OETF constants.
+            let curve = ToneCurve::new_parametric(
+                4,
+                &[1.0 / 0.45, 1.0 / 1.099, 0.099 / 1.099, 1.0 / 4.5, 0.081],
+            )
+            .ok()?;
+            rgb_profile(&D65, &REC709_PRIMARIES, &curve, 2.4)
+        }
+        BuiltinProfile::ProPhotoRgb => {
+            // `_colorspaces_create_linear_prophoto_rgb_profile`
+            // (`colorspaces.c:739-752`): linear, D50 white.
+            let curve = ToneCurve::new(1.0);
+            rgb_profile(&D50, &PROPHOTO_PRIMARIES, &curve, 2.4)
+        }
+        BuiltinProfile::DisplayP3 => {
+            // `_colorspaces_create_display_p3_rgb_profile`
+            // (`colorspaces.c:723-737`): the sRGB parametric curve on P3 primaries.
+            let curve = ToneCurve::new_parametric(
+                4,
+                &[2.4, 1.0 / 1.055, 0.055 / 1.055, 1.0 / 12.92, 0.04045],
+            )
+            .ok()?;
+            rgb_profile(&D65, &P3_PRIMARIES, &curve, 2.4)
         }
         BuiltinProfile::Xyz => {
             let mut profile = Profile::new_xyz();

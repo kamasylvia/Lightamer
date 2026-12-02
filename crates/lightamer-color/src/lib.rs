@@ -21,6 +21,8 @@ pub mod lab;
 pub mod matrix;
 /// ICC profile machinery: built-in profiles, matrix/TRC extraction, profile info.
 pub mod profile;
+/// Work-profile RGB <-> Lab conversion (`dt_ioppr_transform_image_colorspace`).
+pub mod transform;
 
 /// CIE xy white point of a daylight source at `temp_kelvin`: thin wrapper
 /// over lcms2's `cmsWhitePointFromTemp` (what upstream's `_spd_daylight`

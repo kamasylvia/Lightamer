@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, atomic::AtomicUsize};
 
 use lightamer_iop_traits::{
     ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, OrderKey, PipeError, PipeKind,
-    PipeState, Plane, PlaneMut, Roi, TilingReq, get_float,
+    PipeState, Plane, PlaneMut, Roi, TilingReq, WorkProfile, get_float,
 };
 use serde_json::{Map, Value};
 
@@ -447,6 +447,8 @@ impl Probe {
 pub struct FakeCopy {
     desc: ModuleDesc,
     probe: Arc<Probe>,
+    colors: Option<(ColorSpace, ColorSpace)>,
+    work_profile: Option<WorkProfile>,
 }
 
 impl FakeCopy {
@@ -455,7 +457,23 @@ impl FakeCopy {
         Self {
             desc: desc(id),
             probe,
+            colors: None,
+            work_profile: None,
         }
+    }
+
+    /// Overrides the colorspace pair this fake declares.
+    #[must_use]
+    pub fn with_colors(mut self, input: ColorSpace, output: ColorSpace) -> Self {
+        self.colors = Some((input, output));
+        self
+    }
+
+    /// Publishes a working profile at commit time (like a colorin commit).
+    #[must_use]
+    pub fn with_work_profile(mut self, profile: WorkProfile) -> Self {
+        self.work_profile = Some(profile);
+        self
     }
 
     /// Copies input rows to output rows; both planes must match `rin`/`rout`.
@@ -501,13 +519,20 @@ impl IopModule for FakeCopy {
         &self.desc
     }
 
+    fn colorspaces(&self) -> (ColorSpace, ColorSpace) {
+        self.colors.unwrap_or((ColorSpace::Rgb, ColorSpace::Rgb))
+    }
+
     fn commit(
         &self,
         _params: &Map<String, Value>,
         _image: &ImageInfo,
-        _state: &mut PipeState,
+        state: &mut PipeState,
         _kind: PipeKind,
     ) -> Result<CommitData, PipeError> {
+        if let Some(profile) = &self.work_profile {
+            state.work_profile = profile.clone();
+        }
         Ok(Arc::new(FakeCommit))
     }
 

@@ -24,6 +24,7 @@
 //! modules; contradictory overlap claims) precede any allocation, like the
 //! whole-frame footprint check.
 
+use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     ImageInfo, PipeState, PixelFormat as WireFormat, Plane, PlaneMut, Roi as WireRoi, StatsNeeds,
@@ -39,7 +40,9 @@ use super::chain::{
     format_from_wire, forward, from_wire, to_wire,
 };
 use super::negotiate::negotiate as negotiate_plan;
-use super::render::{NodeReport, Pipe, RenderError, RenderRequest};
+use super::render::{
+    NodeReport, Pipe, RenderError, RenderRequest, plan_conversions, work_converter,
+};
 
 /// Strip height in rows for point-only chains (Lumen `STRIP_ROWS`,
 /// `lumen/large_image.py:10`); the last strip takes the remainder.
@@ -843,6 +846,10 @@ where
     calls: &'a mut [u32],
     /// Per-node millisecond totals to bump.
     millis: &'a mut [f64],
+    /// Colorspace step feeding each node (one entry per node).
+    convert_before: &'a [Option<LabDirection>],
+    /// The run's one converter, built from the commits' work profile.
+    converter: Option<&'a LabConverter>,
     /// The run's sink.
     sink: &'a mut F,
 }
@@ -905,6 +912,8 @@ impl Pipe {
             scratch,
             calls,
             millis,
+            convert_before,
+            converter,
             sink,
         } = job;
         let frame_fail = |detail: String| RenderError::Frame { detail };
@@ -956,7 +965,6 @@ impl Pipe {
         }
         let grown_wire = to_wire(&piece.input);
         let empty_wire = WireRoi::new(0, 0, 0, 0, piece.input.scale);
-        let no_pixels: &[f32] = &[];
         for (index, node) in chain.iter().enumerate() {
             let started = Instant::now();
             let first_without_input = index == 0 && head_empty;
@@ -1023,6 +1031,8 @@ impl Pipe {
             let rows = usize::try_from(gh)
                 .ok()
                 .ok_or_else(|| frame_fail("stream grown height overflows".to_owned()))?;
+            let grown_width = usize::try_from(gw)
+                .map_err(|_| frame_fail("stream grown width overflows".to_owned()))?;
             let in_row_len = in_stride
                 .checked_mul(rows)
                 .ok_or_else(|| frame_fail("stream grown rows overflow".to_owned()))?;
@@ -1030,7 +1040,7 @@ impl Pipe {
                 .checked_mul(rows)
                 .ok_or_else(|| frame_fail("stream grown rows overflow".to_owned()))?;
             let small = || frame_fail("stream scratch smaller than its piece".to_owned());
-            let (in_slice, out_slice): (&[f32], &mut [f32]) = if first_without_input {
+            let (in_slice, out_slice): (&mut [f32], &mut [f32]) = if first_without_input {
                 let Some(Some(pair)) = scratch.get_mut(s_out) else {
                     return Err(frame_fail("internal: stream scratch missing".to_owned()));
                 };
@@ -1043,35 +1053,22 @@ impl Pipe {
                     .as_mut_slice()
                     .get_mut(0..out_row_len)
                     .ok_or_else(&small)?;
-                (no_pixels, out)
+                (&mut [], out)
             } else if s_in == s_out {
                 let Some(Some(pair)) = scratch.get_mut(s_in) else {
                     return Err(frame_fail("internal: stream scratch missing".to_owned()));
                 };
+                let (a, b) = (&mut pair.a.frame, &mut pair.b.frame);
                 if read_a {
-                    let sub = pair
-                        .a
-                        .frame
-                        .as_slice()
-                        .get(0..in_row_len)
-                        .ok_or_else(&small)?;
-                    let out = pair
-                        .b
-                        .frame
+                    let sub = a.as_mut_slice().get_mut(0..in_row_len).ok_or_else(&small)?;
+                    let out = b
                         .as_mut_slice()
                         .get_mut(0..out_row_len)
                         .ok_or_else(&small)?;
                     (sub, out)
                 } else {
-                    let sub = pair
-                        .b
-                        .frame
-                        .as_slice()
-                        .get(0..in_row_len)
-                        .ok_or_else(&small)?;
-                    let out = pair
-                        .a
-                        .frame
+                    let sub = b.as_mut_slice().get_mut(0..in_row_len).ok_or_else(&small)?;
+                    let out = a
                         .as_mut_slice()
                         .get_mut(0..out_row_len)
                         .ok_or_else(&small)?;
@@ -1090,11 +1087,14 @@ impl Pipe {
                     return Err(frame_fail("internal: stream scratch missing".to_owned()));
                 };
                 let src = if read_a {
-                    &in_pair.a.frame
+                    &mut in_pair.a.frame
                 } else {
-                    &in_pair.b.frame
+                    &mut in_pair.b.frame
                 };
-                let sub = src.as_slice().get(0..in_row_len).ok_or_else(&small)?;
+                let sub = src
+                    .as_mut_slice()
+                    .get_mut(0..in_row_len)
+                    .ok_or_else(&small)?;
                 let out = out_pair
                     .a
                     .frame
@@ -1103,8 +1103,16 @@ impl Pipe {
                     .ok_or_else(&small)?;
                 (sub, out)
             };
+            // A colorspace step runs on this piece's copied input in place
+            // (the piece scratch is never shared with another node's plane).
+            if !first_without_input
+                && let (Some(direction), Some(converter)) =
+                    (convert_before.get(index).copied().flatten(), converter)
+            {
+                converter.convert_rows_in_place(direction, in_slice, rows, grown_width, in_stride);
+            }
             let in_plane = if first_without_input {
-                Plane::from_slice_channels(no_pixels, 0, 0, 0, in_format.channel_count())
+                Plane::from_slice_channels(&[], 0, 0, 0, in_format.channel_count())
                     .map_err(|err| frame_fail(format!("{err}")))?
             } else {
                 Plane::from_slice_channels(in_slice, gw, gh, in_stride, in_format.channel_count())
@@ -1306,15 +1314,13 @@ impl Pipe {
                     geos: 0,
                 }))?;
             backward_check(&chain, &geos, &first.input).map_err(RenderError::Chain)?;
-            if let Some(step) = negotiate_plan(&chain).steps.first() {
-                return Err(RenderError::ColorGap {
-                    after: step.after,
-                    from: step.from,
-                    to: step.to,
-                });
-            }
             geos
         };
+        // One converter for the whole run; conversions run on the piece
+        // scratch, never on a shared plane.
+        let converter = work_converter(&commit_state.work_profile);
+        let convert_before =
+            plan_conversions(&negotiate_plan(&chain), chain.len(), converter.as_ref())?;
         // One scratch pair per format run: thread the input format through
         // the chain's `output_format` declarations. Pure (no allocation),
         // so every refusal below still precedes any allocation.
@@ -1360,7 +1366,7 @@ impl Pipe {
             // Every piece runs the whole chain from the commit phase's value:
             // pieces never see each other's processing. The piece runner sets
             // the input format per node, like the whole-frame run.
-            let mut piece_state = commit_state;
+            let mut piece_state = commit_state.clone();
             let step = self.run_stream_piece(PieceJob {
                 source,
                 chain: &chain,
@@ -1371,6 +1377,8 @@ impl Pipe {
                 scratch: &mut scratch,
                 calls: &mut calls,
                 millis: &mut millis,
+                convert_before: &convert_before,
+                converter: converter.as_ref(),
                 sink: &mut sink,
             });
             match step {
@@ -1400,7 +1408,7 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use lightamer_geom::Roi as GeomRoi;
-    use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeState};
+    use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeState, WorkProfile};
     use lightamer_raster::{Frame, FrameExtent, PixelFormat};
     use serde_json::json;
 
@@ -1692,6 +1700,39 @@ mod tests {
             assert!(!report.hit);
             assert_eq!(report.process_calls, 3);
         }
+    }
+
+    #[test]
+    fn stream_applies_the_working_profile_conversion() {
+        let lookup = table(vec![
+            Arc::new(
+                FakeCopy::new("mod_pub", Arc::new(Probe::new()))
+                    .with_work_profile(WorkProfile::Builtin(4)),
+            ),
+            Arc::new(
+                FakeCopy::new("mod_lab", Arc::new(Probe::new()))
+                    .with_colors(ColorSpace::Lab, ColorSpace::Lab),
+            ),
+        ]);
+        let nodes = vec![node("mod_pub"), node("mod_lab")];
+        let input = pattern_frame(200, 150);
+        let final_out = geom(0, 0, 200, 150);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+        let whole = pipe.render(&req).unwrap();
+        let (summary, streamed) = stream_assembled(&mut pipe, &req);
+        assert_eq!(summary.mode, StreamMode::Strip);
+        assert_eq!(streamed.as_slice(), whole.frame().as_slice());
     }
 
     #[test]

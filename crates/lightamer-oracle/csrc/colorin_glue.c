@@ -82,6 +82,9 @@ int oracle_colorspaces_init(void)
   add_builtin(DT_COLORSPACE_ADOBERGB);
   add_builtin(DT_COLORSPACE_LIN_REC709);
   add_builtin(DT_COLORSPACE_LIN_REC2020);
+  add_builtin(DT_COLORSPACE_REC709);
+  add_builtin(DT_COLORSPACE_PROPHOTO_RGB);
+  add_builtin(DT_COLORSPACE_DISPLAY_P3);
   add_builtin(DT_COLORSPACE_XYZ);
   add_builtin(DT_COLORSPACE_LAB);
   registry_ready = 1;
