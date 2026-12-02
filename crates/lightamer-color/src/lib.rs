@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Color management: the lcms2 leg plus matrix math.
 //!
-//! [`white_point_from_temp`] is the only lcms2 call in the workspace: the
-//! temperature module's daylight spectrum needs it, and the later `colorin`
-//! / `colorout` modules will build on this crate. Everything else here is
-//! plain math over stack arrays.
+//! [`white_point_from_temp`] feeds temperature's daylight spectrum;
+//! [`profile`] and [`matrix`] carry colorin's profile machinery (built-in
+//! ICC profiles, the matrix/TRC extraction, and the padded 3x3 helpers);
+//! [`lab`] holds the Lab/XYZ/ProPhoto/HSV conversions the Lab-output and
+//! DNG-look legs need.
 #![deny(
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -13,6 +14,13 @@
     clippy::todo,
     clippy::unimplemented
 )]
+
+/// Lab / XYZ / ProPhoto / HSV conversions (`colorspaces_inline_conversions.h`).
+pub mod lab;
+/// Padded 3x3 matrix math (`dttypes.h`, `matrices.c`).
+pub mod matrix;
+/// ICC profile machinery: built-in profiles, matrix/TRC extraction, profile info.
+pub mod profile;
 
 /// CIE xy white point of a daylight source at `temp_kelvin`: thin wrapper
 /// over lcms2's `cmsWhitePointFromTemp` (what upstream's `_spd_daylight`

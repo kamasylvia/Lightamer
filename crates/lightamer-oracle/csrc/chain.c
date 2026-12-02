@@ -7,6 +7,9 @@
 #include "oracle_abi.h"
 
 #include "dt_shim.h"
+
+#include "colorin_types.inc"
+#include "colorin_data.inc"
 #include "pipe_type_enum.inc"
 
 #include <stdlib.h>
@@ -170,6 +173,38 @@ static void demosaic_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *da
   *datatype = TYPE_FLOAT;
 }
 
+// colorin keeps the 4-wide float buffer (its output is pixels, not a width).
+static void colorin_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
+{
+  (void)channels;
+  (void)datatype;
+}
+
+// colorin implements neither roi callback upstream (identity defaults,
+// src/develop/imageop.c:108-125).
+static void colorin_modify_roi_out(struct dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                                   dt_iop_roi_t *roi_out, const dt_iop_roi_t *roi_in)
+{
+  (void)self;
+  (void)piece;
+  *roi_out = *roi_in;
+}
+static void colorin_modify_roi_in(struct dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                                  const dt_iop_roi_t *roi_out, dt_iop_roi_t *roi_in)
+{
+  (void)self;
+  (void)piece;
+  *roi_in = *roi_out;
+}
+
+// colorin's upstream reload_defaults needs the GUI/dev/history (profile
+// lists, image cache, tooltips). Callers pass explicit params, exactly the
+// values those defaults carry after reload for the tested images.
+static void colorin_reload_defaults(struct dt_iop_module_t *self)
+{
+  (void)self;
+}
+
 // Colorspace gate for dt_dev_prepare_piece_cfa: hotpixels answers RAW on
 // both callbacks upstream (default_colorspace returns IOP_CS_RAW, input
 // falls back to it), so the per-piece CFA always derives there; rawprepare
@@ -206,6 +241,10 @@ static const oracle_vtab_t MODULES[] = {
     demosaic_cleanup_pipe, demosaic_reload_defaults, demosaic_commit_params,
     demosaic_process, demosaic_modify_roi_out, demosaic_modify_roi_in,
     demosaic_output_dsc, 4 },
+  { "colorin", oracle_colorin_params_size, colorin_init_pipe,
+    colorin_cleanup_pipe, colorin_reload_defaults, colorin_commit_params,
+    colorin_process, colorin_modify_roi_out, colorin_modify_roi_in,
+    colorin_output_dsc, -1 },
   { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1 },
 };
 
@@ -223,6 +262,7 @@ _Static_assert(sizeof(oracle_state_out) == 160, "oracle_state_out size");
 _Static_assert(sizeof(oracle_temp_facts) == 156, "oracle_temp_facts size");
 _Static_assert(sizeof(oracle_demo_facts) == 104, "oracle_demo_facts size");
 _Static_assert(sizeof(oracle_demo_temp_facts) == 160, "oracle_demo_temp_facts size");
+_Static_assert(sizeof(oracle_color_facts) == 344, "oracle_color_facts size");
 
 static void fill_image(dt_image_t *img, const oracle_facts *facts, float exif_iso)
 {
@@ -359,6 +399,30 @@ int oracle_defaults(const char *name, const oracle_facts *facts, void *params_ou
   return 0;
 }
 
+static int run_impl(const char **names, const void **params_list, int count,
+                    const oracle_facts *facts, const void *input, int input_is_u16,
+                    const oracle_roi *rin, void *output, const oracle_roi *rout,
+                    oracle_state_out *state, int pipe_type, int planes,
+                    const float *temp_wb, const float *temp_xyz, int temp_has_xyz,
+                    float demo_iso, const oracle_color_extras *color);
+
+int oracle_run_color(const char **names, const void **params_list, int count,
+                     const oracle_color_facts *facts, const void *input, int input_is_u16,
+                     const oracle_roi *rin, void *output, const oracle_roi *rout,
+                     oracle_state_out *state, int pipe_type, int planes)
+{
+  oracle_color_extras extras;
+  memset(&extras, 0, sizeof(extras));
+  memcpy(extras.d65_color_matrix, facts->d65_color_matrix, sizeof(extras.d65_color_matrix));
+  extras.has_d65 = facts->has_d65;
+  extras.profile = facts->profile;
+  extras.profile_size = facts->profile_size;
+  memcpy(extras.camera_makermodel, facts->camera_makermodel, sizeof(extras.camera_makermodel));
+  return run_impl(names, params_list, count, &facts->base, input, input_is_u16, rin,
+                  output, rout, state, pipe_type, planes, facts->wb, facts->xyz_to_cam,
+                  facts->has_xyz, facts->iso, &extras);
+}
+
 int oracle_roi_map(int want_out, const char *name, const oracle_facts *facts, const void *params,
                const oracle_roi *in, oracle_roi *out)
 {
@@ -399,12 +463,63 @@ typedef struct oracle_stage
   dt_iop_roi_t rin, rout;
 } oracle_stage_t;
 
+// Colorin extras: the DNG matrix, embedded ICC bytes, and camera string the
+// colorin commit reads from its image snapshot.
+static void fill_color_extras(dt_image_t *img, const oracle_color_extras *color)
+{
+  if(!color) return;
+  if(color->has_d65)
+    memcpy(img->d65_color_matrix, color->d65_color_matrix,
+           sizeof(img->d65_color_matrix));
+  img->profile = (uint8_t *)color->profile;
+  img->profile_size = color->profile_size;
+  dt_strlcpy_fixed_to_fixed(img->camera_makermodel, sizeof(img->camera_makermodel),
+                            color->camera_makermodel, sizeof(color->camera_makermodel));
+}
+
+int oracle_colorin_probe(const oracle_color_facts *facts, const void *params, float *out)
+{
+  const oracle_vtab_t *v = find_module("colorin");
+  if(!v) return 1;
+  oracle_stack_t s;
+  stack_init(&s, v, &facts->base, facts->base.buf_channels, TYPE_FLOAT);
+  oracle_color_extras extras;
+  memset(&extras, 0, sizeof(extras));
+  memcpy(extras.d65_color_matrix, facts->d65_color_matrix, sizeof(extras.d65_color_matrix));
+  extras.has_d65 = facts->has_d65;
+  extras.profile = facts->profile;
+  extras.profile_size = facts->profile_size;
+  memcpy(extras.camera_makermodel, facts->camera_makermodel, sizeof(extras.camera_makermodel));
+  fill_temp_extras(&s.dev.image_storage, facts->wb, facts->xyz_to_cam, facts->has_xyz);
+  fill_color_extras(&s.dev.image_storage, &extras);
+  s.pipe.image = s.dev.image_storage;
+  if(oracle_colorspaces_init() != 0) return 4;
+  v->init_pipe(&s.module, &s.pipe, &s.piece);
+  v->reload_defaults(&s.module);
+  v->commit(&s.module, (dt_iop_params_t *)params, &s.pipe, &s.piece);
+  const dt_iop_colorin_data_t *d = s.piece.data;
+  const float *matrices[6] = {
+    &d->cmatrix[0][0], &d->rgb_matrix[0][0], &d->nmatrix[0][0],
+    &d->lmatrix[0][0],
+    d->work_profile ? &d->work_profile->matrix_in[0][0] : NULL,
+    d->work_profile ? &d->work_profile->matrix_out[0][0] : NULL,
+  };
+  for(int m = 0; m < 6; m++)
+    for(int k = 0; k < 9; k++) out[m * 9 + k] = matrices[m] ? matrices[m][(k / 3) * 4 + (k % 3)] : 0.0f;
+  out[54] = d->nonlinearlut ? 1.0f : 0.0f;
+  out[55] = d->output_rgb ? 1.0f : 0.0f;
+  out[56] = d->blue_mapping ? 1.0f : 0.0f;
+  out[57] = d->xform_cam_out ? 1.0f : 0.0f;
+  stack_free(&s, v);
+  return 0;
+}
+
 static int run_impl(const char **names, const void **params_list, int count,
                     const oracle_facts *facts, const void *input, int input_is_u16,
                     const oracle_roi *rin, void *output, const oracle_roi *rout,
                     oracle_state_out *state, int pipe_type, int planes,
                     const float *temp_wb, const float *temp_xyz, int temp_has_xyz,
-                    float demo_iso)
+                    float demo_iso, const oracle_color_extras *color)
 {
   if(count <= 0) return 1;
   oracle_stage_t *stages = calloc((size_t)count, sizeof(*stages));
@@ -427,6 +542,9 @@ static int run_impl(const char **names, const void **params_list, int count,
   memset(&pipe, 0, sizeof(pipe));
   fill_image(&dev.image_storage, facts, demo_iso);
   if(temp_wb) fill_temp_extras(&dev.image_storage, temp_wb, temp_xyz, temp_has_xyz);
+  fill_color_extras(&dev.image_storage, color);
+  // The profile registry colorin's commit resolves against; built once.
+  if(oracle_colorspaces_init() != 0) return 4;
   pipe.image = dev.image_storage;
   pipe.want_detail_mask = FALSE;
   pipe.type = pipe_type; // render kind as dt_dev_pixelpipe_type_t bits
@@ -558,7 +676,10 @@ static int run_impl(const char **names, const void **params_list, int count,
       else
       {
         // Per-piece CFA from the current dsc, like upstream ahead of every
-        // process call (pixelpipe_hb.c:1391, roi_in).
+        // process call (pixelpipe_hb.c:1391, roi_in). The lane count is the
+        // stage's input width (upstream `default_input_format` derives it
+        // from the buffer descriptor), so colorin sees 4 after demosaic.
+        st->piece.colors = pwidth[i];
         dt_dev_prepare_piece_cfa(&st->piece, &st->rin);
         st->vtab->process(&st->module, &st->piece, bufs[i], bufs[i + 1], &st->rin, &st->rout);
         st->vtab->output_dsc(&pipe.dsc.channels, &pipe.dsc.datatype);
@@ -607,7 +728,7 @@ int oracle_run(const char **names, const void **params_list, int count,
                oracle_state_out *state, int pipe_type, int planes)
 {
   return run_impl(names, params_list, count, facts, input, input_is_u16, rin,
-                  output, rout, state, pipe_type, planes, NULL, NULL, 0, 0.0f);
+                  output, rout, state, pipe_type, planes, NULL, NULL, 0, 0.0f, NULL);
 }
 
 int oracle_run_temp(const char **names, const void **params_list, int count,
@@ -617,7 +738,7 @@ int oracle_run_temp(const char **names, const void **params_list, int count,
 {
   return run_impl(names, params_list, count, &facts->base, input, input_is_u16,
                   rin, output, rout, state, pipe_type, planes, facts->wb,
-                  facts->xyz_to_cam, facts->has_xyz, 0.0f);
+                  facts->xyz_to_cam, facts->has_xyz, 0.0f, NULL);
 }
 
 int oracle_run_demo(const char **names, const void **params_list, int count,
@@ -626,7 +747,8 @@ int oracle_run_demo(const char **names, const void **params_list, int count,
                     oracle_state_out *state, int pipe_type, int planes)
 {
   return run_impl(names, params_list, count, &facts->base, input, input_is_u16,
-                  rin, output, rout, state, pipe_type, planes, NULL, NULL, 0, facts->iso);
+                  rin, output, rout, state, pipe_type, planes, NULL, NULL, 0, facts->iso,
+                  NULL);
 }
 
 int oracle_run_demo_temp(const char **names, const void **params_list, int count,
@@ -637,5 +759,5 @@ int oracle_run_demo_temp(const char **names, const void **params_list, int count
 {
   return run_impl(names, params_list, count, &facts->base, input, input_is_u16,
                   rin, output, rout, state, pipe_type, planes, facts->wb,
-                  facts->xyz_to_cam, facts->has_xyz, facts->iso);
+                  facts->xyz_to_cam, facts->has_xyz, facts->iso, NULL);
 }

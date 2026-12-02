@@ -542,14 +542,14 @@ C and C++ appear only as external libraries linked into the product
 which is never shipped. No upstream C is compiled into any product
 binary; every darktable module the product runs is transcribed to Rust.
 
-Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b/UP1-c, B4-1, 2026-11-29; test-only, never shipped):
+Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b/UP1-c, B4-1, UP1-colorin, 2026-12-02; test-only, never shipped):
 
   Upstream: darktable (GPL-3.0-or-later, Copyright (C) 2009-2026 darktable
   developers), pinned per module: rawprepare + hotpixels + temperature +
-  highlights + demosaic, every fragment at 679d594f5d (UP1-c retired the
-  last waits); and rawspeed @ 0c16fee7 (LGPL-2.1-or-later, see the rawspeed
+  highlights + demosaic + colorin, every fragment at 679d594f5d (UP1-c retired
+  the last waits); and rawspeed @ 0c16fee7 (LGPL-2.1-or-later, see the rawspeed
   entry above). Verbatim fragments in
-  crates/lightamer-oracle/upstream/*.inc (114 files; per-file path, pin,
+  crates/lightamer-oracle/upstream/*.inc (155 files; per-file path, pin,
   blob hash, and line ranges in upstream/MANIFEST.md; re-extractable via
   crates/lightamer-oracle/tools/extract.sh):
   rawprepare.c (params/data structs, _compute_proper_crop, modify_roi
@@ -622,7 +622,31 @@ Upstream oracle (waves B3-1b/B3-1c/B3-2a/B3-2b/B3-2c/B3-2e, UP1-a/UP1-b/UP1-c, B
   darktable.h (DT_RCD_TILESIZE, DT_FMA, aligned float allocs),
   imagebuf.h (dt_iop_image_alloc), dttypes.h (cacheline width,
   aligned-pixel attribute, SIMD lanes, for_each_channel, max3f/min3f),
-  pixelpipe_hb.h (dt_pipe_no_mask_display).
+  pixelpipe_hb.h (dt_pipe_no_mask_display); plus wave UP1-colorin:
+  colorin.c (v8 params/data structs, flags and colorspace callbacks,
+  _lookup_hsm, sRGB helpers, _process_dng_look, _commit_hsm, lerp_lut and
+  _apply_tone_curves, _apply_blue_mapping, the cmatrix fast/bm/proper
+  legs, the lcms2 proper/bm legs, _process_rgb_matrix, process,
+  commit_params, init/cleanup_pipe), colorspaces.c (profile constants,
+  matrix/TRC extraction, Lab/prequantized/transfer/profile builders, the
+  XYZ/linear/ProPhoto profiles, XYZ-matrix profiles, profile I/O, name
+  equality, registry lookup, primaries/whitepoint), iop_profile.c
+  (nonmatrix marker, LUT clear, unbounded fits, profile-info init/cleanup/
+  generate, list lookup/add, pipe work-profile setter), iop_profile.h
+  (extrapolate/eval, TRC apply, decode/encode RGB),
+  colorspaces_inline_conversions.h (matrix apply, XYZ<->Lab,
+  Lab/ProPhoto, HSV, xyY), dttypes.h (transpose/pack/product),
+  math.h (vector min/max/mul/div/clip), matrices.c (mat3inv,
+  mat3SSEinv), imageop_math.h (estimate/eval exp, processed max),
+  format.h (WB correction/late predicates), pixelpipe_hb.h
+  (preview/image-final predicates), darktable.h (copy_pixel),
+  utility.c (dt_strlcpy_fixed_to_fixed). The measured-matrix tables
+  (colormatrices.c) are deliberately shipped as empty arrays in the
+  oracle glue: for the A7R5 upstream has no entry, so both sides take the
+  same embedded/standard-matrix fallback. GUI, OpenCL, legacy_params,
+  display/soft-proof registry code are not extracted. The DNG look-table
+  function is extracted, but no look-table data is carried by the oracle
+  (tests only run images without one).
   Unmodified; compiled into the test-only oracle static libs beside
   Lightamer-written glue (csrc/chain.c, stubs/, build.rs) and distributed
   as part of the GPL-3.0-or-later whole, same as darktable. GUI, OpenCL,

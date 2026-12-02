@@ -7,6 +7,7 @@
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <unistd.h>
 
 // Thread-local: parallel test threads run the chain concurrently, and each
 // call only ever touches its own stack image.
@@ -202,7 +203,7 @@ gboolean dt_image_altered(const dt_imgid_t imgid)
 }
 // Debug-dump switch: NULL, so the laplacian PFM-dump legs never run; the
 // demosaic tiling report stays silent behind `unmuted = 0`.
-dt_darktable_t darktable = { NULL, 0 };
+dt_darktable_t darktable = { NULL, 0, NULL };
 
 // Upstream dt_unreachable_codepath: log-and-trap marker. Oracle: abort
 // (the box-mean dispatcher only calls it for unsupported channel counts,
@@ -406,4 +407,118 @@ void dt_colorspaces_cygm_to_rgb(float *out, const int num, const double CAM_to_R
   (void)CAM_to_RGB;
   fprintf(stderr, "oracle: 4-Bayer color leg requested, runs must stay 3-color\n");
   abort();
+}
+
+// --- UP1 colorin stubs (2026-12-02): pure interfaces, zero upstream logic ---
+// Upstream dt_image_cache_read_release: unlock a read lock. Oracle: no lock.
+void dt_image_cache_read_release(dt_image_t *img)
+{
+  (void)img;
+}
+
+// glib g_file_test: regular-file predicate, answered from access(2). The
+// registry holds real ICC paths in these runs, so the FILE profile survives
+// the same check upstream makes.
+gboolean g_file_test(const char *filename, int test)
+{
+  (void)test;
+  return filename && access(filename, R_OK) == 0;
+}
+
+// glib g_list_append: append one node, return the (new) head.
+static GList *g_list_alloc(void *data)
+{
+  GList *node = calloc(1, sizeof(*node));
+  if(node) node->data = data;
+  return node;
+}
+GList *g_list_append(GList *list, void *data)
+{
+  GList *node = g_list_alloc(data);
+  if(!node) return list;
+  if(!list) return node;
+  GList *tail = list;
+  while(tail->next) tail = tail->next;
+  tail->next = node;
+  node->prev = tail;
+  return list;
+}
+void g_list_free(GList *list)
+{
+  while(list)
+  {
+    GList *next = list->next;
+    free(list);
+    list = next;
+  }
+}
+
+// Upstream dt_iop_have_required_input_format: refuses mismatched buffers and
+// logs. Oracle: every colorin run hands it 4 channels, so TRUE is exact.
+gboolean dt_iop_have_required_input_format(const int required_ch, struct dt_iop_module_t *self,
+                                           const int colors, const void *const ivoid,
+                                           void *const ovoid, const dt_iop_roi_t *const roi_in,
+                                           const dt_iop_roi_t *const roi_out)
+{
+  (void)self;
+  (void)ivoid;
+  (void)ovoid;
+  (void)roi_in;
+  (void)roi_out;
+  return colors == required_ch;
+}
+
+// Upstream dt_colorspaces_get_name: display name for logs/toasts. Oracle:
+// logs are silent, so the file name (or an empty string) suffices.
+const char *dt_colorspaces_get_name(dt_colorspaces_color_profile_type_t type,
+                                    const char *filename)
+{
+  (void)type;
+  return filename ? filename : "";
+}
+
+// Upstream dt_ioppr_set_pipe_input_profile_info: records input descriptors
+// and rewrites the image colorspace when the profile class changes. Oracle:
+// nothing downstream reads them in these runs; the matrix arument is unused.
+dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_input_profile_info(
+    dt_develop_t *dev, dt_dev_pixelpipe_t *pipe, dt_colorspaces_color_profile_type_t type,
+    const char *filename, const int intent, const dt_colormatrix_t matrix_in)
+{
+  (void)dev;
+  (void)pipe;
+  (void)type;
+  (void)filename;
+  (void)intent;
+  (void)matrix_in;
+  return NULL;
+}
+
+// HDR transfer decode/encode (`src/common/hdr-transfer.h`): unreachable —
+// the registry holds no PQ/HLG profile (dt_colorspaces_hdr_transfer answers
+// NONE for every entry), so the HDR branches never run.
+void dt_hdr_decode(float *const pixel, const int hdr_transfer)
+{
+  (void)pixel;
+  (void)hdr_transfer;
+  abort();
+}
+void dt_hdr_encode(float *const pixel, const int hdr_transfer)
+{
+  (void)pixel;
+  (void)hdr_transfer;
+  abort();
+}
+
+// glib g_strlcpy: bounded copy, returns the source length. Only the 512-byte
+// profile file names go through it, where truncation is what upstream does.
+size_t g_strlcpy(char *dst, const char *src, size_t size)
+{
+  const size_t len = strlen(src);
+  if(size)
+  {
+    const size_t n = len < size - 1 ? len : size - 1;
+    memcpy(dst, src, n);
+    dst[n] = '\0';
+  }
+  return len;
 }

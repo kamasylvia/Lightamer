@@ -16,8 +16,9 @@
     clippy::unimplemented
 )]
 
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fmt;
+use std::sync::Mutex;
 
 // Mirrors `oracle_facts` (csrc/oracle_abi.h), field for field.
 #[repr(C)]
@@ -197,6 +198,37 @@ unsafe extern "C" {
         tint_out: *mut f32,
     ) -> c_int;
     fn oracle_temperature_tint_xyz(temp: f64, tint: f64, xyz_out: *mut f64) -> c_int;
+    fn oracle_colorin_fill(
+        out: *mut c_void,
+        profile_type: c_int,
+        filename: *const c_char,
+        intent: c_int,
+        normalize: c_int,
+        blue_mapping: c_int,
+        work_type: c_int,
+        filename_work: *const c_char,
+        output_rgb: c_int,
+    );
+    fn oracle_run_color(
+        names: *const *const c_char,
+        params_list: *const *const c_void,
+        count: c_int,
+        facts: *const CColorFacts,
+        input: *const c_void,
+        input_is_u16: c_int,
+        rin: *const CRoi,
+        output: *mut c_void,
+        rout: *const CRoi,
+        state: *mut CStateOut,
+        pipe_type: c_int,
+        planes: c_int,
+    ) -> c_int;
+    fn oracle_colorspaces_add_file_profile(path: *const c_char) -> c_int;
+    fn oracle_colorin_probe(
+        facts: *const CColorFacts,
+        params: *const c_void,
+        out: *mut f32,
+    ) -> c_int;
     fn oracle_highlights_fill(
         out: *mut c_void,
         mode: c_int,
@@ -710,6 +742,9 @@ pub const HIGHLIGHTS: &CStr = c"highlights";
 
 /// Module table name of the fifth transcribed module.
 pub const DEMOSAIC: &CStr = c"demosaic";
+
+/// Module table name of the sixth transcribed module.
+pub const COLORIN: &CStr = c"colorin";
 
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
@@ -1976,16 +2011,384 @@ pub fn temperature_tint_xyz(temp_kelvin: f64, tint: f64) -> Result<[f64; 3], Ora
     Ok(xyz)
 }
 
+// ---- colorin (UP1 colorin, 2026-12-02) ----
+
+// The test-only profile registry (csrc/colorin_glue.c) has no locks: the
+// verbatim `_get_profile` reads a GList the glue appends to. Upstream guards
+// the registry at its callers with `xprofile_lock`; here every colorin entry
+// point serializes on one mutex, so parallel test threads never touch the
+// list at the same time. This is test-side isolation, not a C stub.
+static COLORIN_LOCK: Mutex<()> = Mutex::new(());
+
+/// Mirrors `oracle_color_facts` (`csrc/oracle_abi.h`), field for field.
+#[repr(C)]
+struct CColorFacts {
+    base: CFacts,
+    iso: f32,
+    wb: [f32; 4],
+    xyz_to_cam: [f32; 9],
+    has_xyz: c_int,
+    d65_color_matrix: [f32; 9],
+    has_d65: c_int,
+    profile: *const u8,
+    profile_size: u32,
+    camera_makermodel: [u8; 128],
+}
+
+const _: () = assert!(size_of::<CColorFacts>() == 344);
+
+/// Facts the colorin-bearing chain reads: the base snapshot plus EXIF ISO,
+/// as-shot white balance, the camera matrix, the DNG-embedded matrix, the
+/// embedded ICC bytes, and the camera maker/model string.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ColorFacts {
+    /// Base image facts.
+    pub base: Facts,
+    /// EXIF ISO (`exif_iso`); 0 when unknown, like upstream's init.
+    pub iso: f32,
+    /// As-shot white-balance multipliers, R/G/B/G2.
+    pub wb: [f32; 4],
+    /// XYZ(D65)-to-camera matrix, row-major 3x3; [`None`] marks the slot
+    /// invalid.
+    pub xyz_to_cam: Option<[f32; 9]>,
+    /// DNG-embedded XYZ-to-camera matrix, row-major 3x3; [`None`] when the
+    /// file carries none.
+    pub d65_color_matrix: Option<[f32; 9]>,
+    /// Embedded ICC profile bytes, when the image carries one.
+    pub profile: Option<Vec<u8>>,
+    /// Camera maker/model as darktable spells it (e.g. `"SONY ILCE-7RM5"`).
+    pub camera_makermodel: String,
+}
+
+impl ColorFacts {
+    fn abi(&self) -> CColorFacts {
+        let mut makermodel = [0u8; 128];
+        for (slot, byte) in makermodel.iter_mut().zip(self.camera_makermodel.as_bytes()) {
+            *slot = *byte;
+        }
+        CColorFacts {
+            base: self.base.abi(),
+            iso: self.iso,
+            wb: self.wb,
+            xyz_to_cam: self.xyz_to_cam.unwrap_or([0.0; 9]),
+            has_xyz: c_int::from(self.xyz_to_cam.is_some()),
+            d65_color_matrix: self.d65_color_matrix.unwrap_or([0.0; 9]),
+            has_d65: c_int::from(self.d65_color_matrix.is_some()),
+            profile: self.profile.as_ref().map_or(std::ptr::null(), Vec::as_ptr),
+            profile_size: self
+                .profile
+                .as_ref()
+                .map_or(0, |bytes| u32::try_from(bytes.len()).unwrap_or(u32::MAX)),
+            camera_makermodel: makermodel,
+        }
+    }
+}
+
+/// colorin parameters, field for field the v8 struct's scalars
+/// (`colorin.c:83-94`): profile type + file, intent, gamut-clip profile,
+/// blue mapping, working profile, and the RGB-output flag.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ColorParams {
+    /// Input profile type (`dt_colorspaces_color_profile_type_t` value).
+    pub profile_type: i32,
+    /// Input ICC file name (type `DT_COLORSPACE_FILE`).
+    pub filename: String,
+    /// Rendering intent (`dt_iop_color_intent_t` value).
+    pub intent: i32,
+    /// Gamut-clip profile (`dt_iop_color_normalize_t` value).
+    pub normalize: i32,
+    /// Legacy blue-channel mapping.
+    pub blue_mapping: bool,
+    /// Working profile type.
+    pub work_type: i32,
+    /// Working ICC file name.
+    pub filename_work: String,
+    /// RGB output (TRUE) vs legacy Lab output (FALSE).
+    pub output_rgb: bool,
+}
+
+impl ColorParams {
+    /// Upstream's introspection defaults after `reload_defaults` resolved the
+    /// RAW matrix path (`$DEFAULT`s plus the image-class pick).
+    #[must_use]
+    pub fn defaults() -> Self {
+        Self {
+            profile_type: 11, // DT_COLORSPACE_STANDARD_MATRIX
+            filename: String::new(),
+            intent: 0,    // DT_INTENT_PERCEPTUAL
+            normalize: 0, // DT_NORMALIZE_OFF
+            blue_mapping: false,
+            work_type: 4, // DT_COLORSPACE_LIN_REC2020
+            filename_work: String::new(),
+            output_rgb: true,
+        }
+    }
+}
+
+#[expect(unsafe_code)]
+// Two C strings outlive the call; the blob is sized by the C params table.
+fn fill_colorparams(params: &ColorParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(COLORIN.as_ptr()) };
+    if size <= 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    let mut blob = vec![0u8; size];
+    let filename = CString::new(params.filename.as_str())
+        .map_err(|_| OracleError::BadInput("filename holds NUL"))?;
+    let filename_work = CString::new(params.filename_work.as_str())
+        .map_err(|_| OracleError::BadInput("work filename holds NUL"))?;
+    unsafe {
+        oracle_colorin_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            params.profile_type,
+            filename.as_ptr(),
+            params.intent,
+            params.normalize,
+            c_int::from(params.blue_mapping),
+            params.work_type,
+            filename_work.as_ptr(),
+            c_int::from(params.output_rgb),
+        );
+    }
+    Ok(blob)
+}
+
+/// The committed colorin data colorin's process reads, for gate debugging.
+#[derive(Debug, Clone, Copy, PartialEq)]
+#[allow(clippy::struct_excessive_bools)]
+pub struct ColorProbe {
+    /// Input matrix (`d->cmatrix`).
+    pub cmatrix: [f32; 9],
+    /// Camera-to-work matrix (`d->rgb_matrix`).
+    pub rgb_matrix: [f32; 9],
+    /// Gamut-clip matrix (`d->nmatrix`).
+    pub nmatrix: [f32; 9],
+    /// Clip-to-output matrix (`d->lmatrix`).
+    pub lmatrix: [f32; 9],
+    /// Work profile input matrix.
+    pub work_in: [f32; 9],
+    /// Work profile output matrix.
+    pub work_out: [f32; 9],
+    /// Non-linear TRC present.
+    pub nonlinearlut: bool,
+    /// RGB output.
+    pub output_rgb: bool,
+    /// Blue mapping requested.
+    pub blue_mapping: bool,
+    /// An lcms2 transform was built.
+    pub has_xform: bool,
+}
+
+/// Runs colorin's upstream commit and returns the prepared data.
+#[must_use]
+#[allow(clippy::indexing_slicing)]
+// Fixed 58-float buffer split by constant offsets.
+pub fn probe_colorin(facts: &ColorFacts, params: &ColorParams) -> Option<ColorProbe> {
+    let _guard = COLORIN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let c_facts = facts.abi();
+    let blob = fill_colorparams(params).ok()?;
+    let mut out = [0.0f32; 58];
+    #[expect(unsafe_code)]
+    // Fixed buffers; the C probe commits into its own stack and copies out.
+    let rc = unsafe {
+        oracle_colorin_probe(
+            &raw const c_facts,
+            blob.as_ptr().cast::<c_void>(),
+            out.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return None;
+    }
+    let nine = |base: usize| -> [f32; 9] {
+        let mut m = [0.0; 9];
+        m.copy_from_slice(&out[base..base + 9]);
+        m
+    };
+    Some(ColorProbe {
+        cmatrix: nine(0),
+        rgb_matrix: nine(9),
+        nmatrix: nine(18),
+        lmatrix: nine(27),
+        work_in: nine(36),
+        work_out: nine(45),
+        nonlinearlut: out[54] != 0.0,
+        output_rgb: out[55] != 0.0,
+        blue_mapping: out[56] != 0.0,
+        has_xform: out[57] != 0.0,
+    })
+}
+
+/// Registers one ICC file as a `DT_COLORSPACE_FILE` profile in the oracle's
+/// built-in registry (upstream scans profile directories at init; the oracle
+/// registers on demand). Returns false when lcms2 cannot open the file.
+#[must_use]
+pub fn add_file_profile(path: &str) -> bool {
+    let Ok(path) = CString::new(path) else {
+        return false;
+    };
+    let _guard = COLORIN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    #[expect(unsafe_code)]
+    // One CString outlives the call; the C side copies the name.
+    let rc = unsafe { oracle_colorspaces_add_file_profile(path.as_ptr()) };
+    rc == 0
+}
+
+#[expect(unsafe_code)]
+// Same contract as [`run_chain`]: checked buffers, live pointers, the chain
+// touches nothing else.
+#[allow(clippy::too_many_arguments)]
+fn run_color_chain(
+    names: &[*const c_char],
+    blobs: &[*const c_void],
+    facts: &ColorFacts,
+    input: TileInput<'_>,
+    in_planes: usize,
+    rin: Roi,
+    rout: Roi,
+    kind: PipeType,
+    out_planes: usize,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let _guard = COLORIN_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let c_facts = facts.abi();
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let (in_ptr, input_is_u16, mut output) =
+        prepare_buffers(input, in_planes, rin, rout, out_planes)?;
+    let mut state = CStateOut {
+        enabled: 0,
+        filters: 0,
+        xtrans: [0; 36],
+        processed_maximum: [0.0; 4],
+        p_width: 0,
+        p_height: 0,
+        temp_enabled: 0,
+        temp_coeffs: [0.0; 4],
+        temp_late: 0,
+        temp_as_shot: [0.0; 4],
+        temp_d65: [0.0; 4],
+    };
+    let count = c_int::try_from(names.len()).map_err(|_| OracleError::Chain(1))?;
+    let rc = unsafe {
+        oracle_run_color(
+            names.as_ptr(),
+            blobs.as_ptr(),
+            count,
+            &raw const c_facts,
+            in_ptr,
+            input_is_u16,
+            &raw const c_rin,
+            output.as_mut_ptr().cast::<c_void>(),
+            &raw const c_rout,
+            &raw mut state,
+            kind.bits(),
+            c_int::try_from(in_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok((output, read_state(&state)))
+}
+
+/// Runs verbatim `colorin` over one 4-wide tile.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_colorin(
+    facts: &ColorFacts,
+    params: &ColorParams,
+    kind: PipeType,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_colorparams(params)?;
+    let names = [COLORIN.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    run_color_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        kind,
+        4,
+    )
+}
+
+/// Runs the default RAW chain through `colorin`: `rawprepare` into
+/// `temperature` into `highlights` (opposed) into `hotpixels` into
+/// `demosaic` into `colorin`, in upstream order, over one tile. Output is
+/// 4-wide.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_raw_temperature_highlights_hotpixels_demosaic_colorin(
+    facts: &ColorFacts,
+    rawprepare: &Params,
+    temperature: &TempParams,
+    highlights: &HlParams,
+    hotpixels: &HotParams,
+    demosaic: &DemoParams,
+    colorin: &ColorParams,
+    kind: PipeType,
+    input: TileInput<'_>,
+    rin: Roi,
+) -> Result<(Vec<f32>, StateOut, Roi), OracleError> {
+    let raw_blob = fill_params(rawprepare)?;
+    let temp_blob = fill_tempparams(temperature)?;
+    let high_blob = fill_hlparams(highlights)?;
+    let hot_blob = fill_hotparams(hotpixels)?;
+    let demo_blob = fill_demoparams(demosaic)?;
+    let color_blob = fill_colorparams(colorin)?;
+    let rout = rawprepare_roi_out(&facts.base, rawprepare, rin)?;
+    let names = [
+        RAWPREPARE.as_ptr(),
+        TEMPERATURE.as_ptr(),
+        HIGHLIGHTS.as_ptr(),
+        HOTPPIXELS.as_ptr(),
+        DEMOSAIC.as_ptr(),
+        COLORIN.as_ptr(),
+    ];
+    let blobs = [
+        raw_blob.as_ptr().cast::<c_void>(),
+        temp_blob.as_ptr().cast::<c_void>(),
+        high_blob.as_ptr().cast::<c_void>(),
+        hot_blob.as_ptr().cast::<c_void>(),
+        demo_blob.as_ptr().cast::<c_void>(),
+        color_blob.as_ptr().cast::<c_void>(),
+    ];
+    run_color_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 4)
+        .map(|(output, state)| (output, state, rout))
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
-        BufferType, DEMOSAIC_PASSTHROUGH_MONOCHROME, DT_IMAGE_MONOCHROME, DT_IMAGE_S_RAW,
-        DemoFacts, DemoParams, Facts, HlParams, HotParams, OracleError, Params, PipeType, Roi,
-        TempFacts, TempParams, TileInput, demosaic_roi_in, demosaic_roi_out, rawprepare_defaults,
-        run_demosaic, run_highlights, run_hotpixels, run_rawprepare, run_rawprepare_hotpixels,
-        run_temperature, segmentize_probe, temperature_bogus, temperature_find_coeffs,
-        temperature_tint_xyz,
+        BufferType, ColorFacts, ColorParams, DEMOSAIC_PASSTHROUGH_MONOCHROME, DT_IMAGE_MONOCHROME,
+        DT_IMAGE_S_RAW, DemoFacts, DemoParams, Facts, HlParams, HotParams, OracleError, Params,
+        PipeType, Roi, TempFacts, TempParams, TileInput, demosaic_roi_in, demosaic_roi_out,
+        rawprepare_defaults, run_colorin, run_demosaic, run_highlights, run_hotpixels,
+        run_rawprepare, run_rawprepare_hotpixels, run_temperature, segmentize_probe,
+        temperature_bogus, temperature_find_coeffs, temperature_tint_xyz,
     };
 
     // ARW-shaped facts: RGGB Bayer, black 512, white 15360, no loader crop.
@@ -2542,6 +2945,53 @@ mod tests {
             height: 64,
             scale: 1.0,
         }
+    }
+
+    fn color_facts() -> ColorFacts {
+        let mut base = argb_facts();
+        base.buf_channels = 4;
+        base.buf_datatype = BufferType::Float;
+        ColorFacts {
+            base,
+            iso: 100.0,
+            wb: [1.0, 1.0, 1.0, 1.0],
+            xyz_to_cam: Some([
+                0.4124, 0.3576, 0.1804, //
+                0.2126, 0.7152, 0.0722, //
+                0.0193, 0.1192, 0.9503, //
+            ]),
+            d65_color_matrix: None,
+            profile: None,
+            camera_makermodel: "oracle test".to_owned(),
+        }
+    }
+
+    #[test]
+    fn colorin_matrix_leg_runs_and_stays_finite() {
+        let facts = color_facts();
+        let params = ColorParams::defaults();
+        let mut input = Vec::with_capacity(16 * 16 * 4);
+        for i in 0..16 * 16 {
+            let v = f32::from(u8::try_from(i % 251).unwrap_or(0)) / 255.0;
+            input.extend_from_slice(&[v, 1.0 - v, 0.5 * v, 1.0]);
+        }
+        let roi = Roi {
+            x: 0,
+            y: 0,
+            width: 16,
+            height: 16,
+            scale: 1.0,
+        };
+        let (output, state) =
+            run_colorin(&facts, &params, PipeType::Full, &input, roi, roi).expect("oracle runs");
+        assert!(state.enabled);
+        assert_eq!(output.len(), input.len());
+        assert!(output.iter().all(|v| v.is_finite()));
+        // Alpha is copied through.
+        for (i, pixel) in output.as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(pixel[3], 1.0, "alpha at {i}");
+        }
+        assert_ne!(output, input, "color conversion must change pixels");
     }
 
     #[test]

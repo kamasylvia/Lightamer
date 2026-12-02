@@ -6,11 +6,15 @@
 #pragma once
 
 #include <assert.h>
+#include <limits.h>
 #include <math.h>
+#include <pthread.h>
 #include <stddef.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+
+#include <lcms2.h>
 
 #include <stdarg.h>
 // --- glib vocabulary (values match glib; only these are used) ---
@@ -70,6 +74,19 @@ struct _GList
 // Clamp to unit (`src/common/math.h:73`); the one call site passes a
 // side-effect-free argument.
 #define CLIP(x) (((x) >= 0) ? ((x) <= 1 ? (x) : 1) : 0)
+// Clamp with an explicit range (`src/common/darktable.h:306`), same shape.
+#define G_MAXINT INT_MAX
+#define g_free free
+#define g_malloc(size) malloc(size)
+// lcms2 2.19 lacks the XYZ float layout darktable defines itself
+// (`src/common/colorspaces.h:31-33`).
+#ifndef TYPE_XYZA_FLT
+#define TYPE_XYZA_FLT (FLOAT_SH(1) | COLORSPACE_SH(PT_XYZ) | EXTRA_SH(1) | CHANNELS_SH(3) | BYTES_SH(4))
+#endif
+#define CLAMPS(A, L, H) ((A) > (L) ? ((A) < (H) ? (A) : (H)) : (L))
+// glib list walk (`glib.h`): next/prev with NULL tolerated.
+#define g_list_next(l) ((l) ? (l)->next : NULL)
+#define g_list_previous(l) ((l) ? (l)->prev : NULL)
 // 2π float (`src/common/math.h:60`, all digits).
 #define DT_2PI_F 6.28318530717958647693f
 // Image-buffer size vocabulary (`src/common/imagebuf.h:46-60`): what
@@ -108,6 +125,7 @@ typedef enum
   DT_DEBUG_TILING = 1 << 23, // src/common/darktable.h:399 (the demosaic tiling report uses it)
   DT_DEBUG_VERBOSE = 1 << 24, // src/common/darktable.h:400 (same report)
   DT_DEBUG_PIPE = 1 << 25,
+  DT_DEBUG_PARAMS = 1 << 6, // log gate only (value unread: dt_print is silent)
 } dt_debug_dummy_t;
 typedef enum
 {
@@ -129,12 +147,6 @@ typedef enum
   DT_IMAGE_S_RAW = 1 << 17,
   DT_IMAGE_MONOCHROME_BAYER = 1 << 19,
 } dt_image_flags_subset_t;
-
-// --- colorspace tag (value from src/common/colorspaces.h:45) ---
-typedef enum
-{
-  IOP_CS_RAW = 0,
-} dt_colorspace_subset_t;
 
 // --- highlights vocabulary (values from upstream, citations each) ---
 typedef uint64_t dt_hash_t; // src/common/darktable.h:808
@@ -189,6 +201,7 @@ typedef enum
 } dt_iop_buffer_type_t;
 
 typedef float dt_aligned_pixel_t[4]; // src/common/dttypes.h:60
+#define DT_ALIGNED_PIXEL __attribute__((aligned(16)))
 // White-balance state (`dt_dev_wb_t`, `src/develop/format.h:32-39`): the one
 // verbatim struct this shim includes instead of copying, because the pipe
 // and chroma structs below embed it by value and every consumer must agree
@@ -227,6 +240,166 @@ typedef struct dt_iop_buffer_dsc_t
   int cst;
 } dt_iop_buffer_dsc_t;
 
+// --- colorspace vocabulary (src/common/colorspaces.h, src/common/iop_profile.h):
+// the profile registry and profile-info types colorin's commit reads. Values
+// copy upstream with a citation each; structs are the subset the extracted
+// fragments touch (registry entries keep only the list/direction fields the
+// lookup walks, since this oracle registers built-ins only).
+typedef enum
+{
+  IOP_CS_NONE = -1,
+  IOP_CS_RAW = 0,
+  IOP_CS_LAB = 1,
+  IOP_CS_RGB = 2,
+  IOP_CS_LCH = 3,
+  IOP_CS_HSL = 4,
+  IOP_CS_JZCZHZ = 5,
+} dt_iop_colorspace_type_t;
+
+// src/common/darktable.h dt_iop_group_t (only the two colorin's
+// default_group returns).
+#define IOP_GROUP_COLOR (1 << 3)
+#define IOP_GROUP_TECHNICAL (1 << 9)
+// src/develop/imageop.h iop_flags (only the two flags() returns).
+#define IOP_FLAGS_ALLOW_TILING (1 << 2)
+#define IOP_FLAGS_ONE_INSTANCE (1 << 5)
+
+#define DT_IOP_COLOR_ICC_LEN 512
+
+// src/common/colorspaces.h dt_iop_color_intent_t (values are lcms.h INTENT_*)
+typedef enum dt_iop_color_intent_t
+{
+  DT_INTENT_PERCEPTUAL = 0,
+  DT_INTENT_RELATIVE_COLORIMETRIC = 1,
+  DT_INTENT_SATURATION = 2,
+  DT_INTENT_ABSOLUTE_COLORIMETRIC = 3,
+  DT_INTENT_LAST
+} dt_iop_color_intent_t;
+
+// src/common/colorspaces.h dt_colorspaces_color_profile_type_t
+typedef enum dt_colorspaces_color_profile_type_t
+{
+  DT_COLORSPACE_NONE = -1,
+  DT_COLORSPACE_FILE = 0,
+  DT_COLORSPACE_SRGB = 1,
+  DT_COLORSPACE_ADOBERGB = 2,
+  DT_COLORSPACE_LIN_REC709 = 3,
+  DT_COLORSPACE_LIN_REC2020 = 4,
+  DT_COLORSPACE_XYZ = 5,
+  DT_COLORSPACE_LAB = 6,
+  DT_COLORSPACE_INFRARED = 7,
+  DT_COLORSPACE_DISPLAY = 8,
+  DT_COLORSPACE_EMBEDDED_ICC = 9,
+  DT_COLORSPACE_EMBEDDED_MATRIX = 10,
+  DT_COLORSPACE_STANDARD_MATRIX = 11,
+  DT_COLORSPACE_ENHANCED_MATRIX = 12,
+  DT_COLORSPACE_VENDOR_MATRIX = 13,
+  DT_COLORSPACE_ALTERNATE_MATRIX = 14,
+  DT_COLORSPACE_BRG = 15,
+  DT_COLORSPACE_EXPORT = 16,
+  DT_COLORSPACE_SOFTPROOF = 17,
+  DT_COLORSPACE_WORK = 18,
+  DT_COLORSPACE_DISPLAY2 = 19,
+  DT_COLORSPACE_REC709 = 20,
+  DT_COLORSPACE_PROPHOTO_RGB = 21,
+  DT_COLORSPACE_PQ_REC2020 = 22,
+  DT_COLORSPACE_HLG_REC2020 = 23,
+  DT_COLORSPACE_PQ_P3 = 24,
+  DT_COLORSPACE_HLG_P3 = 25,
+  DT_COLORSPACE_DISPLAY_P3 = 26,
+  DT_COLORSPACE_FORWARD_MATRIX = 27,
+  DT_COLORSPACE_DNG_LOOK = 28,
+  DT_COLORSPACE_LAST = 29
+} dt_colorspaces_color_profile_type_t;
+
+// src/common/colorspaces.h dt_colorspaces_profile_direction_t
+typedef enum dt_colorspaces_profile_direction_t
+{
+  DT_PROFILE_DIRECTION_IN = 1 << 0,
+  DT_PROFILE_DIRECTION_OUT = 1 << 1,
+  DT_PROFILE_DIRECTION_DISPLAY = 1 << 2,
+  DT_PROFILE_DIRECTION_CATEGORY = 1 << 3,
+  DT_PROFILE_DIRECTION_WORK = 1 << 4,
+  DT_PROFILE_DIRECTION_DISPLAY2 = 1 << 5,
+  DT_PROFILE_DIRECTION_ANY = DT_PROFILE_DIRECTION_IN | DT_PROFILE_DIRECTION_OUT
+                             | DT_PROFILE_DIRECTION_DISPLAY | DT_PROFILE_DIRECTION_CATEGORY
+                             | DT_PROFILE_DIRECTION_WORK | DT_PROFILE_DIRECTION_DISPLAY2
+} dt_colorspaces_profile_direction_t;
+
+// src/common/colorspaces.h dt_colorspaces_t: only the fields the extracted
+// registry/lookup fragments touch. The built-in registry is filled by
+// `oracle_colorspaces_init` (csrc/colorspaces_glue.c).
+typedef struct dt_colorspaces_t
+{
+  GList *profiles;
+  pthread_rwlock_t xprofile_lock;
+} dt_colorspaces_t;
+
+// src/common/colorspaces.h dt_colorspaces_color_profile_t
+typedef struct dt_colorspaces_color_profile_t
+{
+  dt_colorspaces_color_profile_type_t type;
+  char filename[DT_IOP_COLOR_ICC_LEN];
+  char name[512];
+  cmsHPROFILE profile;
+  int in_pos;
+  int out_pos;
+  gboolean display;
+  gboolean display2;
+  int category_pos;
+  int work_pos;
+} dt_colorspaces_color_profile_t;
+
+// src/common/dttypes.h dt_colormatrix_t (padding to 4x4, scalar math here).
+typedef float dt_colormatrix_t[4][4];
+
+// src/common/iop_profile.h dt_iop_order_iccprofile_info_t
+typedef struct dt_iop_order_iccprofile_info_t
+{
+  dt_colorspaces_color_profile_type_t type;
+  char filename[DT_IOP_COLOR_ICC_LEN];
+  cmsHPROFILE profile;
+  dt_iop_color_intent_t intent;
+  dt_colormatrix_t matrix_in;
+  dt_colormatrix_t matrix_out;
+  int lutsize;
+  float *lut_in[3];
+  float *lut_out[3];
+  float unbounded_coeffs_in[3][3] DT_ALIGNED_PIXEL;
+  float unbounded_coeffs_out[3][3] DT_ALIGNED_PIXEL;
+  int nonlinearlut;
+  float grey;
+  dt_colormatrix_t matrix_in_transposed;
+  dt_colormatrix_t matrix_out_transposed;
+  float primaries[3][2];
+  float whitepoint[2];
+} dt_iop_order_iccprofile_info_t;
+
+// HDR transfer tags (src/common/hdr-transfer.h dt_hdr_transfer_t). The
+// registry never holds a PQ/HLG profile, so `dt_colorspaces_hdr_transfer`
+// always answers NONE and the decode/encode legs stay unreachable.
+typedef enum
+{
+  DT_HDR_NONE = 0,
+  DT_HDR_PQ = 1,
+  DT_HDR_HLG_REC2020 = 2,
+  DT_HDR_HLG_P3 = 3,
+} dt_hdr_transfer_t;
+
+static inline gboolean dt_colorspaces_replaced_in_session(
+    const dt_colorspaces_color_profile_type_t type)
+{
+  return type == DT_COLORSPACE_DISPLAY || type == DT_COLORSPACE_DISPLAY2;
+}
+
+static inline int dt_colorspaces_hdr_transfer(const dt_colorspaces_color_profile_type_t type)
+{
+  (void)type;
+  return DT_HDR_NONE;
+}
+void dt_hdr_decode(float *const pixel, const int hdr_transfer);
+void dt_hdr_encode(float *const pixel, const int hdr_transfer);
+
 typedef int32_t dt_imgid_t; // src/common/darktable.h:165
 typedef void dt_iop_params_t; // src/develop/pixelpipe.h:120
 
@@ -247,6 +420,7 @@ typedef struct dt_image_t
   dt_aligned_pixel_t wb_coeffs; // as-shot white balance (temperature)
   float adobe_XYZ_to_CAM[4][3]; // rawspeed color matrix, row 3 zero (temperature)
   float d65_color_matrix[9]; // DNG-embedded 3x3, always invalid here (temperature)
+  float dng_forward_matrix[9]; // DNG forward matrix (colorin FORWARD_MATRIX leg; always invalid here)
   char camera_maker[64]; // always "" here; the preset loop never runs (temperature)
   char camera_model[64]; // same
   char camera_makermodel[128]; // same (`_ignore_missing_wb` only gates logs)
@@ -255,6 +429,17 @@ typedef struct dt_image_t
   gboolean camera_missing_sample; // always FALSE (log gate only)
   float exif_iso; // EXIF ISO (`src/common/image.h:278`): the demosaic green
                   // equilibration reads it; the chain fills it per run
+  // colorin facts (src/common/image.h): the embedded profile bytes the
+  // EMBEDDED_ICC leg opens, the DNG look table the DNG_LOOK leg reads (never
+  // filled here: no oracle run carries one), and the image colorspace the
+  // input-profile bookkeeping touches (that call is stubbed, see stubs.c).
+  uint8_t *profile;
+  uint32_t profile_size;
+  int colorspace;
+  float *profile_hsm_data;
+  size_t profile_hsm_data_size;
+  int profile_hsm_hue_div, profile_hsm_sat_div, profile_hsm_val_div;
+  int profile_hsm_encoding;
 } dt_image_t;
 
 // Load result (values from `dt_imageio_retval_t`, `src/common/image.h:31-41`):
@@ -296,6 +481,11 @@ typedef struct dt_dev_pixelpipe_t
   float iscale;
   int devid; // OpenCL device id, always 0 here; the demosaic tiling report
              // names it but every oracle run takes the CPU branch
+  // colorin commit output (src/develop/pixelpipe_hb.h): the work profile info
+  // the per-pixel matrix path reads; the input info is bookkeeping only (its
+  // setter is stubbed, nothing downstream reads it in these runs).
+  dt_iop_order_iccprofile_info_t *work_profile_info;
+  dt_iop_order_iccprofile_info_t *input_profile_info;
 } dt_dev_pixelpipe_t;
 
 typedef struct dt_dev_pixelpipe_iop_t
@@ -337,6 +527,7 @@ typedef struct dt_develop_t
   dt_image_t image_storage;
   gboolean gui_attached; // always FALSE here; hotpixels short-circuits on NULL gui_data first
   dt_dev_chroma_t chroma; // temperature's commit/processing write here
+  GList *allprofile_info; // colorin's work profile info list (src/common/iop_profile.c)
 } dt_develop_t;
 
 typedef struct dt_iop_module_t
@@ -408,6 +599,7 @@ typedef struct
 {
   char *dump_pfm_module;
   int32_t unmuted;
+  struct dt_colorspaces_t *color_profiles; // colorin's registry lookup
 } dt_darktable_t;
 extern dt_darktable_t darktable;
 // PFM dump (`src/common/darktable.h:556-561`): dead behind the NULL switch.
@@ -495,3 +687,109 @@ gboolean dt_colorspaces_conversion_matrices_rgb(const float adobe_XYZ_to_CAM[4][
 // highlights TU (`highlights_copy.inc`), which every link includes; the
 // demosaic tiled copy calls through this declaration.
 void dt_iop_image_copy(float *const out, const float *const in, const size_t nfloats);
+
+// --- colorin vocabulary and decls (UP1 colorin, 2026-12-02) ---
+// Non-temporal pixel store (`src/develop/imageop.h:641`): a cache hint only;
+// the plain four-lane copy stores the same bytes (NEON intrinsic omitted).
+static inline void copy_pixel_nontemporal(float *const out, const float *const in)
+{
+  for (int k = 0; k < 4; k++) out[k] = in[k];
+}
+// Fence after non-temporal stores (`src/common/darktable.h`): no-op without
+// OpenMP, like the loop macros above (values identical).
+#define dt_omploop_sfence() ((void)0)
+// glib allocation helpers used by the verbatim profile/colorin code.
+#define g_malloc_n(n, size) calloc((n), (size))
+GList *g_list_append(GList *list, void *data);
+size_t g_strlcpy(char *dst, const char *src, size_t size);
+void g_list_free(GList *list);
+// Fixed-string copy (`src/common/utility.c:365`): truncates and terminates,
+// the shape stored params need.
+void dt_strlcpy_fixed_to_fixed(char *dest, const size_t dest_size, const char *src,
+                               const size_t src_size);
+void dt_image_cache_read_release(dt_image_t *img);
+// glib file predicate (`src/common/iop_profile.c:507`): regular-file test,
+// answered from access(2) — the registry the tests build holds real paths.
+#define G_FILE_TEST_IS_REGULAR 1
+gboolean g_file_test(const char *filename, int test);
+// Input-format gate (`src/develop/imageop.c:4648`): every oracle run hands
+// colorin 4-channel buffers, so the TRUE branch is the exact answer here.
+gboolean dt_iop_have_required_input_format(const int required_ch, struct dt_iop_module_t *self,
+                                           const int colors, const void *const ivoid,
+                                           void *const ovoid, const dt_iop_roi_t *const roi_in,
+                                           const dt_iop_roi_t *const roi_out);
+// Profile registry and info (`src/common/colorspaces.c`, `src/common/iop_profile.c`):
+// the verbatim profile machinery; the registry itself is the glue table in
+// csrc/colorin_glue.c (built-ins only, see README).
+cmsHPROFILE oracle_colorspaces_create_builtin(const int type);
+cmsHPROFILE dt_colorspaces_create_xyzmatrix_profile(const float mat[3][3]);
+cmsHPROFILE dt_colorspaces_create_xyzimatrix_profile(float mat[3][3]);
+cmsHPROFILE dt_colorspaces_create_darktable_profile(const char *makermodel);
+cmsHPROFILE dt_colorspaces_create_vendor_profile(const char *makermodel);
+cmsHPROFILE dt_colorspaces_create_alternate_profile(const char *makermodel);
+int dt_colorspaces_get_matrix_from_input_profile(cmsHPROFILE prof, dt_colormatrix_t matrix,
+                                                 float *lutr, float *lutg, float *lutb,
+                                                 const int lutsize);
+int dt_colorspaces_get_matrix_from_output_profile(cmsHPROFILE prof, dt_colormatrix_t matrix,
+                                                  float *lutr, float *lutg, float *lutb,
+                                                  const int lutsize);
+cmsHPROFILE dt_colorspaces_get_rgb_profile_from_mem(uint8_t *data, const uint32_t size);
+void dt_colorspaces_cleanup_profile(cmsHPROFILE p);
+cmsHPROFILE dt_colorspaces_linearize_profile(cmsHPROFILE profile);
+cmsHPROFILE dt_colorspaces_make_temporary_profile(cmsHPROFILE profile);
+gboolean dt_colorspaces_is_profile_equal(const char *fullname, const char *filename);
+const dt_colorspaces_color_profile_t *dt_colorspaces_get_profile(
+    dt_colorspaces_color_profile_type_t type, const char *filename,
+    dt_colorspaces_profile_direction_t direction);
+const char *dt_colorspaces_get_name(dt_colorspaces_color_profile_type_t type,
+                                    const char *filename);
+gboolean dt_colorspaces_get_primaries_and_whitepoint_from_profile(cmsHPROFILE prof,
+                                                                  float primaries[3][2],
+                                                                  float whitepoint[2]);
+void dt_make_transposed_matrices_from_primaries_and_whitepoint(const float primaries[3][2],
+                                                               const float whitepoint[2],
+                                                               dt_colormatrix_t RGB_to_XYZ_transposed);
+void dt_ioppr_init_profile_info(dt_iop_order_iccprofile_info_t *profile_info, const int lutsize);
+void dt_ioppr_cleanup_profile_info(dt_iop_order_iccprofile_info_t *profile_info);
+void dt_ioppr_free_profile_info(dt_iop_order_iccprofile_info_t *profile_info);
+dt_iop_order_iccprofile_info_t *dt_ioppr_get_profile_info_from_list(
+    dt_develop_t *dev, dt_colorspaces_color_profile_type_t profile_type,
+    const char *profile_filename, cmsHPROFILE profile);
+dt_iop_order_iccprofile_info_t *dt_ioppr_add_profile_info_to_list(
+    dt_develop_t *dev, dt_colorspaces_color_profile_type_t profile_type,
+    const char *profile_filename, const int intent);
+dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_work_profile_info(
+    dt_develop_t *dev, dt_dev_pixelpipe_t *pipe,
+    dt_colorspaces_color_profile_type_t type, const char *filename, const int intent);
+// Input-profile bookkeeping (`src/common/iop_profile.c:774`): stubbed in
+// stubs.c — it only records pipe descriptors no oracle run reads.
+dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_input_profile_info(
+    dt_develop_t *dev, dt_dev_pixelpipe_t *pipe, dt_colorspaces_color_profile_type_t type,
+    const char *filename, const int intent, const dt_colormatrix_t matrix_in);
+
+// --- colorin chain row (renamed in colorin_tu.c) ---
+void colorin_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                       dt_dev_pixelpipe_iop_t *piece);
+void colorin_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                          dt_dev_pixelpipe_iop_t *piece);
+void colorin_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                           dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void colorin_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece, const void *ivoid,
+                     void *ovoid, const dt_iop_roi_t *roi_in, const dt_iop_roi_t *roi_out);
+int colorin_default_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                               dt_dev_pixelpipe_iop_t *piece);
+int colorin_input_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                             dt_dev_pixelpipe_iop_t *piece);
+int colorin_output_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                              dt_dev_pixelpipe_iop_t *piece);
+size_t oracle_colorin_params_size(void);
+void oracle_colorin_fill(void *out, int type, const char *filename, int intent, int normalize,
+                         int blue_mapping, int type_work, const char *filename_work,
+                         int output_rgb);
+void oracle_colorin_read(const void *params, int *type, int *intent, int *normalize,
+                         int *blue_mapping, int *type_work, int *output_rgb);
+// Registry setup for the colorin runs (glue): creates the built-in profiles
+// once; `add_file_profile` registers one FILE-type ICC for the explicit-file
+// tests. Both return 0 on success.
+int oracle_colorspaces_init(void);
+int oracle_colorspaces_add_file_profile(const char *path);

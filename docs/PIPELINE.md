@@ -511,3 +511,16 @@ B1d-b 的引擎路先整帧取输入再试整帧入口，流式峰值跟着帧�
 穿演进中的值（确定性，且与处理期演进一致）；逐块的 per-piece CFA
 （`dt_dev_prepare_piece_cfa`）不预计算，模块按 `rin` 偏移自行查表，
 纯函数等价。
+
+## colorin（UP1-colorin）
+
+`colorin` 把相机 RGB 变到工作空间（默认 linear Rec2020）。静态声明是
+RGB→RGB（上游默认回调）；`type=LAB` / `output_rgb=false` 的遗留臂经
+`IopModule::colorspaces_for` 在提交后覆盖为 Lab→RGB / Lab→Lab（协商按
+每提交实例取空间，静态描述符只作默认）。逐点运算；晚校正读
+`state.temperature` 并回写已应用 coeffs 与 `processed_maximum`（与上游
+`process` 同一位置）。提交期按 `RawFacts` 的 D65 相机矩阵建
+「相机 RGB → XYZ → 工作空间」的 3×3（`lightamer_color::profile` 的
+lcms2 档案机制），ICC/LUT 输入走同库变换。`tiling()` 沿用上游默认
+（factor 2、overlap 0），因此规划器的 no-gain 门（上游 2.2）不会切它；
+被强行分块时逐字节等于整帧（点wise，`tests/colorin_oracle.rs` 验）。

@@ -85,7 +85,7 @@ chain's colorspace gate covers what `dt_dev_prepare_piece_cfa` needs).
 | `temperature_colormatrix.inc` | `src/common/dttypes.h` | `c1d907c4` | 226-254 (colormatrix validity) |
 | `temperature_isnormal.inc` | `src/common/math.h` | `ff243dc6` | 114-117 (`dt_isnormal`) |
 | `temperature_feqf.inc` | `src/common/math.h` | `ff243dc6` | 127-132 (`feqf`, for `_params_mode` via `dt_dev_equal_chroma`) |
-| `temperature_d65.inc` | `src/common/colorspaces.h` | `3c265cc1` | 39-40 (`D65xyY`) |
+| `temperature_d65.inc` | `src/common/colorspaces.h` | `3c265cc1` | 37-40 (`D50xyY`, `D65xyY`; colorin needs both) |
 | `temperature_matrices.inc` | `src/common/colorspaces.c` | `de989996` | 2637-2782 (pseudoinverse, conversion matrices) |
 | `temperature_matrix_pred.inc` | `src/common/image.c` | `f6f2e34e` | 261-265 (`dt_image_is_matrix_correction_supported`) |
 | `temperature_preview_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-392 (`dt_pipe_is_preview`; kept for the pin record, no caller left in this TU since `commit_params` dropped its preview leg) |
@@ -212,3 +212,49 @@ untranscribed demosaicers (`vng.c`, `xtrans.c`, `lmmse.c`, `amaze.cc`,
 the PPG/dual/capture drivers beyond the RCD pre-pass — TU-local aborting
 stubs stand in, unreachable by construction), and the approximated-zoom
 legs (the oracle always runs full scale).
+
+## colorin
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `colorin_types.inc` | `src/iop/colorin.c` | `adbf178c` | 62-68 (ICC name length, LUT sizes), 74-81 (normalize enum), 83-94 (v8 params struct) |
+| `colorin_data.inc` | `src/iop/colorin.c` | `adbf178c` | 111-141 (commit data struct) |
+| `colorin_desc.inc` | `src/iop/colorin.c` | `adbf178c` | 159-216 (`default_group`, `flags`, colorspace callbacks, `_resolve_work_profile`) |
+| `colorin_hsm.inc` | `src/iop/colorin.c` | `adbf178c` | 219-324 (`_lookup_hsm`, sRGB helpers, `_process_dng_look`) |
+| `colorin_commit_hsm.inc` | `src/iop/colorin.c` | `adbf178c` | 326-366 (`_commit_hsm`) |
+| `colorin_tonecurve.inc` | `src/iop/colorin.c` | `adbf178c` | 795-842 (`lerp_lut`, `_lerp_lut`, `_apply_tone_curves`) |
+| `colorin_process.inc` | `src/iop/colorin.c` | `adbf178c` | 1063-2042 (`_apply_blue_mapping`, cmatrix fast/bm/proper legs, lcms2 proper/bm, `_process_rgb_matrix`, `process`, `commit_params`) |
+| `colorin_pipe.inc` | `src/iop/colorin.c` | `adbf178c` | 2044-2087 (`init_pipe`/`cleanup_pipe`) |
+| `colorspaces_const.inc` | `src/common/colorspaces.c` | `de989996` | 48-97 (D65 XYZ, primaries, prequantized Rec709) |
+| `colorspaces_matrix.inc` | `src/common/colorspaces.c` | `de989996` | 99-251 (`_colorspaces_get_matrix_from_profile` + direction wrappers) |
+| `colorspaces_create.inc` | `src/common/colorspaces.c` | `de989996` | 252-333 (Lab profile, prequantized primaries, `_create_lcms_profile`) |
+| `colorspaces_hdr.inc` | `src/common/colorspaces.c` | `de989996` | 334-383 (PQ/HLG transfer functions) |
+| `colorspaces_stdprofiles.inc` | `src/common/colorspaces.c` | `de989996` | 384-482 (transfer builder, sRGB/BRG/Rec709/AdobeRGB profiles) |
+| `colorspaces_dtprofiles.inc` | `src/common/colorspaces.c` | `de989996` | 483-634 (alternate/vendor/darktable measured-matrix profiles; tables empty here) |
+| `colorspaces_xyzlin.inc` | `src/common/colorspaces.c` | `de989996` | 635-784 (XYZ + linear/HDR/ProPhoto/Infrared profiles) |
+| `colorspaces_xyzmatrix.inc` | `src/common/colorspaces.c` | `de989996` | 947-998 (`create_xyzmatrix`/`xyzimatrix_profile`) |
+| `colorspaces_profiles_io.inc` | `src/common/colorspaces.c` | `de989996` | 999-1101 (gray-to-RGB, profile from memory, cleanup, linearize, temporary copy) |
+| `colorspaces_equal.inc` | `src/common/colorspaces.c` | `de989996` | 2454-2488 (base-name/profile equality) |
+| `colorspaces_registry.inc` | `src/common/colorspaces.c` | `de989996` | 2603-2635 (`_get_profile`, `dt_colorspaces_get_profile`) |
+| `colorspaces_primaries.inc` | `src/common/colorspaces.c` | `de989996` | 2852-2927 (XYZ-to-xy, primaries/whitepoint read, transposed primaries matrix) |
+| `colorspaces_apply.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 121-206 (transposed/row matrix apply, XYZ<->Lab) |
+| `colorspaces_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 439-470 (ProPhoto conversions) |
+| `colorspaces_labprofile.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 583-610 (Lab<->ProPhoto, RGB->Lab) |
+| `colorspaces_hsv.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 613-755 (hue helpers, RGB<->HSV) |
+| `colorspaces_xy.inc` | `src/common/colorspaces_inline_conversions.h` | `60a9c8fc` | 245-269 (D65/D50 XYZ-to-xyY) |
+| `iopprofile_statics.inc` | `src/common/iop_profile.c` | `2d56f158` | 37-70 (upstream optimize pragma, nonmatrix marker, LUT clear) |
+| `iopprofile_unbounded.inc` | `src/common/iop_profile.c` | `2d56f158` | 328-361 (`_init_unbounded_coeffs`) |
+| `iopprofile_init.inc` | `src/common/iop_profile.c` | `2d56f158` | 449-595 (profile-info init/cleanup/generate) |
+| `iopprofile_list.inc` | `src/common/iop_profile.c` | `2d56f158` | 596-700 (list lookup, new/free/add) |
+| `iopprofile_workpipe.inc` | `src/common/iop_profile.c` | `2d56f158` | 745-771 (`dt_ioppr_set_pipe_work_profile_info`) |
+| `iopprofile_inline.inc` | `src/common/iop_profile.h` | `6ddfb9c0` | 327-405 (extrapolate/eval, TRC apply, decode/encode RGB) |
+| `padded_matrix.inc` | `src/common/dttypes.h` | `c1d907c4` | 113-224 (transpose, pack/repack, matrix product, matrix transpose) |
+| `vector_ops.inc` | `src/common/math.h` | `ff243dc6` | 491-521 (vector min/max), 723-783 (mul/div/clip helpers) |
+| `mat3inverse.inc` | `src/common/matrices.c` | `ce0f0450` | 22-51 (`mat3SSEinv`), 80-88 (`mat3inv` float wrapper) |
+| `estimate_exp.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 100-145 (`dt_iop_estimate_exp`, `dt_iop_eval_exp`) |
+| `processed_max.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (channel defines, processed max/min) |
+| `wb_correction.inc` | `src/develop/format.h` | `71bd682b` | 41-56 (`dt_dev_wb_get_rgb_correction`) |
+| `wb_late.inc` | `src/develop/format.h` | `71bd682b` | 98-108 (`dt_dev_wb_late_correction`) |
+| `pipe_final_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-408 (preview/image-final predicates) |
+| `copy_pixel.inc` | `src/common/darktable.h` | `03c428c2` | 915-919 (`copy_pixel`) |
+| `strlcpy_fixed.inc` | `src/common/utility.c` | `9cb7dc54` | 365-376 (`dt_strlcpy_fixed_to_fixed`) |

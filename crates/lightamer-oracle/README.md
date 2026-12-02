@@ -100,6 +100,16 @@ observed in this oracle's runs:
 | `darktable.unmuted` | debug-report gate | fixed 0 | the demosaic tiling report stays silent, like `dt_print` |
 | disabled widener (chain behavior, not a stub) | skipped piece passes pixels through | `rc=2` refuses the run | a skipped demosaic would hand a 1-wide buffer to a 4-wide reader, so it errors loudly instead of diverging |
 | demosaic `reload_defaults` ISO | EXIF ISO from the image | per-run `DemoFacts.iso` (0.0 on the roi/default helpers) | the helpers never read it (roi geometry ignores ISO); runs set it from the capture |
+| colorin measured-matrix tables | `cameras.xml` measured matrices (`colormatrices.c`) | three empty tables (`_cnt` 0) | the A7R5 has no entry upstream, so both sides take the embedded/standard-matrix fallback; a camera that does have one would differ (the tables are not shipped) |
+| colorin `reload_defaults` | GUI/dev/history profile pick | no-op | callers pass explicit params, exactly the values those defaults carry after reload for the tested images |
+| colorin input-profile bookkeeping | records pipe descriptors and rewrites the image colorspace | returns NULL, records nothing | no oracle run reads `pipe->input_profile_info`; only colorin's commit calls it |
+| colorin profile registry concurrency | registry guarded by `xprofile_lock` at callers | every colorin entry point serializes on one Rust mutex | upstream locks at call sites, not inside the verbatim `_get_profile`; the test fixture has no lock, so the Rust wrappers serialize the whole call |
+| embedded ICC bytes | image cache `profile` blob | `ColorFacts.profile` (NULL on ARW; the DNG leg carries the matrix instead) | the pipe has no embedded-ICC fact yet, so the EMBEDDED_ICC arm falls back exactly like upstream on a profile-less image |
+| colorin lcms2 transforms | `cmsCreateTransform` flags 0, called from the parallel row loop | flags 0, one mutex per transform | the mutex serializes the same `cmsDoTransform` calls; float transforms do not use lcms2's 8/16-bit cache, so bytes agree |
+| `dt_iop_have_required_input_format` | refuses non-4-channel colorin input | TRUE when `colors == required_ch` | every oracle run hands colorin 4-wide float buffers |
+| `g_file_test` | glib regular-file test | `access(R_OK)` | the FILE-profile tests register real ICC paths |
+| HDR transfer decode/encode | PQ/HLG transfer functions | `abort()` | the registry holds no PQ/HLG profile, so `dt_colorspaces_hdr_transfer` answers NONE and the branches never run |
+| colorin `_commit_hsm` | copies the DNG look table | image fields stay NULL | no oracle run carries a look table (the DNG sample has none) |
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|

@@ -33,7 +33,7 @@ pub fn negotiate(chain: &[CommittedNode]) -> ColorPlan {
     let mut steps = Vec::new();
     let mut prev_out: Option<ColorSpace> = None;
     for (index, node) in chain.iter().enumerate() {
-        let (input, output) = node.module.colorspaces();
+        let (input, output) = node.module.colorspaces_for(&node.data);
         if let Some(from) = prev_out
             && from != input
         {

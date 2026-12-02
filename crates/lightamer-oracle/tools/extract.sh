@@ -85,7 +85,12 @@ dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|57-5
 dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|226-254|temperature_colormatrix.inc
 dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|114-117|temperature_isnormal.inc
 dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|127-132|temperature_feqf.inc
-dt|679d594f5d|src/common/colorspaces.h|3c265cc1b60acbb3c8980d0aca0002a8fd23aeee|39-40|temperature_d65.inc
+dt|679d594f5d|src/common/colorspaces.h|3c265cc1b60acbb3c8980d0aca0002a8fd23aeee|37-40|temperature_d65.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|121-206|colorspaces_apply.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|439-470|colorspaces_prophoto.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|583-610|colorspaces_labprofile.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|245-269|colorspaces_xy.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|613-755|colorspaces_hsv.inc
 dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|2637-2782|temperature_matrices.inc
 dt|679d594f5d|src/common/image.c|f6f2e34e379f45d0eccab22d346e06e535433206|261-265|temperature_matrix_pred.inc
 dt|679d594f5d|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|389-392|temperature_preview_pred.inc
@@ -167,6 +172,53 @@ dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|43-5
 dt|679d594f5d|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|409-412|demosaic_pipepred.inc
 EOF
       ;;
+    colorin)
+      cat <<'EOF'
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|62-68,74-81,83-94|colorin_types.inc
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|111-141|colorin_data.inc
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|159-216|colorin_desc.inc
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|219-324|colorin_hsm.inc
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|326-366|colorin_commit_hsm.inc
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|795-842|colorin_tonecurve.inc
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|1063-2042|colorin_process.inc
+dt|679d594f5d|src/iop/colorin.c|adbf178cf899b344417e9f9ae970ce0202498337|2044-2087|colorin_pipe.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|48-97|colorspaces_const.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|99-251|colorspaces_matrix.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|252-333|colorspaces_create.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|334-383|colorspaces_hdr.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|384-482|colorspaces_stdprofiles.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|483-634|colorspaces_dtprofiles.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|635-784|colorspaces_xyzlin.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|947-998|colorspaces_xyzmatrix.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|999-1101|colorspaces_profiles_io.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|2454-2488|colorspaces_equal.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|2603-2635|colorspaces_registry.inc
+dt|679d594f5d|src/common/colorspaces.c|de9899962c79b5710a5241c0793b8e5e47bd5882|2852-2927|colorspaces_primaries.inc
+dt|679d594f5d|src/common/iop_profile.c|2d56f158ee07519570d024d9e3203fd7d6b40a13|37-70|iopprofile_statics.inc
+dt|679d594f5d|src/common/iop_profile.c|2d56f158ee07519570d024d9e3203fd7d6b40a13|328-361|iopprofile_unbounded.inc
+dt|679d594f5d|src/common/iop_profile.c|2d56f158ee07519570d024d9e3203fd7d6b40a13|449-595|iopprofile_init.inc
+dt|679d594f5d|src/common/iop_profile.c|2d56f158ee07519570d024d9e3203fd7d6b40a13|596-700|iopprofile_list.inc
+dt|679d594f5d|src/common/iop_profile.c|2d56f158ee07519570d024d9e3203fd7d6b40a13|745-771|iopprofile_workpipe.inc
+dt|679d594f5d|src/common/iop_profile.h|6ddfb9c087c5ac65eb339161d24ccdfc47e710f5|327-405|iopprofile_inline.inc
+dt|679d594f5d|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|113-224|padded_matrix.inc
+dt|679d594f5d|src/common/math.h|ff243dc67bcf9f41de972b7d4ead33bb8b947b75|491-521,723-783|vector_ops.inc
+dt|679d594f5d|src/common/matrices.c|ce0f0450dd0e448227c090723b1065daaba64437|22-88|mat3inverse.inc
+dt|679d594f5d|src/develop/imageop_math.h|5a44a62e16cffa7b3be4015679499751d7f55370|100-145|estimate_exp.inc
+dt|679d594f5d|src/develop/imageop_math.h|5a44a62e16cffa7b3be4015679499751d7f55370|162-180|processed_max.inc
+dt|679d594f5d|src/develop/format.h|71bd682bce9771853fe77b0dbbfdecca66ff2178|41-56|wb_correction.inc
+dt|679d594f5d|src/develop/format.h|71bd682bce9771853fe77b0dbbfdecca66ff2178|98-108|wb_late.inc
+dt|679d594f5d|src/develop/pixelpipe.h|104e17760cb9232b1c5056581da0a2a850f2bb9d|41-60|pipe_type_enum.inc
+dt|679d594f5d|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|389-408|pipe_final_pred.inc
+dt|679d594f5d|src/common/colorspaces.h|3c265cc1b60acbb3c8980d0aca0002a8fd23aeee|37-40|temperature_d65.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|121-206|colorspaces_apply.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|439-470|colorspaces_prophoto.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|583-610|colorspaces_labprofile.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|245-269|colorspaces_xy.inc
+dt|679d594f5d|src/common/colorspaces_inline_conversions.h|60a9c8fc68cf7e0697bef5f5f1cb4952cda76cba|613-755|colorspaces_hsv.inc
+dt|679d594f5d|src/common/darktable.h|03c428c23aa2216f36b7d9e029dabd59bbcd5e92|915-919|copy_pixel.inc
+dt|679d594f5d|src/common/utility.c|9cb7dc544c87a94ff4e4f36630cdabed32a53626|365-376|strlcpy_fixed.inc
+EOF
+      ;;
     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -187,7 +239,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "114" ]; then echo "extract.sh: manifest has $n lines, want 114" >&2; exit 1; fi
+  if [ "$n" != "162" ]; then echo "extract.sh: manifest has $n lines, want 162" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

@@ -12,6 +12,7 @@ const GLUE_SOURCES: &[&str] = &[
     "csrc/temperature_glue.c",
     "csrc/highlights_glue.c",
     "csrc/demosaic_glue.c",
+    "csrc/colorin_glue.c",
     "stubs/stubs.c",
 ];
 
@@ -25,6 +26,9 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/temperature_tu.c",
     "csrc/highlights_tu.c",
     "csrc/demosaic_tu.c",
+    "csrc/colorin_tu.c",
+    "csrc/colorspaces_tu.c",
+    "csrc/iop_profile_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -50,6 +54,47 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/demosaic_simd.inc",
     "upstream/demosaic_tiling.inc",
     "upstream/demosaic_types.inc",
+    "upstream/colorin_commit_hsm.inc",
+    "upstream/colorin_data.inc",
+    "upstream/colorin_desc.inc",
+    "upstream/colorin_hsm.inc",
+    "upstream/colorin_pipe.inc",
+    "upstream/colorin_process.inc",
+    "upstream/colorin_tonecurve.inc",
+    "upstream/colorin_types.inc",
+    "upstream/colorspaces_apply.inc",
+    "upstream/colorspaces_const.inc",
+    "upstream/colorspaces_create.inc",
+    "upstream/colorspaces_dtprofiles.inc",
+    "upstream/colorspaces_equal.inc",
+    "upstream/colorspaces_hdr.inc",
+    "upstream/colorspaces_hsv.inc",
+    "upstream/colorspaces_labprofile.inc",
+    "upstream/colorspaces_matrix.inc",
+    "upstream/colorspaces_primaries.inc",
+    "upstream/colorspaces_profiles_io.inc",
+    "upstream/colorspaces_prophoto.inc",
+    "upstream/colorspaces_registry.inc",
+    "upstream/colorspaces_stdprofiles.inc",
+    "upstream/colorspaces_xyzlin.inc",
+    "upstream/colorspaces_xy.inc",
+    "upstream/colorspaces_xyzmatrix.inc",
+    "upstream/copy_pixel.inc",
+    "upstream/estimate_exp.inc",
+    "upstream/iopprofile_init.inc",
+    "upstream/iopprofile_inline.inc",
+    "upstream/iopprofile_list.inc",
+    "upstream/iopprofile_statics.inc",
+    "upstream/iopprofile_unbounded.inc",
+    "upstream/iopprofile_workpipe.inc",
+    "upstream/mat3inverse.inc",
+    "upstream/padded_matrix.inc",
+    "upstream/pipe_final_pred.inc",
+    "upstream/processed_max.inc",
+    "upstream/strlcpy_fixed.inc",
+    "upstream/vector_ops.inc",
+    "upstream/wb_correction.inc",
+    "upstream/wb_late.inc",
     "upstream/demosaic_variance.inc",
     "upstream/dng_gainmap_struct.inc",
     "upstream/highlights_aligned.inc",
@@ -150,7 +195,12 @@ fn main() {
         .opt_level(2)
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
-        .includes(["upstream", "stubs", "csrc"])
+        .includes([
+            "upstream",
+            "stubs",
+            "csrc",
+            "/opt/homebrew/opt/lcms2/include",
+        ])
         .files(GLUE_SOURCES)
         .compile("lightamer_oracle_glue");
     cc::Build::new()
@@ -179,7 +229,12 @@ fn main() {
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
         .flag("-w") // verbatim rawspeed bytes (shift_dcraw.inc), same policy
-        .includes(["upstream", "stubs", "csrc"])
+        .includes([
+            "upstream",
+            "stubs",
+            "csrc",
+            "/opt/homebrew/opt/lcms2/include",
+        ])
         .file("csrc/crop_tu.cpp")
         .file("csrc/boxmean_tu.cpp")
         .compile("lightamer_oracle_cpp");

@@ -70,6 +70,17 @@ pub trait IopModule: Send + Sync {
             })
     }
 
+    /// Colorspaces of this *committed instance*, for arms whose spaces depend
+    /// on parameters (colorin's legacy Lab input/output).
+    ///
+    /// Negotiation calls this after `commit`; the static description above
+    /// stays the default and the pre-commit answer. Modules whose spaces
+    /// never vary keep the default.
+    fn colorspaces_for(&self, data: &CommitData) -> (ColorSpace, ColorSpace) {
+        let _ = data;
+        self.colorspaces()
+    }
+
     /// Seals this instance's parameters into opaque per-instance data.
     ///
     /// `params` is the instance's JSON object (`{"type": ..., "value": ...}`
