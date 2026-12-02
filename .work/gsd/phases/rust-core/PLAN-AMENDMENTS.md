@@ -342,3 +342,20 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
 - 用户令「B5-1 结束后暂停」。**在飞的 B5-1（colorin）跑完为止**；塔台收割核验之后**不派 UP2（换钉子）、不派 B5-2、不派任何新 lane**，直到用户示意继续。A-33 定的「B5-1 之后立刻换钉子」**顺延到恢复之后**，钉的是恢复那一刻的 `github/master`（不是今天早上的 `0217b5f1d5`）。
 - `.work/config.toml [gsd] paused` 已置 `true`（守卫脚本不读这个字段，不影响在飞 lane）；它只表达「不派新 lane」，B5-1 自己的收尾（自审、全套重跑、提交、推送）照常做完。
 - 恢复 = 用户示意；届时先改回 `false`，再按 A-33 派 UP2。
+
+## A-35 恢复推进与 UP2 正式钉点（2026-12-02，用户指令「恢复任务，继续推进」）
+
+- **恢复执行**：`.work/config.toml [gsd] paused` 改回 `false`，按 A-33 启动 **UP2 换钉子**，完成后接 **B5-2**（colorout + gamma + 整链门）。
+- **UP2 正式钉点**（开工时刻 fetch `refs/dt-master` 的 `github/master` 亲核）：
+  - **darktable**：`0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（短 `0217b5f1d5`，2026-12-01 21:50:03 +0100，`Merge pull request #23322 from jenshannoschwalm/fix_tiling_issues`，距 `679d594f5d` 领先 112 提交）。
+  - **rawspeed 子模块**：`b94b92bf65996b7364b1f62950578fefea1fd299`（短 `b94b92bf6`，+17 提交：`data/cameras.xml` Hasselblad/Canon 老机型数据、`data/cameras.xsd`、`ArwDecoder.cpp` 4 行〔支持 Hasselblad 入口 + `decodeSRF` 改 `getSubView` 边界检查〕；A7R5 零语义变化、`ColorFilterArray.cpp` 零改动）。
+  - **顺序表**：`src/common/iop_order.c` 零改动，顺序夹具 `dt-order-679d594f5d.json` 内容及 97 桩不动（不无谓改名）。
+- **精读 diff 补出的三处 A-33 漏项**（全纳入 UP2-a）：
+  1. `src/iop/hlreconstruct/laplacian.c:197`（CPU 路径 `_remosaic_and_replace`）从 `opacity * rebuilt + (1 - opacity) * input` 改为 `mixf(input, rebuilt, opacity)`——此前误以为 `laplacian.c` 仅 OpenCL 改动。Rust `highlights/laplacian.rs:934` 同步改 `mixf`。
+  2. `src/common/iop_profile.h:338`（`extrapolate_lut`）改用 `mixf(l1, l2, f)`，且 `src/common/iop_profile.c` 删除 GCC `fp-contract=fast` optimize pragma。Rust `lightamer-color/src/profile.rs:412`（colorin 复用它，一改即同时对齐 `colorin.c` 两处 `lerp_lut`/`_lerp_lut` 与 `iop_profile.h`）同步改 `mixf`，对照架去掉该 pragma。
+  3. `src/iop/CMakeLists.txt` 给**五个**目标加了严格浮点选项（`colorin`/`demosaic`/`cacorrect`/`channelmixerrgb` `-fno-fast-math -ffp-contract=off`，`highlights` `-fno-fast-math`）——换钉后不仅 demosaic 与 highlights，连 **colorin** 在自建 Release 二进制与对照架上的浮点身份也收敛。
+- **UP2 拆两条串行 lane**：
+  1. **UP2-a**（代码 + 对照架 + rawspeed）：`crates/lightamer-oracle/` 全部片段重抽到 `0217b5f1d5`（14 个上游 blob 变更，补 `mixf` 对 highlights/colorin/iop_profile 的可见性、去 `DT_FMA`、去 fast-math/optimize pragma）+ `external/rawspeed` 升 `b94b92bf6` 并强制重编 `lightamer-decode`（`cameras.xml` 重拷）+ Rust 四处像素改动（`rcd.rs::mixf` 早退、`highlights/segments.rs::scharr_gradient` 改 `sqrt((gx*gx+gy*gy) as f64) as f32`、`highlights/laplacian.rs::remosaic_and_replace` 改 `mixf`、`lightamer-color/src/profile.rs::extrapolate_lut` 改 `mixf`，以及去 pragma 后若有不再逐位处）+ 全套六模块对照门/六模块链门/解码门/演示重跑 + 锚点与许可审计同步。
+  2. **UP2-b**（自建新钉二进制）：用 `0217b5f1d5` 源码（rawspeed 复用 UP2-a 已升好的 `external/rawspeed`）在隔离目录自建 `darktable-cli` 装到 `Lightamer-rust-spike/oracle/dt-0217b5f1d5/`，换 `Scripts/oracle-baseline.lock`，跑默认出图 + 确定性双跑冒烟，同步 `docs/ORACLE-BASELINE.md` 与 `docs/LICENSE-AUDIT.md`，验证无误后清理旧 `dt-679d594f5d` 目录防混淆。
+- **仍留到 B5-2 之前由用户或塔台定夺的三件小缺口**（来自 B5-1）：`filename`/`filename_work` 进描述表（设置模型缺 text 类型，B12 前必补）；嵌入 ICC 字节通道（`ImageInfo` 为 `Copy`）；DNG 路是否独立解析 EXIF `ColorMatrix2`。不阻塞 UP2。
+
