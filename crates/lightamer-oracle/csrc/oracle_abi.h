@@ -107,6 +107,14 @@ int oracle_roi_map(int want_out, const char *name, const oracle_facts *facts,
                const void *params, const oracle_roi *in, oracle_roi *out);
 int oracle_defaults(const char *name, const oracle_facts *facts, void *params_out);
 int oracle_params_size(const char *name);
+// Display run: like `oracle_run`, plus the output levels (`levels`,
+// `dt_imageio_levels_t` bits) and the FAST bit (`fast` nonzero) for
+// dither's FSAUTO / fast arms (same `rc` contract).
+int oracle_run_display(const char **names, const void **params_list, int count,
+                        const oracle_facts *facts, const void *input, int input_is_u16,
+                        const oracle_roi *rin, void *output, const oracle_roi *rout,
+                        oracle_state_out *state, int pipe_type, int planes, int levels,
+                        int fast);
 
 // Colorin-run facts: everything the six-stage RAW chain reads. The base
 // facts plus the ISO (demosaic), white balance and camera matrix
@@ -145,3 +153,37 @@ int oracle_run_color(const char **names, const void **params_list, int count,
                      const oracle_color_facts *facts, const void *input, int input_is_u16,
                      const oracle_roi *rin, void *output, const oracle_roi *rout,
                      oracle_state_out *state, int pipe_type, int planes);
+
+// --- finalscale / dither direct entries (B6-1) ---
+// Params blobs, filled through the C helpers so Rust never mirrors the
+// C struct layouts.
+size_t oracle_finalscale_params_size(void);
+void oracle_finalscale_fill(void *out, int dummy);
+size_t oracle_dither_params_size(void);
+void oracle_dither_fill(void *out, int dither_type, float damping);
+// Interpolator preference `dt_interpolation_new(USERPREF)` reads; the
+// resample entries pin it per call from the caller's filter name.
+void oracle_set_interpolator_pref(const char *name);
+// Direct resample: `entry` selects resample/resample_roi/resample_tile
+// (0/1/2), `filter` the `dt_interpolation_type` (0-3), `pref` the
+// preference string pinned for the call.
+void oracle_resample(int entry, int filter, float *out, const oracle_roi *roi_out,
+                     const float *in, const oracle_roi *roi_in, const char *pref);
+// Direct 4-channel sample: `linestride` is width * 4 floats (tight rows).
+void oracle_pixel4c(int filter, const float *in, float *out, float x, float y,
+                    int width, int height);
+// Direct dither run (commit + process, identity geometry): `levels` is the
+// `dt_imageio_levels_t` bits, `fast` sets the FAST pipe bit. Returns 0.
+int oracle_dither_run(int dither_type, float damping, int pipe_type, int levels,
+                      const float *in, float *out, int width, int height, float scale,
+                      int fast);
+
+// Direct finalscale geometry/process/tiling (identity dev, gui-fullpipe
+// gate off): `buf_in` + `tiling` + pipe type per call, `pref` pins the
+// interpolator for the run.
+void oracle_finalscale_roi(const oracle_roi *rout, oracle_roi *rin, int buf_w, int buf_h,
+                           int pipe_type, int tiling);
+void oracle_finalscale_run(int exporting, int tiling, int buf_w, int buf_h, const float *in,
+                           float *out, const oracle_roi *rin, const oracle_roi *rout,
+                           const char *pref);
+void oracle_finalscale_tiling(const oracle_roi *rin, const oracle_roi *rout, float *out5);

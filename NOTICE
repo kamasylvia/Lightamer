@@ -668,3 +668,26 @@ crates/lightamer-iop-color/src/modules/colorout/, crates/lightamer-iop-display/
 src/modules/gamma/, and crates/lightamer-color/src/transform.rs; the product
 stays pure Rust and links no darktable code. Cargo.lock gains no external
 package (only workspace-internal dependency edges).
+
+B6-1 additions (2026-12-03, pin 0217b5f1d5): the test-only oracle now also
+carries src/common/interpolation.c (the CPU scalar path: border/clip,
+_maketaps_bilinear/bicubic/lanczos, the interpolator table, the
+up/downsampling kernels, _mirror, compute_pixel4c, the factory, the
+resampling plan, _resample, and resample/roi/tile), src/common/
+interpolation.h (the type enum and struct), src/common/math.h
+(dt_vector_sin, dt_isnan, dt_log2f), src/common/darktable.h
+(dt_alloc_align_float), src/iop/finalscale.c (params, the gui-fullpipe
+gate, _tiling_factor, modify_roi_in, process, commit_params, the pipe
+pair), src/develop/imageop_math.c (the CPU clip_and_zoom/roi/tile arms),
+src/develop/pixelpipe_hb.h (dt_pipe_is_basic/canvas), src/iop/dither.c
+(the type enum, quantize/gray/nearest/diffuse/clipnan helpers, posterize
+levels, dither parameters, the Floyd-Steinberg/random/posterize/process/
+commit/pipe functions), src/common/tea.h (encrypt_tea, tpdf), and
+src/imageio/imageio_common.h (dt_imageio_levels_t). Unmodified; compiled
+into the test-only oracle static libs beside Lightamer-written glue
+(csrc/finalscale_tu.c, csrc/dither_tu.c, csrc/chain.c's display runner,
+stubs/). The corresponding Rust transcriptions live in
+crates/lightamer-raster/src/interpolation.rs and crates/lightamer-iop-display/
+src/modules/finalscale/ and .../dither/; the product stays pure Rust and
+links no darktable code. Cargo.lock gains no external package (only
+workspace-internal dependency edges).

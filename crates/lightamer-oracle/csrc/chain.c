@@ -196,6 +196,27 @@ size_t oracle_gamma_params_size(void);
 dt_iop_colorspace_type_t gamma_default_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
                              dt_dev_pixelpipe_iop_t *piece);
 
+// --- dither row (renamed in dither_tu.c; the roi pair is glue — dither
+// implements neither upstream (identity defaults) — and the colorspace
+// callback is glue returning RGB like `default_colorspace`) ---
+void dither_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                      dt_dev_pixelpipe_iop_t *piece);
+void dither_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                         dt_dev_pixelpipe_iop_t *piece);
+void dither_reload_defaults(dt_iop_module_t *self);
+void dither_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                          dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void dither_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                    const void *const ivoid, void *const ovoid,
+                    const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void dither_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                           dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void dither_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                          const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_dither_params_size(void);
+dt_iop_colorspace_type_t dither_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                            dt_dev_pixelpipe_iop_t *piece);
+
 // rawprepare always emits mono float (the u16 leg converts on the way out).
 static void rawprepare_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
 {
@@ -329,6 +350,10 @@ static const oracle_vtab_t MODULES[] = {
     gamma_reload_defaults, gamma_commit_params, gamma_process, gamma_modify_roi_out,
     gamma_modify_roi_in, colorin_output_dsc, -1, gamma_default_colorspace,
     gamma_default_colorspace },
+  { "dither", oracle_dither_params_size, dither_init_pipe, dither_cleanup_pipe,
+    dither_reload_defaults, dither_commit_params, dither_process, dither_modify_roi_out,
+    dither_modify_roi_in, colorin_output_dsc, -1, dither_colorspace,
+    dither_colorspace },
   { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1, NULL, NULL },
 };
 
@@ -598,12 +623,31 @@ int oracle_colorin_probe(const oracle_color_facts *facts, const void *params, fl
   return 0;
 }
 
+static int run_impl_display(const char **names, const void **params_list, int count,
+                    const oracle_facts *facts, const void *input, int input_is_u16,
+                    const oracle_roi *rin, void *output, const oracle_roi *rout,
+                    oracle_state_out *state, int pipe_type, int planes,
+                    const float *temp_wb, const float *temp_xyz, int temp_has_xyz,
+                    float demo_iso, const oracle_color_extras *color, int levels, int fast);
+
 static int run_impl(const char **names, const void **params_list, int count,
                     const oracle_facts *facts, const void *input, int input_is_u16,
                     const oracle_roi *rin, void *output, const oracle_roi *rout,
                     oracle_state_out *state, int pipe_type, int planes,
                     const float *temp_wb, const float *temp_xyz, int temp_has_xyz,
                     float demo_iso, const oracle_color_extras *color)
+{
+  return run_impl_display(names, params_list, count, facts, input, input_is_u16,
+                          rin, output, rout, state, pipe_type, planes, temp_wb,
+                          temp_xyz, temp_has_xyz, demo_iso, color, 0, 0);
+}
+
+static int run_impl_display(const char **names, const void **params_list, int count,
+                    const oracle_facts *facts, const void *input, int input_is_u16,
+                    const oracle_roi *rin, void *output, const oracle_roi *rout,
+                    oracle_state_out *state, int pipe_type, int planes,
+                    const float *temp_wb, const float *temp_xyz, int temp_has_xyz,
+                    float demo_iso, const oracle_color_extras *color, int levels, int fast)
 {
   if(count <= 0) return 1;
   oracle_stage_t *stages = calloc((size_t)count, sizeof(*stages));
@@ -631,7 +675,11 @@ static int run_impl(const char **names, const void **params_list, int count,
   if(oracle_colorspaces_init() != 0) return 4;
   pipe.image = dev.image_storage;
   pipe.want_detail_mask = FALSE;
-  pipe.type = pipe_type; // render kind as dt_dev_pixelpipe_type_t bits
+  // Display extras: the FAST bit selects the fast Floyd-Steinberg arm and
+  // `levels` feeds FSAUTO; both zero on every other run, restoring the old
+  // snapshot exactly.
+  pipe.type = pipe_type | (fast ? DT_DEV_PIXELPIPE_FAST : 0);
+  pipe.levels = levels;
   pipe.iwidth = facts->width;
   pipe.iheight = facts->height;
   pipe.iscale = 1.0f; // no downscaled buffers here
@@ -641,6 +689,10 @@ static int run_impl(const char **names, const void **params_list, int count,
   memcpy(pipe.dsc.xtrans, facts->xtrans, sizeof(pipe.dsc.xtrans));
   for(int k = 0; k < 4; k++) pipe.dsc.processed_maximum[k] = 1.0f;
   oracle_active_image = &dev.image_storage;
+  // The gui-fullpipe gate (`finalscale_gui.inc`) reads
+  // `darktable.develop->late_scaling.enabled` on canvas/image pipes; the
+  // zeroed dev keeps the switch FALSE, so the gate stays off.
+  darktable.develop = &dev;
   // Chroma starts like `dt_dev_init_chroma` (`develop.c`): unit as-shot/D65
   // with the late flag clear; a temperature stage overwrites the pair below.
   for(int k = 0; k < 4; k++)
@@ -827,6 +879,7 @@ static int run_impl(const char **names, const void **params_list, int count,
   }
   free(stages);
   oracle_active_image = NULL;
+  darktable.develop = NULL;
   return rc;
 }
 
@@ -868,4 +921,19 @@ int oracle_run_demo_temp(const char **names, const void **params_list, int count
   return run_impl(names, params_list, count, &facts->base, input, input_is_u16,
                   rin, output, rout, state, pipe_type, planes, facts->wb,
                   facts->xyz_to_cam, facts->has_xyz, facts->iso, NULL);
+}
+
+// Display runs: like `oracle_run`, plus the output levels `pipe->levels`
+// carries (dither's FSAUTO arm reads them) and the FAST pipe bit selecting
+// the fast Floyd-Steinberg arm. `pipe_type` carries the render-kind bits;
+// `fast` ORs the FAST bit when nonzero.
+int oracle_run_display(const char **names, const void **params_list, int count,
+                        const oracle_facts *facts, const void *input, int input_is_u16,
+                        const oracle_roi *rin, void *output, const oracle_roi *rout,
+                        oracle_state_out *state, int pipe_type, int planes, int levels,
+                        int fast)
+{
+  return run_impl_display(names, params_list, count, facts, input, input_is_u16,
+                          rin, output, rout, state, pipe_type, planes, NULL, NULL,
+                          0, 0.0f, NULL, levels, fast);
 }

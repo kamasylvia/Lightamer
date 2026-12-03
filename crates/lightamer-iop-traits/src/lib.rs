@@ -51,7 +51,10 @@ pub use parallel::par_map_rows;
 pub use params::{get_bool, get_float, get_floats, get_int, get_text};
 pub use plane::{Plane, PlaneMut};
 pub use roi::Roi;
-pub use state::{BufferDataType, PipeState, TemperatureState, WorkProfile};
+pub use state::{
+    BufferDataType, OutputChannels, OutputLevels, OutputPrecision, PipeState, TemperatureState,
+    WorkProfile,
+};
 pub use stats::{OverlapError, StatsNeeds, check_overlap_covers};
 pub use tiling::TilingReq;
 
@@ -149,8 +152,10 @@ impl ParamsDesc {
 /// Bit sources, fixed when this field is filled: `TILING` from
 /// `IOP_FLAGS_ALLOW_TILING`, `BLEND` from `IOP_FLAGS_SUPPORTS_BLENDING`,
 /// `HIDDEN` from `IOP_FLAGS_HIDDEN`, `DEPRECATED` from
-/// `IOP_FLAGS_DEPRECATED`, and `DISTORT` from `operation_tags()` masked with
-/// `DISTORT`/`CROPPING`/`GEOMETRY`.
+/// `IOP_FLAGS_DEPRECATED`, `NO_HISTORY_STACK` from
+/// `IOP_FLAGS_NO_HISTORY_STACK`, `TILING_FULL_ROI` from
+/// `IOP_FLAGS_TILING_FULL_ROI`, and `DISTORT` from `operation_tags()` masked
+/// with `DISTORT`/`CROPPING`/`GEOMETRY`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ModuleFlags(u32);
 
@@ -167,6 +172,10 @@ impl ModuleFlags {
     pub const HIDDEN: Self = Self(1 << 3);
     /// Deprecated upstream; kept for history compatibility.
     pub const DEPRECATED: Self = Self(1 << 4);
+    /// Never stored on the photo history stack (`finalscale`, `overexposed`).
+    pub const NO_HISTORY_STACK: Self = Self(1 << 5);
+    /// Tiling must expect arbitrary rois for this module (flips, mirrors).
+    pub const TILING_FULL_ROI: Self = Self(1 << 6);
 
     /// Empty set, same as [`ModuleFlags::NONE`].
     #[must_use]
@@ -332,7 +341,25 @@ impl ModuleDesc {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
-    use super::{ModuleDesc, OrderKey};
+    use super::{ModuleDesc, ModuleFlags, OrderKey};
+
+    #[test]
+    fn new_flag_bits_stay_distinct() {
+        assert_eq!(ModuleFlags::NO_HISTORY_STACK.bits(), 1 << 5);
+        assert_eq!(ModuleFlags::TILING_FULL_ROI.bits(), 1 << 6);
+        let all = ModuleFlags::TILING
+            .union(ModuleFlags::BLEND)
+            .union(ModuleFlags::DISTORT)
+            .union(ModuleFlags::HIDDEN)
+            .union(ModuleFlags::DEPRECATED)
+            .union(ModuleFlags::NO_HISTORY_STACK)
+            .union(ModuleFlags::TILING_FULL_ROI);
+        assert_eq!(all.bits(), 0b111_1111);
+        assert!(all.contains(ModuleFlags::NO_HISTORY_STACK));
+        assert!(all.contains(ModuleFlags::TILING_FULL_ROI));
+        assert!(!ModuleFlags::NONE.contains(ModuleFlags::NO_HISTORY_STACK));
+        assert!(!ModuleFlags::HIDDEN.contains(ModuleFlags::TILING_FULL_ROI));
+    }
 
     #[test]
     fn package_metadata_resolves() {

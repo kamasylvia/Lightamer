@@ -191,3 +191,29 @@ GPL-3.0-or-later.
 - The profile registry now also registers `DT_COLORSPACE_REC709` (20),
   `DT_COLORSPACE_PROPHOTO_RGB` (21) and `DT_COLORSPACE_DISPLAY_P3` (26), so
   colorin work-profile and colorout output tests can name them.
+
+## B6-1 additions (interpolation, finalscale, dither)
+
+- `csrc/finalscale_tu.c` compiles the verbatim interpolation fragments
+  (border/clip/maketaps/table/kernels/mirror/pixel4c/new/plan/resample)
+  plus `clip_zoom` and the finalscale fragments (types/gui/factor/roi/
+  process/commit/pipe). `dt_interpolator[]` is indexed directly by the
+  resample entries (`dt_interpolation_new` cannot select LANCZOS2/3:
+  USERPREF/USERPREF_WARP alias their enum values 2/3 upstream); the
+  pixel4c stride passes in floats (`overlay.c:699`), not bytes as the
+  header claims. The tiling callback replays `finalscale.c:159-174`
+  field by field from the verbatim `_tiling_factor`.
+- `csrc/dither_tu.c` compiles the verbatim tea + dither fragments
+  (types/quant/poster-levels/parameters/FS/random/posterize/process/
+  commit/pipe) and a direct `oracle_dither_run` entry (commit + process
+  at explicit levels, pipe type, scale, and FAST bit).
+- `csrc/chain.c` gains the `dither` row and `oracle_run_display`
+  (levels + FAST bit per run; the old `run_impl` delegates with zeros).
+  Every run now also points `darktable.develop` at its own dev (NULL at
+  rest), so finalscale's gui-fullpipe gate reads a zeroed switch.
+- New stub surface: `dt_get_times`/`dt_show_times_f` (silent perf),
+  `dt_round_size` (verbatim, defined once in the highlights TU),
+  `M_PI_F`, `G_BEGIN/END_DECLS`, `pipe->tiling`, `pipe->levels`,
+  `dev->late_scaling`, `darktable.develop`, and the per-call
+  interpolator preference behind `dt_conf_get_string_const`. The old
+  aborting `dt_iop_clip_and_zoom_roi` stub retired (verbatim now).

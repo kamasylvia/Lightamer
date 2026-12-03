@@ -1,0 +1,57 @@
+PASS / 0 error + 9 minor
+B6-1 只读评审（2026-12-03）。对象：工作区未提交改动 + `.work/gsd/phases/rust-core/waves/B61-REPORT.md`。基线 `0217b5f1d5` 经 `/Volumes/UNITEK/Documents/Development/darktable` 只读 `git show` 核对；DT worktree 未动（HEAD `e8aaa11d`，tracked 零修改）。未改任何源码（本日志除外），未联网，未读照片库/凭据。亲跑：`extract.sh {interpolation,finalscale,dither} --check`、`--pincheck`、`cargo test`（raster/display/pipeline/traits 相关面）、`cargo xtask layers`、`check-no-iop-names`。
+
+## 1. ModuleFlags/OutputLevels/PipeState vs 上游 —— PASS
+- `TILING_FULL_ROI`/`NO_HISTORY_STACK` 来源行号实符：`src/develop/imageop.h:94` = `IOP_FLAGS_TILING_FULL_ROI = 1<<6`、` :97` = `IOP_FLAGS_NO_HISTORY_STACK = 1<<9`（`git show 0217b5f1d5` 实测）。Rust 用自有布局（`crates/lightamer-iop-traits/src/lib.rs:160-178` 注释明示 "Layout is ours"），`1<<5/1<<6` + `union` 全集 `0b111_1111` 由 `lib.rs:346-362` 单测钉死。语义映射正确。
+- `OutputChannels`/`OutputPrecision`/`OutputLevels`（`state.rs:95-137`）：7 精度 = 上游 `src/imageio/imageio_common.h:45-51` 全集（INT8/INT12/INT16/INT32/FLOAT/BW/INT10），通道 Rgb/Gray = `:54-56`；注释行号 `54-56/45-52` 实符。默认 `Rgb+Int8` = `src/develop/pixelpipe_hb.c:306`（实测该行确为 `pipe->levels = IMAGEIO_RGB | IMAGEIO_INT8`），`from_image` 置缺省（`state.rs:177-194`），`levels_start_rgb_8bit_like_the_pipe_init`（`state.rs:271-282`）+ `size_of<=200`（`:285-288`）皆过（traits 39/39 亲跑）。
+
+## 2. interpolation.rs vs interpolation.c —— PASS（注释行号漂移见 M3）
+- `_maketaps_*`：bilinear `1-|v|`（`interpolation.rs:192-194` = `interpolation.c:181`）；bicubic 六步 op 序与 `:220-251` 逐行同（含 `t5-8-t2`、`r01/r12`、`<=1` 选择）；lanczos `int` 截断/`sign`/`(pi·r, pi·v/w)`/`num/denom` 与 `:335-359` 同序；`vector_sin`（`:213-221`）= `math.h:813-836` 同序（`a=4/(pi·pi)`、`0.225` 项）；`maketaps` runs-of-4/`vt` 初值/`4·interval` 步进（`:252-274`）= 三处 C bootstrap 循环。
+- `_resample` 归约树（`:488-502`）：`vl..vtaps` 补零 + `offset=vtaps/2; >>=1` 树 = `:1140-1147` 逐行同；C 的 OOM 回退分支（`vs` 直接累加）无对应——oracle 永不 OOM，取非 OOM 路径正确。
+- 1:1 快路径（`:419-438`）：`dx/dy`、`MIN` 拷贝宽、行越界填零 = `:1018-1056` 等价（C 的 `!wd_fit` 条件 memset 在 wd_fit 时本就零长，无条件 fill 等价）。OOB panic 边见 M8。
+- tile 偏移式（`:595-596`）= `interpolation.c:1217-1219`（`roi_out->x - roi_in->x * scale`，op 序同）；`resample/resample_roi`（`:522-565`）= `:1176-1203`（MAX(0)/零化语义同）。
+- `compute_pixel4c`（`:612-690`）：norm/`oonorm`、interior/apron/far 三分支条件与 `:598-679` 同；`mirror`（`:180-189`）单步镜像同 `:492-500`，trailing clamp 有注释（C 为窄图越界读，见报告 §6）。错误类型 `EmptyRoi/InputTooSmall/OutputTooSmall`（`:103-121`，u64 算长，`check_buffers :145-169`）+ 线程无关逐位单测（`:774-803`，1 vs 8 线程）成立。
+- 门亲证：`interpolation_oracle` 6/6，56 组 `max_abs=0.000e0`（报告误写 54，见 M2）。
+
+## 3. finalscale vs finalscale.c —— PASS（死臂/门缺口见 M6/M7）
+- DESC（`finalscale/mod.rs:68-102`）：order `(69.4,88)/(69.5,88)`、`Base`（`BASIC|TECHNICAL :47-50`）、flags 四位 = `flags() :40-45` 六位中词汇承载子集、`Rgb→Rgb`（`:52-57`）。params `interpolator+lanczos3` 默认 + `dummy` 校验（`:281-299`）与 `:28-33`（仅 `dummy`）+ export 偏好来源一致。
+- commit（`:281-318`）：`buf_in` + `exporting/active=exporting`；image-final/gui-fullpipe 两臂无对应，有注释（`:124-130`）+ 模块文档（`:20-27`）+ 报告 §5#3。oracle 以零值 dev 跑通原文谓词（`finalscale_tu.c:183-210`）。
+- roi_in（`compute_roi_in :160-192`）= `:103-142`：`x/=scale` 向零截断、`MAX(16,MIN(ceil,buf))`、tiling 远边扩展式同（含 `MIN(x_end,buf)-x`）。三偏离皆有注释 + 门说明：gui-fullpipe 跳过（模块文档(1)）、远边无条件应用（文档(2)，全图 no-op，门 tiling on/off 8 组逐字段等）、sub-16px 钳帧（文档(3) + `:525-527` 单测钉死，门不覆盖已在 §5#5 明示）。
+- tiling（`:329-354`）：`1+ioratio+(≠1?0.5:0)` f32 除法、`maxbuf 1/overhead 0/overlap 4/align 1` = `:65-73`+`:159-174`；空输入 2.0 代替 `inf` 有注释（沿 `default_for` 前例）。
+- process（`:356-433`）：export→`resample_roi`，余→`resample`；inactive+恒等+scale 1.0 直通拷贝。非 export+tiling 沿用 plain（= 上游 `:228` FALSE 臂）；export+tiling 未用 tile 式——但管线 `decide` 非 ptp 恒 NoTiling（`tiling.rs:91-98`，scale≠1 的 finalscale 永不分块；scale=1 时 1:1 拷贝与原点无关），故不可达，行为正确。
+- 门亲证：`finalscale_oracle` 4/4（roi 8 组/tiling 4 组逐字段等；像素 9 组 `max_abs=0`，其中 tile 组为 C-vs-C 见 M7）。
+
+## 4. dither vs dither.c+tea.h —— PASS（bds 门缺口见 M5）
+- TEA（`dither/mod.rs:269-287`）：KEY 四字/`DELTA 0x9e3779b9`/8 轮/混合 op 序 = `tea.h:49-68` 全同；`tpdf`（`:290-297`）= `tea.h:70-77` 全同（`u32::MAX` 除法、`sqrt` 两臂）。
+- `_get_dither_parameters`（`:356-408`）= `dither.c:301-396`：`l1/bds` 十模式全对（含 FSAUTO 通道/精度表、`Int32|Float→-1`、preview/thumb→-1）；`default→(-1,65536)` 对应 C `unreachable`（同不可达）。i64 余量有注释。
+- FS 慢臂（`:472-607`）：`f/rf`、透传 `clipnan`、`width|height<3` 免扩散臂、四偏移量、LEFT/FULL/RIGHT 三宏展开顺序、尾行 right-only = `:404-577` 慢臂逐一对应；`RIGHT/DOWNRIGHT/DOWN/DOWNLEFT_WT` 常量同。`fast_mode` 恒慢臂有注释（模块文档(1) + 报告 §5#6）；门 `fast=false`（`dither_oracle.rs` 全传 `false`）。
+- `flags = BLEND` 且单测断言无 `TILING`（`dither/mod.rs:83,844-846`）= `dither.c:132-135`（仅 `SUPPORTS_BLENDING`）；order `(75.0,93)` 双份、`Correction`、`Rgb→Rgb`、damping `-200..=0`/默认 `-100`（`$MIN/$MAX/$DEFAULT :77`）皆符。
+- 另：`CLIP` 语义全同（含 NaN→0），但引文错文件（`math.h:76` 非 darktable.h，见 M3）；`quantize/clipnan/nearest_color/diffuse_error`（`:308-351`）= `:189-246` 全同（灰权重 `0.30/0.59/0.11` op 序同）。
+- 门亲证：`dither_oracle` 5/5，0 ignore；random 8 组/posterize 7 组/chain 1 组逐位 0 ulps（含双边 NaN 等价口径，已披露）；FS 36 组 + FSAUTO 7 组 `max_abs=0`（断言 `FS_GATE=1e-5`，`dither_oracle.rs:23`）。
+
+## 5. backward_check + 集成 —— PASS
+- 尺度分支（`chain.rs:247-307`）：按位比 `scale` 分流；窄分支要求 `roi_out` 几何直通（x/y/w/h 不失真，`active` 语义——finalscale 无 `modify_roi_out`）+ `roi_in(output)` 还原 `input`；同尺度保持原严格 `output==geo.output` 断言（`:292-304`，零放松）。单测 `scale_consuming_node_passes_backward_check`（0.5/1.5 过）+ `scale_node_with_distorting_roi_out_still_fails`（shift=4 `Roundtrip` 负测）皆过（chain 26/26 亲跑）。
+- 集成 `pipeline/tests/finalscale_render.rs` 真实跑 `Pipe::render`（`:66-85`，`Pipe::with_budget_and_floor` + `pipe.render`）：0.5→32×24、1.5→96×72、1.0 RGB 逐位（alpha 恒 1 系 gamma 行为），3/3 亲跑过。模块 id 按 order 查表（`:23-36`），`check-no-iop-names OK` 亲证。
+
+## 6. C 对照架 —— PASS（extract 缺行见 M1）
+- 抽查 `git show 0217b5f1d5` 逐字节比对 9 段全同：`interpolation_maketaps/plan/resample` 相关（maketaps 153-376、vector_sin 801-836）、`finalscale_process` 210-229、`finalscale_roi` 96-157、`dither_parameters` 301-396、`clip_zoom`（imageop_math.c 148-204）、`tea`（tea.h 49-77）、`alloc_align_float`（darktable.h 636-640）、`pipe_canvas_pred`（pixelpipe_hb.h 381-388）；8 个 blob 前缀与 `extract.sh` 钉值一致。
+- `extract.sh --check` 亲跑：interpolation 14、finalscale 8、dither 12 全 `OK`；`--pincheck PINCHECK OK`。但 `clip_zoom.inc`/`tea.inc` 无 manifest 行（M1），故实际覆盖 34/36 文件。
+- TU 胶水：宏重命名 + 依赖序 include + 声明内改写——`dt_interpolator[]` 直接索引（USERPREF 别名 2/3 已声明）、pixel4c 步长按 floats（`overlay.c:699` 已声明）、tiling 七赋值重放（值 = `:159-174` 实测）、`dt_develop_tiling_t` 七字段 = `tiling.h:25-41` 实测。`chain.c` dither 行 + `oracle_run_display`（旧 `run_impl` 零值委托，`develop` 置/复 NULL）行为保持；shim 新增面（`M_PI_F` 全 digits、`tiling/levels/late_scaling/develop`）与上游实测一致（`dt_round_size` 注释 stale 见 M4）。
+- ABI：`#[repr(C)]` + 两侧 `_Static_assert`/`assert!(size_of)` 对齐；`INTERP_*/IMAGEIO_*/DITHER_*/RESAMPLE_*` 常量 = 上游枚举值（dither 0/1/6/7/8/2/9/10/3/4/5 + `0x101-107` 实测符）。
+- 门全跑非 ignore（15/15 亲跑：6+4+5；另集成 3、traits 39、raster-lib 19、display-lib 48、chain 26），断言与报告数值一致（除 interpolation 组数 56≠54 见 M2）。
+
+## 7. 文档/锁/红线 —— PASS（计数瑕疵见 M2）
+- 文档四件同步且 append-only：`oracle/README.md`（B6-1 节准确，`dt_round_size` 归属写对）、`upstream/MANIFEST.md`（三节 36 文件路径/blob/范围全实符）、`docs/LICENSE-AUDIT.md §24`（范围/验证准确；"34 个"与括号内 36 自矛盾见 M2）、`NOTICE`（B6-1 段准确）。
+- `Cargo.lock` 仅内部边（raster +geom/rayon/oracle-dev/testkit-dev、display +geom/raster、pipeline +iop-display-dev），`git diff` 显示纯增 7 行、包集合/版本零变化；零新增外部依赖（rayon/serde_json 皆既有）。
+- 红线：产品 crate 无 C（改动 C/H 皆在 `lightamer-oracle` 内）；未动禁改面（21 改动文件 + 41 新文件皆 B6-1 域内；DT 上游 worktree 未 checkout 未修改）；diff 无照片库/凭据引用（`Workspace/Photos/ARW/infisical/PAT` 零命中）。
+
+## 发现列表
+- [minor M1] `extract.sh` 缺 `clip_zoom.inc`/`tea.inc` 两 manifest 行：`tools/extract.sh` 无匹配（`grep -n "clip_zoom\|tea.inc" tools/extract.sh` 空），`--check/--pincheck` 不覆盖；`MANIFEST.md:343,366` 有登记、bytes 亲证全同（`diff <(git show 0217b5f1d5:imageop_math.c|sed -n 148,204p) upstream/clip_zoom.inc` 空；tea 同式 49-77 空）。复现：`cd crates/lightamer-oracle && tools/extract.sh --pins | grep -c .`（=219，缺 2）。处置建议：补 2 行 + guard 219→221。
+- [minor M2] 报告计数误：`B61-REPORT.md §1.6/§2` interpolation "54 组"实 56（`grep -c max_abs` 亲测 56：12+4+4+4+4+28）；`LICENSE-AUDIT §24` "新增 34 个逐字片段"括号内实列 36（12+2 / 7+2 / 10+3）；"dither 13 段"实 manifest 12 行；§5#10 把 12-vs-13 归因于"逗号显示口径"误诊，实因 tea.inc 无 manifest 行。验证：`grep -c check_case crates/lightamer-raster/tests/interpolation_oracle.rs`（调用点）+ `--nocapture` 计数。
+- [minor M3] Rust 文档上游行号锚点系统性漂移（`0217b5f1d5` 实测；extract/MANIFEST 行号正确，仅代码注释错）：`interpolation.rs:12-18`（pixel4c 实 582-680、plan 实 796-976、`_resample` 实 992-1175、entries 实 1176-1220、kernels 实 414-436/449-482）；`dither/mod.rs:12-20`（quantize 实 189-196、nearest 实 205-235、clipnan 实 249-257、poster_levels 实 267-299、params 实 301-396、FS 实 404-577、random 实 579-615、posterize 实 617-650、process 实 653-676、commit 实 729-744、encrypt_tea 实 tea.h 54-68、tpdf 实 70-77）；`finalscale/mod.rs`（params 实 28-33、DESC 实 40-57、factor 实 65-73、process 实 210-229）；`CLIP` 引文应为 `math.h:76` 非 darktable.h。验证：`git -C $DT show 0217b5f1d5:<path> | grep -n <symbol>`。
+- [minor M4] `stubs/dt_shim.h` 的 `dt_round_size` 注释 stale："defined verbatim in the finalscale TU (`round_size.inc`)"——实定义于 highlights TU（`upstream/highlights_aligned.inc:25`），无 `round_size.inc` 文件（`ls upstream | grep round` 空）；`README.md` B6-1 节写对。验证：上条命令 + `grep -rn dt_round_size csrc/highlights_tu.c upstream/highlights_aligned.inc`。
+- [minor M5] FS 门未真练 `bds`：`dither_oracle.rs:198-259` scale 0.5 组全走 `PipeType::Export`（bds 恒 1），"exercises `bds`"注释（`:229`）误；非 export × 非 2 幂 scale 的 `l1` 路径无门。连带：`dither/mod.rs:363-364` "f32::log2 computes the same value on this platform" 仅精确值成立（macOS 上游为 `logf/logf(2)`，`math.h:413-421` 实测），门 scale 恰精确故过。建议：补一组 `Full × scale 0.7` oracle 对比或把断言收窄为精确值。
+- [minor M6] finalscale 死臂未钉：非 export + 显式缩放走重采样（`finalscale/mod.rs:124-130` 已注 + 报告 §6 风险）无单测钉死当前选择；`finalscale_oracle.rs:236-241` upscale 组以 Export kind 跑产品对 oracle 非 export 臂（零原点等价，test 内已注）——产品非 export 非零原点路径在产品级无门（引擎级 `plain-shift` 已盖）。建议：补一 Full-kind 非零原点产品级组。
+- [minor M7] `finalscale_oracle.rs:245-269` tile 组为 C-vs-C（`oracle::finalscale_process(tiling=true)` vs `oracle::run_resample(TILE)`），计入报告"像素 9 组"时未注非产品对比。行为无误（产品经 ptp 门永不分块缩放，`tiling.rs:91-98`），仅披露口径。
+- [minor M8] `resample` 1:1 快路径 OOB panic 边：`interpolation.rs:424-436` 在 `roi_out` 原点越过输入帧时 `in_buf[base..base+0]` 越界 panic（C 为 0 字节 memcpy）。经 finalscale 不可达（`compute_roi_in` 原点恒在帧内）；属公开 API 健壮性缺口（crate 宣称 typed 错误）。复现（单元级）：`resample(Lanczos3, &mut out4x4, &roi(100,0,4,4,1.0), &in4x4, &roi(0,0,4,4,1.0))`。
+- [minor M9] `interpolation.rs:313-314` downsampling taps `.max(1)` 钳制无偏离注记：上游 `(int)((w-t)/ratio)` 在该处可退化（数学上恒 ≥1，钳制仅防 float 边），行为无差，建议补一行注。

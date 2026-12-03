@@ -230,6 +230,14 @@ pub fn forward(
 /// — the shape of `dt_dev_pixelpipe_get_dimensions` calling
 /// `modify_roi_out` down the list (`src/develop/pixelpipe_hb.c:4026`).
 ///
+/// Scale-changing nodes (whose recorded input and output scales differ)
+/// take a narrower branch: `roi_out` cannot restore a consumed scale
+/// (`finalscale` has no `modify_roi_out`, and its `roi_in` resets the scale
+/// to 1.0), so the check instead requires `roi_out` to pass the geometry
+/// through undistorted (equal `x`/`y`/`width`/`height`) and `roi_in` to
+/// re-derive the recorded input from the recorded output, then advances to
+/// the recorded output. Same-scale nodes keep the strict equality.
+///
 /// # Errors
 ///
 /// [`ChainError::LengthMismatch`] for a misaligned `geos` slice;
@@ -249,6 +257,38 @@ pub fn backward_check(
     }
     let mut have_in = *first_in;
     for (node, geo) in chain.iter().zip(geos.iter()) {
+        if geo.input.scale.to_bits() != geo.output.scale.to_bits() {
+            let wire_out = node.module.roi_out(&node.data, to_wire(&have_in));
+            let output = from_wire(&wire_out).map_err(|detail| ChainError::BadRoi {
+                id: node.id.clone(),
+                detail,
+            })?;
+            let undistorted = output.x == have_in.x
+                && output.y == have_in.y
+                && output.width == have_in.width
+                && output.height == have_in.height;
+            if !undistorted {
+                return Err(ChainError::Roundtrip {
+                    id: node.id.clone(),
+                    expected: format!("{have_in:?}"),
+                    got: format!("{output:?}"),
+                });
+            }
+            let wire_in = node.module.roi_in(&node.data, to_wire(&geo.output));
+            let input = from_wire(&wire_in).map_err(|detail| ChainError::BadRoi {
+                id: node.id.clone(),
+                detail,
+            })?;
+            if input != geo.input {
+                return Err(ChainError::Roundtrip {
+                    id: node.id.clone(),
+                    expected: format!("{geo:?}"),
+                    got: format!("{input:?}"),
+                });
+            }
+            have_in = geo.output;
+            continue;
+        }
         let wire_out = node.module.roi_out(&node.data, to_wire(&have_in));
         let output = from_wire(&wire_out).map_err(|detail| ChainError::BadRoi {
             id: node.id.clone(),
@@ -300,6 +340,7 @@ pub(crate) fn format_from_wire(format: WireFormat) -> RasterFormat {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
+    #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     use std::sync::Arc;
 
     use lightamer_geom::Roi as GeomRoi;
@@ -670,6 +711,137 @@ mod tests {
         let boxed: Box<dyn std::error::Error> = Box::new(ChainError::UnknownModule("x".to_owned()));
         assert!(boxed.to_string().contains("unknown module"));
     }
+    /// Geometry-only finalscale stand-in: `roi_in` consumes the output
+    /// scale and resets to 1.0, `roi_out` shifts `x` by `shift` (0 for the
+    /// faithful identity; upstream has no `modify_roi_out`).
+    struct FakeFinal {
+        shift: i32,
+    }
+
+    impl FakeFinal {
+        fn new(shift: i32) -> Self {
+            Self { shift }
+        }
+    }
+
+    impl lightamer_iop_traits::IopModule for FakeFinal {
+        fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
+            use std::sync::LazyLock;
+            static DESC: LazyLock<lightamer_iop_traits::ModuleDesc> = LazyLock::new(|| {
+                lightamer_iop_traits::ModuleDesc::stub(
+                    "fake_final",
+                    lightamer_iop_traits::OrderKey {
+                        priority: 69.4,
+                        tie: 88,
+                    },
+                    lightamer_iop_traits::OrderKey {
+                        priority: 69.5,
+                        tie: 88,
+                    },
+                )
+            });
+            &DESC
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: PipeKind,
+        ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
+            Ok(Arc::new(()))
+        }
+
+        fn roi_out(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            rin: lightamer_iop_traits::Roi,
+        ) -> lightamer_iop_traits::Roi {
+            lightamer_iop_traits::Roi::new(
+                rin.x + self.shift,
+                rin.y,
+                rin.width,
+                rin.height,
+                rin.scale,
+            )
+        }
+
+        fn roi_in(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            rout: lightamer_iop_traits::Roi,
+        ) -> lightamer_iop_traits::Roi {
+            lightamer_iop_traits::Roi::new(
+                (rout.x as f32 / rout.scale) as i32,
+                (rout.y as f32 / rout.scale) as i32,
+                (rout.width as f32 / rout.scale).ceil() as i32,
+                (rout.height as f32 / rout.scale).ceil() as i32,
+                1.0,
+            )
+        }
+        fn process(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            _input: &lightamer_iop_traits::Plane<'_>,
+            _output: &mut lightamer_iop_traits::PlaneMut<'_>,
+            _rin: lightamer_iop_traits::Roi,
+            _rout: lightamer_iop_traits::Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), lightamer_iop_traits::PipeError> {
+            Err(lightamer_iop_traits::PipeError::Backend(
+                "geometry-only fake never processes".to_owned(),
+            ))
+        }
+    }
+
+    #[test]
+    fn scale_consuming_node_passes_backward_check() {
+        let lookup = table(vec![
+            Arc::new(lightamer_testkit::IdentityModule::new()),
+            Arc::new(FakeFinal::new(0)),
+        ]);
+        let chain = build_chain(
+            &lookup,
+            &[node("test_identity"), node("fake_final")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap();
+        for scale in [0.5, 1.5] {
+            let final_out = GeomRoi::new(0, 0, 64, 48, scale).unwrap();
+            let geos = forward(&chain, &final_out).unwrap();
+            assert_eq!(geos[1].output.scale.to_bits(), scale.to_bits());
+            assert_eq!(geos[1].input.scale.to_bits(), 1.0f32.to_bits());
+            assert_eq!(geos[0].input, geos[0].output);
+            backward_check(&chain, &geos, &geos[0].input).unwrap();
+        }
+    }
+
+    #[test]
+    fn scale_node_with_distorting_roi_out_still_fails() {
+        // A scale change plus a shifting `roi_out` is a real distortion:
+        // the narrow branch must refuse it, not wave it through.
+        let lookup = table(vec![Arc::new(FakeFinal::new(4))]);
+        let chain = build_chain(
+            &lookup,
+            &[node("fake_final")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap();
+        let final_out = GeomRoi::new(0, 0, 64, 64, 0.5).unwrap();
+        let geos = forward(&chain, &final_out).unwrap();
+        assert_ne!(
+            geos[0].input.scale.to_bits(),
+            geos[0].output.scale.to_bits()
+        );
+        let err = backward_check(&chain, &geos, &geos[0].input).unwrap_err();
+        assert!(matches!(err, ChainError::Roundtrip { .. }));
+    }
+
     #[test]
     fn format_mirrors_round_trip() {
         use super::{format_from_wire, format_to_wire};

@@ -83,6 +83,21 @@ static inline void dt_get_perf_times(dt_times_t *t)
 {
   (void)t;
 }
+// Raw timing snapshot (`src/common/darktable.h:779`): the interpolation
+// perf print reads through `_show_2_times` into the silent `dt_print`, so
+// this logs nothing here either.
+static inline void dt_get_times(dt_times_t *t)
+{
+  (void)t;
+}
+// Perf line (`src/common/darktable.h:795`): silent, like `dt_print`.
+static inline void dt_show_times_f(const dt_times_t *start, const char *prefix,
+                                   const char *suffix, ...)
+{
+  (void)start;
+  (void)prefix;
+  (void)suffix;
+}
 static inline double dt_get_lap_time(double *time)
 {
   (void)time;
@@ -239,6 +254,11 @@ typedef enum
 
 typedef float dt_aligned_pixel_t[4]; // src/common/dttypes.h:60
 #define DT_ALIGNED_PIXEL __attribute__((aligned(16)))
+// glib declaration guards (`glib.h`): empty here, like every other glib form.
+#define G_BEGIN_DECLS
+#define G_END_DECLS
+// Float pi (`src/common/math.h:50` @ 0217b5f1d5, all digits).
+#define M_PI_F 3.14159265358979323846f
 // White-balance state (`dt_dev_wb_t`, `src/develop/format.h:32-39`): the one
 // verbatim struct this shim includes instead of copying, because the pipe
 // and chroma structs below embed it by value and every consumer must agree
@@ -543,13 +563,21 @@ typedef struct dt_dev_pixelpipe_t
   // so the segmentation slot budget counts the tile's own pixels.
   int32_t iwidth, iheight;
   float iscale;
+  // Tiling flag (`src/develop/pixelpipe_hb.h:320` @ 0217b5f1d5): the
+  // geometry phase never tiles here (FALSE), while the tile oracle entry
+  // sets TRUE per call so `clip_and_zoom_tile` legs run verbatim.
+  gboolean tiling;
   int devid; // OpenCL device id, always 0 here; the demosaic tiling report
              // names it but every oracle run takes the CPU branch
   // colorin commit output (src/develop/pixelpipe_hb.h): the work profile info
   // the per-pixel matrix path reads; the input info is bookkeeping only (its
-  // setter is stubbed, nothing downstream reads it in these runs).
   dt_iop_order_iccprofile_info_t *work_profile_info;
   dt_iop_order_iccprofile_info_t *input_profile_info;
+  // Output levels (`dt_imageio_levels_t`, `src/imageio/imageio_common.h`):
+  // dither's FSAUTO arm reads the channel/precision bits; the chain runs set
+  // them from the caller, defaulting to RGB + 8-bit like the pipe init
+  // (`src/develop/pixelpipe_hb.c:306` @ 0217b5f1d5).
+  int32_t levels;
 } dt_dev_pixelpipe_t;
 
 typedef struct dt_dev_pixelpipe_iop_t
@@ -592,6 +620,14 @@ typedef struct dt_develop_t
   gboolean gui_attached; // always FALSE here; hotpixels short-circuits on NULL gui_data first
   dt_dev_chroma_t chroma; // temperature's commit/processing write here
   GList *allprofile_info; // colorin's work profile info list (src/common/iop_profile.c)
+  // Late-scaling switch (`src/develop/develop.h:400-405` @ 0217b5f1d5):
+  // finalscale's gui-fullpipe gate reads `enabled`; always FALSE here, so
+  // the gate stays off.
+  struct
+  {
+    GtkWidget *button;
+    gboolean enabled;
+  } late_scaling;
 } dt_develop_t;
 
 typedef struct dt_iop_module_t
@@ -663,8 +699,12 @@ void dt_unreachable_codepath(void);
 // Debug-dump switch (`src/common/darktable.h:495`): always NULL here, so the
 // PFM-dump legs never run. `unmuted` (`src/common/darktable.h:449`) gates
 // the demosaic tiling report; always 0 here, so the report stays silent.
+// `develop` (`src/common/darktable.h:456`) anchors finalscale's
+// gui-fullpipe gate (`darktable.develop->late_scaling.enabled`); the chain
+// runs always point it at their own dev, whose switch stays FALSE.
 typedef struct
 {
+  dt_develop_t *develop;
   char *dump_pfm_module;
   int32_t unmuted;
   struct dt_colorspaces_t *color_profiles; // colorin's registry lookup
@@ -677,6 +717,10 @@ void dt_dump_pfm(const char *filename, const void *data, const int width, const 
 // the highlights C TU; the C++ box-mean TU calls through this declaration
 // (with C linkage there).
 void *dt_alloc_aligned(const size_t size);
+// Size rounding (`src/common/darktable.c:2995`): defined verbatim in the
+// highlights C TU (`highlights_aligned.inc`); every other TU calls through
+// this declaration.
+size_t dt_round_size(const size_t size, const size_t alignment);
 // Image-buffer allocator (`src/common/imagebuf.h:41-43`): defined verbatim
 // in the highlights C TU (`highlights_imgbuf.inc`).
 gboolean dt_iop_alloc_image_buffers(struct dt_iop_module_t *const module,
@@ -874,3 +918,8 @@ void oracle_colorin_read(const void *params, int *type, int *intent, int *normal
 // tests. Both return 0 on success.
 int oracle_colorspaces_init(void);
 int oracle_colorspaces_add_file_profile(const char *path);
+// Interpolator preference for `dt_interpolation_new(USERPREF)`: the
+// resample entry points set it per call (`stubs.c`); the default matches
+// the shipped config (`lanczos3`).
+extern const char *oracle_interpolator_pref;
+void oracle_set_interpolator_pref(const char *name);

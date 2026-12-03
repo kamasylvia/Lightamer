@@ -22,5 +22,6 @@ memmap2 = { version = "0.9" }
 tempfile = { version = "3" }
 
 [dev-dependencies]
+lightamer-iop-display = { path = "../lightamer-iop-display" }
 lightamer-testkit = { path = "../lightamer-testkit" }
 rayon = { version = "1" }

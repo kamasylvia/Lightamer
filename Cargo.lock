@@ -4001,6 +4001,7 @@ dependencies = [
 name = "lightamer-iop-display"
 version = "0.1.0"
 dependencies = [
+ "lightamer-geom",
  "lightamer-iop-traits",
  "lightamer-oracle",
  "lightamer-raster",
@@ -4063,6 +4064,7 @@ dependencies = [
  "libc",
  "lightamer-color",
  "lightamer-geom",
+ "lightamer-iop-display",
  "lightamer-iop-traits",
  "lightamer-raster",
  "lightamer-sysmem",
@@ -4080,6 +4082,12 @@ version = "0.1.0"
 [[package]]
 name = "lightamer-raster"
 version = "0.1.0"
+dependencies = [
+ "lightamer-geom",
+ "lightamer-oracle",
+ "lightamer-testkit",
+ "rayon",
+]
 
 [[package]]
 name = "lightamer-registry"

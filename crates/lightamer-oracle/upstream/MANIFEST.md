@@ -304,3 +304,71 @@ Not extracted: the mask/channel display arms (`_write_pixel`,
 | `iop_instance_id.inc` | `src/develop/imageop.c` | `f393c354` | 4553-4558 (`dt_iop_get_instance_id`) |
 | `iop_colorspace_name.inc` | `src/develop/imageop.c` | `f393c354` | 4626-4646 (`dt_iop_colorspace_to_name`) |
 | `colorspaces_lablinear.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 228-255 (`dt_Lab_to_linearRGB`, used by the dead tonecurve arm) |
+
+## interpolation
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `interpolation_border.inc` | `src/common/interpolation.c` | `226be3cb` | 30-46 (border-mode enum, `RESAMPLING_BORDER_MODE`, `MAX_HALF_FILTER_WIDTH`) |
+| `interpolation_show.inc` | `src/common/interpolation.c` | `226be3cb` | 47-64 (`_show_2_times`) |
+| `interpolation_clip.inc` | `src/common/interpolation.c` | `226be3cb` | 66-151 (`_clip`, `_prepare_tap_boundaries`) |
+| `interpolation_maketaps.inc` | `src/common/interpolation.c` | `226be3cb` | 153-376 (`_maketaps_bilinear/bicubic/lanczos`) |
+| `interpolation_table.inc` | `src/common/interpolation.c` | `226be3cb` | 378-408 (`dt_interpolator[]`) |
+| `interpolation_kernels.inc` | `src/common/interpolation.c` | `226be3cb` | 410-482 (`_compute_upsampling_kernel`, `_compute_downsampling_kernel`) |
+| `interpolation_mirror.inc` | `src/common/interpolation.c` | `226be3cb` | 484-500 (`MAX_KERNEL_REQ`, `_mirror`) |
+| `interpolation_pixel4c.inc` | `src/common/interpolation.c` | `226be3cb` | 576-680 (`dt_interpolation_compute_pixel4c`) |
+| `interpolation_new.inc` | `src/common/interpolation.c` | `226be3cb` | 682-751 (`dt_interpolation_new`) |
+| `interpolation_plan.inc` | `src/common/interpolation.c` | `226be3cb` | 753-976 (`_prepare_resampling_plan`) |
+| `interpolation_resample.inc` | `src/common/interpolation.c` | `226be3cb` | 978-1220 (`_roundToNextPowerOfTwo`, `_resample`, `dt_interpolation_resample{,_roi,_tile}`) |
+| `interpolation_types.inc` | `src/common/interpolation.h` | `ec8561a4` | 26-55 (`dt_interpolation_type`, `dt_interpolation_t`) |
+| `vector_sin.inc` | `src/common/math.h` | `dea92cbe` | 801-836 (`dt_vector_sin`) |
+| `alloc_align_float.inc` | `src/common/darktable.h` | `ddd30bdd` | 636-640 (`dt_alloc_align_float`) |
+
+Not extracted: `dt_interpolation_compute_sample` (single-sample; no Rust
+counterpart this wave), the OpenCL path (`_resample_cl`,
+`dt_interpolation_resample{,_roi,_tile}_cl`, init/free), and the mask
+resamplers (`dt_interpolation_resample[_roi]_mask`).
+
+## finalscale
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `finalscale_types.inc` | `src/iop/finalscale.c` | `4c7df719` | 28-33 (params/data structs) |
+| `finalscale_gui.inc` | `src/iop/finalscale.c` | `4c7df719` | 59-63 (`_gui_fullpipe`) |
+| `finalscale_factor.inc` | `src/iop/finalscale.c` | `4c7df719` | 65-73 (`_tiling_factor`) |
+| `finalscale_roi.inc` | `src/iop/finalscale.c` | `4c7df719` | 96-157 (`modify_roi_in`) |
+| `finalscale_process.inc` | `src/iop/finalscale.c` | `4c7df719` | 210-229 (`process`) |
+| `finalscale_commit.inc` | `src/iop/finalscale.c` | `4c7df719` | 231-239 (`commit_params`) |
+| `finalscale_pipe.inc` | `src/iop/finalscale.c` | `4c7df719` | 241-254 (`init_pipe`/`cleanup_pipe`) |
+| `clip_zoom.inc` | `src/develop/imageop_math.c` | `11438b70` | 148-204 (`dt_iop_clip_and_zoom{,_roi,_tile}` CPU arms) |
+| `pipe_canvas_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 381-388 (`dt_pipe_is_basic/canvas`) |
+
+Not extracted: `tiling_callback` (the TU replays its seven assignments
+from `_tiling_factor`; the gate compares field by field), `distort_mask`,
+`process_cl`/`_upscale_fits_device`, `name`/`flags`/`default_group`/
+`default_colorspace`, `init`, and the gamma legs inside `clip_zoom`
+(`clip_and_zoom` is extracted whole; `gamma=TRUE` never runs here).
+
+## dither
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `dither_types.inc` | `src/iop/dither.c` | `ba3675d5` | 45-65 (type enum), 67 (`POSTERIZE_FLAG`), 69-79 (params struct), 90-99 (data struct) |
+| `dither_quant.inc` | `src/iop/dither.c` | `ba3675d5` | 188-265 (`_quantize`, `_rgb_to_gray`, `_nearest_color`, `_diffuse_error`, `_clipnan`, `_clipnan_pixel`) |
+| `dither_poster_levels.inc` | `src/iop/dither.c` | `ba3675d5` | 267-299 (`_get_posterize_levels`) |
+| `dither_parameters.inc` | `src/iop/dither.c` | `ba3675d5` | 301-396 (`_get_dither_parameters`) |
+| `dither_fs.inc` | `src/iop/dither.c` | `ba3675d5` | 398-577 (weights, `_process_floyd_steinberg`) |
+| `dither_random.inc` | `src/iop/dither.c` | `ba3675d5` | 579-615 (`_process_random`) |
+| `dither_posterize.inc` | `src/iop/dither.c` | `ba3675d5` | 617-650 (`_process_posterize`) |
+| `dither_process.inc` | `src/iop/dither.c` | `ba3675d5` | 653-676 (`process`) |
+| `dither_commit.inc` | `src/iop/dither.c` | `ba3675d5` | 729-744 (`commit_params`) |
+| `dither_pipe.inc` | `src/iop/dither.c` | `ba3675d5` | 746-755 (`init_pipe`/`cleanup_pipe`) |
+| `tea.inc` | `src/common/tea.h` | `6823f5b8` | 49-77 (`TEA_ROUNDS`, `encrypt_tea`, `tpdf`) |
+| `imageio_levels.inc` | `src/imageio/imageio_common.h` | `55f7df6f` | 43-58 (`dt_imageio_levels_t`) |
+| `dither_math.inc` | `src/common/math.h` | `dea92cbe` | 102-105 (`dt_isnan`), 413-421 (`dt_log2f`) |
+
+Not extracted: `name`/`aliases`/`description`, `default_group`/`flags`/
+`default_colorspace`, `legacy_params`, `init_presets`, the GUI
+(`gui_data`, `gui_init`/`gui_update`/`gui_changed`), `process_cl`,
+`init_global`/`cleanup_global`, and the TEA thread-state helpers
+(`alloc/get/free_tea_states`; `_process_random` seeds per pixel).

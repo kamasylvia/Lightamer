@@ -250,6 +250,54 @@ dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|90
 dt|0217b5f1d5|src/common/utility.c|9cb7dc544c87a94ff4e4f36630cdabed32a53626|365-376|strlcpy_fixed.inc
 EOF
       ;;
+    interpolation)
+      cat <<'EOF'
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|30-46|interpolation_border.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|47-64|interpolation_show.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|66-151|interpolation_clip.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|153-376|interpolation_maketaps.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|378-408|interpolation_table.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|410-482|interpolation_kernels.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|484-500|interpolation_mirror.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|576-680|interpolation_pixel4c.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|682-751|interpolation_new.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|753-976|interpolation_plan.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|978-1220|interpolation_resample.inc
+dt|0217b5f1d5|src/common/interpolation.h|ec8561a4d9033f2e3312363036be9375f5968003|26-55|interpolation_types.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|801-836|vector_sin.inc
+dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|636-640|alloc_align_float.inc
+EOF
+      ;;
+    finalscale)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/finalscale.c|4c7df7195f1e4531dbb827123a9d07e5030202d6|28-33|finalscale_types.inc
+dt|0217b5f1d5|src/iop/finalscale.c|4c7df7195f1e4531dbb827123a9d07e5030202d6|59-63|finalscale_gui.inc
+dt|0217b5f1d5|src/iop/finalscale.c|4c7df7195f1e4531dbb827123a9d07e5030202d6|65-73|finalscale_factor.inc
+dt|0217b5f1d5|src/iop/finalscale.c|4c7df7195f1e4531dbb827123a9d07e5030202d6|96-157|finalscale_roi.inc
+dt|0217b5f1d5|src/iop/finalscale.c|4c7df7195f1e4531dbb827123a9d07e5030202d6|210-229|finalscale_process.inc
+dt|0217b5f1d5|src/iop/finalscale.c|4c7df7195f1e4531dbb827123a9d07e5030202d6|231-239|finalscale_commit.inc
+dt|0217b5f1d5|src/iop/finalscale.c|4c7df7195f1e4531dbb827123a9d07e5030202d6|241-254|finalscale_pipe.inc
+dt|0217b5f1d5|src/develop/imageop_math.c|11438b70beb0f210c77e238e9a9ac483b65d97a8|148-204|clip_zoom.inc
+dt|0217b5f1d5|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|381-388|pipe_canvas_pred.inc
+EOF
+      ;;
+    dither)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|45-65,67-67,69-79,90-99|dither_types.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|188-265|dither_quant.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|267-299|dither_poster_levels.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|301-396|dither_parameters.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|398-577|dither_fs.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|579-615|dither_random.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|617-650|dither_posterize.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|653-676|dither_process.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|729-744|dither_commit.inc
+dt|0217b5f1d5|src/iop/dither.c|ba3675d5faa6c2773f9f4005bab87c635bfb95d2|746-755|dither_pipe.inc
+dt|0217b5f1d5|src/common/tea.h|6823f5b88a0a055ef6eae4e76ff219e47687b1e6|49-77|tea.inc
+dt|0217b5f1d5|src/imageio/imageio_common.h|55f7df6f6c07c13b77dbab69bf2209881c94957c|43-58|imageio_levels.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|102-105,413-421|dither_math.inc
+EOF
+      ;;
     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -270,7 +318,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "185" ]; then echo "extract.sh: manifest has $n lines, want 185" >&2; exit 1; fi
+  if [ "$n" != "221" ]; then echo "extract.sh: manifest has $n lines, want 221" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

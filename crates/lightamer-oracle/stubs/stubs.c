@@ -150,20 +150,10 @@ dt_hash_t dt_dev_pixelpipe_piece_hash(dt_dev_pixelpipe_iop_t *piece, const dt_io
 }
 
 // Upstream dt_iop_clip_and_zoom_roi: ROI zoom for non-mosaic buffers.
-// Oracle: unreachable (mosaic runs only; the highlights call sites all sit
-// on `filters == 0` legs, and the demosaic call site sits on the `!direct`
-// leg while every oracle run keeps input and output shapes identical).
-void dt_iop_clip_and_zoom_roi(float *out, const float *const in,
-                              const struct dt_iop_roi_t *const roi_out,
-                              const struct dt_iop_roi_t *const roi_in)
-{
-  (void)out;
-  (void)in;
-  (void)roi_out;
-  (void)roi_in;
-  fprintf(stderr, "oracle: roi zoom requested, runs must stay mosaic\n");
-  abort();
-}
+// Oracle: verbatim now (the finalscale TU defines it from `clip_zoom.inc`;
+// the old aborting stub retired with B6-1). Mosaic callers still never
+// reach it (highlights sits on `filters == 0` legs, demosaic on `!direct`
+// with identical shapes).
 
 // Upstream dt_iop_is_raster_mask_used: mask-broadcast gate. Oracle:
 // always FALSE (no blending here), so the mask legs never run.
@@ -202,8 +192,10 @@ gboolean dt_image_altered(const dt_imgid_t imgid)
   abort();
 }
 // Debug-dump switch: NULL, so the laplacian PFM-dump legs never run; the
-// demosaic tiling report stays silent behind `unmuted = 0`.
-dt_darktable_t darktable = { NULL, 0, NULL };
+// demosaic tiling report stays silent behind `unmuted = 0`. `develop` stays
+// NULL at rest: every chain run points it at its own dev before commits,
+// and finalscale's gui-fullpipe gate dereferences it there.
+dt_darktable_t darktable = { NULL, NULL, 0, NULL };
 
 // Upstream dt_unreachable_codepath: log-and-trap marker. Oracle: abort
 // (the box-mean dispatcher only calls it for unsupported channel counts,
@@ -326,8 +318,19 @@ dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value)
 
 const char *dt_conf_get_string_const(const char *name)
 {
+  if(!strcmp(name, "plugins/lighttable/export/pixel_interpolator"))
+    return oracle_interpolator_pref;
   (void)name;
   return "";
+}
+
+// Interpolator preference (`dt_interpolation_new` reads it): set per call
+// by the resample entry points, so each test picks its filter explicitly.
+const char *oracle_interpolator_pref = "lanczos3";
+
+void oracle_set_interpolator_pref(const char *name)
+{
+  oracle_interpolator_pref = name;
 }
 
 // Upstream amaze_demosaic: the AMaZE CPU path (amaze.cc). Oracle:

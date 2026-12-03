@@ -23,5 +23,7 @@
 mod format;
 mod frame;
 
+pub mod interpolation;
+
 pub use format::PixelFormat;
 pub use frame::{Frame, FrameExtent, FrameView, FrameViewMut, RasterError};

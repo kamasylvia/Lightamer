@@ -236,6 +236,58 @@ unsafe extern "C" {
         intent: c_int,
     );
     fn oracle_gamma_fill(out: *mut c_void, gamma: f32, linear: f32);
+    fn oracle_finalscale_fill(out: *mut c_void, dummy: c_int);
+    fn oracle_dither_fill(out: *mut c_void, dither_type: c_int, damping: f32);
+    fn oracle_resample(
+        entry: c_int,
+        filter: c_int,
+        out: *mut f32,
+        roi_out: *const CRoi,
+        input: *const f32,
+        roi_in: *const CRoi,
+        pref: *const c_char,
+    );
+    fn oracle_pixel4c(
+        filter: c_int,
+        input: *const f32,
+        out: *mut f32,
+        x: f32,
+        y: f32,
+        width: c_int,
+        height: c_int,
+    );
+    fn oracle_dither_run(
+        dither_type: c_int,
+        damping: f32,
+        pipe_type: c_int,
+        levels: c_int,
+        input: *const f32,
+        out: *mut f32,
+        width: c_int,
+        height: c_int,
+        scale: f32,
+        fast: c_int,
+    ) -> c_int;
+    fn oracle_finalscale_roi(
+        rout: *const CRoi,
+        rin: *mut CRoi,
+        buf_w: c_int,
+        buf_h: c_int,
+        pipe_type: c_int,
+        tiling: c_int,
+    );
+    fn oracle_finalscale_run(
+        exporting: c_int,
+        tiling: c_int,
+        buf_w: c_int,
+        buf_h: c_int,
+        input: *const f32,
+        out: *mut f32,
+        rin: *const CRoi,
+        rout: *const CRoi,
+        pref: *const c_char,
+    );
+    fn oracle_finalscale_tiling(rin: *const CRoi, rout: *const CRoi, out5: *mut f32);
     fn oracle_highlights_fill(
         out: *mut c_void,
         mode: c_int,
@@ -287,6 +339,22 @@ unsafe extern "C" {
         state: *mut CStateOut,
         pipe_type: c_int,
         planes: c_int,
+    ) -> c_int;
+    fn oracle_run_display(
+        names: *const *const c_char,
+        params_list: *const *const c_void,
+        count: c_int,
+        facts: *const CFacts,
+        input: *const c_void,
+        input_is_u16: c_int,
+        rin: *const CRoi,
+        output: *mut c_void,
+        rout: *const CRoi,
+        state: *mut CStateOut,
+        pipe_type: c_int,
+        planes: c_int,
+        levels: c_int,
+        fast: c_int,
     ) -> c_int;
     fn oracle_demosaic_fill(
         out: *mut c_void,
@@ -759,6 +827,12 @@ pub const COLOROUT: &CStr = c"colorout";
 /// Module table name of `gamma`.
 pub const GAMMA: &CStr = c"gamma";
 
+/// Module table name of `dither`.
+pub const DITHER: &CStr = c"dither";
+
+/// Module table name of `finalscale`.
+pub const FINALSCALE: &CStr = c"finalscale";
+
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
 
@@ -1064,8 +1138,69 @@ fn run_chain(
     Ok((output, read_state(&state)))
 }
 
+/// Runs one display-bearing chain over one tile: [`run_chain`] with output
+/// levels plus the FAST bit (`oracle_run_display` on the C side).
+#[expect(unsafe_code)]
+// Same contract as [`run_chain`]: checked buffers, live pointers, the
+// chain touches nothing else.
+#[allow(clippy::too_many_arguments)]
+fn run_display_chain(
+    names: &[*const c_char],
+    blobs: &[*const c_void],
+    facts: &Facts,
+    input: TileInput<'_>,
+    in_planes: usize,
+    rin: Roi,
+    rout: Roi,
+    kind: PipeType,
+    out_planes: usize,
+    levels: i32,
+    fast: bool,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let c_facts = facts.abi();
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let (in_ptr, input_is_u16, mut output) =
+        prepare_buffers(input, in_planes, rin, rout, out_planes)?;
+    let mut state = CStateOut {
+        enabled: 0,
+        filters: 0,
+        xtrans: [0; 36],
+        processed_maximum: [0.0; 4],
+        p_width: 0,
+        p_height: 0,
+        temp_enabled: 0,
+        temp_coeffs: [0.0; 4],
+        temp_late: 0,
+        temp_as_shot: [0.0; 4],
+        temp_d65: [0.0; 4],
+    };
+    let count = c_int::try_from(names.len()).map_err(|_| OracleError::Chain(1))?;
+    let rc = unsafe {
+        oracle_run_display(
+            names.as_ptr(),
+            blobs.as_ptr(),
+            count,
+            &raw const c_facts,
+            in_ptr,
+            input_is_u16,
+            &raw const c_rin,
+            output.as_mut_ptr().cast::<c_void>(),
+            &raw const c_rout,
+            &raw mut state,
+            kind.bits(),
+            c_int::try_from(in_planes).map_err(|_| OracleError::BadInput("planes overflow"))?,
+            levels,
+            c_int::from(fast),
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok((output, read_state(&state)))
+}
+
 /// Runs one temperature-bearing chain over one tile: [`run_chain`] with
-/// white-balance facts (`oracle_run_temp` on the C side).
 #[expect(unsafe_code)]
 // Same contract as [`run_chain`]: checked buffers, live pointers, the
 // chain touches nothing else.
@@ -2648,6 +2783,464 @@ pub fn run_raw_temperature_highlights_hotpixels_demosaic_colorin_colorout_gamma(
     ];
     run_color_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 4)
         .map(|(output, state)| (output, state, rout))
+}
+
+// ---- finalscale / dither (B6-1) ----
+
+/// Resample entry selector for [`run_resample`]: plain `resample` (shifts
+/// from the output origin).
+pub const RESAMPLE_PLAIN: i32 = 0;
+/// Resample entry selector for [`run_resample`]: `resample_roi` (export).
+pub const RESAMPLE_ROI: i32 = 1;
+/// Resample entry selector for [`run_resample`]: `resample_tile`.
+pub const RESAMPLE_TILE: i32 = 2;
+
+/// `dt_interpolation_type` codes (`src/common/interpolation.h:27-39`).
+pub const INTERP_BILINEAR: i32 = 0;
+/// Bicubic filter code.
+pub const INTERP_BICUBIC: i32 = 1;
+/// Lanczos-2 filter code.
+pub const INTERP_LANCZOS2: i32 = 2;
+/// Lanczos-3 filter code.
+pub const INTERP_LANCZOS3: i32 = 3;
+
+/// `dt_imageio_levels_t` bits (`src/imageio/imageio_common.h:43-58`).
+pub const IMAGEIO_INT8: i32 = 0x0;
+/// 12-bit integer levels.
+pub const IMAGEIO_INT12: i32 = 0x1;
+/// 16-bit integer levels.
+pub const IMAGEIO_INT16: i32 = 0x2;
+/// 32-bit integer levels.
+pub const IMAGEIO_INT32: i32 = 0x3;
+/// Float levels.
+pub const IMAGEIO_FLOAT: i32 = 0x4;
+/// Black-and-white levels.
+pub const IMAGEIO_BW: i32 = 0x5;
+/// 10-bit integer levels.
+pub const IMAGEIO_INT10: i32 = 0x6;
+/// RGB channel levels.
+pub const IMAGEIO_RGB: i32 = 0x100;
+/// Gray channel levels.
+pub const IMAGEIO_GRAY: i32 = 0x200;
+
+/// `dt_iop_dither_type_t` codes (`src/iop/dither.c:45-65`).
+pub const DITHER_RANDOM: i32 = 0;
+/// Floyd-Steinberg 1-bit B&W.
+pub const DITHER_FS1BIT: i32 = 1;
+/// Floyd-Steinberg 1-bit RGB.
+pub const DITHER_FS1BIT_COLOR: i32 = 6;
+/// Floyd-Steinberg 2-bit gray.
+pub const DITHER_FS2BIT_GRAY: i32 = 7;
+/// Floyd-Steinberg 2-bit RGB.
+pub const DITHER_FS2BIT: i32 = 8;
+/// Floyd-Steinberg 4-bit gray.
+pub const DITHER_FS4BIT_GRAY: i32 = 2;
+/// Floyd-Steinberg 4-bit RGB.
+pub const DITHER_FS4BIT: i32 = 9;
+/// Floyd-Steinberg 6-bit gray.
+pub const DITHER_FS6BIT_GRAY: i32 = 10;
+/// Floyd-Steinberg 8-bit RGB.
+pub const DITHER_FS8BIT: i32 = 3;
+/// Floyd-Steinberg 16-bit RGB.
+pub const DITHER_FS16BIT: i32 = 4;
+/// Floyd-Steinberg auto.
+pub const DITHER_FSAUTO: i32 = 5;
+/// Posterize N levels per channel (`0x101`..`0x107`).
+pub const DITHER_POSTER_2: i32 = 0x101;
+/// Posterize 3 levels.
+pub const DITHER_POSTER_3: i32 = 0x102;
+/// Posterize 4 levels.
+pub const DITHER_POSTER_4: i32 = 0x103;
+/// Posterize 5 levels.
+pub const DITHER_POSTER_5: i32 = 0x104;
+/// Posterize 6 levels.
+pub const DITHER_POSTER_6: i32 = 0x105;
+/// Posterize 7 levels.
+pub const DITHER_POSTER_7: i32 = 0x106;
+/// Posterize 8 levels.
+pub const DITHER_POSTER_8: i32 = 0x107;
+
+/// finalscale parameters: the single `dummy` int (`finalscale.c:28-33`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FinalscaleParams {
+    /// The `dummy` field (no pixel effect).
+    pub dummy: i32,
+}
+
+/// dither parameters: method code plus random-arm damping
+/// (`dither.c:69-82`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DitherParams {
+    /// `dt_iop_dither_type_t` code (see `DITHER_*`).
+    pub dither_type: i32,
+    /// Random-arm damping in dB (`-200.0..=0.0`).
+    pub damping: f32,
+}
+
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes and the fill helper writes
+// that struct alone.
+fn fill_finalscaleparams(params: &FinalscaleParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(FINALSCALE.as_ptr()) };
+    if size <= 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_finalscale_fill(blob.as_mut_ptr().cast::<c_void>(), params.dummy);
+    }
+    Ok(blob)
+}
+
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes and the fill helper writes
+// that struct alone.
+fn fill_ditherparams(params: &DitherParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(DITHER.as_ptr()) };
+    if size <= 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_dither_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            params.dither_type,
+            params.damping,
+        );
+    }
+    Ok(blob)
+}
+
+/// Interpolator preference name for a filter code (what the shipped config
+/// stores under `plugins/lighttable/export/pixel_interpolator`).
+fn interp_pref(filter: i32) -> Result<&'static CStr, OracleError> {
+    match filter {
+        INTERP_BILINEAR => Ok(c"bilinear"),
+        INTERP_BICUBIC => Ok(c"bicubic"),
+        INTERP_LANCZOS2 => Ok(c"lanczos2"),
+        INTERP_LANCZOS3 => Ok(c"lanczos3"),
+        _ => Err(OracleError::BadInput("unknown interpolator filter")),
+    }
+}
+
+/// Runs a verbatim resampler over one tile: `entry` selects
+/// `dt_interpolation_resample` / `_roi` / `_tile` ([`RESAMPLE_PLAIN`] /
+/// [`RESAMPLE_ROI`] / [`RESAMPLE_TILE`]), `filter` the `INTERP_*` code.
+/// Buffers hold exactly their rois (4-wide float).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed, a buffer is
+/// short, or the entry/filter code is unknown.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input borrows the caller, the output is owned and
+// exactly the output region; the call cannot observe anything else.
+pub fn run_resample(
+    entry: i32,
+    filter: i32,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<Vec<f32>, OracleError> {
+    if !matches!(entry, RESAMPLE_PLAIN | RESAMPLE_ROI | RESAMPLE_TILE) {
+        return Err(OracleError::BadInput("unknown resample entry"));
+    }
+    let pref = interp_pref(filter)?;
+    let in_len = area_of(rin.width, rin.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    let out_len = area_of(rout.width, rout.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("output area overflows"))?;
+    if input.len() < in_len {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; out_len];
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    unsafe {
+        oracle_resample(
+            entry,
+            filter,
+            output.as_mut_ptr(),
+            &raw const c_rout,
+            input.as_ptr(),
+            &raw const c_rin,
+            pref.as_ptr(),
+        );
+    }
+    Ok(output)
+}
+
+/// Runs verbatim `dt_interpolation_compute_pixel4c` for one sample: `input`
+/// is a tight `width` x `height` RGBA image, `(x, y)` the sample position.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the buffer is short or the filter code
+/// is unknown.
+#[must_use = "the oracle ran for its sample"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input borrows the caller, four floats come back.
+pub fn run_pixel4c(
+    filter: i32,
+    input: &[f32],
+    width: i32,
+    height: i32,
+    x: f32,
+    y: f32,
+) -> Result<[f32; 4], OracleError> {
+    interp_pref(filter)?;
+    let need = area_of(width, height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    if input.len() < need {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut out = [0.0f32; 4];
+    unsafe {
+        oracle_pixel4c(
+            filter,
+            input.as_ptr(),
+            out.as_mut_ptr(),
+            x,
+            y,
+            width,
+            height,
+        );
+    }
+    Ok(out)
+}
+
+/// Runs verbatim dither (commit + process) over one tile: identity
+/// geometry at `scale`, `levels` the `IMAGEIO_*` bits, `fast` selecting
+/// the fast Floyd-Steinberg arm when nonzero.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the buffer is short or the extent is
+/// malformed; [`OracleError::Chain`] when the C entry refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input borrows the caller, the output is owned and
+// exactly the tile; the call cannot observe anything else.
+#[allow(clippy::too_many_arguments)]
+pub fn run_dither(
+    params: &DitherParams,
+    kind: PipeType,
+    levels: i32,
+    input: &[f32],
+    width: i32,
+    height: i32,
+    scale: f32,
+    fast: bool,
+) -> Result<Vec<f32>, OracleError> {
+    let need = area_of(width, height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("tile area overflows"))?;
+    if input.len() < need {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; need];
+    let rc = unsafe {
+        oracle_dither_run(
+            params.dither_type,
+            params.damping,
+            kind.bits(),
+            levels,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width,
+            height,
+            scale,
+            c_int::from(fast),
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(output)
+}
+
+/// Runs one verbatim display stage over one tile through the chain runner:
+/// `name` selects the module row ([`DITHER`]; `finalscale` stays out of the
+/// chain — its scale-changing geometry has no chain counterpart), `blob`
+/// the params blob from `fill_*params`, `levels` the `IMAGEIO_*` bits,
+/// `fast` the FAST bit. Float input only, 4-wide.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_display_stage(
+    name: &CStr,
+    blob: &[u8],
+    facts: &Facts,
+    kind: PipeType,
+    levels: i32,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+    fast: bool,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let names = [name.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    run_display_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        kind,
+        4,
+        levels,
+        fast,
+    )
+}
+
+/// Fills one finalscale params blob through the C helper, so Rust never
+/// mirrors the C struct layout.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the C side reports no params size.
+#[must_use = "the oracle filled a blob"]
+pub fn finalscale_blob(params: &FinalscaleParams) -> Result<Vec<u8>, OracleError> {
+    fill_finalscaleparams(params)
+}
+
+/// Fills one dither params blob through the C helper, so Rust never
+/// mirrors the C struct layout.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the C side reports no params size.
+#[must_use = "the oracle filled a blob"]
+pub fn dither_blob(params: &DitherParams) -> Result<Vec<u8>, OracleError> {
+    fill_ditherparams(params)
+}
+
+/// Runs verbatim finalscale `modify_roi_in` for one output roi: `buf_in`
+/// the input frame size, `pipe_type` the `dt_dev_pixelpipe_type_t` bits,
+/// `tiling` the tiling flag.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the output roi is malformed.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Fixed shapes: one roi in, one roi out, all live.
+pub fn finalscale_roi_in(
+    rout: Roi,
+    buf_w: i32,
+    buf_h: i32,
+    pipe_type: PipeType,
+    tiling: bool,
+) -> Result<Roi, OracleError> {
+    if rout.width <= 0 || rout.height <= 0 || !rout.scale.is_finite() || rout.scale <= 0.0 {
+        return Err(OracleError::BadInput("malformed output roi"));
+    }
+    let c_rout = rout.abi();
+    let mut c_rin = CRoi {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scale: 1.0,
+    };
+    unsafe {
+        oracle_finalscale_roi(
+            &raw const c_rout,
+            &raw mut c_rin,
+            buf_w,
+            buf_h,
+            pipe_type.bits(),
+            c_int::from(tiling),
+        );
+    }
+    Ok(Roi::from_abi(&c_rin))
+}
+
+/// Runs verbatim finalscale `process` over one tile: `exporting` selects
+/// the `clip_and_zoom_roi` arm, `tiling` the tile arm, `filter` the
+/// `INTERP_*` code pinned as the interpolator preference for the call.
+/// Buffers hold exactly their rois (4-wide float).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed, a buffer is
+/// short, or the filter code is unknown.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input borrows the caller, the output is owned and
+// exactly the output region; the call cannot observe anything else.
+#[allow(clippy::too_many_arguments)]
+pub fn finalscale_process(
+    exporting: bool,
+    tiling: bool,
+    buf_w: i32,
+    buf_h: i32,
+    filter: i32,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<Vec<f32>, OracleError> {
+    let pref = interp_pref(filter)?;
+    let in_len = area_of(rin.width, rin.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    let out_len = area_of(rout.width, rout.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("output area overflows"))?;
+    if input.len() < in_len {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; out_len];
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    unsafe {
+        oracle_finalscale_run(
+            c_int::from(exporting),
+            c_int::from(tiling),
+            buf_w,
+            buf_h,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            &raw const c_rin,
+            &raw const c_rout,
+            pref.as_ptr(),
+        );
+    }
+    Ok(output)
+}
+
+/// Runs the verbatim finalscale tiling callback: returns
+/// `[factor, maxbuf, overhead, overlap, align]` (the last three as floats).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed.
+#[must_use = "the oracle ran for its tiling"]
+#[expect(unsafe_code)]
+// Fixed shapes: two rois in, five floats out, all live.
+pub fn finalscale_tiling(rin: Roi, rout: Roi) -> Result<[f32; 5], OracleError> {
+    if rin.width <= 0 || rin.height <= 0 || rout.width <= 0 || rout.height <= 0 {
+        return Err(OracleError::BadInput("malformed tiling roi"));
+    }
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let mut out = [0.0f32; 5];
+    unsafe {
+        oracle_finalscale_tiling(&raw const c_rin, &raw const c_rout, out.as_mut_ptr());
+    }
+    Ok(out)
 }
 
 #[cfg(test)]

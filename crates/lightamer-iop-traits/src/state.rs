@@ -92,6 +92,50 @@ pub struct TemperatureState {
     pub d65_coeffs: [f64; 4],
 }
 
+/// Output channel layout (`pipe->levels & IMAGEIO_CHANNEL_MASK`,
+/// `src/imageio/imageio_common.h:54-56` @ `0217b5f1d5`): what the export
+/// target stores per pixel.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OutputChannels {
+    /// `IMAGEIO_RGB`: three channels.
+    #[default]
+    Rgb,
+    /// `IMAGEIO_GRAY`: one channel.
+    Gray,
+}
+
+/// Output bit depth (`pipe->levels & IMAGEIO_PREC_MASK`,
+/// `src/imageio/imageio_common.h:45-52` @ `0217b5f1d5`): what the export
+/// target quantizes to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub enum OutputPrecision {
+    /// `IMAGEIO_INT8`: 8-bit integer.
+    #[default]
+    Int8,
+    /// `IMAGEIO_INT10`: 10-bit integer.
+    Int10,
+    /// `IMAGEIO_INT12`: 12-bit integer.
+    Int12,
+    /// `IMAGEIO_INT16`: 16-bit integer.
+    Int16,
+    /// `IMAGEIO_BW`: 1-bit black and white.
+    Bw,
+    /// `IMAGEIO_INT32`: 32-bit integer.
+    Int32,
+    /// `IMAGEIO_FLOAT`: 32-bit float.
+    Float,
+}
+
+/// Export target levels (`pipe->levels`): the channel layout plus the bit
+/// depth the export quantizes to. Only dither's `FSAUTO` arm reads it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+pub struct OutputLevels {
+    /// Channel layout of the export target.
+    pub channels: OutputChannels,
+    /// Bit depth of the export target.
+    pub precision: OutputPrecision,
+}
+
 /// Facts modules pass along the chain: plain data. [`Clone`], not [`Copy`]:
 /// the published [`WorkProfile`] may hold a shared ICC path, whose clone is
 /// one atomic increment.
@@ -114,6 +158,9 @@ pub struct PipeState {
     /// The working profile a `colorin` commit resolved, for the automatic
     /// RGB <-> Lab conversions (`pipe->work_profile_info`).
     pub work_profile: WorkProfile,
+    /// Export target levels (`pipe->levels`): the channel layout plus the
+    /// bit depth the export quantizes to. Only dither's `FSAUTO` reads it.
+    pub output_levels: OutputLevels,
 }
 
 impl PipeState {
@@ -124,7 +171,8 @@ impl PipeState {
     /// Unit maxima match upstream's non-RAW init
     /// (`pixelpipe_hb.c:332-335`); RAW captures inherit their load-time value
     /// there, but rawprepare's processing unconditionally resets to 1.0
-    /// (`src/iop/rawprepare.c:447`), so nothing downstream can tell.
+    /// (`src/iop/rawprepare.c:447`), so nothing downstream can tell. Levels
+    /// start at RGB + 8-bit like the pipe init (`pixelpipe_hb.c:306`).
     #[must_use]
     pub fn from_image(image: &ImageInfo) -> Self {
         Self {
@@ -141,6 +189,7 @@ impl PipeState {
                 d65_coeffs: [1.0; 4],
             },
             work_profile: WorkProfile::None,
+            output_levels: OutputLevels::default(),
         }
     }
 
@@ -216,6 +265,20 @@ mod tests {
         state.set_input(PixelFormat::MonoF32);
         assert_eq!(state.channels, 1);
         assert_eq!(state.datatype, BufferDataType::Float);
+    }
+
+    #[test]
+    fn levels_start_rgb_8bit_like_the_pipe_init() {
+        use super::{OutputChannels, OutputLevels, OutputPrecision};
+        let state = PipeState::from_image(&ImageInfo::new(8, 8, ColorSpace::Rgb));
+        assert_eq!(
+            state.output_levels,
+            OutputLevels {
+                channels: OutputChannels::Rgb,
+                precision: OutputPrecision::Int8,
+            }
+        );
+        assert_eq!(OutputLevels::default(), state.output_levels);
     }
 
     #[test]
