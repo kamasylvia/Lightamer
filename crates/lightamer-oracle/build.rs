@@ -13,6 +13,7 @@ const GLUE_SOURCES: &[&str] = &[
     "csrc/highlights_glue.c",
     "csrc/demosaic_glue.c",
     "csrc/colorin_glue.c",
+    "csrc/gaussian_glue.c",
     "stubs/stubs.c",
 ];
 
@@ -34,6 +35,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/finalscale_tu.c",
     "csrc/dither_tu.c",
     "csrc/overexposed_tu.c",
+    "csrc/gaussian_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -263,6 +265,13 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/overexposed_devtypes.inc",
     "upstream/overexposed_process.inc",
     "upstream/overexposed_tiling.inc",
+    "upstream/gaussian_types.inc",
+    "upstream/gaussian_params.inc",
+    "upstream/gaussian_init.inc",
+    "upstream/gaussian_blur.inc",
+    "upstream/gaussian_blur4c.inc",
+    "upstream/gaussian_free.inc",
+    "upstream/gaussian_clampf.inc",
 ];
 
 fn main() {

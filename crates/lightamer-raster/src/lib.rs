@@ -23,6 +23,7 @@
 mod format;
 mod frame;
 
+pub mod gaussian;
 pub mod interpolation;
 
 pub use format::PixelFormat;

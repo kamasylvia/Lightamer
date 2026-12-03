@@ -8,25 +8,34 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex, atomic::AtomicUsize};
 
 use lightamer_iop_traits::{
-    ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, OrderKey, PipeError, PipeKind,
-    PipeState, Plane, PlaneMut, Roi, TilingReq, WorkProfile, get_float,
+    ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, ModuleFlags, OrderKey, PipeError,
+    PipeKind, PipeState, Plane, PlaneMut, Roi, TilingReq, WorkProfile, get_float,
 };
 use serde_json::{Map, Value};
 
 use super::chain::SharedModule;
 
 fn desc(id: &'static str) -> ModuleDesc {
-    ModuleDesc::stub(
-        id,
-        OrderKey {
-            priority: 1.0,
-            tie: 0,
-        },
-        OrderKey {
-            priority: 1.0,
-            tie: 0,
-        },
-    )
+    desc_with_flags(id, Some(ModuleFlags::TILING))
+}
+
+/// Fake descriptor with explicit flags: tests that need an untileable
+/// module pass [`None`] (or a set without [`ModuleFlags::TILING`]).
+pub fn desc_with_flags(id: &'static str, flags: Option<ModuleFlags>) -> ModuleDesc {
+    ModuleDesc {
+        flags,
+        ..ModuleDesc::stub(
+            id,
+            OrderKey {
+                priority: 1.0,
+                tie: 0,
+            },
+            OrderKey {
+                priority: 1.0,
+                tie: 0,
+            },
+        )
+    }
 }
 
 /// Unit commit shared by geometry-only fakes.
@@ -629,6 +638,17 @@ impl FakeMem {
     pub fn new(id: &'static str, probe: Arc<Probe>, factor: f32, overlap: u32) -> Self {
         Self {
             desc: desc(id),
+            probe,
+            factor,
+            overlap,
+        }
+    }
+
+    /// Same needs, but the descriptor carries no flags: the pipe must never
+    /// tile it, however tight the budget (upstream `_piece_may_tile`).
+    pub fn without_tiling(id: &'static str, probe: Arc<Probe>, factor: f32, overlap: u32) -> Self {
+        Self {
+            desc: desc_with_flags(id, None),
             probe,
             factor,
             overlap,

@@ -1,0 +1,33 @@
+FAIL / 1 error + 3 minor
+
+B7-1 只读评审（2026-12-03）。红线遵守：上游只读 `git show/rev-parse 0217b5f1d5`（refs worktree），未碰 darktable/darktamer，未读图，未写产品文件。实跑：extract gaussian --check 7/7 + --pincheck、`gaussian_oracle` 9/9、`bilinear_oracle` 2/2、`interpolation_oracle` 6/6、pipeline lib 145/0/4、demosaic_tiling_stream 2/2、check-no-iop-names、layers、fmt、scoped 严格 clippy——除 E1 皆绿。
+
+## E1（error）：超长输出缓冲 panic/越界写——新代码漏了 `.take()` 惯用法
+- `crates/lightamer-raster/src/gaussian.rs:487-490`：`output.par_chunks_mut(row_stride).enumerate()` 无 `.take(height)`。`blur` 契约明写"Buffers hold at least their planes"（:291-292）且只拒绝短缓冲（:306-311），故超长输出合法；多出的 chunk 以 `j>=height` 进入闭包，`at()`（:491）读 `buf` 越界、`row[i*ch+k]` 写越界 → panic。`blur_in_place` 同缝（:363-372）。
+- `crates/lightamer-raster/src/interpolation.rs:790-793`：同漏 `.take(hout)`。超长输出尾 chunk 短则 `row[j*ch..(j+1)*ch]`（:817）panic；尾 chunk 恰满（如 1x1x1）则静默写到逻辑平面之外，污染调用方复用 scratch 的邻接数据。
+- 既有惯用法就是 `.take()`：`interpolation.rs:426-427`、`462-463`。`vertical` 用内部精确 `buf`（:419）不受影响；超长输入只读 need 内偏移，安全。
+- 修法：两处各加一词 `.take(height as usize)` / `.take(hout)`，并补超长缓冲回归门（输出=need+1 与 need+整行，断言前 need 逐位 + 尾部零触碰）。B7-2/B7-3 传精确缓冲故管线暂无影响，但公开 API 契约已破，必须修。
+
+## M1（minor）：NOTICE 措辞 "five declarations" 实为四个
+- `NOTICE` B7-1 段称 gaussian.h 抽了 "the five declarations"；`gaussian_types.inc` 范围 42-43（init）+ 52-56（blur/blur4c/free，52/54/56 三行声明）= 4 个函数声明（已对 `0217b5f1d5:src/common/gaussian.h` 逐行核对：24-29 枚举、32-40 结构、42-43、52-56 皆完整行）。改 "five"→"four"。
+
+## M2（minor）：`_piece_may_tile` 引用行号差一行
+- `crates/lightamer-pipeline/src/render.rs:486-487`、`docs/PIPELINE.md` 前提段、报告 §1.4 皆写 `pixelpipe_hb.c:1496-1500`；实读定义跨 1496-1501（1501 为闭合 `}`）。实质正确（函数体 1498-1500、调用点 1876/2810、3231 系 OCL 腿直读、`imageop.c:2542-2544` 链俱已核实），顺手改行号即可。
+
+## M3（minor）：`interpolate_bilinear` 尺寸核用非检查 u64 乘法
+- `interpolation.rs:772,779`：`u64::from(ch)*w*h` 三连乘；`u32::MAX` 级荒诞尺寸在 debug 下 panic 而非类型化错误，违 raster "u64 尺寸核算，溢出是错不回绕"惯例（`gaussian.rs:150-154` 的 `plane_floats` checked 即榜样；`plane_len` :397-399 因构造器已保界故安全）。实际不可达（无此大缓冲；上游 C 同式亦溢出），挂账加 checked + `SizeOverflow` 变体即可。`lightamer-oracle/src/lib.rs` 的 bilinear 包装同式，测试专用，一并挂账。
+
+## 已核实为真（抽查证据，免复核）
+- 系数九式：`gauss_coeffs`（gaussian.rs:172-208）与 `gaussian.c:40-44,57-61,67-70,76-82,86-87` 逐式同序（含 TWO 阶 `kn` 除式的加法序）；`expf`→`f32::exp`、`DT_IOP_GAUSSIAN_*`=0/1/2（gaussian.h:24-29）、`order as i32` 直通。
+- 两 pass 递推：vertical（:407-466）forward init/前向/后向 init/后向四段与 `:222-281` 赋值序逐行一致；horizontal（:474-534）`at(0,k)`/`at(w-1,k)` 等价 `:290-297/335-342` 的行首尾取法；`column[j*ch+k]` 列主序只换布局，门全逐位。
+- CLAMPF（:159-165）与 `math.h:83` 同双分支形，NaN 落 `min`；调用点 max/min 序与 C 一致。
+- `blur_4c`（:387-394）= 通道检查 + 通用两 pass：C 4c 体（:353-502）与通用体同递推，仅 `copy_pixel` 整存差异，3150 组逐位证实。
+- `blur_in_place` 对应 `cacorrect.c:1178-1179` 就地调用已实读属实；`cacorrectrgb.c` CPU 六处 `:282,324-325,348,485-486,605` 全分离 + OpenCL 三处，报告 §6.2 属实。
+- 双线性（interpolation.rs:757-825）与 `fast_guided_filter.h:91-150` 逐行一致（相对坐标/floor+钳位/Dy/Dx/求值序）；`resample` 族 diff 纯插入零改动；56 组 = 4 filter×(3+1+1+1+1)+4×7，复跑 6/6 绿。
+- 对照架：7 行 blob 经 `rev-parse` 全合（`04a6e8ab/5ab7828a/dea92cbe`），起止皆完整行（free 止 548 恰排除空行，任务书"约549"偏差注记属实）；TU 依赖最小充分（MIN/DT_OMP_FOR/dt_free_align/dt_aligned_pixel_t 走 shim，for_four_channels/DT_CACHELINE 走 highlights_simd.inc，dt_alloc_aligned 链 highlights TU，CLAMPF 走 clampf.inc，单线程无 OpenMP 与 `-ffp-contract=off` 同算）；glue 双含 static 无冲突（内链接；bilinear static inline 多 TU 各一份属设计）；`--check` 7/7、`--pincheck` 全钉。
+- 门数：系数 24（8σ×3）、通用 10080（4×7×5×3×4×6，ch1 实跑 2520）、4c 3150（7×5×3×5×6）、就地 24（3×2×2×2）、双线性 33（11×3），皆 `to_bits` 逐值 + `worst==0.0` 真逐位；就地门以拷贝-oracle 为期望已在报告与测试注释双披露，推理成立（通用门已证拷贝等价）。
+- 管线：`render.rs` 全文件唯一 `decide` 调用点（:511）被 `may_tile`（:496-501，100% `ModuleFlags::TILING`）门控，`convert +1` 同门；`desc_with_flags`/`without_tiling` 如报告；两新门一整幅（1 call）一 3×3（9 calls）语义对立成立；`stream.rs/spill.rs` 未动（git 名单无）；pipeline lib 实跑 145/0/4。
+- 标志审计：13 个上游 `flags()` 逐个实读，行号与有/无 ALLOW_TILING 全如 §3 表；我方 11 行号（rawprepare:95、temperature:123、colorin:145、colorout:102、highlights:141、finalscale:85、overexposed:107、hotpixels:66、demosaic:121、gamma:67、dither:83）逐个 grep 坐实；两桩 `ModuleDesc::stub`→`flags: None`（traits lib.rs:337）未动。附带：gamma mod.rs 头注写 `flags() :52-57` 系旧批笔误（实 50-53），非本波引入，挂账。
+- demosaic 改写：旧断言（tile_calls>1）与"无 ALLOW_TILING"事实矛盾，改 `small_calls==1` + 全预算逐位等正确；`emulate_tile/seam_report/bayer_*` 零残留；BUDGET/FLOOR/tile_image 续用；corpus 在位实跑 2/2 非 skip。
+- 文档/锁：PIPELINE 前提段中文准确；LICENSE-AUDIT +8/0、NOTICE +13/0 纯追加；MANIFEST 表范围全对；raster README 两条目；`git diff Cargo.lock` 空。
+- 报告诚实度：§2 全表与代码/实跑一致；§5 抽验命令结果一致（全 workspace 套件与 7 演示未重跑，抽验面一致即采信）；§6 八条偏差逐条实读属实（含 sigma≤0 NaN 机理、_piece_may_tile 真调用点 1876/2810）。

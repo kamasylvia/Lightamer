@@ -316,7 +316,18 @@ dt|0217b5f1d5|src/common/colorspaces.h|fe8c98fab8c1e850af19230c07aca9cc69e5c5e6|
 dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|621-625|alloc1_align_type.inc
 EOF
       ;;
-    *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
+    gaussian)
+      cat <<'EOF'
+dt|0217b5f1d5|src/common/gaussian.h|5ab7828a88642a3a32340d42a48c156dc17cf0f7|24-29,32-40,42-43,52-56|gaussian_types.inc
+dt|0217b5f1d5|src/common/gaussian.c|04a6e8ab50bdd09e3df943f93536bd129ebf95c6|29-88|gaussian_params.inc
+dt|0217b5f1d5|src/common/gaussian.c|04a6e8ab50bdd09e3df943f93536bd129ebf95c6|157-196|gaussian_init.inc
+dt|0217b5f1d5|src/common/gaussian.c|04a6e8ab50bdd09e3df943f93536bd129ebf95c6|199-351|gaussian_blur.inc
+dt|0217b5f1d5|src/common/gaussian.c|04a6e8ab50bdd09e3df943f93536bd129ebf95c6|353-502|gaussian_blur4c.inc
+dt|0217b5f1d5|src/common/gaussian.c|04a6e8ab50bdd09e3df943f93536bd129ebf95c6|541-548|gaussian_free.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|83-83|gaussian_clampf.inc
+EOF
+      ;;
+     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
 
@@ -336,7 +347,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "235" ]; then echo "extract.sh: manifest has $n lines, want 235" >&2; exit 1; fi
+  if [ "$n" != "242" ]; then echo "extract.sh: manifest has $n lines, want 242" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

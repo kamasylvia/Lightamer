@@ -151,6 +151,14 @@ XYZ→Lab；取不到矩阵时退回 lcms2，`cmsFLAGS_COPY_ALPHA`，与上游
 两处写明的偏离：空输入给 `factor = 2`（上游是除零得 `inf`）；
 `TILING_FULL_ROI` 的 overlap-4 分支暂无对应（我们的标志词汇没有这一位）。
 
+决策的前提是节点带 `ModuleFlags::TILING`（上游 `IOP_FLAGS_ALLOW_TILING`
+→ `process_tiling_ready`（`src/develop/imageop.c:2542-2544`）→
+`_piece_may_tile`（`src/develop/pixelpipe_hb.c:1496-1501`））：不带该标志
+的节点恒不分块，再吃紧的预算也不进决策。上游 `commit_params`
+里按模式关闭分块（如 highlights 的 opposed/segments 段）在我方对应
+模块内的整幅门；`_piece_may_tile` 里细节蒙版那一项我方无对应物
+（无细节蒙版）。
+
 决策（`lightamer-pipeline::tiling::decide`）是纯函数：
 输入（请求，输入/输出区域，一块画面的字节数，预算），
 输出 `NoTiling` 或 `Tiled(TileGrid)`（块数、每块位置大小、

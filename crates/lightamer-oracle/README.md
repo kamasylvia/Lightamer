@@ -243,3 +243,22 @@ GPL-3.0-or-later.
   no-SSE2 leg), `dt_iop_alpha_copy` (aborts; `mask_display` stays 0),
   `dt_iop_copy_image_roi` (aborts; the gate always takes TRUE),
   `DT_DEVICE_NONE`, `IOP_GROUP_BASIC`, `IOP_FLAGS_NO_HISTORY_STACK`.
+
+## B7-1 additions (gaussian IIR, bilinear direct entries)
+
+- `csrc/gaussian_tu.c` compiles the verbatim gaussian fragments
+  (types/params/init/blur/blur4c/free/clampf) plus the shared
+  `alloc_align_float.inc` wrapper (the raw allocator links from the
+  highlights TU); `extract.sh` gains the `gaussian` module (7 lines),
+  manifest 235 → 242.
+- `csrc/gaussian_glue.c` carries the four direct entries:
+  `oracle_gaussian_params` (the eight IIR coefficients),
+  `oracle_gaussian_blur` / `oracle_gaussian_blur_4c` (init + blur +
+  free, init failure as `rc` 1), and `oracle_interpolate_bilinear`
+  over the existing `highlights_bilinear.inc` (no new fragment: the
+  `static inline` body compiles once per TU by design, and the
+  bilinear gate consumes that file directly).
+- The coefficient entry needs the `static` `_compute_gauss_params`, so
+  the glue TU includes `gaussian_params.inc` for its own internal copy
+  (no clash with the verbatim TU).
+- No new stub surface.

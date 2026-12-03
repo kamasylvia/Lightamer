@@ -187,3 +187,17 @@ void oracle_finalscale_run(int exporting, int tiling, int buf_w, int buf_h, cons
                            float *out, const oracle_roi *rin, const oracle_roi *rout,
                            const char *pref);
 void oracle_finalscale_tiling(const oracle_roi *rin, const oracle_roi *rout, float *out5);
+
+// --- gaussian / bilinear direct entries (B7-1) ---
+// Eight Deriche IIR coefficients `[a0, a1, a2, a3, b1, b2, coefp, coefn]`
+// (the coefficient gate compares these before any pixel).
+void oracle_gaussian_params(float sigma, int order, float *out8);
+// Direct blur: init + `dt_gaussian_blur` / `dt_gaussian_blur_4c` + free.
+// Returns 0, or 1 when the blur fails to allocate.
+int oracle_gaussian_blur(int width, int height, int channels, const float *max, const float *min,
+                         float sigma, int order, const float *in, float *out);
+int oracle_gaussian_blur_4c(int width, int height, int channels, const float *max, const float *min,
+                            float sigma, int order, const float *in, float *out);
+// Direct `interpolate_bilinear` between two tight `ch`-channel planes.
+void oracle_interpolate_bilinear(const float *in, int w_in, int h_in, float *out, int w_out,
+                                 int h_out, int ch);

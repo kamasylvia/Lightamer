@@ -401,3 +401,19 @@ transfer legs (`_transform_hdr_lcms` is shared verbatim), and the GUI.
 Extended for this wave: `iopprofile_inline.inc` now runs 327-424 (was
 327-405): `dt_ioppr_rgb_to_xyz`/`dt_ioppr_rgb_luminance` join the TRC
 helpers, for the luminance modes.
+
+## gaussian
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `gaussian_types.inc` | `src/common/gaussian.h` | `5ab7828a` | 24-29 (order enum), 32-40 (`dt_gaussian_t`), 42-43 (`dt_gaussian_init` decl), 52-56 (blur/blur4c/free decls) |
+| `gaussian_params.inc` | `src/common/gaussian.c` | `04a6e8ab` | 29-88 (`_compute_gauss_params`) |
+| `gaussian_init.inc` | `src/common/gaussian.c` | `04a6e8ab` | 157-196 (`dt_gaussian_init`) |
+| `gaussian_blur.inc` | `src/common/gaussian.c` | `04a6e8ab` | 199-351 (`dt_gaussian_blur`) |
+| `gaussian_blur4c.inc` | `src/common/gaussian.c` | `04a6e8ab` | 353-502 (`dt_gaussian_blur_4c`) |
+| `gaussian_free.inc` | `src/common/gaussian.c` | `04a6e8ab` | 541-548 (`dt_gaussian_free`) |
+| `gaussian_clampf.inc` | `src/common/math.h` | `dea92cbe` | 83-83 (`CLAMPF`) |
+
+Not extracted: the 9x9 direct convolution (`_calc_9x9_gauss_coeffs` +
+`dt_gaussian_fast_blur`, the highlights-private family), the Young-van
+Vliet helpers, the memory-size helpers, and the OpenCL path.

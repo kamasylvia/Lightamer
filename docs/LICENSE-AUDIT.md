@@ -1272,3 +1272,11 @@
 - 对照架（只进测试）：新增 14 个逐字片段（`overexposed_*` 5 个、`iopprofile_matrixrgb`/`rgb2rgb`/`current`/`pipeget`/`outpipe`/`rgb` 6 个、`overexposed_devtypes`/`colorspaces_encoding`/`alloc1_align_type` 3 个）+ `iopprofile_inline.inc` 行范围拓宽 327-405 → 327-424；`tools/extract.sh` 新增 `overexposed` 模块 14 行（含 `iopprofile_current`/`pipeget` 的管位查找段；中途退役 2 个误抽行：`overexposed_dev.inc` 的 dev 结构体段与 `colorspaces_encoding.inc` 的越界头，另 E-1 补回 current/pipeget 2 行），清单净 221 → 235，全部钉 `0217b5f1d5`，`--pincheck` 通过。scope（histogram）查找与窗口设备端为 TU 胶水（per-call 钉 scope info、device 钉 sRGB，与产品同口径），OpenCL/GUI/导出配置段不抽取。
 - 依赖：零新增外部 crate。`Cargo.lock` 只更新工作区成员的一条内部边：`lightamer-iop-display`（+lightamer-color）；包集合与版本零变化。
 - 验证：`overexposed` 4 模式 × 3 配色 × 2 阈值 × 2 尺寸（48 组）+ 跨空间 16 组对对照架 `max_abs = 0`（逐位）、tiling 逐字段相等、非 Full 管种原样透传；详见 `.work/gsd/phases/rust-core/waves/B62-REPORT.md`。
+
+## §26 gaussian IIR / bilinear 转写与对照（2026-12-03，lane B7-1，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写（产品纯 Rust）：`src/common/gaussian.c` 的 Deriche IIR 路径（`_compute_gauss_params`、`dt_gaussian_init`、`dt_gaussian_blur`、`dt_gaussian_blur_4c`、`dt_gaussian_free`；9×9 直接卷积/Young-van Vliet/OpenCL 不转写）→ `crates/lightamer-raster/src/gaussian.rs`；`src/common/fast_guided_filter.h` 的 `interpolate_bilinear` → `crates/lightamer-raster/src/interpolation.rs`（新增公开函数，既有 `resample` 族不动）。保留原版权声明与 GPL-3.0-or-later，文件头标注 `Modified for Lightamer`。
+- 对照架（只进测试）：新增 7 个逐字片段（`gaussian_types/params/init/blur/blur4c/free/clampf`），全部钉 `0217b5f1d5`；`tools/extract.sh` 新增 `gaussian` 模块 7 行，清单 235 → 242，`--pincheck` 通过。`interpolate_bilinear` 复用既有 `highlights_bilinear.inc`（B3-2c 已登记，不重复抽取）；`fast_guided_filter.h` 不新增登记。
+- 依赖：零新增外部 crate。`Cargo.lock` 零变化（raster/oracle 既有依赖内消化；包集合与版本零变化）。
+- 验证：系数 24 组 + 通用模糊 10080 组 + 4c 模糊 3150 组 + 就地 24 组 + 双线性 33 组，对对照架全部 `max_abs = 0`（逐位）；线程数 1/2/8/默认四路逐位一致；详见 `.work/gsd/phases/rust-core/waves/B71-REPORT.md`。

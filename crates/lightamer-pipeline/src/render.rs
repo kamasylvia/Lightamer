@@ -37,8 +37,8 @@ use lightamer_color::profile::{BuiltinProfile, LUT_SAMPLES, Profile, builtin_pro
 use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
-    ColorSpace, ImageInfo, PipeError, PipeState, PixelFormat as WireFormat, Plane, PlaneMut,
-    RenderNotice, Roi as WireRoi, WorkProfile,
+    ColorSpace, ImageInfo, ModuleFlags, PipeError, PipeState, PixelFormat as WireFormat, Plane,
+    PlaneMut, RenderNotice, Roi as WireRoi, WorkProfile,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use lightamer_sysmem::Budget;
@@ -483,10 +483,23 @@ impl Pipe {
             // `output_format` feeding `pipe->dsc` (`pixelpipe_hb.c:2006`).
             state.set_input(in_wire);
             let convert = convert_before.get(index).copied().flatten();
+            // Tiling needs the module's blessing first (`_piece_may_tile`,
+            // `src/develop/pixelpipe_hb.c:1496-1501`): only a node carrying
+            // `ModuleFlags::TILING` (upstream `IOP_FLAGS_ALLOW_TILING`,
+            // `src/develop/imageop.c:2542-2544`) enters the budget decision.
+            // The detail-mask half of `_piece_may_tile` has no counterpart
+            // here (no detail masks), and `commit_params` legs that switch
+            // tiling off per mode (e.g. highlights opposed/segments) live
+            // inside the module's whole-frame gate instead.
+            let may_tile = node
+                .module
+                .desc()
+                .flags
+                .is_some_and(|flags| flags.contains(ModuleFlags::TILING));
             let mut treq =
                 node.module
                     .tiling(&node.data, &to_wire(&geo.input), &to_wire(&geo.output));
-            if convert.is_some() {
+            if convert.is_some() && may_tile {
                 // A whole-frame run needs one more full plane for the
                 // converted copy (the upstream plane is never mutated), so
                 // big frames route to the tiled path, where the conversion
@@ -494,14 +507,18 @@ impl Pipe {
                 treq.factor += 1.0;
             }
             let frame_bytes = plane_bytes(&geo.output, out_format.bytes_per_pixel())?;
-            let decision = decide(
-                &treq,
-                &geo.input,
-                &geo.output,
-                frame_bytes,
-                self.budget.cap(),
-                self.floor,
-            );
+            let decision = if may_tile {
+                decide(
+                    &treq,
+                    &geo.input,
+                    &geo.output,
+                    frame_bytes,
+                    self.budget.cap(),
+                    self.floor,
+                )
+            } else {
+                TilingDecision::NoTiling
+            };
             let started = Instant::now();
             let (plane, process_calls) = match decision {
                 TilingDecision::NoTiling => {
@@ -1855,6 +1872,70 @@ mod tests {
                 .iter()
                 .any(|(rin, _)| rin.x == 46 && rin.width == 18)
         );
+    }
+
+    #[test]
+    fn module_without_tiling_flag_never_tiles() {
+        // Same 64x64 frame (65_536 bytes), factor 8, 200_000 budget: the
+        // flagged twin tiles 3x3 (see above), but this module carries no
+        // flags, so the pipe renders it whole-frame with one process call.
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeMem::without_tiling(
+            "mod_m",
+            Arc::clone(&probe),
+            8.0,
+            0,
+        ))]);
+        let image = image();
+        let input = pattern_frame(64, 64);
+        let nodes = vec![node("mod_m")];
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 200_000, 0);
+        let out = render_ok(
+            &mut pipe,
+            &nodes,
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 64, 64),
+        );
+        assert_eq!(out.frame().as_slice(), input.as_slice());
+        assert_eq!(probe.calls(), 1);
+        let trace = pipe.last_trace();
+        assert_eq!(trace.len(), 1);
+        assert_eq!(trace[0].process_calls, 1);
+        assert!(!trace[0].hit);
+    }
+
+    #[test]
+    fn module_with_tiling_flag_tiles_as_before() {
+        // The flagged twin of the test above: same frame, budget, and
+        // factor — the grid is the 3x3 from `tiled_copy_matches_untiled`,
+        // proving the flag gate is the only change in behavior.
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeMem::new(
+            "mod_m",
+            Arc::clone(&probe),
+            8.0,
+            0,
+        ))]);
+        let image = image();
+        let input = pattern_frame(64, 64);
+        let nodes = vec![node("mod_m")];
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 200_000, 0);
+        let out = render_ok(
+            &mut pipe,
+            &nodes,
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 64, 64),
+        );
+        assert_eq!(out.frame().as_slice(), input.as_slice());
+        assert_eq!(probe.calls(), 9);
+        let trace = pipe.last_trace();
+        assert_eq!(trace.len(), 1);
+        assert_eq!(trace[0].process_calls, 9);
+        assert!(!trace[0].hit);
     }
 
     #[test]

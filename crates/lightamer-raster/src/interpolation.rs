@@ -698,6 +698,133 @@ pub fn compute_pixel4c(
     }
 }
 
+/// Why bilinear interpolation refused the call.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BilinearError {
+    /// A zero input or output width or height.
+    EmptyExtent,
+    /// Zero channels (upstream loops `ch` times; nothing to interpolate).
+    ZeroChannels,
+    /// The input buffer is short for its extent (`need` vs `have` floats).
+    InputTooSmall {
+        /// Required floats (`channels * width_in * height_in`).
+        need: u64,
+        /// Buffer floats on hand.
+        have: u64,
+    },
+    /// The output buffer is short for its extent (`need` vs `have` floats).
+    OutputTooSmall {
+        /// Required floats (`channels * width_out * height_out`).
+        need: u64,
+        /// Buffer floats on hand.
+        have: u64,
+    },
+}
+
+impl fmt::Display for BilinearError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::EmptyExtent => write!(f, "bilinear extent is empty"),
+            Self::ZeroChannels => write!(f, "bilinear needs at least one channel"),
+            Self::InputTooSmall { need, have } => {
+                write!(f, "input holds {have} floats, extent needs {need}")
+            }
+            Self::OutputTooSmall { need, have } => {
+                write!(f, "output holds {have} floats, extent needs {need}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BilinearError {}
+
+/// Bilinear resampling (`interpolate_bilinear`,
+/// `src/common/fast_guided_filter.h:91-150` @ `0217b5f1d5`): `input` is a
+/// tight `width_in * height_in` image of `channels` floats per pixel,
+/// `output` the tight `width_out * height_out` image. Output rows are
+/// independent, so they run over `rayon` with bitwise-identical results at
+/// any thread count. Buffers must not alias (upstream `restrict`).
+///
+/// # Errors
+///
+/// [`BilinearError::EmptyExtent`] for a zero extent,
+/// [`BilinearError::ZeroChannels`] for zero channels, or
+/// [`BilinearError::InputTooSmall`] / [`BilinearError::OutputTooSmall`]
+/// for a short buffer.
+#[expect(clippy::similar_names)]
+// `q_nw/ne/se/sw` and `dx/dy` mirror the C locals (`Q_NW/NE/SE/SW`,
+// `Dx/Dy`); renaming would hide transcription drift.
+pub fn interpolate_bilinear(
+    input: &[f32],
+    width_in: u32,
+    height_in: u32,
+    output: &mut [f32],
+    width_out: u32,
+    height_out: u32,
+    channels: u32,
+) -> Result<(), BilinearError> {
+    if width_in == 0 || height_in == 0 || width_out == 0 || height_out == 0 {
+        return Err(BilinearError::EmptyExtent);
+    }
+    if channels == 0 {
+        return Err(BilinearError::ZeroChannels);
+    }
+    let need_in = u64::from(channels) * u64::from(width_in) * u64::from(height_in);
+    if (input.len() as u64) < need_in {
+        return Err(BilinearError::InputTooSmall {
+            need: need_in,
+            have: input.len() as u64,
+        });
+    }
+    let need_out = u64::from(channels) * u64::from(width_out) * u64::from(height_out);
+    if (output.len() as u64) < need_out {
+        return Err(BilinearError::OutputTooSmall {
+            need: need_out,
+            have: output.len() as u64,
+        });
+    }
+    let ch = channels as usize;
+    let win = width_in as usize;
+    let hin = height_in as usize;
+    let wout = width_out as usize;
+    output
+        .par_chunks_mut(wout * ch)
+        .take(height_out as usize)
+        .enumerate()
+        .for_each(|(i, row)| {
+            for j in 0..wout {
+                let x_out = j as f32 / width_out as f32;
+                let y_out = i as f32 / height_out as f32;
+                let x_in = x_out * width_in as f32;
+                let y_in = y_out * height_in as f32;
+                let mut x_prev = x_in.floor() as usize;
+                let mut x_next = x_prev + 1;
+                let mut y_prev = y_in.floor() as usize;
+                let mut y_next = y_prev + 1;
+                x_prev = if x_prev < win { x_prev } else { win - 1 };
+                x_next = if x_next < win { x_next } else { win - 1 };
+                y_prev = if y_prev < hin { y_prev } else { hin - 1 };
+                y_next = if y_next < hin { y_next } else { hin - 1 };
+                let y_prev_row = y_prev * win;
+                let y_next_row = y_next * win;
+                let q_nw = (y_prev_row + x_prev) * ch;
+                let q_ne = (y_prev_row + x_next) * ch;
+                let q_se = (y_next_row + x_next) * ch;
+                let q_sw = (y_next_row + x_prev) * ch;
+                let dy_next = y_next as f32 - y_in;
+                let dy_prev = 1.0f32 - dy_next;
+                let dx_next = x_next as f32 - x_in;
+                let dx_prev = 1.0f32 - dx_next;
+                let pixel = &mut row[j * ch..(j + 1) * ch];
+                for c in 0..ch {
+                    pixel[c] = dy_prev * (input[q_sw + c] * dx_next + input[q_se + c] * dx_prev)
+                        + dy_next * (input[q_nw + c] * dx_next + input[q_ne + c] * dx_prev);
+                }
+            }
+        });
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]

@@ -288,6 +288,38 @@ unsafe extern "C" {
         pref: *const c_char,
     );
     fn oracle_finalscale_tiling(rin: *const CRoi, rout: *const CRoi, out5: *mut f32);
+    fn oracle_gaussian_params(sigma: f32, order: c_int, out8: *mut f32);
+    fn oracle_gaussian_blur(
+        width: c_int,
+        height: c_int,
+        channels: c_int,
+        max: *const f32,
+        min: *const f32,
+        sigma: f32,
+        order: c_int,
+        input: *const f32,
+        out: *mut f32,
+    ) -> c_int;
+    fn oracle_gaussian_blur_4c(
+        width: c_int,
+        height: c_int,
+        channels: c_int,
+        max: *const f32,
+        min: *const f32,
+        sigma: f32,
+        order: c_int,
+        input: *const f32,
+        out: *mut f32,
+    ) -> c_int;
+    fn oracle_interpolate_bilinear(
+        input: *const f32,
+        w_in: c_int,
+        h_in: c_int,
+        out: *mut f32,
+        w_out: c_int,
+        h_out: c_int,
+        ch: c_int,
+    );
     fn oracle_overexposed_run(
         mode: c_int,
         colorscheme: c_int,
@@ -3354,6 +3386,208 @@ pub fn overexposed_tiling(rin: Roi, rout: Roi) -> Result<[f32; 5], OracleError> 
         oracle_overexposed_tiling(&raw const c_rin, &raw const c_rout, out.as_mut_ptr());
     }
     Ok(out)
+}
+
+/// Order codes for the gaussian entries, mirroring `dt_gaussian_order_t`
+/// (`src/common/gaussian.h:24-29` @ `0217b5f1d5`).
+pub const GAUSS_ZERO: i32 = 0;
+/// First-derivative order (`DT_IOP_GAUSSIAN_ONE`).
+pub const GAUSS_ONE: i32 = 1;
+/// Second-derivative order (`DT_IOP_GAUSSIAN_TWO`).
+pub const GAUSS_TWO: i32 = 2;
+
+fn check_gauss_order(order: i32) -> Result<(), OracleError> {
+    if matches!(order, GAUSS_ZERO | GAUSS_ONE | GAUSS_TWO) {
+        Ok(())
+    } else {
+        Err(OracleError::BadInput("unknown gaussian order"))
+    }
+}
+
+fn gauss_dim(dim: u32, what: &'static str) -> Result<c_int, OracleError> {
+    c_int::try_from(dim).map_err(|_| OracleError::BadInput(what))
+}
+
+/// Runs verbatim `_compute_gauss_params`: the eight Deriche IIR coefficients
+/// `[a0, a1, a2, a3, b1, b2, coefp, coefn]` for `sigma` and `order`.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] for an unknown order code.
+#[must_use = "the oracle ran for its coefficients"]
+#[expect(unsafe_code)]
+// Fixed shapes: eight floats come back; the call cannot observe anything else.
+pub fn run_gaussian_params(sigma: f32, order: i32) -> Result<[f32; 8], OracleError> {
+    check_gauss_order(order)?;
+    let mut out = [0.0f32; 8];
+    unsafe {
+        oracle_gaussian_params(sigma, order, out.as_mut_ptr());
+    }
+    Ok(out)
+}
+
+/// Runs one verbatim gaussian blur over a tight plane: init + blur + free,
+/// `four` selecting `dt_gaussian_blur_4c` over `dt_gaussian_blur`.
+#[allow(clippy::too_many_arguments)]
+#[expect(unsafe_code)]
+// The raw extern calls: shapes documented on the two public wrappers.
+fn run_gaussian_blur_impl(
+    four: bool,
+    width: u32,
+    height: u32,
+    channels: u32,
+    max: &[f32],
+    min: &[f32],
+    sigma: f32,
+    order: i32,
+    input: &[f32],
+) -> Result<Vec<f32>, OracleError> {
+    check_gauss_order(order)?;
+    if !(1..=4).contains(&channels) {
+        return Err(OracleError::BadInput("gaussian channels outside 1..=4"));
+    }
+    if four && channels != 4 {
+        return Err(OracleError::BadInput("gaussian 4c needs 4 channels"));
+    }
+    let ch = channels as usize;
+    if max.len() != ch || min.len() != ch {
+        return Err(OracleError::BadInput("gaussian clamp tables mistabled"));
+    }
+    let width_i = gauss_dim(width, "gaussian width overflows int")?;
+    let height_i = gauss_dim(height, "gaussian height overflows int")?;
+    let channels_i = gauss_dim(channels, "gaussian channels overflow int")?;
+    let need = u64::from(channels) * u64::from(width) * u64::from(height);
+    let need_usize = usize::try_from(need).map_err(|_| OracleError::BadInput("plane overflows"))?;
+    if input.len() < need_usize {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; need_usize];
+    let rc = unsafe {
+        if four {
+            oracle_gaussian_blur_4c(
+                width_i,
+                height_i,
+                channels_i,
+                max.as_ptr(),
+                min.as_ptr(),
+                sigma,
+                order,
+                input.as_ptr(),
+                output.as_mut_ptr(),
+            )
+        } else {
+            oracle_gaussian_blur(
+                width_i,
+                height_i,
+                channels_i,
+                max.as_ptr(),
+                min.as_ptr(),
+                sigma,
+                order,
+                input.as_ptr(),
+                output.as_mut_ptr(),
+            )
+        }
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(output)
+}
+
+/// Runs verbatim `dt_gaussian_blur` over a tight `channels`-channel plane.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the geometry, channels, clamp tables, or
+/// order are malformed, or the buffer is short; [`OracleError::Chain`] when
+/// the C blur fails to allocate.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_gaussian_blur(
+    width: u32,
+    height: u32,
+    channels: u32,
+    max: &[f32],
+    min: &[f32],
+    sigma: f32,
+    order: i32,
+    input: &[f32],
+) -> Result<Vec<f32>, OracleError> {
+    run_gaussian_blur_impl(
+        false, width, height, channels, max, min, sigma, order, input,
+    )
+}
+
+/// Runs verbatim `dt_gaussian_blur_4c` over a tight 4-channel plane.
+///
+/// # Errors
+///
+/// Same as [`run_gaussian_blur`], plus [`OracleError::BadInput`] for a
+/// non-4 channel count.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_gaussian_blur_4c(
+    width: u32,
+    height: u32,
+    channels: u32,
+    max: &[f32],
+    min: &[f32],
+    sigma: f32,
+    order: i32,
+    input: &[f32],
+) -> Result<Vec<f32>, OracleError> {
+    run_gaussian_blur_impl(true, width, height, channels, max, min, sigma, order, input)
+}
+
+/// Runs verbatim `interpolate_bilinear` between two tight `ch`-channel
+/// planes: `input` is `w_in` x `h_in`, the output `w_out` x `h_out`.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when an extent is empty, the channel count is
+/// zero, a dimension overflows the C `int`, or the buffer is short.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input borrows the caller, the output is owned and
+// exactly the output extent.
+#[allow(clippy::too_many_arguments)]
+pub fn run_interpolate_bilinear(
+    input: &[f32],
+    w_in: u32,
+    h_in: u32,
+    w_out: u32,
+    h_out: u32,
+    ch: u32,
+) -> Result<Vec<f32>, OracleError> {
+    if w_in == 0 || h_in == 0 || w_out == 0 || h_out == 0 {
+        return Err(OracleError::BadInput("bilinear extent is empty"));
+    }
+    if ch == 0 {
+        return Err(OracleError::BadInput("bilinear needs channels"));
+    }
+    let need_in = u64::from(ch) * u64::from(w_in) * u64::from(h_in);
+    let need_in_usize =
+        usize::try_from(need_in).map_err(|_| OracleError::BadInput("input plane overflows"))?;
+    if input.len() < need_in_usize {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let need_out = u64::from(ch) * u64::from(w_out) * u64::from(h_out);
+    let need_out_usize =
+        usize::try_from(need_out).map_err(|_| OracleError::BadInput("output plane overflows"))?;
+    let mut output = vec![0.0f32; need_out_usize];
+    unsafe {
+        oracle_interpolate_bilinear(
+            input.as_ptr(),
+            gauss_dim(w_in, "bilinear width overflows int")?,
+            gauss_dim(h_in, "bilinear height overflows int")?,
+            output.as_mut_ptr(),
+            gauss_dim(w_out, "bilinear width overflows int")?,
+            gauss_dim(h_out, "bilinear height overflows int")?,
+            gauss_dim(ch, "bilinear channels overflow int")?,
+        );
+    }
+    Ok(output)
 }
 
 #[cfg(test)]
