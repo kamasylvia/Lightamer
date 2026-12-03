@@ -857,5 +857,52 @@
   3. A-33 安静机器 RCD 计时基线复测（10 线程/单线程）待无背景负载窗口补量。
 - **状态**：**阶段 B 按每波停等规则在 B5 整波收口处暂停，等待用户确认下一波（按计划序 = B6 尾段三件：`finalscale` / `dither` / `overexposed` + `display.set`）**。
 
+## B6-1 收口：标志位、公共缩放引擎、finalscale / dither（2026-12-03，lane B61，提交 `b544f256`）
+
+- **结论**：B6 尾段三件的前半批闭环。提交链 `15b1d8fe`（B5 收口）→ `b544f256`。66 文件 +7457/−55，禁改面零触碰，`overexposed` / 引擎 / 会话库未被碰（归 B6-2）；`Cargo.lock` 只增加工作区内部边（`raster` + `geom` / `rayon`，`iop-display` + `geom` / `raster`，`pipeline` + `iop-display` 的开发依赖），包集合与版本零变化，零新增外部 crate。产品纯 Rust，C 只进测试专用对照架。
+- **做了什么**：
+  - `ModuleFlags` 补 `NO_HISTORY_STACK`（`1<<5`，上游 `IOP_FLAGS_NO_HISTORY_STACK`）与 `TILING_FULL_ROI`（`1<<6`，上游 `IOP_FLAGS_TILING_FULL_ROI`）；`PipeState` 补 `output_levels`（通道 + 精度，默认 RGB / 8 位，与上游管线初始化一致）。
+  - 公共缩放引擎 `lightamer-raster::interpolation`（新 crate 模块，约 810 行）：四种滤波器 bilinear / bicubic / lanczos2 / lanczos3（默认 lanczos3，与上游 `pixel_interpolator` 偏好默认值一致），`resample` / `resample_roi` / `resample_tile` / `compute_pixel4c` 四个入口，逐行并行且与线程数无关，类型化错误、不崩溃。**这是 B7/B8 几何变形与 B15 缩略图缩放要复用的公共件。**
+  - `finalscale`：从桩变成实现。优先级保持 69.4 / 69.5（tie 88）；`roi_in` 照上游（换缩放时原点向零截断、范围向上取整、下限 16、上限帧尺寸）；分块因子 `1 + ioratio + (ioratio≠1 ? 0.5 : 0)`，重叠 4。
+  - 管线 `backward_check` 适配会改尺度的节点：以前要求 `roi_out` 严格回环相等，`finalscale` 在 `roi_in` 把 scale 归 1 且没有 `modify_roi_out`，缩放时会误报 `Roundtrip`。现在尺度变化的节点走窄分支（`roi_out` 几何直通 + `roi_in` 能还原），同尺度节点的严格断言一字不放松。真实 `Pipe::render` 缩小 0.5 / 放大 1.5 / 恒等三例通过。
+  - `dither`：从桩变成实现。优先级 75.0（tie 93）；三条路径全转写——随机抖动（逐像素固定种子的 TEA，线程数无关逐位）、Floyd-Steinberg（十种模式，全帧串行，不许分块，与上游一致）、色阶（poster2..8）；默认模式 `fsauto` 读 `PipeState::output_levels` 与管线种类（预览 / 缩略图 / 浮点时透传）。
+- **对照架**：新增 `interpolation`（14 段）/ `finalscale`（9 段）/ `dither`（13 段）三模块原文片段，清单 185 → 221 行，全部钉 `0217b5f1d5`。
+- **塔台重跑**（全绿）：`cargo test --workspace` **1071 过 / 0 败 / 13 忽略**（B5 收口时 1029，+42）；三道对照门 **146 组全部 `max_abs = 0.0`**（缩放 56 组：四滤波器 × 缩小 / 非整数比 / 放大 × 三入口 + `pixel4c`；`finalscale` 13 组像素 + 区域 8 组 + 分块 4 组逐字段；`dither` 77 组：随机 8 / FS 54 / `fsauto` 7 / 色阶 7 / 链一致性 1）。clippy `-D warnings -D clippy::perf`、文档零警告、`cargo fmt --check`（外加 `finalscale` / `dither` 两个 `include!` 模块单独过 `rustfmt --edition 2024 --check`）、`layers`（30 crate）、`check-order-sync`（97 模块）、`check-no-iop-names`、`cargo deny check`、11 模块 `extract.sh --check` 与 `--pincheck`：全部通过。
+- **lane 自审**：`PASS / 0 error + 9 minor`，九条全修。值得记的两条：① 对照架的 `extract.sh` 漏登记 `clip_zoom.inc` 与 `tea.inc` 两段（文件在、`--check` 照不到），复审抓出后补回（清单 219 → 221）；② 公共缩放入口 `resample` 的 1:1 快路径在输出原点越过输入帧时会越界崩溃，改成零填（与上游 0 字节拷贝等价）并加单测钉住。
+- **lane 纠正任务书的一处**：上游 `dt_interpolation_new(2)` / `(3)` 选不出 lanczos2 / lanczos3——枚举里 `USERPREF=2`、`USERPREF_WARP=3` 与它们同值，直接传会走偏好查找回落到 bilinear。对照架改成直接索引滤波器表，门才归零。产品侧四滤波器逐一可指定，不受影响。
+- **有意的行为偏离（都有注释，门覆盖不到）**：① 小于 16 像素的帧，`roi_in` 钳到帧（上游会越界）；② `fast_mode` 恒走慢臂（上游的快速管位我们没有对应）；③ 没有「带界面的全尺寸管线」那一腿（没有画布 / 图像管），`roi_in` 不转那条分支。
+- **留给 B6-2 的一条**：`finalscale` 在非导出管、未激活但收到显式缩放请求时会重采样（上游这个几何不可达，属死臂选择）；已用对照门把这条死臂钉住（`Full` 管非零原点 × 四滤波器逐位）。
+
+## B6-2 收口与 B6 整波收口：overexposed / display.set / 显示辅助持久化（2026-12-03，lane B62，提交 `9545e676`）
+
+- **结论**：**阶段 B 第九波 B6（尾段三件）全环闭环**。提交链 `15b1d8fe`（B5 收口）→ `b544f256`（B6-1）→ `9545e676`（B6-2）。56 文件 +4318/−86，禁改面零触碰；`Cargo.lock` 只增加 1 行内部边（`iop-display` 依赖 `lightamer-color`），零新增外部 crate；产品纯 Rust（三个产品 crate 零 `unsafe`、零 C 构建），C 只进对照架。`NOTICE`（+18/0）与 `docs/LICENSE-AUDIT.md`（+8/0）纯追加。
+- **做了什么**：
+  - `overexposed`：从桩变成实现。优先级 73.0（tie 91），落在 `colorout`（70.0）之后、`dither`（75.0）之前。四种模式（色域 / 任一通道 / 亮度 / 饱和度）× 三种配色（黑白 / 红蓝 / 紫绿），阈值下限默认 −12.69 EV、上限默认 99.99%。**只在带界面的完整管线里启用**（照 `overexposed.c:413-417`），导出 / 预览 / 缩略图原样透传、零像素被改写。
+  - 底座：`ModuleFlags` 补自有位 `DISPLAY_ASSIST`（`1<<7`，上游无对应位，用来把「显示辅助叠加」和 `finalscale` 这种「不进历史但不是显示辅助」的模块分开）；`PipeState` 补 `output_profile`，`colorout` 提交时把实际生效的输出配置发布上去；`lightamer-color` 新增 RGB↔RGB 转换器与亮度函数（照 `iop_profile`）。
+  - 引擎（全靠标志位，零硬编码模块名，`check-no-iop-names` 四根干净）：
+    - `develop.set` / `develop.updateInteraction` 改带 `NO_HISTORY_STACK` 的模块 → 参数错误，状态、事件、历史步全不动。依据是模块自己带的标志位，不是引擎里的名单（T4 / B6 卡片风险栏的要求）。
+    - 新命令 `display.set`（登记表 24 → 25 条）：参数 `module` + `patch` + 可选 `enabled`；只收同时带 `NO_HISTORY_STACK` 与 `DISPLAY_ASSIST` 的模块；**从不记历史步**，发 `DisplayChanged` 事件（不发 `PhotoChanged`）；会话级，切图保持。
+    - 持久化接通 B12′-a 早就建好的 `display_aux` 行：草稿会话内存态；真会话走「先在内存算好 → 规范 JSON → 写库 → 成功才换入内存并发事件」，写库失败内存原样不动。重开会话时恢复；行损坏或结构不符时回落空默认、不阻塞打开（`session.verify` 照旧报 `display_aux_unparseable`）。关会话清空。
+    - 渲染注入：只在完整分辨率管线把已启用、注册表能解析、带 `DISPLAY_ASSIST` 的条目合入节点表，按链排序落到自己的优先级；导出 / 预览 / 缩略图绝不注入。
+- **对照架**：新增 `overexposed` 14 行原文片段（含 `iop_profile` 的 RGB↔RGB 与亮度段），清单 221 → 235 行，全部钉 `0217b5f1d5`。
+- **塔台重跑**（全绿）：
+  - `cargo test --workspace`：**1093 过 / 0 败 / 13 忽略**（B6-1 时 1071，+22；B5 收口时 1029，B6 整波 +64）。
+  - `overexposed` 对照门 64 组全部 `max_abs = 0.0`（同空间 sRGB→sRGB 48 组：四模式 × 三配色 × 两阈值 × 两尺寸；跨空间 16 组：Rec2020→sRGB × 两阈值、sRGB→ProPhoto、sRGB→linear Rec2020）；分块五字段与上游回调一致；非完整管四种 + 禁用时输出逐字节等于输入。
+  - **过曝标注演示亲跑**（`Scripts/rust-b6-display-demo.sh`，`demo: ALL GREEN`）：96×96 三带合成图，历史步数全程恒为 1——`display.set` 开标注（上限 90）后完整管线红 3072 / 蓝 3072 / 未标 3072；收紧上限到 40 后红 6144 / 蓝 3072 / 未标 0（中灰也被标，标注数严格增）；切到第二张同套阈值生效；**导出渲染逐字节等于关闭时的基线**；`develop.set` 与 `develop.updateInteraction` 改显示辅助模块被拒；关会话再打开，`enabled=true`、上限 40.0 原样恢复。
+  - 真会话持久化往返与损坏行两例、命令行集成演示测试、`finalscale_render` 三例、`interpolation` / `dither` / `finalscale` / `overexposed` 四道对照门：全部通过。
+  - clippy `-D warnings -D clippy::perf`、文档零警告、`cargo fmt --check`（四个 `include!` 模块单独过 `rustfmt --edition 2024 --check`）、`layers`（30 crate）、`check-order-sync`（97 模块）、`check-no-iop-names`（97 名）、`cargo deny check`、12 模块 `extract.sh --check`（235/235）与 `--pincheck`：全部通过。
+- **lane 自审**：首轮 `FAIL / 3 error + 9 minor`。三条 error：① 两段原文 `.inc` 在对照架里被编译消费，却没登进 `extract.sh` 清单（`--check` 照不到）；② 对照架直接调上游处理函数，而上游处理函数不读启用位（启用活在调度层），所以「透传」那一腿其实只有产品侧自断言，没有对照架交叉——lane 把口径改诚实，并在门里加了一条对照架调用把这个认知钉住；③ 指示色的 alpha 两边都恒为 1.0（标注像素整组取指示色），注释没说清。三条都处置，复审日志原文未改。九条 minor 修了七条、挂账四条（见下）。
+- **上游事实更正（lane 实读，以源码为准）**：`darktableconfig.xml.in` **没有** `darkroom/ui/overexposed/mode` 这个键（只有 `rawoverexposed/mode`），缺键读 0 即色域模式，所以 `mode` 默认是色域。`commit_params` 在 `overexposed.c:413-417`（卡片写的 `:406` 是上一个函数的尾行）。
+- **有意的行为偏离（都有注释）**：① 指示色的设备端钉 sRGB（上游读窗口的设备编码，我们没有窗口）；② 范围档案的校样模式腿不转（产品没有校样态），恒走直方图腿；③ 不碰进程级的 flush-zero 旗（上游是 SSE2 专属，这台 ARM 机器上本来也是空操作）；④ 蒙版显示的 alpha 拷贝腿归 B14。
+- **B6 带出去的已知缺口与挂账**：
+  1. **范围档案是自有词汇**：`scope_profile` 七个内置名 + `enabled` 开关，上游没有对应参数（上游读直方图注册表和全局开关）。以后做直方图 / 校样时要复审这个映射。
+  2. **离开输出（leave-out）那一腿的「当前配置」解析不对齐**：上游取工作档案，我们取 sRGB。只在「图像 NONE 档」出现，完整交互管线到不了；门和演示都没覆盖。**后续做直方图 / 校样时对齐 `PipeState::work_profile`。**
+  3. **对照架的 lcms2 / CLUT 腿没门**：`RgbConverter` 对非矩阵档案走 lcms2（已转写），HDR PQ/HLG 与 CMYK 校样腿类型化拒绝；当前 64 组门全走矩阵臂，lcms2 臂只有往返自测。指示色的 lcms2 臂同挂账。
+  4. `state_digest` 不含显示辅助（显示辅助是视图态不是照片态）；文档已写明，但「摘要没变、画面变了」时先查 `display_aux`。
+  5. 渲染注入读编译期注册表，准入读可覆盖的标志查找——生产一致（覆盖只给测试用），house pattern 挂账。
+- **B5 遗留仍在**：`ImageInfo` 无嵌入 ICC 字节通道；测量相机矩阵表为空；DNG 未独立解析 `ColorMatrix2`；无 v1..v8 参数迁移（归 B12）；DNG 语料 `develop-probe` 裁切口径 `InputMismatch`（A7R5 / NEF 不受影响）；`colorout` 软打样 / 色域警告 / HDR 输出按卡片延后；A-33 安静机器 RCD 计时基线待补量。
+- **参考项目追踪（2026-12-03 09:00 只读）**：darktable 上游自 `0217b5f1d5` 起 +13 提交，已转写模块涉及四个文件有上游改动（`math.h`、`imageop.c`、`demosaicing/capture.c`、`temperature.c`）；无新发布标签。其余五个项目：Alcedo +17（0.3.7 发布、错误记录体系、Vulkan 启动检查）、lumen-raw 0、SpektraLab +1（2.5.0 非正式版）、lightcraft +84、RawLab +21。**不自动跟进，什么时候追平由用户定。**
+- **状态**：**阶段 B 按每波停等规则（并按用户 2026-12-03「B6-2 完成后暂停」的指令）在 B6 整波收口处暂停，等待用户过目并确认下一波（按计划序 = B7）**。
+
 
 
