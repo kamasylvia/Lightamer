@@ -157,7 +157,7 @@ XYZ→Lab；取不到矩阵时退回 lcms2，`cmsFLAGS_COPY_ALPHA`，与上游
 的节点恒不分块，再吃紧的预算也不进决策。上游 `commit_params`
 里按模式关闭分块（如 highlights 的 opposed/segments 段）在我方对应
 模块内的整幅门；`_piece_may_tile` 里细节蒙版那一项我方无对应物
-（无细节蒙版）。
+（无细节蒙版）。B7-2 起 `cacorrect`（拜耳 RAW 色差校正）也在此列：整幅（`roi_in` 恒整帧、无 `TILING` 标志、块调用类型化拒绝）、拜耳专用（非拜耳透传）、快管线（`Preview`）只做缩放往返。
 
 决策（`lightamer-pipeline::tiling::decide`）是纯函数：
 输入（请求，输入/输出区域，一块画面的字节数，预算），

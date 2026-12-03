@@ -14,6 +14,7 @@ const GLUE_SOURCES: &[&str] = &[
     "csrc/demosaic_glue.c",
     "csrc/colorin_glue.c",
     "csrc/gaussian_glue.c",
+    "csrc/cacorrect_glue.c",
     "stubs/stubs.c",
 ];
 
@@ -36,6 +37,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/dither_tu.c",
     "csrc/overexposed_tu.c",
     "csrc/gaussian_tu.c",
+    "csrc/cacorrect_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -272,6 +274,16 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/gaussian_blur4c.inc",
     "upstream/gaussian_free.inc",
     "upstream/gaussian_clampf.inc",
+    "upstream/cacorrect_types.inc",
+    "upstream/cacorrect_lineq.inc",
+    "upstream/cacorrect_process.inc",
+    "upstream/cacorrect_roi.inc",
+    "upstream/cacorrect_defaults.inc",
+    "upstream/cacorrect_commit.inc",
+    "upstream/cacorrect_pipe.inc",
+    "upstream/cacorrect_median9.inc",
+    "upstream/cacorrect_scaled_copy.inc",
+    "upstream/cacorrect_bayer_pred.inc",
 ];
 
 fn main() {

@@ -201,3 +201,17 @@ int oracle_gaussian_blur_4c(int width, int height, int channels, const float *ma
 // Direct `interpolate_bilinear` between two tight `ch`-channel planes.
 void oracle_interpolate_bilinear(const float *in, int w_in, int h_in, float *out, int w_out,
                                  int h_out, int ch);
+
+// --- cacorrect direct entries (B7-2) ---
+// Params fill + size, so Rust never mirrors the C struct layout.
+void oracle_cacorrect_fill(void *out, int avoidshift, int iterations);
+// Direct run: verbatim commit + process over one tight mono plane.
+// `pipe_type` carries the `dt_dev_pixelpipe_type_t` bits, `fast` ORs the
+// FAST bit (the `run_fast` leg); `processed_maximum` feeds the scaler,
+// `filters` the piece CFA, `bayer` the commit gate. Returns 0.
+int oracle_cacorrect_run(int avoidshift, int iterations, int pipe_type, int fast,
+                         const float *processed_maximum, unsigned int filters, int bayer,
+                         const float *in, float *out, int width, int height, float scale);
+// Direct roi pair: `buf_w`/`buf_h` feed `piece->buf_in` for the `roi_in` leg.
+void oracle_cacorrect_roi_out(const oracle_roi *rin, oracle_roi *rout);
+void oracle_cacorrect_roi_in(const oracle_roi *rout, oracle_roi *rin, int buf_w, int buf_h);

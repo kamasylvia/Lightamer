@@ -262,3 +262,29 @@ GPL-3.0-or-later.
   the glue TU includes `gaussian_params.inc` for its own internal copy
   (no clash with the verbatim TU).
 - No new stub surface.
+
+## B7-2 additions (cacorrect)
+
+- `csrc/cacorrect_tu.c` compiles the verbatim cacorrect fragments
+  (types/lineq/process/roi/defaults/commit/pipe/median9/scaled-copy/
+  bayer-pred) plus reused shared fragments (`pipe_type_enum`,
+  `highlights_fast_pred`, `temperature_preview_pred`, `highlights_simd`,
+  `demosaic_alloc`, `gaussian_types`, `gaussian_clampf`, `demosaic_math`,
+  `processed_max`); the roi copy and the gaussian bodies link from the
+  highlights and gaussian TUs. `extract.sh` gains the `cacorrect`
+  module (10 lines), manifest 242 → 252.
+- `csrc/cacorrect_glue.c` carries the scalar params fill plus the
+  params-size helper; the direct entries live in the TU (dither
+  precedent): `oracle_cacorrect_run` (verbatim commit + process over
+  one tight mono plane at explicit params, pipe type, FAST bit,
+  processed maxima, and CFA; a disabled piece copies through like the
+  scheduler skipping it) and `oracle_cacorrect_roi_out` /
+  `oracle_cacorrect_roi_in` (the latter takes `buf_in` explicitly,
+  which `oracle_roi_map` leaves zeroed). `chain.c` gains the
+  `cacorrect` row (verbatim roi pair and `reload_defaults`,
+  descriptor-identity `output_dsc`); `src/lib.rs` gains `CaParams`,
+  `run_cacorrect`, `run_rawprepare_cacorrect`, and the roi pair.
+- New stub surface: `dt_image_is_bayerRGB` (verbatim in the cacorrect
+  TU, new fragment) and `dt_image_is_monochrome` (verbatim in the
+  demosaic TU, existing fragment) declared in `stubs/dt_shim.h`;
+  both are verbatim logic, not behavior stubs.

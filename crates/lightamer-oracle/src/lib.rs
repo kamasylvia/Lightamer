@@ -421,6 +421,23 @@ unsafe extern "C" {
         moire_mix: f32,
         dng_gainmap: c_int,
     );
+    fn oracle_cacorrect_fill(out: *mut c_void, avoidshift: c_int, iterations: c_int);
+    fn oracle_cacorrect_run(
+        avoidshift: c_int,
+        iterations: c_int,
+        pipe_type: c_int,
+        fast: c_int,
+        processed_maximum: *const f32,
+        filters: u32,
+        bayer: c_int,
+        input: *const f32,
+        out: *mut f32,
+        width: c_int,
+        height: c_int,
+        scale: f32,
+    ) -> c_int;
+    fn oracle_cacorrect_roi_out(rin: *const CRoi, rout: *mut CRoi);
+    fn oracle_cacorrect_roi_in(rout: *const CRoi, rin: *mut CRoi, buf_w: c_int, buf_h: c_int);
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -585,6 +602,16 @@ pub struct HotParams {
     pub markfixed: bool,
     /// Detect by 3 neighbors instead of 4.
     pub permissive: bool,
+}
+
+/// cacorrect parameters: the colorshift switch and the iteration count
+/// (`cacorrect.c:49-53`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct CaParams {
+    /// Avoid colorshift (forced off on preview pipes).
+    pub avoidshift: bool,
+    /// Iteration runs, 1..=5 (default twice).
+    pub iterations: i32,
 }
 
 /// temperature parameters: four channel multipliers, the preset tag, and
@@ -883,6 +910,9 @@ pub const FINALSCALE: &CStr = c"finalscale";
 /// Module table name of `overexposed`.
 pub const OVEREXPOSED: &CStr = c"overexposed";
 
+/// Module table name of `cacorrect`.
+pub const CACORRECT: &CStr = c"cacorrect";
+
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
 
@@ -955,6 +985,27 @@ fn fill_hotparams(params: &HotParams) -> Result<Vec<u8>, OracleError> {
             params.threshold,
             c_int::from(params.markfixed),
             c_int::from(params.permissive),
+        );
+    }
+    Ok(blob)
+}
+
+/// Fills one cacorrect params blob through the C helper.
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes; the fill helper writes
+// that struct and nothing else.
+fn fill_caprams(params: &CaParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(CACORRECT.as_ptr()) };
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    if size == 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_cacorrect_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            c_int::from(params.avoidshift),
+            params.iterations,
         );
     }
     Ok(blob)
@@ -1523,6 +1574,150 @@ pub fn run_rawprepare_hotpixels(
     ];
     let (output, state) = run_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 1)?;
     Ok((output, state, rout))
+}
+
+/// Runs verbatim `cacorrect` over one tight mono tile, straight at explicit
+/// params, pipe type, processed maxima, and CFA (no chain): commit against
+/// the synthetic snapshot, then process. `fast` sets the FAST pipe bit (the
+/// `run_fast` leg); `bayer` marks the image a Bayer RAW for the commit
+/// gate (a non-Bayer image copies through, like the scheduler skipping a
+/// disabled piece). Float input only: upstream reads the `TYPE_FLOAT`
+/// buffer unconditionally.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C side refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input holds its tile, the output its own, the maxima
+// hold four floats, every pointer stays live for the call.
+#[allow(clippy::too_many_arguments)]
+pub fn run_cacorrect(
+    params: &CaParams,
+    kind: PipeType,
+    fast: bool,
+    processed_maximum: [f32; 4],
+    filters: u32,
+    bayer: bool,
+    input: &[f32],
+    width: i32,
+    height: i32,
+    scale: f32,
+) -> Result<Vec<f32>, OracleError> {
+    let need = area_of(width, height)?;
+    if input.len() < need {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; need];
+    let rc = unsafe {
+        oracle_cacorrect_run(
+            c_int::from(params.avoidshift),
+            params.iterations,
+            kind.bits(),
+            c_int::from(fast),
+            processed_maximum.as_ptr(),
+            filters,
+            c_int::from(bayer),
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width,
+            height,
+            scale,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(output)
+}
+
+/// Runs verbatim `rawprepare` into verbatim `cacorrect` over one tile:
+/// the two-module chain entry. Geometry threads through rawprepare's roi
+/// (cacorrect's `roi_out` only clamps a negative origin); the caller
+/// passes `rin` only. Mosaic runs only, like the hotpixels chain entry.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed, a buffer is
+/// short, or the facts are a mono small-RAW; [`OracleError::Chain`] when
+/// the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_rawprepare_cacorrect(
+    facts: &Facts,
+    rawprepare: &Params,
+    cacorrect: &CaParams,
+    kind: PipeType,
+    input: TileInput<'_>,
+    rin: Roi,
+) -> Result<(Vec<f32>, StateOut, Roi), OracleError> {
+    if hotpixels_planes(facts.flags) != 1 {
+        return Err(OracleError::BadInput("two-module chain is mosaic-only"));
+    }
+    let rp_blob = fill_params(rawprepare)?;
+    let ca_blob = fill_caprams(cacorrect)?;
+    let rout = rawprepare_roi_out(facts, rawprepare, rin)?;
+    let names = [RAWPREPARE.as_ptr(), CACORRECT.as_ptr()];
+    let blobs = [
+        rp_blob.as_ptr().cast::<c_void>(),
+        ca_blob.as_ptr().cast::<c_void>(),
+    ];
+    let (output, state) = run_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 1)?;
+    Ok((output, state, rout))
+}
+
+/// Runs verbatim cacorrect `modify_roi_out` over `rin` (clamps a negative
+/// origin, else identity).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the input roi is malformed.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Fixed shapes: one roi in, one roi out, all live.
+pub fn cacorrect_roi_out(rin: Roi) -> Result<Roi, OracleError> {
+    if rin.width <= 0 || rin.height <= 0 || !rin.scale.is_finite() || rin.scale <= 0.0 {
+        return Err(OracleError::BadInput("malformed input roi"));
+    }
+    let c_rin = rin.abi();
+    let mut c_rout = CRoi {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scale: 1.0,
+    };
+    unsafe {
+        oracle_cacorrect_roi_out(&raw const c_rin, &raw mut c_rout);
+    }
+    Ok(Roi::from_abi(&c_rout))
+}
+
+/// Runs verbatim cacorrect `modify_roi_in` over `rout`: the whole `buf_w`
+/// by `buf_h` frame at the origin at scale 1.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the output roi is malformed.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Fixed shapes: one roi in, one roi out, all live.
+pub fn cacorrect_roi_in(rout: Roi, buf_w: i32, buf_h: i32) -> Result<Roi, OracleError> {
+    if rout.width <= 0 || rout.height <= 0 || !rout.scale.is_finite() || rout.scale <= 0.0 {
+        return Err(OracleError::BadInput("malformed output roi"));
+    }
+    let c_rout = rout.abi();
+    let mut c_rin = CRoi {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scale: 1.0,
+    };
+    unsafe {
+        oracle_cacorrect_roi_in(&raw const c_rout, &raw mut c_rin, buf_w, buf_h);
+    }
+    Ok(Roi::from_abi(&c_rin))
 }
 
 /// Runs verbatim `temperature` over one tile: commit against the image

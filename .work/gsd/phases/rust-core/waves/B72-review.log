@@ -1,0 +1,65 @@
+PASS / 0 error + 4 minor
+
+B7-2 自审（只读评审 lane）：cacorrect 转写 + C 对照架 + 对照门 + 探针 + 文档。
+方法：上游只经 `git -C refs/dt-master show/rev-parse 0217b5f1d5` 实读；未碰 darktable/darktamer；未读图；只读复核 + 定向单测（debug，另有注明），唯一写出即本文件。
+
+1. 转写逐字性：PASS。抽查 8 处热核对 C 逐行一致：
+   - 绿色方向插值权重 wtu/wtd/wtl/wtr：mod.rs:916-944 vs C :506-521，分式三项 abs 序、sqrf、加权平均分子/分母序全同。
+   - coeff 累积序与 gradwt 分式：mod.rs:991-1032 vs C :606-647，gdiff 系数/项序、gradwt 分子分母项序、coeff[dir][k][c>>1] 三式乘序全同。
+   - lblockshifts 的 float+=double：mod.rs:1243-1246 `(f64::from(lbs)+f64::from(pow_h)*fit) as f32` vs C :950-953 `lblockshifts+=powHblock*fitparams`（float 提 double 加后回 f32），循环序/下标/idx 全同；pow 更新 `*=hblock/vblock` 同为 float 域。
+   - median9f：mod.rs:228-259 vs math.h:349-382，22 步比较链逐行同序，gmin/gmax 为 glib MIN/MAX 三目形（NaN in b 留 NaN，f32::min/max 不可替）。
+   - _LinEqSolve 主元怪癖：mod.rs:659-694 vs C :170-253，初值 fabs、更新赋有符号原值（bug-compatible）、swap/三角化/回代全同。
+   - avoidshift：mod.rs:1651-1736 vs C :1129-1192，因子下标 `(row/2)*hw+col/2`、CLAMPF(0.5,2.0)、奇高/奇宽回填（含 ngRow/ngCol 取色）、高斯参 (hw,hh,1,[10],[0.1],30,Zero) vs C `dt_gaussian_init(...,30.0f,0)`、回乘窗 rows 2..h-2 / cols firstCol..w-2 全同；乘法腿读 post 值 `out`（C `in==out` 同 buffer）正确。
+   - blockwt 四赋值末写胜：mod.rs:1041-1049（c 外 dir 内）vs C :649-677 同序；shifts[c][dir]=CAshift[dir][c] 排布与后读 `c*2+dir` 一致。
+   - NaN/钳位语义：clampf (mod.rs:199-205) 为 CLAMPF 原形（NaN 落 min）；mixf 早退 + mul_add 对应 fmaf（math.h:143-150）；processed_maximum `1.0.max(max3)` 对应 fmaxf(1.0,max3f)（imageop_math.h:172-175）；half_sum 保持 `0.5*(a+b)` 非 midpoint（C :1100）。
+   - 绿色补丁合并：mod.rs:902-957 vs C :501-543，patch 列窗/行门等价（可达 left 仅 -8 与 ≥0，top 恒偶数，两式在可达域逐值同；不可达 left 如 -2 两式差一列，但 tile 网格永不产生——等价非偏差）。
+   - C 循环内 `c` 不更新（for 增量无 c）vs Rust 逐次重算 fc：Bayer 列周期 2，步长 2 下恒值，等价。
+   - early-exit/跨迭代累积：blockave 等循环外初始化不恢复、polyord/numpar 降低不恢复（C :370-380/803-811），Rust mod.rs:1446-1451/1579-1585 逐字跟随。
+
+2. 并行正确性：PASS，无竞态/定序漏洞。
+   - 绿色补丁有序合并：tiles 序 = C collapse(2)（top 外 left 内，mod.rs:601-613）；rayon chunk 内 collect 保序 + chunk 间顺序 + 全局顺序落盘 = 单线程后写胜（C OpenMP 下竞态，单线程语义为准，oracle 即单线程）。
+   - 归约块序折叠：每 tile 每 dir/c 至多一加，跨 tile 按块序加（mod.rs:1483-1489），与单线程 critical 同序；ave/sqave/denom 三表加序互不干扰（独立累加器）。
+   - 校正补丁全收齐再合：all_patches 跨 chunk 先收后合（mod.rs:1605-1634），注释明示 barrier 语义；chunk 早合 bug 修复彻底——合点在全部 correct_tile 之后，读缓冲 `out` 在合前无人写。诊断侧按 chunk 合安全：诊断读 `out` 不读 gtmp，合 gtmp 不影响后 chunk 读。
+   - 因子行分组：按因子行分组，同组两图行同线程顺序执行（mod.rs:1672-1688），正常 Bayer 字分落异平面，病态字（如全绿）同平面亦组内保序无竞态；组间因子行不交叠。
+   - TLS scratch：每 tile clear()（mod.rs:738-743/760-764），内层永不触 TLS，无重入；borrow 失败 fail-loud。线程数无关由 1/2/8/默认四路逐位门钉死（本审复跑见 §6）。
+
+3. 对照架完整性：PASS（附 minor M3）。
+   - 10 个 .inc 覆盖转写所需全部上游字节：types（跳过 GUI 段 56-60 唯一）、lineq :170-253、process :257-1222（966 行，`wc` 核实；1222 为 process 右括号，1224 起 `#ifdef HAVE_OPENCL`，报告偏差 9 属实）、roi/defaults/commit/pipe、median9、scaled_copy（imagebuf.c:244-271，highlights_copy 止 242，偏差 8 属实）、bayer_pred（image.c:194-200，偏差 7 属实）。blob 经 rev-parse 实核 c46c8918/dea92cbe/0791c030/f6f2e34e 全对。
+   - TU 依赖最小充分：pipe_type_enum/fast_pred/preview_pred/simd/alloc/gaussian_types/clampf/demosaic_math/processed_max/median9/scaled_copy/bayer_pred/types + sys/types.h；roi 拷贝链 highlights TU、高斯体链 gaussian TU、dt_round_size/dt_alloc_aligned 由 highlights TU 定义经 shim 声明——逐符号核对无缺失；多余仅 demosaic_math 内 feqf（TU 注释自述 harmless）。
+   - chain.c 行（chain.c:383-386 + output_dsc :253-258 恒等）与 hotpixels 同形；process 确无 dsc 写（C 全文核对），恒等正确。lib.rs `CaParams/run_cacorrect/run_rawprepare_cacorrect/cacorrect_roi_out/in`（lib.rs:1596-1721）与既有 direct/chain 入口形态一致。
+
+4. 管种口径：PASS。Preview→run_fast（oracle fast 位直通，Rust/对照片侧同传，逐位证实）；Preview 独占 avoidshift 关闭、Thumbnail 保留：`dt_pipe_is_preview` 只测 PREVIEW 位（pixelpipe_hb.h:389-392 实读），缩略图管 type=THUMBNAIL 纯位（pixelpipe_hb.c:238/248 实读），报告 §5 偏差 1 属实；门 `preview_fast_path…` 另对 Thumbnail+avoid 开做 oracle 交叉（本审复跑通过）。
+
+5. 拒绝腿：PASS。17px 整幅门充要：四角填充读行列 9..=16（C :469-500，`border2-rr/cc` 上界 16）→ w,h≥17 必要；充分面：17px→3×3 网格（block_grid 公式实算 ceil(33/112+2)=3），边界回填下标合法，tile/half 缓冲索引经界分析不越界（shift 窗 ±4 内、half+128<8192），最小合法 17px 边渲染逐位（门内断言）。块调用 3（原点/尺寸/scale）+ <17 边 2 + 非拜耳透传 5 + 流式 GeometryChange 拒绝 1 = 11 断言，全部类型化零 panic；流式零分配零 trace（budget/trace 原位断言）。
+
+6. 门有效性：PASS（附 minor M2/M4）。维度：小/中 640=4相位×2场景×5迭代×2avoid×4管种×2最大值全覆盖三档分支（9块恒跳过/25块 polyord=2/99块 polyord=4），大网格简参 96=2×2×3×2×2×2 覆盖 polyord=4；实跑复核（debug 单测）：
+   - small_grid：640 groups, worst max_abs=0（6.19s）与报告一致；
+   - medium_grid：640 groups, worst 0, corrected=480（55.59s），即非 Preview 480/480 校正，与报告一致；
+   - roi_pair（4 out+3 in）+ preview_fast_path（往返恒等式 + Thumbnail 交叉）通过（0.09s）；
+   - 真瓦片链：16 groups, worst 0, engaged=12（2.03s），与报告 12/16 一致；
+   - cacorrect_stream 通过；线程四路 1/2/8/默认（1024×768=70 tiles>64 chunk，barrier 在活，tile 数经算核实 7×10=70）。
+   大网格 96 组与全套 workspace 未复跑（重活，报告值 + 上述五路一致性佐证）。
+
+7. 计时诚实性：PASS（数字未复量，方法已核）。探针法 = 1 次预热 +5 次 +min/median（cacorrect_mem.rs:71-104）+ 线程两档（默认/单线程四配置），与报告 §3 方法一致；UNRELIABLE 标注合规（swap 9.8G>2G 线且 load 2.4>2 线，guard heavy=0 照报 + 声明塔台安静时复量）；优化三项（补丁拍平/TLS 复用/精确预分配）均为分配形态改动，数值无关性由逐位门 + TLS 四路确定性门直接守卫，清零纪律代码在位；超门停手合规（代码无提前退出/降迭代/降采样，报告如实报数并交用户裁决）。
+
+8. 红线：PASS。
+   - 产品 crate 零 C：`find` 四核心 crate 无 .c/.h/.cpp/.cc。
+   - Cargo.lock +6/-0：仅内部边（geom +5：raster/rayon/serde_json/oracle-dev/testkit-dev；testkit +1 geom），无新增 [[package]]，rayon/serde_json 系工作区既有。
+   - `cargo xtask check-no-iop-names`：OK (97 names, 4 roots clean)（本审实跑）；layers OK 30 crates。
+   - cacorrectrgb 桩原样：不在 git diff 内，头注释/ORDER 键未动。
+   - B7-1 未动：diff 无 gaussian/interpolation/bilinear 文件。
+
+9. 报告诚实度：PASS（附 minor M1）。§2 数值表经 §6 复跑逐项对上（大小网格/链/流/确定性/roi/拒绝腿计数与 worst=0）；§4 校验抽查 guard/check-no-iop-names/layers/extract --check/--pincheck 全绿（全套 1120/0/17 与 clippy/doc/fmt/deny/budget 未复跑，超出抽查范围）；§5 九条偏差逐条实读核对属实（行号/怪癖/新片段/17px/跨迭代累积/四写/mixf-fmaf/pipe 位全对）。漏报见 M1。
+
+Minors（可挂账，无需返工即可收口；建议处置）：
+- M1（报告漏报）：patternless-RAW 偏差——C 门会放行（filters=0 全 R 字渲染），Rust 置 applies=false 透传；代码注释已诚实记载（mod.rs:363-365）但报告 §5 九条未列。建议：§5 追记第 10 条或 §6 挂账一行。
+- M2（测试注释夸大）：small_grid 文档称“every output must equal the scaled roundtrip”但代码仅抽查一格往返（其余为 oracle 交叉；9 块 <10 的解析界 + 交叉 + 一格往返逻辑上充分）。建议：改述为 spot-check 或循环内逐格断言。
+- M3（MANIFEST 笔误）：cacorrect_roi.inc 实为 1692-1722 连续抽取（含空白行 1713），MANIFEST 写三段（1692-1700,1701-1712,1714-1722）漏列 1713。extract.sh 为准且 --check 绿，仅文档对齐。建议：MANIFEST 改记 1692-1722。
+- M4（门硬化建议）：medium/large corrected 与 chain engaged 计数只打印不断言（防场景/oracle 漂移致双边同跳过）。建议：钉死 480/48/12（Preview 除外口径如现状）。
+
+已核实为真（抽查证据，免执行 lane 复核）：
+- 上游 blob：c46c8918/dea92cbe/0791c030/f6f2e34e（rev-parse）；process 966 行 =257-1222；1222 `}`/1224 `#ifdef`。
+- 管种位：PREVIEW=1<<2 独立位，THUMBNAIL=1<<3 纯位；dt_pipe_is_preview 仅测 PREVIEW 位。
+- 转写八热段逐行一致（§1 所列文件行号）。
+- 并行四结构 + TLS 清零 + barrier 合点行号（§2）。
+- 复跑：small 640/0、medium 640/0/480、roi+preview 通过、chain 16/0/12、stream 通过、extract --check 10/10、--pincheck OK、check-no-iop-names OK、layers OK、产品零 C、lock +6 内部、B7-1 零 diff、rgb 桩未动。

@@ -327,6 +327,20 @@ dt|0217b5f1d5|src/common/gaussian.c|04a6e8ab50bdd09e3df943f93536bd129ebf95c6|541
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|83-83|gaussian_clampf.inc
 EOF
       ;;
+    cacorrect)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/cacorrect.c|c46c89183920735d04ef4a846e5cd5282e1f136f|40-47,49-53,61-65|cacorrect_types.inc
+dt|0217b5f1d5|src/iop/cacorrect.c|c46c89183920735d04ef4a846e5cd5282e1f136f|170-253|cacorrect_lineq.inc
+dt|0217b5f1d5|src/iop/cacorrect.c|c46c89183920735d04ef4a846e5cd5282e1f136f|257-1222|cacorrect_process.inc
+dt|0217b5f1d5|src/iop/cacorrect.c|c46c89183920735d04ef4a846e5cd5282e1f136f|1692-1722|cacorrect_roi.inc
+dt|0217b5f1d5|src/iop/cacorrect.c|c46c89183920735d04ef4a846e5cd5282e1f136f|1724-1732|cacorrect_defaults.inc
+dt|0217b5f1d5|src/iop/cacorrect.c|c46c89183920735d04ef4a846e5cd5282e1f136f|1734-1745|cacorrect_commit.inc
+dt|0217b5f1d5|src/iop/cacorrect.c|c46c89183920735d04ef4a846e5cd5282e1f136f|1747-1757|cacorrect_pipe.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|349-382|cacorrect_median9.inc
+dt|0217b5f1d5|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|244-271|cacorrect_scaled_copy.inc
+dt|0217b5f1d5|src/common/image.c|f6f2e34e379f45d0eccab22d346e06e535433206|194-200|cacorrect_bayer_pred.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -347,7 +361,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "242" ]; then echo "extract.sh: manifest has $n lines, want 242" >&2; exit 1; fi
+  if [ "$n" != "252" ]; then echo "extract.sh: manifest has $n lines, want 252" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

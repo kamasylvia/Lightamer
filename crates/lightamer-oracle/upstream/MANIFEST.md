@@ -417,3 +417,27 @@ helpers, for the luminance modes.
 Not extracted: the 9x9 direct convolution (`_calc_9x9_gauss_coeffs` +
 `dt_gaussian_fast_blur`, the highlights-private family), the Young-van
 Vliet helpers, the memory-size helpers, and the OpenCL path.
+
+## cacorrect
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `cacorrect_types.inc` | `src/iop/cacorrect.c` | `c46c8918` | 40-47 (iteration enum), 49-53 (params struct), 61-65 (commit data struct) |
+| `cacorrect_lineq.inc` | `src/iop/cacorrect.c` | `c46c8918` | 170-253 (`_LinEqSolve`) |
+| `cacorrect_process.inc` | `src/iop/cacorrect.c` | `c46c8918` | 257-1222 (`process`, CPU path) |
+| `cacorrect_roi.inc` | `src/iop/cacorrect.c` | `c46c8918` | 1692-1722 (`modify_roi_out`/`modify_roi_in`/`distort_mask`, incl. blank 1713) |
+| `cacorrect_defaults.inc` | `src/iop/cacorrect.c` | `c46c8918` | 1724-1732 (`reload_defaults`) |
+| `cacorrect_commit.inc` | `src/iop/cacorrect.c` | `c46c8918` | 1734-1745 (`commit_params`) |
+| `cacorrect_pipe.inc` | `src/iop/cacorrect.c` | `c46c8918` | 1747-1757 (`init_pipe`/`cleanup_pipe`) |
+| `cacorrect_median9.inc` | `src/common/math.h` | `dea92cbe` | 349-382 (`median9f`) |
+| `cacorrect_scaled_copy.inc` | `src/common/imagebuf.c` | `0791c030` | 244-271 (`dt_iop_image_scaled_copy`) |
+| `cacorrect_bayer_pred.inc` | `src/common/image.c` | `f6f2e34e` | 194-200 (`dt_image_is_bayerRGB`) |
+
+Not extracted: `name`/`description`/`default_group`/`flags`/
+`default_colorspace` (metadata, not pixels), `legacy_params` (v1
+migration; the pipe starts at v2 semantics), the GUI state and callbacks,
+`init_global`/`cleanup_global`, and the whole OpenCL path (`process_cl`,
+`_cacorrect_fit`, `_cacorrect_tile_shifts`, `_cacorrect_avoid_shift_cl`).
+`FC`/`mixf`/`sqrf`/`CLAMPF`/cacheline widths/`max3f` reuse the already
+carried `processed_max`/`demosaic_math`/`gaussian_clampf`/
+`highlights_simd` fragments (no new lines).

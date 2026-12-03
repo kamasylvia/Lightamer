@@ -722,3 +722,18 @@ transcriptions live in crates/lightamer-raster/src/gaussian.rs and
 crates/lightamer-raster/src/interpolation.rs; the product stays pure Rust
 and links no darktable code. Cargo.lock gains no external package (no
 change at all this wave).
+
+B7-2 additions (2026-12-03, pin 0217b5f1d5): the test-only oracle now also
+carries src/iop/cacorrect.c (the iteration enum, the params and commit
+data structs, _LinEqSolve, the CPU process, the roi pair plus
+distort_mask, reload_defaults, commit_params, init_pipe/cleanup_pipe),
+src/common/math.h (median9f), src/common/imagebuf.c
+(dt_iop_image_scaled_copy), and src/common/image.c
+(dt_image_is_bayerRGB). Unmodified; compiled into the test-only oracle
+static libs beside Lightamer-written glue (csrc/cacorrect_tu.c,
+csrc/cacorrect_glue.c, stubs/). FC/mixf/sqrf/CLAMPF/cacheline widths/
+max3f reuse already carried fragments (no new lines). The corresponding
+Rust transcription lives in
+crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs; the product stays
+pure Rust and links no darktable code. Cargo.lock gains no external
+package (only lightamer-iop-geom and lightamer-testkit internal edges).

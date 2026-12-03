@@ -24,6 +24,8 @@ lightamer-raster = { path = "../lightamer-raster" }
 lightamer-iop-raw = { path = "../lightamer-iop-raw" }
 lightamer-iop-color = { path = "../lightamer-iop-color" }
 lightamer-iop-display = { path = "../lightamer-iop-display" }
+# B7-2: the cacorrect chain/stream tests need the geom domain crate too.
+lightamer-iop-geom = { path = "../lightamer-iop-geom" }
 lightamer-oracle = { path = "../lightamer-oracle" }
 # B3-2b: the highlights streaming test drives the pipe entries directly.
 lightamer-geom = { path = "../lightamer-geom" }

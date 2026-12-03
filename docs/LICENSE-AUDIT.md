@@ -1280,3 +1280,11 @@
 - 对照架（只进测试）：新增 7 个逐字片段（`gaussian_types/params/init/blur/blur4c/free/clampf`），全部钉 `0217b5f1d5`；`tools/extract.sh` 新增 `gaussian` 模块 7 行，清单 235 → 242，`--pincheck` 通过。`interpolate_bilinear` 复用既有 `highlights_bilinear.inc`（B3-2c 已登记，不重复抽取）；`fast_guided_filter.h` 不新增登记。
 - 依赖：零新增外部 crate。`Cargo.lock` 零变化（raster/oracle 既有依赖内消化；包集合与版本零变化）。
 - 验证：系数 24 组 + 通用模糊 10080 组 + 4c 模糊 3150 组 + 就地 24 组 + 双线性 33 组，对对照架全部 `max_abs = 0`（逐位）；线程数 1/2/8/默认四路逐位一致；详见 `.work/gsd/phases/rust-core/waves/B71-REPORT.md`。
+
+## §27 cacorrect 转写与对照（2026-12-03，lane B7-2，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写（产品纯 Rust）：`src/iop/cacorrect.c` 的 CPU 路径（参数/commit/roi 对；`process` 的寻边诊断、逐块二次拟合、`_LinEqSolve` 多项式拟合、校正遍、avoidshift 高斯因子；OpenCL 路径/`legacy_params`/预设/GUI 不转写）→ `crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs`；`src/common/math.h` 的 `median9f` → 同文件内逐字转写。保留原版权声明与 GPL-3.0-or-later，文件头标注 `Modified for Lightamer`。
+- 对照架（只进测试）：新增 10 个逐字片段（`cacorrect_types/lineq/process/roi/defaults/commit/pipe/median9/scaled_copy/bayer_pred`），全部钉 `0217b5f1d5`；`tools/extract.sh` 新增 `cacorrect` 模块 10 行，清单 242 → 252，`--pincheck` 通过。`FC`/`mixf`/`sqrf`/`CLAMPF`/cacheline 宽/`max3f` 复用既有 `processed_max`/`demosaic_math`/`gaussian_clampf`/`highlights_simd`（不重复抽取）。
+- 依赖：零新增外部 crate。`Cargo.lock` 只更新工作区成员的内部边：`lightamer-iop-geom`（+raster/rayon/serde_json/oracle-dev/testkit-dev）、`lightamer-testkit`（+iop-geom-dev）；包集合与版本零变化。
+- 验证：合成网格 640 + 640 + 96 组 + 真瓦片链 16 组对对照架全部 `max_abs = 0`（逐位）；线程数 1/2/8/默认四路逐位一致；流式整幅拒绝；61 MP 计时探针见报告（计划门未达，如实报数）；详见 `.work/gsd/phases/rust-core/waves/B72-REPORT.md`。

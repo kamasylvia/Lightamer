@@ -698,6 +698,8 @@ typedef struct dt_iop_module_t
 
 // --- verbatim-logic functions, defined in their own translation units ---
 gboolean dt_image_is_raw(const dt_image_t *img);
+gboolean dt_image_is_monochrome(const dt_image_t *img);
+gboolean dt_image_is_bayerRGB(const dt_image_t *img);
 gboolean dt_image_is_mono_sraw(const dt_image_t *img);
 gboolean dt_image_is_rawprepare_supported(const dt_image_t *img);
 gboolean dt_image_is_matrix_correction_supported(const dt_image_t *img);
