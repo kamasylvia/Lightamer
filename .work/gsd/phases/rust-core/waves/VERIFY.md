@@ -904,5 +904,95 @@
 - **参考项目追踪（2026-12-03 09:00 只读）**：darktable 上游自 `0217b5f1d5` 起 +13 提交，已转写模块涉及四个文件有上游改动（`math.h`、`imageop.c`、`demosaicing/capture.c`、`temperature.c`）；无新发布标签。其余五个项目：Alcedo +17（0.3.7 发布、错误记录体系、Vulkan 启动检查）、lumen-raw 0、SpektraLab +1（2.5.0 非正式版）、lightcraft +84、RawLab +21。**不自动跟进，什么时候追平由用户定。**
 - **状态**：**阶段 B 按每波停等规则（并按用户 2026-12-03「B6-2 完成后暂停」的指令）在 B6 整波收口处暂停，等待用户过目并确认下一波（按计划序 = B7）**。
 
+## B7-1 收口：管线分块门、公共高斯与双线性（2026-12-03，lane B71，提交 `9e5873ec`）
+
+- **结论**：阶段 B 第十波 B7（两级色差校正）的前段闭环。提交链 `68673139`（B6 收口）→ `9e5873ec`。30 文件 +2382/−235，`Cargo.lock` 零变化，零新增外部 crate；禁改五文件零触碰；`NOTICE`（+13/0）与 `docs/LICENSE-AUDIT.md`（+8/0）纯追加。产品纯 Rust（`lightamer-raster` 两个模块零 `unsafe`），C 只进测试专用对照架。
+- **做了什么**：
+  - **管线补上上游的分块门**（`imageop.c:2542-2544`；`_piece_may_tile` = `pixelpipe_hb.c:1496-1501`，调用点 `:1876` / `:2810`）：模块描述里没有 `TILING` 标志位的，管线一律不分块——`render.rs` 里 `desc().flags` 不含 `ModuleFlags::TILING` 就直接给 `TilingDecision::NoTiling`，像素格式转换多占的那一份内存（`convert +1`）也只在带标志的分支才计。此前管线不看这个位，任何模块在预算吃紧时都会被切块；B7-2 的 `cacorrect` 必须整幅处理，这个缺口才被顶出来。测试夹具同步：`FakeMem` 默认带 `TILING`，新增 `without_tiling()`。
+  - 标志位审计：已实现 11 个模块的 `TILING` 位与上游 `ALLOW_TILING` 全一致。带 = `rawprepare` / `temperature` / `colorin` / `colorout` / `highlights` / `finalscale` / `overexposed`；不带 = `hotpixels` / `demosaic` / `gamma` / `dither`。
+  - **公共高斯** `lightamer-raster::gaussian`（上游 `dt_gaussian_t` 的 IIR 高斯，零阶 / 一阶 / 二阶）：`gauss_coeffs(sigma, order) -> [f32; 8]`、`GaussianBlur::new(width, height, channels, max, min, sigma, order)`、`blur` / `blur_in_place` / `blur_4c`；1..=4 通道，列主序暂存，`sigma <= 0` 类型化拒绝。放进公共件的理由：`cacorrect` 的防偏移腿和 `cacorrectrgb` 的高斯都调它，后续模块还要用。
+  - **公共双线性** `lightamer-raster::interpolation::interpolate_bilinear`：任意通道数（>= 1）。B6-1 的四滤波器重采样入口按四通道像素设计，`cacorrectrgb` 要四通道和六通道两种。
+- **对照架**：新增 `gaussian` 7 段原文片段 + `gaussian_tu.c` / `gaussian_glue.c` + Rust 包装；清单 235 → 242 行（13 个模块），全部钉 `0217b5f1d5`。
+- **塔台重跑**（全绿）：`Scripts/rust-test.sh`（fmt + 严格 clippy + 全工作区）**1108 过 / 0 败 / 13 忽略**（B6 收口时 1093，+15：gaussian 9 + bilinear 2 + 超长缓冲回归 2 + 管线分块门 2）。对照门 **13311 组全部 `max_abs = 0.0`**（系数 24 + 通用模糊 10080 + 四通道 3150 + 就地 24 + 双线性 33），线程数 1 / 2 / 8 / 默认结果一致。文档零警告、`layers`（30 crate）、`check-order-sync`（97 模块）、`check-no-iop-names`、`cargo deny check`、13 模块 `extract.sh --check`（242/242）与 `--pincheck`：全部通过。边界：禁改文件零 diff、`Cargo.lock` 零变化、暂存区无残留、参考 worktree 干净、新增行密钥扫描零命中。
+- **演示脚本**：6 个全过（render / stream / session / history / b6-display / discovery-probe）；`rust-budget.sh` 两条计时门未过——`ui rebuild = 457s`（门 ≤ 180s）、`check lightamer-iop-color = 50s`（门 ≤ 40s）。定性 = **机器状态噪声，不是 B7-1 回归**：`iop-color` 的依赖闭包只有 color / iop-traits / rayon / serde_json，不含任何改动 crate；`ui rebuild` 只量界面 crate 自身的增量编译；当时 swap 已用 8.2 GB、10 核负载 3.55。同两条门在 B7-2 收割时通过（94 s / 2 s，见下节）。没有循环重跑。
+- **lane 自审**：`FAIL / 1 error + 3 minor`。error 是真 bug：输出缓冲比请求的平面大时，`blur` 与 `blur_in_place` 漏了 `.take()`，多出的行会越界写（panic）——已修并加 2 条回归门。两条 minor（`NOTICE` 措辞、行号）已修；第三条（双线性的尺寸核算不是 checked 运算）当时挂账，B7-3 清掉。
+- **lane 纠正任务书的四处**（以源码为准）：`_piece_may_tile` 的行号与调用点（`:3231` 是 OpenCL 腿直读，不经这个门）；`dt_gaussian_free` = `gaussian.c:541-548`；`cacorrect.c:1178-1179` 有就地高斯调用（所以公共件必须带 `blur_in_place`）；高斯要抽 7 段而不是 5 段。
+- **有意的行为变化**：`gamma` / `dither` / `hotpixels` / `demosaic` 从此预算吃紧也不分块（与上游一致）。旧测试 `demosaic_tiling_stream::demosaic_tiled_matches_whole_frame_bitwise` 断言「小预算会切块」，与新语义矛盾，改写为 `demosaic_small_budget_stays_whole_frame_bitwise`；按块比对的对照架仿真段随之删除（去马赛克的真瓦片链门仍在 `demosaic_chain_oracle.rs`）。
+- **挂账**：`highlights` 私有的 9×9 快速模糊（`segments.rs::fast_blur_1ch` + `highlights_gauss.inc`）可以并入公共高斯，本批原样未动；`ModuleFlags::TILING_FULL_ROI` 的重叠 4 分支仍无对应实现（`tiling.rs` 既有注记）。
+
+## B7-2 收口：cacorrect（RAW 域色差校正）（2026-12-04，lane B72，提交 `c79e38aa`）
+
+- **结论**：B7 前级模块闭环。提交链 `9e5873ec` → `c79e38aa`。35 文件 +5217/−17；`Cargo.lock` +6 行，全是工作区内部依赖边（`lightamer-iop-geom` 新增的依赖是 `rayon` / `serde_json` 与三个内部 crate，条目都已在锁里），零新增外部 crate；禁改五文件零触碰；`NOTICE`（+15/0）与 `docs/LICENSE-AUDIT.md`（+8/0）纯追加。产品 crate 零 C（`lightamer-decode` 里的 rawspeed 胶水是既有的外部库绑定）。
+- **做了什么**：`cacorrect` 从桩变成完整转写（`crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs` 1749 行）。
+  - 座位与身份：优先级 5.0，落在 `highlights`（4.0）之后、`hotpixels`（6.0）之前，**去马赛克之前**；标志位 NONE、RAW 进 RAW 出、非多实例。
+  - 参数：`avoidshift`（布尔，默认关）+ `iterations`（五档 `once` / `twice` / `three times` / `four times` / `five times`，默认 `twice`）。
+  - 流程：提交时的拜耳门（非拜耳传感器原样透传）→ 整幅门 → 按块顺序归约 → 每块拟合二次 / 四次多项式 → 校正遍；`avoidshift` 腿走 B7-1 的公共高斯。内存不足按类型化错误返回（`try_reserve_exact`），不崩溃。
+  - 整幅门：分块形状的调用与小于 17 像素的帧类型化拒绝（上游的四角填充会读到 9..=16 行）。
+  - 管线种类：预览管走上游的快速臂（缩放往返、`avoidshift` 关）；缩略图管**保留 `avoidshift`**（见下「塔台预检更正」）。
+- **对照架**：新增 10 段原文片段（清单 242 → 252 行），其中 `median9f`（`math.h:349-382`）、`dt_iop_image_scaled_copy`（`imagebuf.c:244-271`）、`dt_image_is_bayerRGB`（`image.c:194-200`）三段是新抽；加 `cacorrect_tu.c`、胶水、链行与 Rust 包装，全部钉 `0217b5f1d5`。
+- **塔台重跑**（全绿）：`Scripts/rust-test.sh` **1120 过 / 0 败 / 17 忽略**（B7-1 时 1108，+12；忽略 13 → 17 是新增的 4 条 61 MP 计时探针，默认不跑）。对照门 **1392 组全部 `max_abs = 0.0`**（合成 1376 组：256² 跳过臂 640 / 448² 二次拟合 640 / 1200×900 四次拟合 96；真瓦片链 16 组），线程数 1 / 2 / 8 / 默认一致，拒绝腿 11 条断言（其中流式管线的拒绝路径零分配）。文档零警告、`layers`、`check-order-sync`、`check-no-iop-names`、`cargo deny check`、14 模块 `extract.sh --check`（252/252）与 `--pincheck`：全部通过。边界：35 文件全在允许路径、禁改面零 diff、`Cargo.lock` 仅内部边、密钥扫描零命中。
+- **61 MP 计时**（A7R5 9568×6376，release；**全部标 UNRELIABLE**：两轮测量时 swap 已用 7.5–9.8 GB、负载 2.5–3.1）：
+
+  | 配置 | lane（swap 9.8 GB） | 塔台（swap 7.55 GB） |
+  |---|---|---|
+  | 默认（`twice`、`avoidshift` 关） | 最小 487.5 / 中位 498.0 ms | 最小 487.4 / 中位 490.8 ms |
+  | `avoidshift` 开 | 最小 552.9 / 中位 566.5 ms | 未量 |
+  | `iterations = five times` | 最小 1184.5 / 中位 1216.5 ms | 未量 |
+  | 单线程 | 最小 1989.8 / 中位 1998.0 ms | 未量 |
+  | 上游单线程（对照架，同帧） | 1549.9 ms | 未量 |
+
+  10 线程，峰值常驻 1389–1755 MB。塔台与 lane 是两次独立构建，探针打印的校验和 `1.191992e7` 逐位相同。**卡片上的 300 ms 门未达**（最好读数超门约 63%）；另记一笔：单线程比上游慢约 29%，原因未查。lane 只做了与数值无关的优化（约 −11%），没改算法、没放宽门——按卡片风险栏交用户裁决。
+- **演示脚本**：6 个全过；`rust-budget.sh` 两条计时门这次通过（`ui rebuild` 94 s、`check lightamer-iop-color` 2 s；当时负载 3.3、swap 7.7 GB）——反证 B7-1 收割时的 457 s / 50 s 是机器噪声。换一条门没过：**`target/` 21290 MB 超过 20 GB 上限**。根因 = 带 `build.rs` 的工作区 crate 把最终产物放在 `target/debug/build/<crate>/<单元哈希>/out/`，源码或构建参数每变一次就新开一个哈希目录，cargo 不自动清旧的（界面二进制积了 11 份 × 121 MB）。处置：`rm -rf target/debug/build/lightamer-*`（29 个目录，可再生；第三方依赖 / release / incremental / doc 未动）→ 10947 MB；第三次 `rust-budget.sh` 整体通过（`ui rebuild` 140 s、`check lightamer-iop-color` 9 s、体积 10.9 GB）。
+- **lane 自审**：`PASS / 0 error + 4 minor`（报告漏记「无 CFA 的 RAW 透传」、测试注释夸大、清单笔误、启用计数没钉死），四条全修，复审日志原文未改。
+- **塔台预检更正（上游事实，以源码为准）**：
+  1. 我在任务书里写「缩略图也关 `avoidshift`」。实际 `dt_pipe_is_preview` 只测 PREVIEW 位，缩略图管的类型是纯 `DT_DEV_PIXELPIPE_THUMBNAIL`（`pixelpipe.h:41-58`、`pixelpipe_hb.c:238/248`）——上游缩略图**照开** `avoidshift`。我方与上游一致：只有预览管关。
+  2. `mixf` 是显式 `fmaf`（Rust 侧 `mul_add`）；`process` = `cacorrect.c:257-1222`。
+  3. 上游的几处「怪」都照抄并加了注释：归约跨迭代累积不清零；`polyord` / `numpar` 降档后不恢复；`blockwt` 每块写四次、末写胜；`_LinEqSolve` 的主元跟踪赋的是带符号的原值。
+- **lane 踩到并修掉的转写坑**：校正补丁如果按并发块算完就合并，会污染后面的块（大网格上差 14 ULP）。改成全部算齐再合并（屏障语义）才归零。
+- **已知缺口与挂账**：① `legacy_params` v1 迁移归 B12；② 线程局部的暂存区不可重入，将来若嵌套调用诊断函数会 `panic`（有意 fail-loud，非静默错）；③ 61 MP 安静机器复量见 B7 整波节。
+
+## B7-3 收口与 B7 整波收口：cacorrectrgb / 色差演示（2026-12-04，lane B73，提交 `11875fd9`）
+
+- **结论**：**阶段 B 第十波 B7（两级色差校正）全环闭环**。提交链 `68673139`（B6 收口）→ `9e5873ec`（B7-1）→ `c79e38aa`（B7-2）→ `11875fd9`（B7-3）。整波三提交 110 文件 +12621/−281，`Cargo.lock` +8 行全是工作区内部边，零新增外部 crate；禁改五文件零触碰；`NOTICE` +45 / `docs/LICENSE-AUDIT.md` +24，全部纯追加。
+- **做了什么**：
+  - `cacorrectrgb` 从桩变成完整转写（`crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs` 959 行）。座位：优先级 13.5，**去马赛克之后、`colorin` 之前**；RGB 进 RGB 出，带混合标志位，可多实例。
+  - 参数五个：`guide_channel`（红 / 绿 / 蓝，默认绿）、`radius`（1..=500，默认 5）、`strength`（0..=4，默认 0.5）、`mode`（`standard` / `darken only` / `brighten only`，值名照上游逐字）、`refine_manifolds`（默认关）。
+  - 流程：降采样 → 降采样域高斯 → 求伪影 → 升采样 → 全幅高斯 → 逐像素按模式混合。高斯全走 B7-1 的公共件，重采样走公共双线性（四 / 六通道）。整幅门 + 四通道门 + 边长 >= 3 门。
+  - 分块回调照上游登记（因子 `5.5 + 6·ds`、`maxbuf 1`、开销 0、重叠 0、对齐 1），但模块没有分块标志位，管线永不咨询它。
+  - B7-1 留下的两条小账清掉：公共双线性的尺寸核算改成 checked 运算（溢出类型化拒绝 `SizeOverflow`）；`gamma` 头注行号更正。
+- **对照架**：新增 5 段原文片段（清单 252 → 257 行）；`commit_params` 只有三行 memcpy，胶水里按 `sizeof` 等价拷贝、未单独抽取。加 TU、胶水、链行、`run_cacorrectrgb` / 七模块链入口 / 分块入口，全部钉 `0217b5f1d5`。
+- **塔台重跑**（全绿）：`Scripts/rust-test.sh` **1136 过 / 0 败 / 19 忽略**（B7-2 时 1120，+16；B7 整波 +43：1093 → 1136；忽略 17 → 19 是新增的 2 条 61 MP 探针）。新增门全部实跑、没有被跳过的。
+  - 像素对照门 **250 组全部 `max_abs = 0.0`**：合成 230 组（一维扫 104 + 半尺寸 26 + 三种管线种类 78 + 两两组合 16 + 位移网格 6）+ 步幅 1 + 七模块真瓦片链 8 + 六通道双线性 11；分块回调五字段与上游一致 8 组；线程数 1 / 2 / 8 / 默认一致；拒绝腿 23 条断言。
+  - 相对序 2 法（`apps/lightamer-cli/tests/ca_order.rs`）：RAW 链与 JPEG 链里 `cacorrect` 都排在 `cacorrectrgb` 前面。断言放在命令行 crate 的测试里，四个核心 crate 仍然不含模块名（`check-no-iop-names` 通过）。
+  - `RUSTDOCFLAGS="-D warnings" cargo doc`、`layers`（30 crate）、`check-order-sync`（97 模块）、`check-no-iop-names`、`cargo deny check`、15 模块 `extract.sh --check`（257/257）与 `--pincheck`：全部通过。边界：45 文件全在允许路径；禁改面零 diff（`cacorrect` 模块与 `highlights` 也没动）；`Cargo.lock` +2 内部边；密钥扫描零命中；`lightamer-raster` 的改动经对照门确认不动数值；`gamma` 只改注释。
+- **色差演示**（`lightamer-cli ca-demo` + `Scripts/rust-b7-ca-demo.sh`，塔台亲跑 `ALL GREEN`）：样张 = 尼康 Z8 NEF 8280×5520（45.7 MP）；自动选区在 16 个候选里挑了高反差边缘 `2760,256,256,256`（树冠细枝对天空）。分数 = 色差幅度 `|R−G|+|B−G|` 按亮度梯度加权：
+
+  | 变体 | 分数 | 相对基线 |
+  |---|---|---|
+  | 0 两模块都关（基线） | 0.159126 | — |
+  | 1 只开 `cacorrect` | 0.126353 | −20.6% |
+  | 2 只开 `cacorrectrgb` | 0.140000 | −12.0% |
+  | 3 都开 | 0.123858 | −22.2% |
+
+  两次运行输出逐字节相同；证据图在 `waves/b7-evidence/`（`ca0_baseline` / `ca1_cacorrect` / `ca2_cacorrectrgb` / `ca3_both` 各 256×256，`ca_strip` 四联左→右 0 / 1 / 2 / 3，共 443 KB）。
+- **证据图判读**：识图链路三级全不可用（vision MCP 与 GLM-Image MCP 空载下仍 30 s 超时；`pi` 报 OpenCode Go 月度配额用尽），兜底用 ZCode 的 Read 直读 + `sips` 四倍放大（**偏离全局 §9，已披露**）。内容是树冠顶端对淡蓝天空的细枝：基线在细枝贴天空一圈有淡蓝紫亮晕、冠内有浅蓝斑点；只开 `cacorrect` 与都开两张亮晕明显变淡、细枝更中性、浅蓝斑点减少；只开 `cacorrectrgb` 改善稍弱；未见新引入的彩色晕边 / 去饱和 / 色带。判读 = **放大可辨；100% 原尺寸下变化细微，要来回切换才看得出，「裸眼可判」只弱成立**——这张样张本身色差不重。四倍放大图存为 `b7-evidence/view_ca0_baseline_zoom4.png` / `view_ca3_both_zoom4.png`（塔台加的看图辅助件）。
+- **61 MP 计时**（**全部标 UNRELIABLE**：swap 7.3 → 10.4 GB）：**默认档与 `radius` 50 档没量**——lane 测到一半 swap 越过 8.5 GB 硬线，按任务书的内存保护规矩停手；塔台 04:07 复查 swap 仍用 9546 MB，同样没跑。量到的：`refine_manifolds` 开，最小 1700.1 / 中位 1948.9 ms；单线程中位 5507.4 ms；峰值常驻 7784 MB。半幅（15.25 MP）默认档中位 222.2 ms，线性外推到 61 MP 约 890 ms（**估算，不是实测**）。半幅分段：降采样 2.4 + 降采样域高斯 17.3 + 升采样 19.2 + 全幅伪影高斯 64.0 = 102.9 ms，其余约 119 ms 是逐像素遍。**300 ms 门未达**，没改算法、没放宽门。
+- **演示脚本**：8/9 全绿（render / stream / decode / session / history / b6-display / **b7-ca-demo**〔分数表与 lane 逐位复现，证据图重写后逐字节不变〕/ discovery-probe）。`rust-budget.sh` 未过，**只因 `ui rebuild (one file touched) = 188s`（门 ≤ 180 s）**；`check lightamer-iop-color = 1s` 与 `target/ = 14488MB` 两门通过；当时负载 2.15、swap 已用 8.8–9.7 GB。同一条门在三批代码上的五次读数 = 457 / 94 / 140 / 157 / 188 s，判机器噪声，没有循环重跑。
+- **lane 自审**：`PASS / 0 error + 4 minor`（变更像素的计数没钉死、探针注释口径、释放顺序没照上游、步幅门），四条全处置，复审日志原文未改。
+- **塔台纠正任务书的两处**：
+  1. 演示链序我写成了「去马赛克 → `cacorrect` → `cacorrectrgb`」。实际注册表 RAW 序 = `rawprepare`（1.0）→ `temperature`（3.0）→ `highlights`（4.0）→ `cacorrect`（5.0）→ `hotpixels`（6.0）→ `demosaic`（8.0）→ `cacorrectrgb`（13.5）→ `colorin`（28.0）。模块座位本身从 B3 起就登记对了，错的是我的任务书。
+  2. `mode` 的值名要照上游 `$DESCRIPTION` 逐字（带空格的 `darken only` / `brighten only`）。
+
+  另两处 lane 自纠并记在报告里：61 MP 帧是 9568×6376（B7-2 报告的 9504×6420 是笔误）；`commit_params` 不需要抽取。
+- **样张可用性**（CC0 供件）：A7R5 ARW 与 Z8 NEF 走得通；DNG（5760×3840）与 GFX100S RAF 的左 / 上裁剪非零，两个色差模块的整幅门都过不去（`RoiMismatch`——B5 登记过的 DNG 裁切口径问题多了一个症状）；`IMG_4276.CR3` 在 rawspeed 里没有解码器；`DSCF0021.RAF` 是 X-Trans（`cacorrect` 只收拜耳）。
+- **B7 带出去的已知缺口与挂账**：
+  1. **300 ms 计时门未达**：`cacorrect` 61 MP 默认档两轮独立测量都在 487–498 ms；`cacorrectrgb` 61 MP 默认档没量到（估算约 890 ms）。等用户裁决：放宽 / 接受现状 / 立优化项。安静机器复量两模块默认档（含 `radius` 50）欠着。
+  2. 预算脚本的 `ui rebuild` 计时门在这台机器上不可靠（swap 常驻 7–10 GB 时读数 94–457 s），B7-1 与 B7-3 收割时各误报一次。是否改成「只在安静机器上判」或降为参考值，由用户定；本次没改脚本。
+  3. `target/` 过期单元哈希目录会无限累积（B7-2 收割时顶到 21.3 GB）。清理配方见 B7-2 节；没有做成自动清理。
+  4. 守门脚本 `Scripts/machine-guard.sh` 的通过行里 swap 与磁盘两栏恒显示 `?`（G3 撤销后 `swapmb` 不再计算，`availgb` 变量名与实际的 `availmb` 不一致）。判据本身有效，只是显示问题；未改。
+  5. 识图链路：vision MCP 与 GLM-Image MCP 空载下 30 s 超时、`pi` 报月度配额用尽（约 14 天后重置）。omp 通道不受影响（04:1x 单行探针返回正常），后续派 lane 不受影响。
+- **B5 / B6 遗留仍在**：`ImageInfo` 无嵌入 ICC 字节通道；测量相机矩阵表为空；DNG 未独立解析 `ColorMatrix2`；无 v1..v8 参数迁移（归 B12）；`colorout` 软打样 / 色域警告 / HDR 输出按卡片延后；A-33 安静机器 RCD 计时基线待补量；B6 的范围档案自有词汇 / 离开输出腿对齐 `work_profile` / lcms2 与 CLUT 对照门。
+- **状态**：**阶段 B 按每波停等规则在 B7 整波收口处暂停，等待用户裁决 300 ms 计时门并确认下一波（按计划序 = B8 曝光与镜头：`exposure` / `lens`；`lens` 要新接外部库 lensfun，开工前需先过依赖表）**。
+
 
 
