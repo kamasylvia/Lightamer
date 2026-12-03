@@ -147,7 +147,7 @@ impl fmt::Display for GaussianError {
 impl std::error::Error for GaussianError {}
 
 /// Floats one plane holds: `channels * width * height` in `u64`, never wrapping.
-fn plane_floats(channels: u32, width: u32, height: u32) -> Option<u64> {
+pub(crate) fn plane_floats(channels: u32, width: u32, height: u32) -> Option<u64> {
     u64::from(channels)
         .checked_mul(u64::from(width))
         .and_then(|v| v.checked_mul(u64::from(height)))

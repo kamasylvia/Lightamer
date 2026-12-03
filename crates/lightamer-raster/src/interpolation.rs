@@ -705,6 +705,9 @@ pub enum BilinearError {
     EmptyExtent,
     /// Zero channels (upstream loops `ch` times; nothing to interpolate).
     ZeroChannels,
+    /// `channels * width * height` overflows `u64` (unreachable short of
+    /// `u32::MAX`-scale extents; upstream multiplies unchecked there too).
+    SizeOverflow,
     /// The input buffer is short for its extent (`need` vs `have` floats).
     InputTooSmall {
         /// Required floats (`channels * width_in * height_in`).
@@ -726,6 +729,7 @@ impl fmt::Display for BilinearError {
         match self {
             Self::EmptyExtent => write!(f, "bilinear extent is empty"),
             Self::ZeroChannels => write!(f, "bilinear needs at least one channel"),
+            Self::SizeOverflow => write!(f, "bilinear extent overflows u64"),
             Self::InputTooSmall { need, have } => {
                 write!(f, "input holds {have} floats, extent needs {need}")
             }
@@ -748,7 +752,8 @@ impl std::error::Error for BilinearError {}
 /// # Errors
 ///
 /// [`BilinearError::EmptyExtent`] for a zero extent,
-/// [`BilinearError::ZeroChannels`] for zero channels, or
+/// [`BilinearError::ZeroChannels`] for zero channels,
+/// [`BilinearError::SizeOverflow`] for a `u64`-overflowing extent, or
 /// [`BilinearError::InputTooSmall`] / [`BilinearError::OutputTooSmall`]
 /// for a short buffer.
 #[expect(clippy::similar_names)]
@@ -769,14 +774,16 @@ pub fn interpolate_bilinear(
     if channels == 0 {
         return Err(BilinearError::ZeroChannels);
     }
-    let need_in = u64::from(channels) * u64::from(width_in) * u64::from(height_in);
+    let need_in = crate::gaussian::plane_floats(channels, width_in, height_in)
+        .ok_or(BilinearError::SizeOverflow)?;
     if (input.len() as u64) < need_in {
         return Err(BilinearError::InputTooSmall {
             need: need_in,
             have: input.len() as u64,
         });
     }
-    let need_out = u64::from(channels) * u64::from(width_out) * u64::from(height_out);
+    let need_out = crate::gaussian::plane_floats(channels, width_out, height_out)
+        .ok_or(BilinearError::SizeOverflow)?;
     if (output.len() as u64) < need_out {
         return Err(BilinearError::OutputTooSmall {
             need: need_out,

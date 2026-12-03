@@ -3905,10 +3905,12 @@ dependencies = [
  "lightamer-geom",
  "lightamer-iop-color",
  "lightamer-iop-display",
+ "lightamer-iop-geom",
  "lightamer-iop-raw",
  "lightamer-iop-traits",
  "lightamer-pipeline",
  "lightamer-raster",
+ "lightamer-registry",
  "png 0.18.1",
  "serde_json",
 ]

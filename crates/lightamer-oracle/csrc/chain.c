@@ -215,6 +215,27 @@ void cacorrect_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piec
                              const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
 size_t oracle_cacorrect_params_size(void);
 
+// --- cacorrectrgb row (renamed in cacorrectrgb_tu.c; the roi pair is glue
+// — upstream implements neither (identity defaults) — and the colorspace
+// callback is glue returning RGB like `default_colorspace`) ---
+void cacorrectrgb_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                            dt_dev_pixelpipe_iop_t *piece);
+void cacorrectrgb_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                               dt_dev_pixelpipe_iop_t *piece);
+void cacorrectrgb_reload_defaults(dt_iop_module_t *self);
+void cacorrectrgb_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                                dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void cacorrectrgb_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                          const void *const ivoid, void *const ovoid,
+                          const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void cacorrectrgb_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                                 dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void cacorrectrgb_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                                const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_cacorrectrgb_params_size(void);
+dt_iop_colorspace_type_t cacorrectrgb_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                            dt_dev_pixelpipe_iop_t *piece);
+
 // --- dither row (renamed in dither_tu.c; the roi pair is glue — dither
 // implements neither upstream (identity defaults) — and the colorspace
 // callback is glue returning RGB like `default_colorspace`) ---
@@ -384,6 +405,10 @@ static const oracle_vtab_t MODULES[] = {
     cacorrect_cleanup_pipe, cacorrect_reload_defaults, cacorrect_commit_params,
     cacorrect_process, cacorrect_modify_roi_out, cacorrect_modify_roi_in,
     cacorrect_output_dsc, -1, oracle_raw_colorspace, oracle_raw_colorspace },
+  { "cacorrectrgb", oracle_cacorrectrgb_params_size, cacorrectrgb_init_pipe,
+    cacorrectrgb_cleanup_pipe, cacorrectrgb_reload_defaults, cacorrectrgb_commit_params,
+    cacorrectrgb_process, cacorrectrgb_modify_roi_out, cacorrectrgb_modify_roi_in,
+    colorin_output_dsc, -1, cacorrectrgb_colorspace, cacorrectrgb_colorspace },
   { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1, NULL, NULL },
 };
 

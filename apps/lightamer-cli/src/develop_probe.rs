@@ -57,7 +57,7 @@ fn lookup(id: &str) -> Option<lightamer_iop_traits::SharedModule> {
 
 /// Upstream's `dt_iop_temperature` defaults for a RAW: the as-shot
 /// coefficients `reload_defaults` publishes, green-normalized.
-fn temperature_params(image: &ImageInfo) -> Map<String, Value> {
+pub(crate) fn temperature_params(image: &ImageInfo) -> Map<String, Value> {
     let Some(raw) = image.raw.as_ref() else {
         return Map::new();
     };

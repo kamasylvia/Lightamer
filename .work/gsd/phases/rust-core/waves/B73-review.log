@@ -1,0 +1,80 @@
+PASS / 0 error + 4 minor
+
+# B7-3 独立自审结论（只读 lane，不写产品/测试代码）
+
+- 被审报告：`.work/gsd/phases/rust-core/waves/B73-REPORT.md`（开工 HEAD `c79e38aa` 未核——git 只读面当前工作区即交付态；基线 `0217b5f1d5` 上游引用全部经 refs worktree `git show` 实读，未碰 darktable/darktamer，未读图）
+- 实跑复核（只读小门 + 模块定向门，均命中已编译目标；未跑 61MP 探针/全量套件/ca-demo 出图；未杀进程）：
+  - `cargo test -p lightamer-iop-geom --test cacorrectrgb_oracle` 全 7 法绿（7.74s）
+  - `cargo test -p lightamer-testkit --test cacorrectrgb_chain_oracle` 绿（2.32s）
+  - `cargo test -p lightamer-raster --test bilinear_oracle` 全 4 法绿；`cargo test -p lightamer-cli --test ca_order` 2 法绿
+  - `extract.sh cacorrectrgb --check` 5/5 OK；`--pincheck` OK；`cargo xtask check-no-iop-names/layers/check-order-sync` 均 OK
+
+## Findings
+
+### M1 合成门 changed 未钉死精确值（可加固）
+- 位置：`crates/lightamer-iop-geom/tests/cacorrectrgb_oracle.rs:353-356`
+- 根因：`println` 打印精确 `changed`（亲证 224），但断言仅 `changed > groups / 2`（>115）。参与度漂移（如 224→200）不红；链门 `engaged == 8`（`cacorrectrgb_chain_oracle.rs:673`）是钉死的，两门强度不对等。报告 §2 "(钉死…)" 括号紧跟链门，措辞本身无误。
+- 验证：`cargo test -p lightamer-iop-geom --test cacorrectrgb_oracle process_matches_oracle_bitwise -- --exact --nocapture` → `cacorrectrgb: 230 groups bitwise, worst max_abs=0.000e0, changed=224`
+- 建议：改 `assert_eq!(changed, 224, ...)` + investigate-first 注释（链门同款写法），漂移先查因再改数。
+
+### M2 探针内存估算注释单面口径错（注释-only）
+- 位置：`crates/lightamer-iop-geom/tests/cacorrectrgb_mem.rs:8-13`
+- 根因：注释记 "manifold bufs 5x0.54 + manifold gaussian scratch 0.54"。61MP（9568×6376）默认参数下 ds 面 = trunc(9568/3)×trunc(6376/3) = 3189×2125 ≈ 6.78MP，4ch f32 单面 ≈ 0.11GB。五 buf 合计 ≈ 0.54（"5x0.54" 按字面 = 2.7GB，与 6.7GB 合计自洽但与单面实际不符），manifold 高斯 scratch 同为 ds 尺寸 ≈ 0.11 非 0.54。实测 7.8GB（整轮含链 setup 残留）与修正后估算方向一致，不影响 §4 结论。
+- 验证：`sed -n 8,13p` 读注释 + 按 `mod.rs:572-575`（downsize=3）手算 ds 面；`ls` 报告数字未重跑（铁律禁跑探针）。
+- 建议：改 "5×0.11（计0.54）" 与 scratch 0.11；或注明 GiB 口径。
+
+### M3 refine 路径峰值形状与上游 free 序偏离（无害，观察项）
+- 位置：`crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:641-642`（首遍 `blur` 存活）→ `:661-663`（新建 `refine` 实例）→ `:684-692`（打包 6 通道时 `manifold_higher/lower` 仍存活）
+- 根因：上游 `get_manifolds` 逐段 `dt_gaussian_free`/`dt_free_align`（`:333-335` 后 free 高斯、`m` 面 free 后再打包）；Rust 绑定存活至函数尾，refine 轮同时持有两份 `GaussianBlur`（+1 ds scratch ≈ 0.11GB）与两份已用完的 manifold 面（≈ 0.22GB）。零正确性影响（230+8 组逐位已证），峰值 +约 0.3GB@61MP。
+- 验证：读 `mod.rs:630-694` 绑定存活域 + 上游 `:333-335,478-495` free 点（`git show 0217b5f1d5:src/iop/cacorrectrgb.c`）。
+- 建议：可接受现状；未来压峰值在 `:659` 前加 `drop(blur)`、打包前加 `drop((manifold_higher, manifold_lower))`（需改绑定为显式 drop，不动算法）。
+
+### M4 strided gather/scatter 分支无 oracle 覆盖（可加固）
+- 位置：`crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:488-499`（gather）/`:506-539`（scatter）；门 `run_ours`（`cacorrectrgb_oracle.rs:183-187`）恒 tight 步幅
+- 根因：整幅面通常 tight，但 `process_dims` 显式允许步幅（fits 校验），两条精确拷贝分支零门覆盖。分支逻辑简单（逐行 copy），风险低。
+- 验证：读 `mod.rs:483-539` + `grep -n stride tests/cacorrectrgb_oracle.rs`（仅 tight 构造）。
+- 建议：加一组步幅整幅门（input/output 各垫一列，逐位对 tight 结果或 oracle），拒绝腿之外单列。
+
+## 已核实为真（亲手验证，非复述）
+
+转写逐字性（上游 `git show 0217b5f1d5:src/iop/cacorrectrgb.c` 实读对照）：
+1. `build_manifolds`（`mod.rs:699-735`）== 上游首遍 `:284-328`：`pixelg=max(in,1e-6)` 未对数、`log2(pixel/pixelg)`、bool→f32 权重、`MAX_EV_DIFF=2.0` 正则化、`higher[guide]=pixelg*w` 六式全对。
+2. `refine_manifold_pass`（`:786-847`）== `:340-477`：四距离式、`good/bad` 二选一（C 两 if 同条件 == Rust 单 if/else）、`log2(pixel)-pixelg`（与首遍不对称 ✓）、`max(in,0.0)*w` 用原值 ✓、胜半写/败半清零（`fill(0.0)` == `for_four_channels`/`for(c<4)`；`dttypes.h:93-106` 实证两宏皆 0..4）。Rust 将两分支公共 logdiff/正则化前提，语义等价。
+3. `normalize_manifolds`（`:740-780`）== `:207-261`：unlog 序（guide 先除→c0/c1 除→exp2×guide）、小权重向 `blurred_in` 混合（`0..4` == `for_each_channel` 4 道 ✓）。
+4. `apply_correction`（`:852-894`）== `:510-577`：`log_pixg` 双钳、`weight_low` 式、`dist<0.25` 向 0.5 松弛、`weight_high=max(1-w,0)`、`pow(low)*pow(high)` 几何均值、mode 三臂（min/max）、guide/alpha 直通。
+5. `reduce_artifacts`（`:901-950`）== `:579-635`：打包布局 `[in_c0,out_c0,in_c1,out_c1]` ✓、钳位对（max=FLT_MAX/min=0）✓、`w*=exp(-max(|d|,0.01)*safety)` 结合序 ✓、混合式 ✓。
+6. `ds_width` 截断（`:572-575`）== `:653-654`：同为 f32 除法后截断（`as usize` vs C `size_t` 转换，同操作）；`scale/sigma/sigma2/safety`（`:502-505`）== `:678-689` 四式，结合序一致（含 `(r*r)/scale` 左结合）。
+7. `tiling`（`:448-466`）== `:696-718`：`factor=2+1.5+2+6ds`/`maxbuf=1`/零零一；`factor_cl` 无字段位注释载明。`process` 门（`:361-431`）整幅/有限正 scale/4 通道/≥3 边与报告一致。
+8. 结合序/`f32::max` NaN 语义（== `fmaxf`，返非 NaN 侧）/`powf/exp2/log2/exp` 同 libm 调用：逐式核 + 230 组逐位门实证（`to_bits` 全等）。
+9. 行号：flags 185/group 190/colorspace 195/commit 202/normalize 207/get_manifolds 264/apply 510/artifact 579/reduce 637/process 672/tiling 696/reload 889，全文 953 行，OpenCL `#ifdef 720`…`#endif 853` 不在转写口径（`grep -n` + `wc -l` 实证；报告 §6.8 ✓）。
+10. mode/guide 值名逐字 `$DESCRIPTION`（上游 `:133-144` 实读：`darken only`/`brighten only` ✓；报告偏差 1 ✓）。`reload_defaults` 默认（green/5/0.5/standard/FALSE ✓）。`flags=BLEND`（styles 位词汇表无对应，注释载明）/`group=Correction`（首 tab 胜）/多实例（无 ONE_INSTANCE ✓）。
+
+并行正确性：
+11. rayon 只在逐像素互不相干处（build/normalize/refine/correction/pack 五处皆 disjoint chunk zip）；高斯实例每 `blur_4c` `&mut` 独占串行调用；`manifold_higher/lower` 联合 zip 无别名。亲证：`render_is_thread_count_deterministic`（1/2/8/默认四路逐位一致，257×131 refine 在活）。
+
+门的有效性（数循环上界 + 实跑）：
+12. 230 = 104（13×4×2）+ 26（13×2）+ 78（13×2×3）+ 16（8×2）+ 6 位移；sweep 13 = 1+2+3+4+2+1（guide/radius{1,5,50,500}/strength{0,0.5,1,2,4}/mode/refine 全维 ✓）；尺寸含 ds 截断（257×131）✓；scale{1.0,0.5} ✓；四管种 ✓。亲证打印：`cacorrectrgb: 230 groups bitwise, worst max_abs=0.000e0, changed=224`。
+13. 拒绝腿 23 断言 = 块 3 + 非法 scale 4 + 单通道面/3 通道建面 2 + 亚 3 边 2（2×16/16×1 双向）+ 坏参数 9（含 `darken` 短名非法 ✓）+ null 2 + 外来 commit 1（`Backend` 型 ✓）。四拒绝法全绿。
+14. tiling 门 4 参数×2 scale 五字段全断言（factor/maxbuf 逐位 + overhead/overlap/align），亲证 `tiling: 4 params x 2 scales field-exact`。
+15. 链门 8 组（448²×4 区×2 参数集）逐位 + `engaged == 8` 钉死，亲证 `chain7: 8 groups bitwise, worst max_abs=0.000e0, engaged=8`。clip 而非 opposed：`highlights_oracle.rs:250` "opposed call through sqrt/cbrt" 容差门先例在案，理由成立。
+16. 双线性 6ch 门 11 组逐位（亲证打印）+ `SizeOverflow` 回归（u32::MAX³ 上溢断言）+ 既有 33 组（11×3ch）仍逐位。`ca_order` 2 法绿（cacorrect 5.0/5.0 在 cacorrectrgb 13.5/28.0 前 ✓）。
+
+对照架完整性：
+17. `extract.sh` 5 行 blob `c79e9525`（`rev-parse` 实核全串一致）+ 行范围与 `git show` 实读逐段一致：types 133-154 / fcn 五段（间隙 262/509/578/636 皆空行，define/undef 在内）/ process 672-694 / tiling 696-718 / defaults 889-897+909（GUI 块 898-908 精确跳过，`.inc` 头尾实读吻合）。亲证 `--check` 5/5 OK + `--pincheck` OK（含总数 guard 257）。
+18. `commit_params` 胶水等价：`memcpy(params_size)`（`:202-205` 实读）+ `params_size` 恒内省结构体大小（`imageop.c:240-241` 在引用 `237-241` 内实证）；门逐位通过亦实证拷贝正确。TU 宏改名无漏网：fcn 内全局名全 `static` + 宏 `#undef` 收尾，`process/reload_defaults/tiling_callback` 三改名覆盖全部非 static 符号（types 仅类型），跨 TU 零污染（宏不出 TU）。`chain.c:408-411` 行：恒等 roi（上游无回调，`imageop.c:108-125` 默认 ✓）+ RGB 双钩（`default_colorspace :195-200` ✓）+ `colorin_output_dsc` 描述符恒等（process 不写 dsc ✓）。`build.rs` 登记齐：glue + TU + 5 inc（无 commit.inc ✓），rerun 经链式数组覆盖。
+
+红线：
+19. 产品零 C：`git status` C 变更仅 oracle 内（chain.c/oracle_abi.h 改 + cacorrectrgb_tu/glue 新）；oracle 外无新 `.c/.h`。
+20. `Cargo.lock` +2/-0（`lightamer-cli` +iop-geom/registry 内部边，`git diff` 逐行亲证；外部集合零变化）。`check-no-iop-names: OK (97 names, 4 roots clean)` 亲证。`layers` OK（30 crates）+ `check-order-sync` OK（97 modules）亲证。
+21. `cacorrect` 数值与门未动：`git status`/`git diff --stat` 对应路径零命中。`interpolate_bilinear` 除 checked 化（+`SizeOverflow` 变体/Display/文档）公式字节未动（diff 亲读；33 组旧门仍逐位）。`gaussian.rs` 仅 `plane_floats` 提 `pub(crate)`；`gamma` 仅注释行号 `:52-57`→`:50-53`。变更集 ⊆ 自审任务书 §1 被审物（任务书 §0.5 原文按隔离规则未读，特此声明）。
+22. 证据 PNG 文件事实亲证：`ca0 62103 / ca1 61057 / ca2 52524 / ca3 51641 / strip 216053` B（`ls -la`），IHDR 单张 256×256 + 四联 1024×256 + RGB8（`od`），总量 443KB（≤3MB ✓，单张 ≤0.5MB ✓）。sha256：`55aaae60…/29281d1a…/73560528…/0fc0d2c9…/97329353…`（全串见复核命令输出）。
+23. ca-demo 链序与注册表优先级一致：cacorrect 硬插 highlights(4.0)→demosaic(8.0) 间、cacorrectrgb 硬插 demosaic→colorin(28.0) 间（DESC 优先级 `grep` 实证；develop-probe 链本身无 hotpixels，报告"develop-probe 链 + 插入"表述准确）。分数定义 == 代码（`|R-G|+|B-G|` + Rec.709 前向差分 L1 梯度幅值加权，零梯度和返 0）。选区网格自洽：候选公式反推 4×4 网格，报告前五坐标（2760,256 等）全落在格点上。脚本门（`variant 0/3` 解析 + `both<base` awk + 五图拷贝 + 卫生）与 `print_report` 输出格式对得上（`grep` 针与打印字面量逐字一致）。
+24. 探针分段形状 == 模块调用形状：sigma=5/downsize=3/ds 截断同式、ds 高斯 ×3（`sigma/downsize`，refine 关臂 ✓）、6ch 上采样、全幅伪影高斯（钳位对一致）。`--size 256` 预算论证：256 档总量 443KB 远低于线内，-supported；默认 400 的 1.13MB 系报告口径（未重跑，见下）。
+
+未验证项（报告口径，按铁律未重跑，不构成 finding）：
+- 61MP/半幅计时数字与 UNRELIABLE 标定、refine 1949ms/单线程 5507ms、外推 890ms（§4 全表）。
+- 分数表四值与相对百分比、前五候选分数、自动选区三轮一致、二次运行逐字节一致。
+- 全套 1135/0/19、clippy/doc/fmt/deny、`rust-test.sh` 全绿（禁全量套件；仅定向门亲证）。
+- 偏差 7（DNG/GFX 左裁剪缺口归因）与偏差 6 帧尺寸值（9568×6376；探针改解码取值代码已读，值本身报告口径）。
+- 默认 400 四联 1.13MB 超线（脚本注释与报告互洽，报告口径）。
+- 报告 §10（待自审）与 §11 复选框：待执行 lane 收本日志后处置，属正常悬置，非 finding。

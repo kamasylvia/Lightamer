@@ -288,3 +288,32 @@ GPL-3.0-or-later.
   TU, new fragment) and `dt_image_is_monochrome` (verbatim in the
   demosaic TU, existing fragment) declared in `stubs/dt_shim.h`;
   both are verbatim logic, not behavior stubs.
+
+## B7-3 additions (cacorrectrgb)
+
+- `csrc/cacorrectrgb_tu.c` compiles the verbatim cacorrectrgb fragments
+  (types/fcn/process/tiling/defaults) plus reused shared fragments
+  (`highlights_simd`, `demosaic_alloc`, `gaussian_types`,
+  `highlights_bilinear`); the gaussian bodies and the raw allocator link
+  from the gaussian and highlights TUs, and the input-format gate links
+  from stubs.c (exact for 4-channel runs). `extract.sh` gains the
+  `cacorrectrgb` module (5 lines), manifest 252 → 257.
+- `csrc/cacorrectrgb_glue.c` carries the scalar params fill plus the
+  params-size helper; the direct entries live in the TU (dither
+  precedent): `oracle_cacorrectrgb_run` (verbatim commit + process over
+  one tight RGBA plane at explicit params, iscale, and roi scale) and
+  `oracle_cacorrectrgb_tiling` (the five tiling floats).
+  `chain.c` gains the `cacorrectrgb` row (RGB colorspace hooks, identity
+  rois, descriptor-identity `output_dsc`); `src/lib.rs` gains
+  `CaRgbParams`, `run_cacorrectrgb`, the seven-module chain entry
+  `run_rawprepare_temperature_highlights_cacorrect_hotpixels_demosaic_cacorrectrgb`,
+  and `cacorrectrgb_tiling`.
+- Glue, not verbatim: `commit_params` (`memcpy` of `params_size`, which is
+  always the introspected struct size — `imageop.c:237-241` — so the glue
+  copies `sizeof` bytes; no TU carries `params_size`), `init_pipe` /
+  `cleanup_pipe` (upstream defines neither; the glue allocates
+  `piece->data`), the roi pair (upstream implements neither; identity
+  defaults), and the colorspace callback (RGB, like
+  `default_colorspace`).
+- New stub surface: none (the gate and every macro it needs already
+  exist).

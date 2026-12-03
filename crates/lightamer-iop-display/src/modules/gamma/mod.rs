@@ -8,7 +8,7 @@
 //! `gamma`: the display-encoding terminator.
 //!
 //! Upstream anchors (`src/iop/gamma.c` @ `0217b5f1d5`): params `:34-37`,
-//! `flags()` `:52-57`, `default_colorspace` `:59-64`, `_copy_output`
+//! `flags()` `:50-53`, `default_colorspace` `:59-64`, `_copy_output`
 //! `:198-210`, `process` `:212-266`. Normal mode copies channels 0..3 and
 //! writes lane 3 = 1.0; `mask_display` overlay arms are B14 and return the
 //! unmodified copy here.

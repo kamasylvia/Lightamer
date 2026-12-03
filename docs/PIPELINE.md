@@ -598,3 +598,8 @@ sRGB → output 转换（无窗口设备，device 端钉 sRGB）。仅 Full 管�
 会话级 `display_aux` 内存态 + 真会话 `display_aux` 行持久化与重开恢复，
 渲染仅 Full 注入。`crates/lightamer-iop-display/tests/overexposed_oracle.rs`
 对上游逐位比对（48 组同空间 + 16 组跨空间）。
+
+## cacorrectrgb（B7-3）
+
+`cacorrectrgb` 是 RGB 域色差校正：降采样 → 双流形估计（引导通道上下均值 + 通道对数差）→ 6 通道流形上采样 → 加权几何均值校正 → 伪影回拉。`colorspaces = RGB → RGB`，flags 只带 `BLEND`（上游另有 `INCLUDE_IN_STYLES`，词汇表未收），不标 `TILING`；整幅门（块调用类型化拒绝）+ 四通道门（1/3 通道类型化拒绝）；`iscale` 读 1.0，`tiling_callback` 原样镜像但管线永不咨询。高斯与双线性复用 `lightamer-raster` 公共件。
+`crates/lightamer-iop-geom/tests/cacorrectrgb_oracle.rs` 对上游逐位比对（230 组合成 + 8 组七模块真瓦片链）。

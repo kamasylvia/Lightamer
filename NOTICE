@@ -737,3 +737,20 @@ Rust transcription lives in
 crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs; the product stays
 pure Rust and links no darktable code. Cargo.lock gains no external
 package (only lightamer-iop-geom and lightamer-testkit internal edges).
+
+B7-3 additions (2026-12-04, pin 0217b5f1d5): the test-only oracle now also
+carries src/iop/cacorrectrgb.c (the guide/mode enums and params struct,
+normalize_manifolds, get_manifolds with its refinement pass,
+apply_correction, reduce_artifacts, reduce_chromatic_aberrations, the CPU
+process, tiling_callback, reload_defaults). Unmodified; compiled into the
+test-only oracle static libs beside Lightamer-written glue
+(csrc/cacorrectrgb_tu.c, csrc/cacorrectrgb_glue.c, stubs/).
+commit_params is glue (a sizeof copy: params_size is always the
+introspected struct size), as are init_pipe/cleanup_pipe, the roi pair,
+and the colorspace callback (upstream defines none of them). Gaussian
+bodies, the aligned alloc pair, the channel macros, and
+interpolate_bilinear reuse already carried fragments (no new lines). The
+corresponding Rust transcription lives in
+crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs; the product
+stays pure Rust and links no darktable code. Cargo.lock gains no external
+package (only lightamer-cli internal edges).

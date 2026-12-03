@@ -1288,3 +1288,11 @@
 - 对照架（只进测试）：新增 10 个逐字片段（`cacorrect_types/lineq/process/roi/defaults/commit/pipe/median9/scaled_copy/bayer_pred`），全部钉 `0217b5f1d5`；`tools/extract.sh` 新增 `cacorrect` 模块 10 行，清单 242 → 252，`--pincheck` 通过。`FC`/`mixf`/`sqrf`/`CLAMPF`/cacheline 宽/`max3f` 复用既有 `processed_max`/`demosaic_math`/`gaussian_clampf`/`highlights_simd`（不重复抽取）。
 - 依赖：零新增外部 crate。`Cargo.lock` 只更新工作区成员的内部边：`lightamer-iop-geom`（+raster/rayon/serde_json/oracle-dev/testkit-dev）、`lightamer-testkit`（+iop-geom-dev）；包集合与版本零变化。
 - 验证：合成网格 640 + 640 + 96 组 + 真瓦片链 16 组对对照架全部 `max_abs = 0`（逐位）；线程数 1/2/8/默认四路逐位一致；流式整幅拒绝；61 MP 计时探针见报告（计划门未达，如实报数）；详见 `.work/gsd/phases/rust-core/waves/B72-REPORT.md`。
+
+## §28 cacorrectrgb 转写与对照（2026-12-04，lane B7-3，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写（产品纯 Rust）：`src/iop/cacorrectrgb.c` 的 CPU 路径（参数/commit；`normalize_manifolds`、`get_manifolds`（含细化遍）、`apply_correction`、`reduce_artifacts`、`reduce_chromatic_aberrations`、`process` 缩放项、`tiling_callback`；OpenCL 路径/预设/GUI 不转写）→ `crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs`；高斯与双线性复用 B7-1 公共件（零新 kernel）。保留原版权声明与 GPL-3.0-or-later，文件头标注 `Modified for Lightamer`。
+- 对照架（只进测试）：新增 5 个逐字片段（`cacorrectrgb_types/fcn/process/tiling/defaults`），全部钉 `0217b5f1d5`；`tools/extract.sh` 新增 `cacorrectrgb` 模块 5 行，清单 252 → 257，`--pincheck` 通过。高斯体/对齐分配/通道宏/双线性复用既有 `gaussian_types`/`demosaic_alloc`/`highlights_simd`/`highlights_bilinear`（不重复抽取）；`commit_params` 为胶水等价拷贝（`params_size` 恒为结构体大小，见报告）。
+- 依赖：零新增外部 crate。`Cargo.lock` 只更新工作区成员的内部边：`lightamer-cli`（+iop-geom/registry）；包集合与版本零变化。
+- 验证：合成 230 组 + 七模块真瓦片链 8 组 + 6 通道双线性 11 组对对照架全部 `max_abs = 0`（逐位）；线程数 1/2/8/默认四路逐位一致；61 MP 计时探针见报告（计划门未达，如实报数）；详见 `.work/gsd/phases/rust-core/waves/B73-REPORT.md`。

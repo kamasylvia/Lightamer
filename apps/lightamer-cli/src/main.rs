@@ -29,8 +29,8 @@ macro_rules! print {
 }
 
 use lightamer_cli::{
-    bench, capabilities, cmp, commands, decode, develop_probe, display_demo, fetch, render,
-    render_demo, selftest, stream_demo, util, xmp,
+    bench, ca_demo, capabilities, cmp, commands, decode, develop_probe, display_demo, fetch,
+    render, render_demo, selftest, stream_demo, util, xmp,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -64,6 +64,8 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      stream-demo [--mp N] [--only strip|block]           B1d streaming demo on synthetic pixels
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
      develop-probe --input RAW --out PNG [--with-gamma]   export chain -> 16-bit RGB PNG (dev tool)
+     ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
+                                                   B7 CA before/after evidence (dev tool)
      run on a real session prints the file's photo ids shortened to 8 chars
      \n\
      exit: 0 ok; 1 check failed; 2 usage/IO error";
@@ -573,6 +575,51 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
     Ok(())
 }
 
+fn cmd_ca_demo(args: &Args) -> Result<(), Failure> {
+    args.check_only(&["--input", "--out", "--crop", "--size"])?;
+    if !args.positionals.is_empty() {
+        return Err(Failure::Usage("ca-demo takes no positionals".to_owned()));
+    }
+    let input = args
+        .value("--input")?
+        .ok_or_else(|| Failure::Usage("--input <RAW> is required".to_owned()))?;
+    let out = args
+        .value("--out")?
+        .ok_or_else(|| Failure::Usage("--out <DIR> is required".to_owned()))?;
+    let size = match args.value("--size")? {
+        None => 400,
+        Some(text) => text
+            .parse::<u32>()
+            .map_err(|_| Failure::Usage("--size wants pixels".to_owned()))?,
+    };
+    if size == 0 {
+        return Err(Failure::Usage("--size wants pixels".to_owned()));
+    }
+    let crop = match args.value("--crop")? {
+        None => None,
+        Some(text) => {
+            let parts: Vec<&str> = text.split(',').collect();
+            if parts.len() != 4 {
+                return Err(Failure::Usage("--crop wants X,Y,W,H".to_owned()));
+            }
+            let mut nums = [0u32; 4];
+            for (slot, part) in nums.iter_mut().zip(parts) {
+                *slot = part
+                    .parse::<u32>()
+                    .map_err(|_| Failure::Usage("--crop wants X,Y,W,H".to_owned()))?;
+            }
+            Some((nums[0], nums[1], nums[2], nums[3]))
+        }
+    };
+    ca_demo::run(&ca_demo::CaRequest {
+        input: PathBuf::from(input),
+        out_dir: PathBuf::from(out),
+        crop,
+        size,
+    })?;
+    Ok(())
+}
+
 fn cmd_decode(args: &Args) -> Result<(), Failure> {
     args.check_only(&["--dump", "--thumb", "--repeat"])?;
     if !args.positionals.is_empty() {
@@ -618,6 +665,7 @@ fn run(raw: &[String]) -> Result<(), Failure> {
         "stream-demo" => cmd_stream_demo(&split_args(rest)),
         "decode" => cmd_decode(&split_args(rest)),
         "develop-probe" => cmd_develop_probe(&split_args(rest)),
+        "ca-demo" => cmd_ca_demo(&split_args(rest)),
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(())

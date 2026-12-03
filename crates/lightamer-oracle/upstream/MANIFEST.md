@@ -441,3 +441,23 @@ migration; the pipe starts at v2 semantics), the GUI state and callbacks,
 `FC`/`mixf`/`sqrf`/`CLAMPF`/cacheline widths/`max3f` reuse the already
 carried `processed_max`/`demosaic_math`/`gaussian_clampf`/
 `highlights_simd` fragments (no new lines).
+
+## cacorrectrgb
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `cacorrectrgb_types.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 133-154 (guide/mode enums, params struct) |
+| `cacorrectrgb_fcn.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 207-261 (`normalize_manifolds`), 263-508 (`DT_CACORRECTRGB_MAX_EV_DIFF` + `get_manifolds`), 510-577 (`apply_correction`), 579-635 (`reduce_artifacts`), 637-670 (`reduce_chromatic_aberrations`) |
+| `cacorrectrgb_process.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 672-694 (`process`, CPU path) |
+| `cacorrectrgb_tiling.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 696-718 (`tiling_callback`) |
+| `cacorrectrgb_defaults.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 889-897 (param sets), 909-909 (closing brace; the GUI block 898-908 stays out) |
+
+Not extracted: `commit_params` (glue copies `sizeof` bytes instead —
+`params_size` is always the introspected struct size and no TU carries
+it), `name`/`description`/`default_group`/`flags`/`default_colorspace`
+(metadata, not pixels), the GUI state and callbacks,
+`init_global`/`cleanup_global`, and the whole OpenCL path (`process_cl`
+plus the six kernels). The gaussian bodies, the aligned alloc pair, the
+channel macros, and `interpolate_bilinear` reuse the already carried
+`gaussian_types`/`demosaic_alloc`/`highlights_simd`/
+`highlights_bilinear` fragments (no new lines).

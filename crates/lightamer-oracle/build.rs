@@ -15,6 +15,7 @@ const GLUE_SOURCES: &[&str] = &[
     "csrc/colorin_glue.c",
     "csrc/gaussian_glue.c",
     "csrc/cacorrect_glue.c",
+    "csrc/cacorrectrgb_glue.c",
     "stubs/stubs.c",
 ];
 
@@ -38,6 +39,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/overexposed_tu.c",
     "csrc/gaussian_tu.c",
     "csrc/cacorrect_tu.c",
+    "csrc/cacorrectrgb_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -284,6 +286,11 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/cacorrect_median9.inc",
     "upstream/cacorrect_scaled_copy.inc",
     "upstream/cacorrect_bayer_pred.inc",
+    "upstream/cacorrectrgb_types.inc",
+    "upstream/cacorrectrgb_fcn.inc",
+    "upstream/cacorrectrgb_process.inc",
+    "upstream/cacorrectrgb_tiling.inc",
+    "upstream/cacorrectrgb_defaults.inc",
 ];
 
 fn main() {

@@ -23,6 +23,7 @@ macro_rules! println {
 }
 
 pub mod bench;
+pub mod ca_demo;
 pub mod capabilities;
 pub mod cmp;
 pub mod commands;

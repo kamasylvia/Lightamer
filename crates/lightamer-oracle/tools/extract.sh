@@ -341,6 +341,15 @@ dt|0217b5f1d5|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|244
 dt|0217b5f1d5|src/common/image.c|f6f2e34e379f45d0eccab22d346e06e535433206|194-200|cacorrect_bayer_pred.inc
 EOF
       ;;
+    cacorrectrgb)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/cacorrectrgb.c|c79e952561ce3c4c6b32b49882a26ad434e2221f|133-154|cacorrectrgb_types.inc
+dt|0217b5f1d5|src/iop/cacorrectrgb.c|c79e952561ce3c4c6b32b49882a26ad434e2221f|207-261,263-508,510-577,579-635,637-670|cacorrectrgb_fcn.inc
+dt|0217b5f1d5|src/iop/cacorrectrgb.c|c79e952561ce3c4c6b32b49882a26ad434e2221f|672-694|cacorrectrgb_process.inc
+dt|0217b5f1d5|src/iop/cacorrectrgb.c|c79e952561ce3c4c6b32b49882a26ad434e2221f|696-718|cacorrectrgb_tiling.inc
+dt|0217b5f1d5|src/iop/cacorrectrgb.c|c79e952561ce3c4c6b32b49882a26ad434e2221f|889-897,909-909|cacorrectrgb_defaults.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -361,7 +370,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "252" ]; then echo "extract.sh: manifest has $n lines, want 252" >&2; exit 1; fi
+  if [ "$n" != "257" ]; then echo "extract.sh: manifest has $n lines, want 257" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

@@ -215,3 +215,19 @@ int oracle_cacorrect_run(int avoidshift, int iterations, int pipe_type, int fast
 // Direct roi pair: `buf_w`/`buf_h` feed `piece->buf_in` for the `roi_in` leg.
 void oracle_cacorrect_roi_out(const oracle_roi *rin, oracle_roi *rout);
 void oracle_cacorrect_roi_in(const oracle_roi *rout, oracle_roi *rin, int buf_w, int buf_h);
+
+// --- cacorrectrgb direct entries (B7-3) ---
+// Params fill + size, so Rust never mirrors the C struct layout.
+void oracle_cacorrectrgb_fill(void *out, int guide, float radius, float strength, int mode,
+                              int refine);
+// Direct run: verbatim commit + process over one tight 4-channel plane.
+// `iscale` feeds the piece zoom term (the chain always runs 1.0).
+// Returns 0.
+int oracle_cacorrectrgb_run(int guide, float radius, float strength, int mode, int refine,
+                            float iscale, const float *in, float *out, int width, int height,
+                            float scale);
+// Direct tiling callback at explicit params, iscale, and rois, answering
+// the five floats (factor, maxbuf, overhead, overlap, align).
+void oracle_cacorrectrgb_tiling(int guide, float radius, float strength, int mode, int refine,
+                                float iscale, const oracle_roi *rin, const oracle_roi *rout,
+                                float *out5);

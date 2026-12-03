@@ -438,6 +438,38 @@ unsafe extern "C" {
     ) -> c_int;
     fn oracle_cacorrect_roi_out(rin: *const CRoi, rout: *mut CRoi);
     fn oracle_cacorrect_roi_in(rout: *const CRoi, rin: *mut CRoi, buf_w: c_int, buf_h: c_int);
+    fn oracle_cacorrectrgb_fill(
+        out: *mut c_void,
+        guide: c_int,
+        radius: f32,
+        strength: f32,
+        mode: c_int,
+        refine: c_int,
+    );
+    fn oracle_cacorrectrgb_run(
+        guide: c_int,
+        radius: f32,
+        strength: f32,
+        mode: c_int,
+        refine: c_int,
+        iscale: f32,
+        input: *const f32,
+        out: *mut f32,
+        width: c_int,
+        height: c_int,
+        scale: f32,
+    ) -> c_int;
+    fn oracle_cacorrectrgb_tiling(
+        guide: c_int,
+        radius: f32,
+        strength: f32,
+        mode: c_int,
+        refine: c_int,
+        iscale: f32,
+        rin: *const CRoi,
+        rout: *const CRoi,
+        out5: *mut f32,
+    );
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -612,6 +644,36 @@ pub struct CaParams {
     pub avoidshift: bool,
     /// Iteration runs, 1..=5 (default twice).
     pub iterations: i32,
+}
+
+/// cacorrectrgb parameters: the five upstream settings in struct order
+/// (`cacorrectrgb.c:147-154`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CaRgbParams {
+    /// Guide channel: 0 red, 1 green (default), 2 blue.
+    pub guide: i32,
+    /// Blur radius, 1..=500 (default 5).
+    pub radius: f32,
+    /// Correction strength, 0..=4 (default 0.5).
+    pub strength: f32,
+    /// Correction mode: 0 standard (default), 1 darken only, 2 brighten only.
+    pub mode: i32,
+    /// Iterative manifold refinement (default off).
+    pub refine_manifolds: bool,
+}
+
+impl CaRgbParams {
+    /// Upstream defaults (`reload_defaults`, `cacorrectrgb.c:889-909`).
+    #[must_use]
+    pub fn defaults() -> Self {
+        Self {
+            guide: 1,
+            radius: 5.0,
+            strength: 0.5,
+            mode: 0,
+            refine_manifolds: false,
+        }
+    }
 }
 
 /// temperature parameters: four channel multipliers, the preset tag, and
@@ -913,6 +975,9 @@ pub const OVEREXPOSED: &CStr = c"overexposed";
 /// Module table name of `cacorrect`.
 pub const CACORRECT: &CStr = c"cacorrect";
 
+/// Module table name of `cacorrectrgb`.
+pub const CACORRECTRGB: &CStr = c"cacorrectrgb";
+
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
 
@@ -1006,6 +1071,30 @@ fn fill_caprams(params: &CaParams) -> Result<Vec<u8>, OracleError> {
             blob.as_mut_ptr().cast::<c_void>(),
             c_int::from(params.avoidshift),
             params.iterations,
+        );
+    }
+    Ok(blob)
+}
+
+/// Fills one cacorrectrgb params blob through the C helper.
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes; the fill helper writes
+// that struct and nothing else.
+fn fill_cargbparams(params: &CaRgbParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(CACORRECTRGB.as_ptr()) };
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    if size == 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_cacorrectrgb_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            params.guide,
+            params.radius,
+            params.strength,
+            params.mode,
+            c_int::from(params.refine_manifolds),
         );
     }
     Ok(blob)
@@ -1718,6 +1807,154 @@ pub fn cacorrect_roi_in(rout: Roi, buf_w: i32, buf_h: i32) -> Result<Roi, Oracle
         oracle_cacorrect_roi_in(&raw const c_rout, &raw mut c_rin, buf_w, buf_h);
     }
     Ok(Roi::from_abi(&c_rin))
+}
+
+/// Runs verbatim `cacorrectrgb` over one tight RGBA tile, straight at
+/// explicit params, iscale, and roi scale (no chain): commit against the
+/// synthetic snapshot, then process. Float input only: upstream reads the
+/// `TYPE_FLOAT` buffer unconditionally.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or the buffer is
+/// short; [`OracleError::Chain`] when the C side refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input holds its tile, the output its own, every
+// pointer stays live for the call.
+#[allow(clippy::too_many_arguments)]
+pub fn run_cacorrectrgb(
+    params: &CaRgbParams,
+    iscale: f32,
+    input: &[f32],
+    width: i32,
+    height: i32,
+    scale: f32,
+) -> Result<Vec<f32>, OracleError> {
+    let area = area_of(width, height)?;
+    let need = area
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("area overflows u64"))?;
+    if input.len() < need {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; need];
+    let rc = unsafe {
+        oracle_cacorrectrgb_run(
+            params.guide,
+            params.radius,
+            params.strength,
+            params.mode,
+            c_int::from(params.refine_manifolds),
+            iscale,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width,
+            height,
+            scale,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(output)
+}
+
+/// Runs the seven-module RAW-head chain (`rawprepare` -> `temperature` ->
+/// `highlights` -> `cacorrect` -> `hotpixels` -> `demosaic` ->
+/// `cacorrectrgb`, upstream order) over one tile: the chain entry the
+/// cacorrectrgb chain gate runs both sides. Geometry threads through
+/// rawprepare's roi (every later `roi_out` is the identity here); the
+/// caller passes `rin` only. Mosaic runs only, like the hotpixels chain
+/// entry.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed, a buffer is
+/// short, or the facts are a mono small-RAW; [`OracleError::Chain`] when
+/// the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
+pub fn run_rawprepare_temperature_highlights_cacorrect_hotpixels_demosaic_cacorrectrgb(
+    facts: &DemoTempFacts,
+    rawprepare: &Params,
+    temperature: &TempParams,
+    highlights: &HlParams,
+    cacorrect: &CaParams,
+    hotpixels: &HotParams,
+    demosaic: &DemoParams,
+    cacorrectrgb: &CaRgbParams,
+    kind: PipeType,
+    input: TileInput<'_>,
+    rin: Roi,
+) -> Result<(Vec<f32>, StateOut, Roi), OracleError> {
+    let raw_blob = fill_params(rawprepare)?;
+    let temp_blob = fill_tempparams(temperature)?;
+    let high_blob = fill_hlparams(highlights)?;
+    let ca_blob = fill_caprams(cacorrect)?;
+    let hot_blob = fill_hotparams(hotpixels)?;
+    let demo_blob = fill_demoparams(demosaic)?;
+    let rgb_blob = fill_cargbparams(cacorrectrgb)?;
+    let rout = rawprepare_roi_out(&facts.base, rawprepare, rin)?;
+    let names = [
+        RAWPREPARE.as_ptr(),
+        TEMPERATURE.as_ptr(),
+        HIGHLIGHTS.as_ptr(),
+        CACORRECT.as_ptr(),
+        HOTPPIXELS.as_ptr(),
+        DEMOSAIC.as_ptr(),
+        CACORRECTRGB.as_ptr(),
+    ];
+    let blobs = [
+        raw_blob.as_ptr().cast::<c_void>(),
+        temp_blob.as_ptr().cast::<c_void>(),
+        high_blob.as_ptr().cast::<c_void>(),
+        ca_blob.as_ptr().cast::<c_void>(),
+        hot_blob.as_ptr().cast::<c_void>(),
+        demo_blob.as_ptr().cast::<c_void>(),
+        rgb_blob.as_ptr().cast::<c_void>(),
+    ];
+    run_demo_temp_chain(&names, &blobs, facts, input, 1, rin, rout, kind, 4)
+        .map(|(output, state)| (output, state, rout))
+}
+
+/// Runs verbatim cacorrectrgb `tiling_callback` at explicit params,
+/// iscale, and rois, answering `[factor, maxbuf, overhead, overlap,
+/// align]` like the other tiling entries.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed.
+#[must_use = "the oracle ran for its tiling"]
+#[expect(unsafe_code)]
+// Fixed shapes: committed scalars in, two rois in, five floats out, all
+// live.
+pub fn cacorrectrgb_tiling(
+    params: &CaRgbParams,
+    iscale: f32,
+    rin: Roi,
+    rout: Roi,
+) -> Result<[f32; 5], OracleError> {
+    if rin.width <= 0 || rin.height <= 0 || rout.width <= 0 || rout.height <= 0 {
+        return Err(OracleError::BadInput("malformed tiling roi"));
+    }
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let mut out = [0.0f32; 5];
+    unsafe {
+        oracle_cacorrectrgb_tiling(
+            params.guide,
+            params.radius,
+            params.strength,
+            params.mode,
+            c_int::from(params.refine_manifolds),
+            iscale,
+            &raw const c_rin,
+            &raw const c_rout,
+            out.as_mut_ptr(),
+        );
+    }
+    Ok(out)
 }
 
 /// Runs verbatim `temperature` over one tile: commit against the image
@@ -3761,13 +3998,19 @@ pub fn run_interpolate_bilinear(
     if ch == 0 {
         return Err(OracleError::BadInput("bilinear needs channels"));
     }
-    let need_in = u64::from(ch) * u64::from(w_in) * u64::from(h_in);
+    let need_in = u64::from(ch)
+        .checked_mul(u64::from(w_in))
+        .and_then(|v| v.checked_mul(u64::from(h_in)))
+        .ok_or(OracleError::BadInput("bilinear extent overflows u64"))?;
     let need_in_usize =
         usize::try_from(need_in).map_err(|_| OracleError::BadInput("input plane overflows"))?;
     if input.len() < need_in_usize {
         return Err(OracleError::BadInput("input buffer short"));
     }
-    let need_out = u64::from(ch) * u64::from(w_out) * u64::from(h_out);
+    let need_out = u64::from(ch)
+        .checked_mul(u64::from(w_out))
+        .and_then(|v| v.checked_mul(u64::from(h_out)))
+        .ok_or(OracleError::BadInput("bilinear extent overflows u64"))?;
     let need_out_usize =
         usize::try_from(need_out).map_err(|_| OracleError::BadInput("output plane overflows"))?;
     let mut output = vec![0.0f32; need_out_usize];
