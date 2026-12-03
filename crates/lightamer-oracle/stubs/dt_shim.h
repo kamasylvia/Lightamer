@@ -212,6 +212,9 @@ typedef int32_t dt_mask_id_t; // src/common/darktable.h:181
 // names them but never runs here (`gui_attached` stays FALSE).
 #define DT_DEV_PIXELPIPE_DISPLAY_NONE 0
 #define DT_DEV_PIXELPIPE_DISPLAY_MASK (1 << 0)
+// OpenCL-device none (`src/common/darktable.h`): the current-profile lookup
+// names it in its silent log call.
+#define DT_DEVICE_NONE -2
 // Upstream `dt_print_pipe` is a logging macro (`src/common/darktable.h:557-558`):
 // silent here, like `dt_print`.
 #define dt_print_pipe(...) ((void)0)
@@ -313,11 +316,13 @@ typedef enum
   IOP_CS_JZCZHZ = 5,
 } dt_iop_colorspace_type_t;
 
-// src/common/darktable.h dt_iop_group_t (only the two colorin's
-// default_group returns).
+// src/develop/imageop.h dt_iop_group_t (only the groups extracted
+// `default_group` callbacks return).
+#define IOP_GROUP_BASIC (1 << 0)
 #define IOP_GROUP_COLOR (1 << 3)
 #define IOP_GROUP_TECHNICAL (1 << 9)
-// src/develop/imageop.h iop_flags (only the two flags() returns).
+// src/develop/imageop.h iop_flags (only the flags extracted `flags()`
+// callbacks return).
 #define IOP_FLAGS_ALLOW_TILING (1 << 2)
 #define IOP_FLAGS_ONE_INSTANCE (1 << 5)
 #define IOP_FLAGS_HIDDEN (1 << 4)
@@ -325,6 +330,7 @@ typedef enum
 #define IOP_FLAGS_UNSAFE_COPY (1 << 13)
 #define IOP_FLAGS_WRITE_PIPECACHE_IN (1 << 21)
 #define IOP_FLAGS_WRITE_PIPECACHE (1 << 22)
+#define IOP_FLAGS_NO_HISTORY_STACK (1 << 9)
 
 #define DT_IOP_COLOR_ICC_LEN 512
 
@@ -546,6 +552,18 @@ typedef struct
 } dt_wb_data;
 
 // --- pipe, piece, module, dev: fields the fragments touch ---
+// Output encodings (`dt_color_encoding_t`, `src/common/colorspaces.h`):
+// the pipe's window output and output encoding, read by the clipping
+// indicator's device conversion. `headroom` is SDR 1.0 on reads here.
+typedef struct dt_color_encoding_t
+{
+  dt_colorspaces_color_profile_type_t type;
+  char filename[DT_IOP_COLOR_ICC_LEN];
+  cmsHPROFILE profile;
+  dt_iop_color_intent_t intent;
+  float headroom;
+} dt_color_encoding_t;
+
 typedef struct dt_dev_pixelpipe_t
 {
   dt_image_t image;
@@ -573,6 +591,18 @@ typedef struct dt_dev_pixelpipe_t
   // the per-pixel matrix path reads; the input info is bookkeeping only (its
   dt_iop_order_iccprofile_info_t *work_profile_info;
   dt_iop_order_iccprofile_info_t *input_profile_info;
+  // colorout commit output (`src/develop/pixelpipe_hb.h:256-280`): the
+  // output profile info plus the resolved output encoding, read by the
+  // clipping indicator's current-profile lookup and device conversion.
+  dt_iop_order_iccprofile_info_t *output_profile_info;
+  // Window output (`pixelpipe_hb.h:271-273`): only the `device` encoding
+  // is modeled; the image/format/serial fields are display bookkeeping no
+  // oracle run reads.
+  struct
+  {
+    dt_color_encoding_t device;
+  } output;
+  dt_color_encoding_t output_encoding;
   // Output levels (`dt_imageio_levels_t`, `src/imageio/imageio_common.h`):
   // dither's FSAUTO arm reads the channel/precision bits; the chain runs set
   // them from the caller, defaulting to RGB + 8-bit like the pipe init
@@ -620,6 +650,7 @@ typedef struct dt_develop_t
   gboolean gui_attached; // always FALSE here; hotpixels short-circuits on NULL gui_data first
   dt_dev_chroma_t chroma; // temperature's commit/processing write here
   GList *allprofile_info; // colorin's work profile info list (src/common/iop_profile.c)
+  GList *iop_order_list; // always NULL here; the order-lookup stub ignores it
   // Late-scaling switch (`src/develop/develop.h:400-405` @ 0217b5f1d5):
   // finalscale's gui-fullpipe gate reads `enabled`; always FALSE here, so
   // the gate stays off.
@@ -628,6 +659,20 @@ typedef struct dt_develop_t
     GtkWidget *button;
     gboolean enabled;
   } late_scaling;
+  // Clipping-indicator settings (`src/develop/develop.h:371-381`): the
+  // overexposed oracle entry fills every field per call; the GTK widgets
+  // are display bookkeeping and stay NULL.
+  struct
+  {
+    GtkWidget *floating_window, *button;
+    gboolean enabled;
+    // `dt_dev_overexposed_colorscheme_t` (`develop.h:51-56`).
+    int colorscheme;
+    float lower;
+    float upper;
+    // `dt_clipping_preview_mode_t` (`develop.h:92-98`).
+    int mode;
+  } overexposed;
 } dt_develop_t;
 
 typedef struct dt_iop_module_t
@@ -642,6 +687,9 @@ typedef struct dt_iop_module_t
   gboolean default_enabled;
   void *widget;
   void *gui_data; // always NULL here; process skips its GUI branch
+  // Chain position (`src/develop/imageop.h`); the overexposed oracle entry
+  // pins it past colorout, like the real order list does.
+  int iop_order;
   int (*input_colorspace)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_t *,
                           struct dt_dev_pixelpipe_iop_t *);
   int (*default_colorspace)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_t *,
@@ -830,6 +878,18 @@ gboolean dt_iop_have_required_input_format(const int required_ch, struct dt_iop_
                                            const int colors, const void *const ivoid,
                                            void *const ovoid, const dt_iop_roi_t *const roi_in,
                                            const dt_iop_roi_t *const roi_out);
+// Order lookup (`src/common/iop_order.c`): answers for the overexposed TU's
+// two names only (see stubs.c).
+int dt_ioppr_get_iop_order(GList *list, const char *op, int multi_priority);
+// Flush-zero helpers (`src/develop/imageop.h:690-701`, no-SSE2 leg) and the
+// alpha copy (`src/develop/imageop_math.h:149`, unreachable: `mask_display`
+// stays 0) plus the ROI copy (unreachable: the gate always takes TRUE).
+unsigned int dt_mm_enable_flush_zero(void);
+void dt_mm_restore_flush_zero(const unsigned int mode);
+void dt_iop_alpha_copy(const void *const ivoid, void *const ovoid, const int width,
+                       const int height);
+void dt_iop_copy_image_roi(float *const out, const float *const in, const size_t ch,
+                           const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
 // Log-gate helpers of `dt_ioppr_transform_image_colorspace`
 // (`src/develop/imageop.c:4553,4626`), both verbatim fragments.
 const char *dt_iop_get_instance_id(const struct dt_iop_module_t *module);
@@ -874,6 +934,9 @@ dt_iop_order_iccprofile_info_t *dt_ioppr_get_profile_info_from_list(
 dt_iop_order_iccprofile_info_t *dt_ioppr_add_profile_info_to_list(
     dt_develop_t *dev, dt_colorspaces_color_profile_type_t profile_type,
     const char *profile_filename, const int intent);
+dt_iop_order_iccprofile_info_t *dt_ioppr_add_profile_info_for_content(
+    dt_develop_t *dev, dt_colorspaces_color_profile_type_t profile_type,
+    const char *profile_filename, cmsHPROFILE profile, const int intent);
 dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_work_profile_info(
     dt_develop_t *dev, dt_dev_pixelpipe_t *pipe,
     dt_colorspaces_color_profile_type_t type, const char *filename, const int intent);
@@ -891,7 +954,22 @@ void dt_ioppr_transform_image_colorspace(struct dt_iop_module_t *self,
                                          const dt_iop_colorspace_type_t cst_to,
                                          dt_iop_colorspace_type_t *converted_cst,
                                          const dt_iop_order_iccprofile_info_t *const profile_info);
-
+// The pipe-position profile lookup (`src/common/iop_profile.c:955`) plus
+// the output setter (`:841`) and the RGB conversion (`:1230`) with its
+// device variant (`:1286`), verbatim in overexposed_tu.c. The scope
+// (histogram) lookup is glue in that TU: the pinned per-call test value.
+dt_iop_order_iccprofile_info_t *dt_ioppr_get_pipe_current_profile_info(
+    const dt_iop_module_t *module, const struct dt_dev_pixelpipe_t *pipe);
+dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_output_profile_info(
+    dt_develop_t *dev, struct dt_dev_pixelpipe_t *pipe,
+    dt_colorspaces_color_profile_type_t type, const char *filename,
+    cmsHPROFILE profile, const int intent);
+void dt_ioppr_transform_image_colorspace_rgb(const float *const image_in,
+                                             float *const image_out,
+                                             const int width, const int height,
+                                             const dt_iop_order_iccprofile_info_t *const from,
+                                             const dt_iop_order_iccprofile_info_t *const to,
+                                             const char *message);
 // --- colorin chain row (renamed in colorin_tu.c) ---
 void colorin_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
                        dt_dev_pixelpipe_iop_t *piece);

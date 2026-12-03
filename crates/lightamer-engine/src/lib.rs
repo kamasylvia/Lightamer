@@ -94,6 +94,7 @@
 
 pub mod command;
 mod develop;
+mod display;
 pub mod engine;
 pub mod error;
 pub mod event;
@@ -104,7 +105,7 @@ mod render;
 mod session;
 
 pub use command::{CommandSpec, Outcome, ParamKind, ParamSpec, command_specs, find_command};
-pub use engine::{CommandPhases, Engine};
+pub use engine::{CommandPhases, DisplayAuxEntry, Engine};
 pub use error::CommandError;
 pub use event::{Event, Listener, ListenerId};
 pub use jobs::{JobCtx, JobId, JobInfo, JobStatus, POOL_SIZE};

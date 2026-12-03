@@ -12,6 +12,7 @@ use lightamer_history::{
     BatchAdjustments, MergeSelection, ModuleInstance, ModuleParams, ModuleRef, PhotoSettings,
     SettingValue, merge_adjustments,
 };
+use lightamer_iop_traits::ModuleFlags;
 use serde_json::{Map, Value, json};
 
 use crate::command::{
@@ -230,7 +231,7 @@ pub(crate) static SPECS: &[CommandSpec] = &[
 ];
 
 /// Parses one patch object into typed values, keyed by parameter name.
-fn parse_patch(
+pub(crate) fn parse_patch(
     cmd: &str,
     patch: &Map<String, Value>,
 ) -> Result<Vec<(String, SettingValue)>, CommandError> {
@@ -249,6 +250,8 @@ fn parse_patch(
 
 /// Resolves the module id and validates the patch values against its declared
 /// fields (undeclared names pass through; an undescribed module takes all).
+/// Modules flagged `NO_HISTORY_STACK` are refused outright: they never sit
+/// on a photo stack (display assists go through `display.set` instead).
 fn checked_instance(
     engine: &Engine,
     cmd: &str,
@@ -257,6 +260,16 @@ fn checked_instance(
     enabled: Option<bool>,
     patch: &[(String, SettingValue)],
 ) -> Result<ModuleInstance, CommandError> {
+    if engine
+        .flags_for(module)
+        .is_some_and(|flags| flags.contains(ModuleFlags::NO_HISTORY_STACK))
+    {
+        return Err(CommandError::BadParam {
+            cmd: cmd.to_owned(),
+            key: "module".to_owned(),
+            reason: format!("module '{module}' never sits on a photo history stack"),
+        });
+    }
     let Some(desc) = engine.params_for(module) else {
         return Err(CommandError::BadParam {
             cmd: cmd.to_owned(),

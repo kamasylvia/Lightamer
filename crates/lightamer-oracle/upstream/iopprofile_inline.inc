@@ -77,3 +77,22 @@ static inline void dt_ioppr_encode_rgb(const float *const in,
     out[3] = in[3];
   }
 }
+
+static inline void dt_ioppr_rgb_to_xyz(const float *const rgb,
+                                      float *const xyz,
+                                      const dt_iop_order_iccprofile_info_t *const profile)
+{
+  dt_aligned_pixel_t linear;
+  dt_ioppr_decode_rgb(rgb, linear, profile);
+  dt_apply_transposed_color_matrix(linear, profile->matrix_in_transposed, xyz);
+}
+
+static inline float dt_ioppr_rgb_luminance(const float *const rgb,
+                                          const dt_iop_order_iccprofile_info_t *const profile)
+{
+  dt_aligned_pixel_t linear;
+  dt_ioppr_decode_rgb(rgb, linear, profile);
+  return profile->matrix_in[1][0] * linear[0]
+       + profile->matrix_in[1][1] * linear[1]
+       + profile->matrix_in[1][2] * linear[2];
+}

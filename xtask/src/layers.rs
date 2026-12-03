@@ -101,6 +101,7 @@ pub const INTRA_LAYER_ORDER: &[&[&str]] = &[
     &["lightamer-geom", "lightamer-color-math", "lightamer-raster"],
     &["lightamer-meta", "lightamer-decode"],
     &["lightamer-color", "lightamer-iop-color"],
+    &["lightamer-color", "lightamer-iop-display"],
     &[
         "lightamer-registry",
         "lightamer-history",

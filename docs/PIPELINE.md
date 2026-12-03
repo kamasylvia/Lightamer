@@ -575,3 +575,18 @@ XYZ/Lab/CLUT ICC/缺文件）。
 不标 `TILING`；`overlap = 0`，流式按 64 行条带即可。整帧 61 MP 的
 `2 × 0.91 GiB + 0.19 GiB` 在 2.56 GiB 预算内。
 `crates/lightamer-iop-display/tests/gamma_oracle.rs` 对上游逐位比对。
+
+## overexposed（B6-2）
+
+`overexposed` 是裁剪指示覆盖层：按 `state.output_profile`（colorout
+发布，无/直通时 sRGB）→ scope（histogram，默认 sRGB）转换后，用
+gamut/anyrgb/luminance/saturation 四臂之一把越界像素刷成指示色对
+（blackwhite/redblue/purplegreen 三方案）。阈值 `lower`（EV，
+`exp2(min(lower, -4))`）、`upper`（%，`/100`）；指示色对走
+sRGB → output 转换（无窗口设备，device 端钉 sRGB）。仅 Full 管且
+启用时激活，其余管种/禁用原样透传；tiling `factor 3/maxbuf 1`。
+引擎面：`NO_HISTORY_STACK` 模块一律被 `develop.set`/`develop.updateInteraction` 拒收（`begin` 无 module 参数）；
+`display.set` 只收双旗（`NO_HISTORY_STACK` + `DISPLAY_ASSIST`）模块，
+会话级 `display_aux` 内存态 + 真会话 `display_aux` 行持久化与重开恢复，
+渲染仅 Full 注入。`crates/lightamer-iop-display/tests/overexposed_oracle.rs`
+对上游逐位比对（48 组同空间 + 16 组跨空间）。

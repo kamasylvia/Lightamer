@@ -217,3 +217,29 @@ GPL-3.0-or-later.
   `dev->late_scaling`, `darktable.develop`, and the per-call
   interpolator preference behind `dt_conf_get_string_const`. The old
   aborting `dt_iop_clip_and_zoom_roi` stub retired (verbatim now).
+
+## B6-2 additions (overexposed, the CPU RGB <-> RGB transform)
+
+- `csrc/overexposed_tu.c` compiles the verbatim overexposed fragments
+  (colors/desc/process/tiling/commit) plus the RGB conversion pieces
+  (matrix/lcms2 legs, the same-content rule, the RGB transform, the
+  device-to-output indicator conversion, the pipe-position lookup, the
+  output setter, the scope-dev enums, `dt_color_encoding_same_content`,
+  `dt_alloc1_align_type`) and a direct `oracle_overexposed_run` entry
+  (settings + scope/output profiles + pipe type in, pixels out). The
+  scope (histogram) lookup is TU-local glue pinned per call (normal
+  display mode only: no proof state); the window-device end pins to
+  sRGB like the product, so the indicator conversion matches on both
+  sides. Per-call dev/module/scope state is thread-local (parallel
+  gate tests); the process-static registry init stays shared.
+- `iopprofile_inline.inc` widens 327-405 → 327-424
+  (`dt_ioppr_rgb_to_xyz`/`dt_ioppr_rgb_luminance` for the luminance
+  modes); `extract.sh` gains the `overexposed` module (14 lines),
+  manifest 221 → 235.
+- New stub surface: `pipe->output_profile_info`, `pipe->output`,
+  `pipe->output_encoding`, `dev->overexposed`, `dev->iop_order_list`
+  (NULL), `module->iop_order`, `dt_ioppr_get_iop_order` (colorin/out
+  below `INT_MAX`), `dt_mm_enable/restore_flush_zero` (no-op, the
+  no-SSE2 leg), `dt_iop_alpha_copy` (aborts; `mask_display` stays 0),
+  `dt_iop_copy_image_roi` (aborts; the gate always takes TRUE),
+  `DT_DEVICE_NONE`, `IOP_GROUP_BASIC`, `IOP_FLAGS_NO_HISTORY_STACK`.

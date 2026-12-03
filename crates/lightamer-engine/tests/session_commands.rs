@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! The seven session commands through `execute`: open gates, outcomes, the
-//! read-only verify, templates, and the twenty-command registry.
+//! read-only verify, templates, and the twenty-five-command registry.
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 
 mod common;
@@ -389,18 +389,18 @@ fn template_child_main(scratch: &std::path::Path) -> Result<(), Box<dyn std::err
 }
 
 #[test]
-fn registry_holds_twenty_four_commands_with_unique_ids_and_docs()
+fn registry_holds_twenty_five_commands_with_unique_ids_and_docs()
 -> Result<(), Box<dyn std::error::Error>> {
     let specs = command_specs();
     assert_eq!(
         specs.len(),
-        24,
-        "13 A7a commands plus 7 session commands plus merge/sync plus render.request/cancel"
+        25,
+        "13 A7a commands plus 7 session commands plus merge/sync plus render.request/cancel plus display.set"
     );
     let mut ids: Vec<&str> = specs.iter().map(|spec| spec.id).collect();
     ids.sort_unstable();
     ids.dedup();
-    assert_eq!(ids.len(), 24, "command ids repeat");
+    assert_eq!(ids.len(), 25, "command ids repeat");
     for spec in specs {
         assert!(!spec.summary.is_empty(), "{} has no summary", spec.id);
         let mut params: Vec<&str> = spec.params.iter().map(|param| param.name).collect();

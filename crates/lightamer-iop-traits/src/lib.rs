@@ -155,7 +155,9 @@ impl ParamsDesc {
 /// `IOP_FLAGS_DEPRECATED`, `NO_HISTORY_STACK` from
 /// `IOP_FLAGS_NO_HISTORY_STACK`, `TILING_FULL_ROI` from
 /// `IOP_FLAGS_TILING_FULL_ROI`, and `DISTORT` from `operation_tags()` masked
-/// with `DISTORT`/`CROPPING`/`GEOMETRY`.
+/// with `DISTORT`/`CROPPING`/`GEOMETRY`. `DISPLAY_ASSIST` is ours alone: it
+/// marks display-assist overlay modules (the clipping indicators), which the
+/// engine drives through `display.set` instead of the photo history.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ModuleFlags(u32);
 
@@ -176,6 +178,8 @@ impl ModuleFlags {
     pub const NO_HISTORY_STACK: Self = Self(1 << 5);
     /// Tiling must expect arbitrary rois for this module (flips, mirrors).
     pub const TILING_FULL_ROI: Self = Self(1 << 6);
+    /// Display-assist overlay: engine-driven via `display.set`, never history.
+    pub const DISPLAY_ASSIST: Self = Self(1 << 7);
 
     /// Empty set, same as [`ModuleFlags::NONE`].
     #[must_use]
@@ -347,18 +351,22 @@ mod tests {
     fn new_flag_bits_stay_distinct() {
         assert_eq!(ModuleFlags::NO_HISTORY_STACK.bits(), 1 << 5);
         assert_eq!(ModuleFlags::TILING_FULL_ROI.bits(), 1 << 6);
+        assert_eq!(ModuleFlags::DISPLAY_ASSIST.bits(), 1 << 7);
         let all = ModuleFlags::TILING
             .union(ModuleFlags::BLEND)
             .union(ModuleFlags::DISTORT)
             .union(ModuleFlags::HIDDEN)
             .union(ModuleFlags::DEPRECATED)
             .union(ModuleFlags::NO_HISTORY_STACK)
-            .union(ModuleFlags::TILING_FULL_ROI);
-        assert_eq!(all.bits(), 0b111_1111);
+            .union(ModuleFlags::TILING_FULL_ROI)
+            .union(ModuleFlags::DISPLAY_ASSIST);
+        assert_eq!(all.bits(), 0b1111_1111);
         assert!(all.contains(ModuleFlags::NO_HISTORY_STACK));
         assert!(all.contains(ModuleFlags::TILING_FULL_ROI));
+        assert!(all.contains(ModuleFlags::DISPLAY_ASSIST));
         assert!(!ModuleFlags::NONE.contains(ModuleFlags::NO_HISTORY_STACK));
         assert!(!ModuleFlags::HIDDEN.contains(ModuleFlags::TILING_FULL_ROI));
+        assert!(!ModuleFlags::NO_HISTORY_STACK.contains(ModuleFlags::DISPLAY_ASSIST));
     }
 
     #[test]

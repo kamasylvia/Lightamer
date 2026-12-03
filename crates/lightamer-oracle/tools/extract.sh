@@ -230,7 +230,7 @@ dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|
 dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|432-578|iopprofile_init.inc
 dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|579-683|iopprofile_list.inc
 dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|728-754|iopprofile_workpipe.inc
-dt|0217b5f1d5|src/common/iop_profile.h|bcbb22ad0d8f6da3d17f1f9ae5fdabace3d98518|327-405|iopprofile_inline.inc
+dt|0217b5f1d5|src/common/iop_profile.h|bcbb22ad0d8f6da3d17f1f9ae5fdabace3d98518|327-424|iopprofile_inline.inc
 dt|0217b5f1d5|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|113-224|padded_matrix.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|506-536,738-798|vector_ops.inc
 dt|0217b5f1d5|src/common/matrices.c|ce0f0450dd0e448227c090723b1065daaba64437|22-88|mat3inverse.inc
@@ -298,6 +298,24 @@ dt|0217b5f1d5|src/imageio/imageio_common.h|55f7df6f6c07c13b77dbab69bf2209881c949
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|102-105,413-421|dither_math.inc
 EOF
       ;;
+    overexposed)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/overexposed.c|8d6b6bcefc2098a29dec52469c9b4bfbb6b89305|35-75|overexposed_colors.inc
+dt|0217b5f1d5|src/iop/overexposed.c|8d6b6bcefc2098a29dec52469c9b4bfbb6b89305|81-96|overexposed_desc.inc
+dt|0217b5f1d5|src/iop/overexposed.c|8d6b6bcefc2098a29dec52469c9b4bfbb6b89305|115-307|overexposed_process.inc
+dt|0217b5f1d5|src/iop/overexposed.c|8d6b6bcefc2098a29dec52469c9b4bfbb6b89305|382-393|overexposed_tiling.inc
+dt|0217b5f1d5|src/iop/overexposed.c|8d6b6bcefc2098a29dec52469c9b4bfbb6b89305|413-417|overexposed_commit.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|381-401|iopprofile_matrixrgb.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|955-978|iopprofile_current.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|923-937|iopprofile_pipeget.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|170-261,299-308|iopprofile_rgb2rgb.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|843-874|iopprofile_outpipe.inc
+dt|0217b5f1d5|src/common/iop_profile.c|0d6639e442a63cfc10c83590dcf9c6e7d59416f3|1216-1308|iopprofile_rgb.inc
+dt|0217b5f1d5|src/develop/develop.h|42fb9b3a414273c886054a11b92bcae12c4bdffb|51-56,92-98|overexposed_devtypes.inc
+dt|0217b5f1d5|src/common/colorspaces.h|fe8c98fab8c1e850af19230c07aca9cc69e5c5e6|216-228|colorspaces_encoding.inc
+dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|621-625|alloc1_align_type.inc
+EOF
+      ;;
     *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -318,7 +336,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "221" ]; then echo "extract.sh: manifest has $n lines, want 221" >&2; exit 1; fi
+  if [ "$n" != "235" ]; then echo "extract.sh: manifest has $n lines, want 235" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

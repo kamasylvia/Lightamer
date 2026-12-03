@@ -158,6 +158,11 @@ pub struct PipeState {
     /// The working profile a `colorin` commit resolved, for the automatic
     /// RGB <-> Lab conversions (`pipe->work_profile_info`).
     pub work_profile: WorkProfile,
+    /// The output profile a `colorout` commit resolved, for the clipping
+    /// indicators downstream (`pipe->output_profile_info`): the `type` (or
+    /// sRGB substitution) actually in effect, [`WorkProfile::None`] for the
+    /// Lab and leave-out legs.
+    pub output_profile: WorkProfile,
     /// Export target levels (`pipe->levels`): the channel layout plus the
     /// bit depth the export quantizes to. Only dither's `FSAUTO` reads it.
     pub output_levels: OutputLevels,
@@ -189,6 +194,7 @@ impl PipeState {
                 d65_coeffs: [1.0; 4],
             },
             work_profile: WorkProfile::None,
+            output_profile: WorkProfile::None,
             output_levels: OutputLevels::default(),
         }
     }
@@ -283,8 +289,8 @@ mod tests {
 
     #[test]
     fn stays_stack_sized() {
-        // Grown by the shared work-profile slot (24 bytes on 64-bit); the
-        // rest stays stack-resident.
-        assert!(size_of::<PipeState>() <= 200);
+        // Two shared work-profile slots (24 bytes each on 64-bit); the rest
+        // stays stack-resident.
+        assert!(size_of::<PipeState>() <= 224);
     }
 }

@@ -691,3 +691,21 @@ crates/lightamer-raster/src/interpolation.rs and crates/lightamer-iop-display/
 src/modules/finalscale/ and .../dither/; the product stays pure Rust and
 links no darktable code. Cargo.lock gains no external package (only
 workspace-internal dependency edges).
+
+B6-2 additions (2026-12-03, pin 0217b5f1d5): the test-only oracle now also
+carries src/iop/overexposed.c (the scheme enum, indicator table,
+_indicator_colors, default_group/flags/default_colorspace, process with
+the four clipping arms, the tiling callback, commit_params), src/common/
+iop_profile.c (_transform_matrix_rgb, _transform_rgb_to_rgb_lcms2 with its
+wrapper, the pipe getters, the current-profile lookup, the output setter,
+_same_content, transform_image_colorspace_rgb, device_to_output),
+src/develop/develop.h (the scheme and clipping-mode enums), src/common/
+colorspaces.h (dt_color_encoding_same_content), src/common/darktable.h
+(dt_alloc1_align_type), and the widened iop_profile.h inline block
+(dt_ioppr_rgb_to_xyz, dt_ioppr_rgb_luminance). Unmodified; compiled into
+the test-only oracle static libs beside Lightamer-written glue
+(csrc/overexposed_tu.c, stubs/). The corresponding Rust transcriptions
+live in crates/lightamer-iop-display/src/modules/overexposed/ and
+crates/lightamer-color/src/transform.rs; the product stays pure Rust and
+links no darktable code. Cargo.lock gains no external package (only the
+lightamer-iop-display -> lightamer-color internal edge).

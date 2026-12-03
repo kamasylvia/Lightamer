@@ -697,6 +697,7 @@ fn run_request(
     let label = format!("render {photo} {} generation {generation}", kind.name());
     let (tx, rx) = delivery_channel();
     let worker_photo = photo.clone();
+    let display_aux = engine.display_aux_entries().clone();
     let job = engine.spawn_job("render", label, 0, move |ctx| {
         run_render_job(
             ctx,
@@ -705,6 +706,7 @@ fn run_request(
             kind,
             generation,
             &settings,
+            &display_aux,
             &input,
             modules.as_ref(),
             &pipe,
@@ -837,15 +839,45 @@ pub(crate) fn final_roi_for(extent: FrameExtent) -> Result<lightamer_geom::Roi, 
 
 /// Sorts the snapshot's instances into pipe nodes plus skips: disabled
 /// instances and ids the module source does not know never reach the pipe.
-/// `raw` selects the default chain (RAW captures take the raw chain).
+/// `raw` selects the default chain (RAW captures take the raw chain). On
+/// Full kinds only, enabled session-wide display assists merge in as
+/// additional instances and sort to their chain position (a clipping
+/// indicator lands just after the output profile publisher); every other
+/// kind renders the photo settings alone.
 fn sort_chain_for(
     settings: &lightamer_history::PhotoSettings,
     modules: Option<&SharedModuleSource>,
     raw: bool,
+    display_aux: &BTreeMap<String, crate::DisplayAuxEntry>,
+    full: bool,
 ) -> (Vec<lightamer_pipeline::PipeNode>, Vec<SkippedModule>) {
     let mut skipped = Vec::new();
     let mut nodes = Vec::new();
-    for instance in execution_order_for(settings.instances.iter(), raw) {
+    let mut assists = Vec::new();
+    if full {
+        for (module, entry) in display_aux {
+            if !entry.enabled {
+                continue;
+            }
+            let known = lightamer_registry::find(module).is_some_and(|desc| {
+                desc.flags.is_some_and(|flags| {
+                    flags.contains(lightamer_iop_traits::ModuleFlags::DISPLAY_ASSIST)
+                })
+            });
+            if !known {
+                continue;
+            }
+            assists.push(lightamer_history::ModuleInstance {
+                module: module.clone(),
+                multi: 0,
+                name: None,
+                enabled: true,
+                params: entry.params.clone(),
+            });
+        }
+    }
+    let ordered = execution_order_for(settings.instances.iter().chain(assists.iter()), raw);
+    for instance in ordered {
         if !instance.enabled {
             skipped.push(SkippedModule {
                 id: instance.module.clone(),
@@ -954,13 +986,15 @@ pub(crate) fn run_render_job(
     kind: RenderKind,
     generation: u64,
     settings: &lightamer_history::PhotoSettings,
+    display_aux: &BTreeMap<String, crate::DisplayAuxEntry>,
     input: &SharedInputSource,
     modules: Option<&SharedModuleSource>,
     pipe: &std::sync::Mutex<Pipe>,
     config: &EngineConfig,
 ) {
     let job = ctx.id();
-    let (mut nodes, mut skipped) = sort_chain_for(settings, modules, false);
+    let full = kind == RenderKind::Full;
+    let (mut nodes, mut skipped) = sort_chain_for(settings, modules, false, display_aux, full);
     if ctx.is_cancelled() {
         let _ = tx.send(cancelled_delivery(photo, kind, generation, job, skipped));
         return;
@@ -990,7 +1024,7 @@ pub(crate) fn run_render_job(
     // The probe carries the first raw-ness signal: a RAW capture re-sorts
     // onto the raw chain before anything else runs.
     if facts.as_ref().is_some_and(|facts| facts.image.is_raw()) {
-        (nodes, skipped) = sort_chain_for(settings, modules, true);
+        (nodes, skipped) = sort_chain_for(settings, modules, true, display_aux, full);
     }
     let guard = pipe
         .lock()
@@ -1061,7 +1095,7 @@ pub(crate) fn run_render_job(
     // and empty chains never probe): a RAW capture re-sorts onto the raw
     // chain before the pipe runs.
     if fetched.image.is_raw() {
-        (nodes, skipped) = sort_chain_for(settings, modules, true);
+        (nodes, skipped) = sort_chain_for(settings, modules, true, display_aux, full);
     }
     let final_out = match final_roi_for(fetched.frame.extent()) {
         Ok(final_out) => final_out,
@@ -1552,6 +1586,71 @@ mod tests {
             enabled,
             params: BTreeMap::new(),
         }
+    }
+
+    /// The registry's display assist id, resolved by flags (never named
+    /// here); the `check-no-iop-names` task enforces the namelessness.
+    fn assist_id() -> String {
+        lightamer_registry::all_descs()
+            .into_iter()
+            .find(|desc| {
+                desc.flags.is_some_and(|flags| {
+                    flags.contains(lightamer_iop_traits::ModuleFlags::NO_HISTORY_STACK)
+                        && flags.contains(lightamer_iop_traits::ModuleFlags::DISPLAY_ASSIST)
+                })
+            })
+            .expect("a display assist")
+            .id
+            .to_owned()
+    }
+
+    #[test]
+    fn display_assists_merge_on_full_and_only_full() {
+        use crate::engine::DisplayAuxEntry;
+        let assist = assist_id();
+        let settings = PhotoSettings::default();
+        let mut aux = BTreeMap::new();
+        aux.insert(
+            assist.clone(),
+            DisplayAuxEntry {
+                enabled: true,
+                params: BTreeMap::new(),
+            },
+        );
+        let modules: Option<&super::SharedModuleSource> = None;
+        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &aux, true);
+        assert!(nodes.is_empty(), "no module source: no nodes");
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].id, assist);
+        assert_eq!(skipped[0].reason, SKIP_UNKNOWN_MODULE);
+        // Every other kind renders the photo settings alone.
+        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &aux, false);
+        assert_eq!(nodes.len(), 0);
+        assert_eq!(skipped.len(), 0);
+        // A disabled assist never merges, even on Full.
+        let mut off = BTreeMap::new();
+        off.insert(
+            assist.clone(),
+            DisplayAuxEntry {
+                enabled: false,
+                params: BTreeMap::new(),
+            },
+        );
+        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &off, true);
+        assert_eq!(nodes.len(), 0);
+        assert_eq!(skipped.len(), 0);
+        // An unknown id never merges either (no registry row, no flags).
+        let mut unknown = BTreeMap::new();
+        unknown.insert(
+            "__no_such_module__".to_owned(),
+            DisplayAuxEntry {
+                enabled: true,
+                params: BTreeMap::new(),
+            },
+        );
+        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &unknown, true);
+        assert_eq!(nodes.len(), 0);
+        assert_eq!(skipped.len(), 0);
     }
 
     #[test]
@@ -2146,10 +2245,47 @@ mod tests {
         config: &EngineConfig,
         cancel: &Arc<std::sync::atomic::AtomicBool>,
     ) -> super::RenderDelivery {
+        run_once_with_aux(
+            kind,
+            generation,
+            settings,
+            input,
+            modules,
+            pipe,
+            config,
+            cancel,
+            &BTreeMap::new(),
+        )
+    }
+
+    /// Runs one render job inline with session-wide display assists.
+    #[expect(clippy::too_many_arguments)]
+    // one test harness over the job's own arguments
+    fn run_once_with_aux(
+        kind: RenderKind,
+        generation: u64,
+        settings: &PhotoSettings,
+        input: &super::SharedInputSource,
+        modules: Option<&super::SharedModuleSource>,
+        pipe: &Mutex<lightamer_pipeline::Pipe>,
+        config: &EngineConfig,
+        cancel: &Arc<std::sync::atomic::AtomicBool>,
+        display_aux: &BTreeMap<String, crate::DisplayAuxEntry>,
+    ) -> super::RenderDelivery {
         let (ctx, _drain) = JobCtx::for_test(7, Arc::clone(cancel));
         let (tx, rx) = std::sync::mpsc::channel();
         run_render_job(
-            &ctx, &tx, "a", kind, generation, settings, input, modules, pipe, config,
+            &ctx,
+            &tx,
+            "a",
+            kind,
+            generation,
+            settings,
+            display_aux,
+            input,
+            modules,
+            pipe,
+            config,
         );
         rx.recv().unwrap()
     }

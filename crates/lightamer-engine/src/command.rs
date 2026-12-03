@@ -152,6 +152,7 @@ pub fn command_specs() -> &'static [CommandSpec] {
     static SPECS: LazyLock<Vec<CommandSpec>> = LazyLock::new(|| {
         let mut all = Vec::new();
         all.extend_from_slice(crate::develop::SPECS);
+        all.extend_from_slice(crate::display::SPECS);
         all.extend_from_slice(crate::history::SPECS);
         all.extend_from_slice(crate::jobs::SPECS);
         all.extend_from_slice(crate::session::SPECS);

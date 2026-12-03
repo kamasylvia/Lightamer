@@ -21,8 +21,8 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lightamer_catalog::{HistoryRead, Session};
-use lightamer_history::{BatchAdjustments, HistoryStack, HistoryStep, PhotoSettings};
-use lightamer_iop_traits::ParamsDesc;
+use lightamer_history::{BatchAdjustments, HistoryStack, HistoryStep, PhotoSettings, SettingValue};
+use lightamer_iop_traits::{ModuleFlags, ParamsDesc};
 use lightamer_pipeline::Pipe;
 use serde_json::Value;
 
@@ -38,6 +38,9 @@ use crate::render::{
 /// A parameter lookup: module id to its declared fields, if any.
 type ParamLookup = Rc<dyn Fn(&str) -> Option<ParamsDesc>>;
 
+/// A flag lookup: module id to its capability flags, if any.
+type FlagLookup = Rc<dyn Fn(&str) -> Option<ModuleFlags>>;
+
 /// How many photo stacks the engine keeps loaded on a real session: past
 /// this many, the least-recently-used stack without an open interaction is
 /// dropped (its committed steps are already in the store, so reloading is
@@ -47,11 +50,13 @@ type ParamLookup = Rc<dyn Fn(&str) -> Option<ParamsDesc>>;
 pub const PHOTO_CACHE_LIMIT: usize = 64;
 
 /// Everything a command may change synchronously: the photos plus the
-/// clipboard. Cloned before each call so a failure restores it whole.
+/// clipboard plus the session-wide display assists. Cloned before each call
+/// so a failure restores it whole.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct EngineState {
     photos: BTreeMap<String, HistoryStack>,
     clipboard: Option<BatchAdjustments>,
+    display_aux: BTreeMap<String, DisplayAuxEntry>,
 }
 
 impl EngineState {
@@ -59,6 +64,17 @@ impl EngineState {
     pub(crate) fn photos_contains(&self, id: &str) -> bool {
         self.photos.contains_key(id)
     }
+}
+
+/// One session-wide display assist: its switch plus its parameters. Unlike
+/// photo settings this never lands on a history stack: every photo shares
+/// the same entry, and switching photos keeps it.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct DisplayAuxEntry {
+    /// Whether the assist renders; missing reads as enabled.
+    pub enabled: bool,
+    /// Parameter name to typed value, sorted by name on the wire.
+    pub params: BTreeMap<String, SettingValue>,
 }
 
 /// What the engine holds: nothing, a draft, or a real session.
@@ -95,6 +111,7 @@ pub struct Engine {
     jobs: JobTable,
     pool: JobPool,
     lookup: Option<ParamLookup>,
+    flag_lookup: Option<FlagLookup>,
     lru: VecDeque<String>,
     last_phases: CommandPhases,
     input_source: Option<SharedInputSource>,
@@ -161,6 +178,7 @@ impl Engine {
             jobs: JobTable::new(results_rx),
             pool: JobPool::new(&results_tx),
             lookup: None,
+            flag_lookup: None,
             lru: VecDeque::new(),
             last_phases: CommandPhases::default(),
             input_source: None,
@@ -199,11 +217,21 @@ impl Engine {
     /// Overrides how module ids resolve to parameter descriptions.
     ///
     /// The default resolves through the compiled-in registry
-    /// ([`lightamer_registry::find`]); the override takes precedence when set. Tests
-    /// use it to supply descriptions with declared fields, which the current
+    /// ([`lightamer_registry::find`]); the override takes precedence when set.
+    /// Tests use it to supply descriptions with declared fields, which the current
     /// registry stubs do not have yet.
     pub fn set_param_lookup(&mut self, lookup: impl Fn(&str) -> Option<ParamsDesc> + 'static) {
         self.lookup = Some(Rc::new(lookup));
+    }
+
+    /// Overrides how module ids resolve to capability flags.
+    ///
+    /// The default resolves through the compiled-in registry
+    /// ([`lightamer_registry::find`]); the override takes precedence when set.
+    /// Tests pair it with [`Engine::set_param_lookup`]: the two lookups
+    /// together stand in for registry rows the current stubs do not fill.
+    pub fn set_flag_lookup(&mut self, lookup: impl Fn(&str) -> Option<ModuleFlags> + 'static) {
+        self.flag_lookup = Some(Rc::new(lookup));
     }
 
     /// Resolves one module id to its parameter description, if known.
@@ -212,6 +240,14 @@ impl Engine {
             return lookup(module);
         }
         lightamer_registry::find(module).map(|desc| desc.params)
+    }
+
+    /// Resolves one module id to its capability flags, if known.
+    pub(crate) fn flags_for(&self, module: &str) -> Option<ModuleFlags> {
+        if let Some(lookup) = self.flag_lookup.as_ref() {
+            return lookup(module);
+        }
+        lightamer_registry::find(module).and_then(|desc| desc.flags)
     }
 
     /// Runs one command by id. The entry point for every frontend.
@@ -374,8 +410,16 @@ impl Engine {
         }
     }
 
-    /// Installs a real session (the caller checked that none is open).
+    /// Installs a real session (the caller checked that none is open) and
+    /// restores the session-wide display assists its store holds. An absent
+    /// or unreadable row restores empty; a corrupt or misshapen one does too
+    /// (the store's verify flags it for `display.set` to rewrite).
     pub(crate) fn install_real_session(&mut self, session: Session) {
+        let restored = lightamer_catalog::display_aux_read(session.connection())
+            .ok()
+            .and_then(|read| crate::display::decode_aux(&read.json))
+            .unwrap_or_default();
+        self.state.display_aux = restored;
         self.session = SessionSlot::Real(session);
     }
 
@@ -392,10 +436,11 @@ impl Engine {
     }
 
     /// Clears the synchronous state after the session closes (no session
-    /// means no photos and no clipboard).
+    /// means no photos, no clipboard, and no display assists).
     pub(crate) fn clear_after_close(&mut self) {
         self.state.photos.clear();
         self.state.clipboard = None;
+        self.state.display_aux.clear();
         self.lru.clear();
         self.renders.clear();
         self.pending_renders.clear();
@@ -946,6 +991,30 @@ impl Engine {
         &mut self.state.clipboard
     }
 
+    /// The session-wide display assists, for in-crate run functions.
+    pub(crate) fn display_aux_mut(&mut self) -> &mut BTreeMap<String, DisplayAuxEntry> {
+        &mut self.state.display_aux
+    }
+
+    /// The session-wide display assists, module id to entry, for in-crate
+    /// run functions and render snapshots.
+    pub(crate) fn display_aux_entries(&self) -> &BTreeMap<String, DisplayAuxEntry> {
+        &self.state.display_aux
+    }
+
+    /// The session-wide display assists, module id to entry. A UI reads the
+    /// current thresholds from here every frame; switching photos keeps them.
+    #[must_use]
+    pub fn display_aux(&self) -> BTreeMap<String, DisplayAuxEntry> {
+        self.state.display_aux.clone()
+    }
+
+    /// One display assist's entry, if the session holds one.
+    #[must_use]
+    pub fn display_aux_for(&self, module: &str) -> Option<DisplayAuxEntry> {
+        self.state.display_aux.get(module).cloned()
+    }
+
     /// Builds the change event for one photo after a mutation.
     pub(crate) fn photo_event(&self, id: &str) -> Option<Event> {
         let stack = self.state.photos.get(id)?;
@@ -965,6 +1034,8 @@ impl Engine {
     /// drag values, the clipboard) plus the job rows — so poking the store
     /// behind the engine's back, or a drag update that never commits, moves
     /// the digest, while loading or evicting a cache mirror does not.
+    /// Session-wide display assists are excluded (view state, not photo
+    /// state): a `display.set` moves the render but not this digest.
     /// FNV-1a over the same canonical bytes [`PhotoSettings::hash64`] uses.
     #[must_use]
     pub fn state_digest(&self) -> u64 {
@@ -1347,6 +1418,14 @@ mod tests {
                     json!({"photo": "a", "kind": "preview", "bogus": 1}),
                     json!({}),
                     json!({"photo": "zz", "kind": "preview"}),
+                ],
+            ),
+            (
+                "display.set",
+                vec![
+                    json!({"module": "m", "patch": {}, "bogus": 1}),
+                    json!({}),
+                    json!({"module": "__no_such_module__", "patch": {}}),
                 ],
             ),
         ]

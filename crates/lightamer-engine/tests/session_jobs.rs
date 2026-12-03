@@ -28,6 +28,7 @@ fn event_job(event: &Event) -> Option<u64> {
     match event {
         Event::PhotoChanged { .. }
         | Event::ClipboardChanged
+        | Event::DisplayChanged { .. }
         | Event::RenderReady { .. }
         | Event::RenderFailed { .. } => None,
         Event::JobStarted { job }

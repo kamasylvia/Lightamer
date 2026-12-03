@@ -72,7 +72,7 @@ impl PhaseClock {
     }
 }
 
-/// Whether `id` is one of the fourteen persisted commands: on a real session
+/// Whether `id` is one of the fifteen persisted commands: on a real session
 /// these run the §1.8 path instead of the draft clone/restore (see
 /// [`Engine::execute`]).
 pub(crate) fn is_persisted(id: &str) -> bool {
@@ -92,6 +92,7 @@ pub(crate) fn is_persisted(id: &str) -> bool {
             | "history.redo"
             | "history.goto"
             | "process.update"
+            | "display.set"
     )
 }
 
@@ -1197,4 +1198,34 @@ pub(crate) fn process_update(
     swap_in(engine, computed, ctx);
     clock.finish(engine);
     Ok(json!({"updated": updated}))
+}
+
+/// Computes `display.set` on a real session: the next entries compute in
+/// memory (validated, canonical JSON), persist to the `display_aux` row,
+/// then swap into memory. A store refusal leaves memory untouched and emits
+/// nothing; no photo history is touched either way.
+pub(crate) fn display_set(
+    engine: &mut Engine,
+    params: &Map<String, Value>,
+    ctx: &mut RunCtx,
+) -> Result<Outcome, CommandError> {
+    const CMD: &str = "display.set";
+    let (module, entry) = crate::display::checked_entry(engine, CMD, params)?;
+    let mut next = engine.display_aux_entries().clone();
+    next.insert(module.clone(), entry.clone());
+    let json = crate::display::encode_aux(&next).ok_or_else(|| CommandError::BadParam {
+        cmd: CMD.to_owned(),
+        key: "patch".to_owned(),
+        reason: "the merged entry does not serialize".to_owned(),
+    })?;
+    let Some(session) = engine.real_session_mut() else {
+        return Err(CommandError::NoSession {
+            cmd: CMD.to_owned(),
+        });
+    };
+    lightamer_catalog::display_aux_write(session.connection(), &json)
+        .map_err(|err| store_err(CMD, err))?;
+    engine.display_aux_mut().insert(module.clone(), entry);
+    ctx.emit(Event::DisplayChanged { module });
+    Ok(json!({"updated": 1}))
 }

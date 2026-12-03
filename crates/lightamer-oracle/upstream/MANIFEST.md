@@ -372,3 +372,32 @@ Not extracted: `name`/`aliases`/`description`, `default_group`/`flags`/
 (`gui_data`, `gui_init`/`gui_update`/`gui_changed`), `process_cl`,
 `init_global`/`cleanup_global`, and the TEA thread-state helpers
 (`alloc/get/free_tea_states`; `_process_random` seeds per pixel).
+
+## overexposed
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `overexposed_colors.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 35-75 (scheme enum, indicator table, `_indicator_colors`, param struct) |
+| `overexposed_desc.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 81-96 (`default_group`/`flags`/`default_colorspace`) |
+| `overexposed_process.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 115-307 (`process`: the four clipping arms) |
+| `overexposed_tiling.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 382-393 (`tiling_callback`) |
+| `overexposed_commit.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 413-417 (`commit_params`: the Full-pipe gate) |
+| `iopprofile_matrixrgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 381-401 (`_transform_matrix_rgb`) |
+| `iopprofile_rgb2rgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 170-261 (`_transform_rgb_to_rgb_lcms2`), 299-308 (`_transform_lcms2_rgb`) |
+| `iopprofile_current.inc` | `src/common/iop_profile.c` | `0d6639e4` | 955-978 (`dt_ioppr_get_pipe_current_profile_info`) |
+| `iopprofile_pipeget.inc` | `src/common/iop_profile.c` | `0d6639e4` | 923-937 (input/work/output pipe getters) |
+| `iopprofile_outpipe.inc` | `src/common/iop_profile.c` | `0d6639e4` | 843-874 (`dt_ioppr_set_pipe_output_profile_info`) |
+| `iopprofile_rgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 1216-1308 (`_same_content`, `dt_ioppr_transform_image_colorspace_rgb`, `dt_ioppr_device_to_output`) |
+| `overexposed_devtypes.inc` | `src/develop/develop.h` | `42fb9b3a` | 51-56 (scheme enum), 92-98 (clipping-mode enum) |
+| `colorspaces_encoding.inc` | `src/common/colorspaces.h` | `fe8c98fa` | 216-228 (`dt_color_encoding_same_content`) |
+| `alloc1_align_type.inc` | `src/common/darktable.h` | `ddd30bdd` | 621-625 (`dt_alloc1_align_type`) |
+
+Not extracted: `name`, the commented key-accel stubs, `process_cl`,
+`init_global`/`cleanup_global`, `init_pipe`/`cleanup_pipe` (NULL data),
+`init`, the scope (histogram) lookup and histogram-proof legs (the TU pins
+the per-call scope info instead), export-profile setters, the CLUT/HDR
+transfer legs (`_transform_hdr_lcms` is shared verbatim), and the GUI.
+
+Extended for this wave: `iopprofile_inline.inc` now runs 327-424 (was
+327-405): `dt_ioppr_rgb_to_xyz`/`dt_ioppr_rgb_luminance` join the TRC
+helpers, for the luminance modes.

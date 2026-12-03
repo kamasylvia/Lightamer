@@ -4,9 +4,11 @@
 // differences (if any) are listed in README.md "Behavior stubs".
 #include "dt_shim.h"
 
+#include <limits.h>
 #include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <unistd.h>
 
 // Thread-local: parallel test threads run the chain concurrently, and each
@@ -524,4 +526,39 @@ size_t g_strlcpy(char *dst, const char *src, size_t size)
     dst[n] = '\0';
   }
   return len;
+}
+
+// Order lookup (`src/common/iop_order.c`): the overexposed oracle TU pins
+// its module past colorout, so "colorin" and "colorout" both sort below
+// `INT_MAX`. Only those two names arrive here.
+int dt_ioppr_get_iop_order(GList *list, const char *op, int multi_priority)
+{
+  (void)list;
+  (void)multi_priority;
+  if(op && strcmp(op, "colorout") == 0) return INT_MAX - 1;
+  return INT_MAX - 2;
+}
+
+// Flush-zero helpers (`src/develop/imageop.h:690-701`): SSE2-only upstream;
+// this build has no SSE2 path (AArch64), so both are no-ops like the
+// upstream `#else` leg.
+unsigned int dt_mm_enable_flush_zero(void)
+{
+  return 0;
+}
+void dt_mm_restore_flush_zero(const unsigned int mode)
+{
+  (void)mode;
+}
+
+// Alpha copy (`src/develop/imageop_math.h:149`): unreachable — the pipe's
+// `mask_display` stays 0, so the gated call never runs.
+void dt_iop_alpha_copy(const void *const ivoid, void *const ovoid, const int width,
+                       const int height)
+{
+  (void)ivoid;
+  (void)ovoid;
+  (void)width;
+  (void)height;
+  abort();
 }

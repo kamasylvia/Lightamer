@@ -382,6 +382,7 @@ fn flush_job_events(
             }
             Event::PhotoChanged { .. }
             | Event::ClipboardChanged
+            | Event::DisplayChanged { .. }
             | Event::RenderReady { .. }
             | Event::RenderFailed { .. } => {}
         }

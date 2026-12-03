@@ -29,8 +29,8 @@ macro_rules! print {
 }
 
 use lightamer_cli::{
-    bench, capabilities, cmp, commands, decode, develop_probe, fetch, render, render_demo,
-    selftest, stream_demo, util, xmp,
+    bench, capabilities, cmp, commands, decode, develop_probe, display_demo, fetch, render,
+    render_demo, selftest, stream_demo, util, xmp,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -60,6 +60,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      bench setup --parent D --name N --photos K          plant K empty photos (dev tool, not import)
      bench paste --session S --photos K [--runs R]       time one paste over K photos, R rounds (dev tool)
      render-demo [--size N]                              B1 render pipeline demo on synthetic pixels
+     display-demo [--size N]                             B6 clipping indicator demo on synthetic pixels
      stream-demo [--mp N] [--only strip|block]           B1d streaming demo on synthetic pixels
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
      develop-probe --input RAW --out PNG [--with-gamma]   export chain -> 16-bit RGB PNG (dev tool)
@@ -501,6 +502,27 @@ fn cmd_render_demo(args: &Args) -> Result<(), Failure> {
     Ok(())
 }
 
+fn cmd_display_demo(args: &Args) -> Result<(), Failure> {
+    args.check_only(&["--size"])?;
+    if !args.positionals.is_empty() {
+        return Err(Failure::Usage(
+            "display-demo takes no positionals".to_owned(),
+        ));
+    }
+    let size = match args.value("--size")? {
+        None => 96,
+        Some(text) => text
+            .parse::<u32>()
+            .map_err(|_| Failure::Usage("--size wants pixels".to_owned()))?,
+    };
+    let mut print = |line: &str| {
+        println!("{line}");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    };
+    display_demo::display_demo(size, &mut print)?;
+    Ok(())
+}
+
 fn cmd_stream_demo(args: &Args) -> Result<(), Failure> {
     args.check_only(&["--only", "--mp"])?;
     if !args.positionals.is_empty() {
@@ -592,6 +614,7 @@ fn run(raw: &[String]) -> Result<(), Failure> {
         "run" => cmd_run(&split_args(rest)),
         "bench" => cmd_bench(&split_args(rest)),
         "render-demo" => cmd_render_demo(&split_args(rest)),
+        "display-demo" => cmd_display_demo(&split_args(rest)),
         "stream-demo" => cmd_stream_demo(&split_args(rest)),
         "decode" => cmd_decode(&split_args(rest)),
         "develop-probe" => cmd_develop_probe(&split_args(rest)),

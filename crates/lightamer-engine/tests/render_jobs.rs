@@ -754,7 +754,7 @@ fn record_matches_module_side_process_counts() -> Result<(), Box<dyn std::error:
 #[test]
 fn registry_grows_by_two_with_unique_params() {
     let specs = command_specs();
-    assert_eq!(specs.len(), 24);
+    assert_eq!(specs.len(), 25);
     for id in ["render.request", "render.cancel"] {
         let spec = specs
             .iter()

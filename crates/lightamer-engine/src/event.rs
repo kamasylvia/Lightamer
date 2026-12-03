@@ -27,6 +27,11 @@ pub enum Event {
     },
     /// The clipboard now holds different adjustments (or was filled).
     ClipboardChanged,
+    /// One session-wide display assist changed (thresholds or switch).
+    DisplayChanged {
+        /// The module id.
+        module: String,
+    },
     /// A worker picked up a job.
     JobStarted {
         /// The job id.

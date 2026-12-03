@@ -288,6 +288,21 @@ unsafe extern "C" {
         pref: *const c_char,
     );
     fn oracle_finalscale_tiling(rin: *const CRoi, rout: *const CRoi, out5: *mut f32);
+    fn oracle_overexposed_run(
+        mode: c_int,
+        colorscheme: c_int,
+        lower: f32,
+        upper: f32,
+        enabled: c_int,
+        scope_type: c_int,
+        output_type: c_int,
+        pipe_type: c_int,
+        input: *const f32,
+        out: *mut f32,
+        width: c_int,
+        height: c_int,
+    ) -> c_int;
+    fn oracle_overexposed_tiling(rin: *const CRoi, rout: *const CRoi, out5: *mut f32);
     fn oracle_highlights_fill(
         out: *mut c_void,
         mode: c_int,
@@ -832,6 +847,9 @@ pub const DITHER: &CStr = c"dither";
 
 /// Module table name of `finalscale`.
 pub const FINALSCALE: &CStr = c"finalscale";
+
+/// Module table name of `overexposed`.
+pub const OVEREXPOSED: &CStr = c"overexposed";
 
 /// `DT_IMAGE_RAW` (`src/common/image.h`): the capture needs demosaicing.
 pub const DT_IMAGE_RAW: u32 = 64;
@@ -3239,6 +3257,101 @@ pub fn finalscale_tiling(rin: Roi, rout: Roi) -> Result<[f32; 5], OracleError> {
     let mut out = [0.0f32; 5];
     unsafe {
         oracle_finalscale_tiling(&raw const c_rin, &raw const c_rout, out.as_mut_ptr());
+    }
+    Ok(out)
+}
+
+/// overexposed settings: the `dev->overexposed` fields the verbatim
+/// `process` reads (`develop.h:371-381`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverexposedParams {
+    /// Clipping mode (`dt_clipping_preview_mode_t`): 0 gamut, 1 any-RGB,
+    /// 2 luminance, 3 saturation.
+    pub mode: i32,
+    /// Indicator scheme (`dt_dev_overexposed_colorscheme_t`): 0 black/white,
+    /// 1 red/blue, 2 purple/green.
+    pub colorscheme: i32,
+    /// Lower threshold in EV (default -12.69).
+    pub lower: f32,
+    /// Upper threshold in percent (default 99.99).
+    pub upper: f32,
+    /// The indicator switch.
+    pub enabled: bool,
+    /// Scope (histogram) profile as a `dt_colorspaces_color_profile_type_t`
+    /// value (1 sRGB, 4 linear Rec2020, ...).
+    pub scope_type: i32,
+    /// Pipe output profile as a `dt_colorspaces_color_profile_type_t` value.
+    pub output_type: i32,
+}
+
+/// Runs the verbatim overexposed `process` over one tile: float input only,
+/// 4-wide. `kind` and `params.enabled` feed the verbatim `commit_params`,
+/// which only writes `piece->enabled`: upstream's `process` never reads it
+/// (the gate lives in the pixelpipe scheduler, bypassed here), so every
+/// call takes the active path. The non-Full/disabled copy-through is a
+/// product-side assertion, not an oracle cross-check.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the tile or a buffer is malformed;
+/// [`OracleError::Chain`] when the C run refuses.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: one tile in, one tile out, both live.
+pub fn run_overexposed(
+    params: &OverexposedParams,
+    kind: PipeType,
+    input: &[f32],
+    width: i32,
+    height: i32,
+) -> Result<Vec<f32>, OracleError> {
+    let need = area_of(width, height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("tile area overflows"))?;
+    if input.len() < need {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; need];
+    let rc = unsafe {
+        oracle_overexposed_run(
+            params.mode,
+            params.colorscheme,
+            params.lower,
+            params.upper,
+            c_int::from(params.enabled),
+            params.scope_type,
+            params.output_type,
+            kind.bits(),
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width,
+            height,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(output)
+}
+
+/// Runs the verbatim overexposed tiling callback: returns
+/// `[factor, maxbuf, overhead, overlap, align]` (the last three as floats).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed.
+#[must_use = "the oracle ran for its tiling"]
+#[expect(unsafe_code)]
+// Fixed shapes: two rois in, five floats out, all live.
+pub fn overexposed_tiling(rin: Roi, rout: Roi) -> Result<[f32; 5], OracleError> {
+    if rin.width <= 0 || rin.height <= 0 || rout.width <= 0 || rout.height <= 0 {
+        return Err(OracleError::BadInput("malformed tiling roi"));
+    }
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let mut out = [0.0f32; 5];
+    unsafe {
+        oracle_overexposed_tiling(&raw const c_rin, &raw const c_rout, out.as_mut_ptr());
     }
     Ok(out)
 }

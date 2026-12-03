@@ -33,6 +33,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/iop_profile_tu.c",
     "csrc/finalscale_tu.c",
     "csrc/dither_tu.c",
+    "csrc/overexposed_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -112,6 +113,7 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/iopprofile_lcms2rgb.inc",
     "upstream/iopprofile_matrix.inc",
     "upstream/iopprofile_matrixdispatch.inc",
+    "upstream/iopprofile_rgb2rgb.inc",
     "upstream/iopprofile_transform.inc",
     "upstream/padded_matrix.inc",
     "upstream/pipe_final_pred.inc",
@@ -248,6 +250,19 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/pipe_canvas_pred.inc",
     "upstream/tea.inc",
     "upstream/vector_sin.inc",
+    "upstream/alloc1_align_type.inc",
+    "upstream/colorspaces_encoding.inc",
+    "upstream/iopprofile_current.inc",
+    "upstream/iopprofile_matrixrgb.inc",
+    "upstream/iopprofile_outpipe.inc",
+    "upstream/iopprofile_pipeget.inc",
+    "upstream/iopprofile_rgb.inc",
+    "upstream/overexposed_colors.inc",
+    "upstream/overexposed_commit.inc",
+    "upstream/overexposed_desc.inc",
+    "upstream/overexposed_devtypes.inc",
+    "upstream/overexposed_process.inc",
+    "upstream/overexposed_tiling.inc",
 ];
 
 fn main() {

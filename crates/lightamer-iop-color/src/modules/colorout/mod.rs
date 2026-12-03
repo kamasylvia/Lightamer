@@ -47,7 +47,7 @@ use lightamer_color::profile::{
 use lightamer_iop_traits::{
     ColorRequirement, ColorSpace, CommitData, HistoryKeys, IopModule, ModuleDesc, ModuleFlags,
     ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc, PipeError, PipeKind,
-    PipeState, Plane, PlaneMut, RenderNotice, Roi, SharedModule, get_int, get_text,
+    PipeState, Plane, PlaneMut, RenderNotice, Roi, SharedModule, WorkProfile, get_int, get_text,
 };
 use serde_json::{Map, Value};
 
@@ -198,7 +198,13 @@ fn mixf(x: f32, y: f32, a: f32) -> f32 {
 
 /// `_process_fastpath_apply_tonecurves` (`colorout.c:457-494`): the output
 /// TRC, LUT below 1 and the unbounded exponential fit above it.
-fn apply_tonecurves(commit: &ColoroutCommit, out: &mut [f32], rows: usize, width: usize, stride: usize) {
+fn apply_tonecurves(
+    commit: &ColoroutCommit,
+    out: &mut [f32],
+    rows: usize,
+    width: usize,
+    stride: usize,
+) {
     if commit.leg != Leg::Matrix {
         return;
     }
@@ -316,8 +322,16 @@ fn transform_lcms(
 /// Matrix arm pieces: padded output matrix, reversed TRCs, lcms2 transform.
 type Arm = (Mat3, [Option<Vec<f32>>; 3], Option<Transform>);
 
-/// Resolved output: leg, matrix arm pieces, and the substitution notice.
-type Resolved = (Leg, Mat3, [Option<Vec<f32>>; 3], Option<Transform>, Option<RenderNotice>);
+/// Resolved output: leg, matrix arm pieces, the substitution notice, and the
+/// effective output profile identity for [`PipeState::output_profile`].
+type Resolved = (
+    Leg,
+    Mat3,
+    [Option<Vec<f32>>; 3],
+    Option<Transform>,
+    Option<RenderNotice>,
+    WorkProfile,
+);
 
 /// Turns one profile into the ready-to-render arm: the matrix fast path
 /// first (`_matrix_path`), the lcms2 transform otherwise.
@@ -331,9 +345,12 @@ fn build_arm(
     }
     // `_create_transforms(d, Lab, output, output_format, NULL, intent, 0, 0)`
     let lab = builtin_profile(BuiltinProfile::Lab)?;
-    let transform =
-        rgba_transform(&lab, profile::LABA_FLT, output, output_format, intent).ok()?;
-    Some((matrix::invalid(), [None, None, None], Some(Mutex::new(transform))))
+    let transform = rgba_transform(&lab, profile::LABA_FLT, output, output_format, intent).ok()?;
+    Some((
+        matrix::invalid(),
+        [None, None, None],
+        Some(Mutex::new(transform)),
+    ))
 }
 
 /// Shell-style profile for the fallback: sRGB, exactly like `_build_transforms`
@@ -344,12 +361,30 @@ fn srgb() -> Option<profile::Profile> {
 
 /// Resolves the requested output and prepares its arm. `notice` reports a
 /// substitution, never a silent one.
-fn resolve_output(requested: i32, filename: &str, intent: profile::Intent) -> Result<Resolved, PipeError> {
+fn resolve_output(
+    requested: i32,
+    filename: &str,
+    intent: profile::Intent,
+) -> Result<Resolved, PipeError> {
     if requested == TYPE_LAB {
-        return Ok((Leg::Lab, matrix::invalid(), [None, None, None], None, None));
+        return Ok((
+            Leg::Lab,
+            matrix::invalid(),
+            [None, None, None],
+            None,
+            None,
+            WorkProfile::None,
+        ));
     }
     if requested == TYPE_NONE {
-        return Ok((Leg::LeaveOut, matrix::invalid(), [None, None, None], None, None));
+        return Ok((
+            Leg::LeaveOut,
+            matrix::invalid(),
+            [None, None, None],
+            None,
+            None,
+            WorkProfile::None,
+        ));
     }
     let output = match requested {
         TYPE_FILE => profile::Profile::new_file(filename).ok(),
@@ -357,7 +392,9 @@ fn resolve_output(requested: i32, filename: &str, intent: profile::Intent) -> Re
     };
     // Upstream's `_build_transforms` only has profiles for these classes;
     // the rest (HDR, display, soft proof, matrices) is out of this wave.
-    if output.is_none() && requested != TYPE_FILE && BuiltinProfile::from_dt_type(requested).is_none()
+    if output.is_none()
+        && requested != TYPE_FILE
+        && BuiltinProfile::from_dt_type(requested).is_none()
     {
         return Err(PipeError::Backend(format!(
             "colorout: output profile type {requested} is not transcribed"
@@ -369,24 +406,36 @@ fn resolve_output(requested: i32, filename: &str, intent: profile::Intent) -> Re
         RGBA_FLT
     };
     let mut notice = None;
-    let arm = output.as_ref().and_then(|profile| build_arm(profile, output_format, intent));
-    let arm = if let Some(arm) = arm {
-        arm
+    let arm = output
+        .as_ref()
+        .and_then(|profile| build_arm(profile, output_format, intent));
+    let (arm, published) = if let Some(arm) = arm {
+        let published = if requested == TYPE_FILE {
+            WorkProfile::File(std::sync::Arc::from(filename))
+        } else {
+            WorkProfile::Builtin(requested)
+        };
+        (arm, published)
     } else {
         // missing/unsupported output profile → sRGB, like upstream
         notice = Some(RenderNotice::OutputProfileFallback { requested });
         let srgb = srgb().ok_or_else(|| {
             PipeError::Backend("colorout: sRGB fallback profile refused".to_owned())
         })?;
-        build_arm(&srgb, output_format, intent).ok_or_else(|| {
+        let arm = build_arm(&srgb, output_format, intent).ok_or_else(|| {
             PipeError::Backend(
                 "colorout: sRGB fallback has neither a matrix nor a transform".to_owned(),
             )
-        })?
+        })?;
+        (arm, WorkProfile::Builtin(TYPE_SRGB))
     };
     let (matrix, luts, transform) = arm;
-    let leg = if transform.is_some() { Leg::Lcms } else { Leg::Matrix };
-    Ok((leg, matrix, luts, transform, notice))
+    let leg = if transform.is_some() {
+        Leg::Lcms
+    } else {
+        Leg::Matrix
+    };
+    Ok((leg, matrix, luts, transform, notice, published))
 }
 
 /// Checked process geometry: identity roi, 4 lanes, whole-row bounds.
@@ -458,7 +507,7 @@ impl IopModule for ColoroutModule {
         &self,
         params: &Map<String, Value>,
         _image: &lightamer_iop_traits::ImageInfo,
-        _state: &mut PipeState,
+        state: &mut PipeState,
         _kind: PipeKind,
     ) -> Result<CommitData, PipeError> {
         let requested = if params.get("type").is_some() {
@@ -491,8 +540,11 @@ impl IopModule for ColoroutModule {
         } else {
             ""
         };
-        let (leg, matrix, luts, transform, notice) =
+        let (leg, matrix, luts, transform, notice, published) =
             resolve_output(requested, filename, lcms_intent(intent))?;
+        // `pipe->output_profile_info`: the clipping indicators downstream
+        // read the effective output from here.
+        state.output_profile = published;
         let unbounded = if leg == Leg::Matrix {
             unbounded_coeffs(&luts, LUT_SAMPLES).0
         } else {
@@ -552,24 +604,12 @@ impl IopModule for ColoroutModule {
             }
             Leg::Matrix => {
                 transform_cmatrix(
-                    commit,
-                    dims.rows,
-                    dims.width,
-                    src,
-                    src_stride,
-                    dst,
-                    dst_stride,
+                    commit, dims.rows, dims.width, src, src_stride, dst, dst_stride,
                 );
                 apply_tonecurves(commit, dst, dims.rows, dims.width, dst_stride);
             }
             Leg::Lcms => transform_lcms(
-                commit,
-                dims.rows,
-                dims.width,
-                src,
-                src_stride,
-                dst,
-                dst_stride,
+                commit, dims.rows, dims.width, src, src_stride, dst, dst_stride,
             ),
         }
         Ok(())
@@ -646,6 +686,39 @@ mod tests {
     }
 
     #[test]
+    fn commit_publishes_the_effective_output_profile() {
+        use lightamer_iop_traits::WorkProfile;
+        for (params, want) in [
+            (json!({}), WorkProfile::Builtin(TYPE_SRGB)),
+            (
+                json!({ "type": {"type": "int", "value": TYPE_LAB} }),
+                WorkProfile::None,
+            ),
+            (
+                json!({ "type": {"type": "int", "value": TYPE_NONE} }),
+                WorkProfile::None,
+            ),
+            (
+                json!({ "type": {"type": "int", "value": TYPE_FILE},
+                        "filename": {"type": "text", "value": "/no/such.icc"} }),
+                WorkProfile::Builtin(TYPE_SRGB),
+            ),
+        ] {
+            let image = image();
+            let mut state = PipeState::from_image(&image);
+            ColoroutModule
+                .commit(
+                    params.as_object().expect("object"),
+                    &image,
+                    &mut state,
+                    PipeKind::Full,
+                )
+                .expect("commit");
+            assert_eq!(state.output_profile, want);
+        }
+    }
+
+    #[test]
     fn lab_output_passes_all_four_lanes() {
         let params = json!({ "type": {"type": "int", "value": TYPE_LAB} });
         let input = vec![50.0f32, 10.0, -20.0, 0.3];
@@ -705,7 +778,11 @@ mod tests {
             "type": {"type": "int", "value": TYPE_FILE},
             "filename": {"type": "text", "value": "/nonexistent/out.icc"},
         });
-        let (_, data) = run(params.as_object().expect("object"), &[50.0, 0.0, 0.0, 0.0], 1);
+        let (_, data) = run(
+            params.as_object().expect("object"),
+            &[50.0, 0.0, 0.0, 0.0],
+            1,
+        );
         assert_eq!(
             ColoroutModule.notices(&data),
             vec![RenderNotice::OutputProfileFallback { requested: 0 }]

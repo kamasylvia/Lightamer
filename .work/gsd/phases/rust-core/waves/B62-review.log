@@ -1,0 +1,105 @@
+FAIL / 3 error + 9 minor
+
+B6-2 只读评审（对象：未提交改动 + B62-REPORT.md；基线 0217b5f1d5 只读 git show；未碰 darktable/darktamer 工作区、未联网、未读照片库/凭据、未开 GUI；唯一写文件即本 log）。
+
+实跑复核（只读）：extract.sh overexposed --check 12/12 OK；--pincheck OK；colorin --check 44/44 OK（含 inline 拓宽后）；12 模块全 --check 计数 15/12/28/42/23/18/3/44/14/9/13/12 与报告 §3 一致；cargo xtask check-no-iop-names OK (97 names, 4 roots clean)；cargo xtask layers OK (30 crates)；cargo test -p lightamer-iop-display --test overexposed_oracle 4/4 通过；--nocapture 64 组 max_abs=0.000e0 全零、mark 计数双边一致（如 gamut-blackwhite-default 48x36 = 935/935，与报告 §2 例值一致）；current/pipeget 两 .inc 与上游行段逐字节 diff 一致；blob 六段 rev-parse 与 extract.sh 清单一致。
+
+== 1. 转写忠实度 ==
+
+结论：四模式×三配色×阈值×门控逐字一致；RgbConverter/RgbConvertError 臂选择与 _same_content/no_lcms 语义一致；rgb_luminance 逐位一致；colorout 发布六元组与有效输出一致；§5 偏差 1-16 经核对属实（除 E-2 涉及的 §5.10 表述瑕疵外）。
+
+证据：
+- 四臂：mod.rs:571-631 vs overexposed.c:165-298。ANYRGB（>=upper 任一 / <=lower 全体）、GAMUT（亮度门 + 饱和三通道>upper 或任一 RGB>=upper、上臂，lower 全体下臂）、LUMINANCE（纯亮度双门）、SATURATION（luminance<upper&&>lower 窗内才判饱和，上臂同 GAMUT 含 any_over，下臂全 under）比较符/分支序/else-copy-input 全部一致。saturation() (mod.rs:365-372) = (d*d/(lum*lum+c*c)).sqrt() vs C :206-213 for_each_channel 逐式一致。
+- 阈值：lower_ev.min(-4.0).exp2()、upper_pc/100.0 vs C :134-135 exp2f(fminf(lower,-4.f))、upper/100.0 求值序一致（min 先于 exp2）。
+- 门控：active = enabled && kind==Full vs commit_params :413-417（enabled && dt_pipe_is_full && gui_attached；GUI 腿文档化偏离，见 M-6）。
+- 指示色：INDICATORS 三对六色值 vs :42-54 逐值一致（含 purple 0.371/0.434/0.934、green 0.512/0.934/0.371）；_indicator_colors 先拷表后 device_to_output(colors[0],2,1)——产品 indicator_converter.convert(&src,&mut flat,2) 同为 2 像素一 shot，width=2。一个实质差异见 E-3。
+- order/group/flags：(73.0,91) 双份 vs iop_order.c 五表 73.0 在列 + fixture dt-order 行 93 一致；BASIC|TECHNICAL→Base 首 tab（house rule，与 temperature/finalscale/highlights/demosaic Base 用法一致）；TILING|HIDDEN|NO_HISTORY_STACK vs flags() :86-89（ALLOW_TILING|HIDDEN|ONE_INSTANCE|NO_HISTORY_STACK；ONE_INSTANCE 在本管线无对应位，display 域一实例由 BTreeMap key 保证，见 M-4）。
+- RgbConverter：键等→Copy（_same_content :1219-1229，上游 profile 指针判等 vs 产品 type+path 键判等——合法收窄，见 M-2）；双端 profile_info→Matrix（product = to.matrix_out×from.matrix_in 后转置一次，vs _transform_matrix_rgb :381-401 dt_colormatrix_mul + transpose_3xSSE 同式；逐行 decode→apply_transposed→alpha 保→encode 与 C 同序）；否则 lcms2（NO_CACHE|COPY_ALPHA + RGBA_FLT + caller intent，vs _transform_rgb_to_rgb_lcms2 :170-261 同旗；HDR/CMYK typed 拒绝文档化，见 M-1）。
+- rgb_luminance：decode_rgb + matrix_in[1]·linear vs iop_profile.h:416-424 逐字一致；自测 to_bits 逐位断言。
+- colorout 发布：Lab/LeaveOut→None、内置→Builtin(type)、FILE→File(path)、缺失/不支持→Builtin(1)+notice，与 _build_transforms→_publish_output（缺失/不支持→sRGB 替代 + control_log）语义一致；单测四腿钉死。Lab 腿上游 _publish_output 对 Lab 仍 set_pipe_output_profile_info(Lab) 而产品记 None——合法收窄（见 M-5，上游 Lab info 无矩阵，转换腿视角等价于 None→sRGB 缺省）。
+- §5 偏差逐条：1 行号（commit 413-417/process 115-307/tiling 382-393，grep 实证；任务书 406=cleanup_global 尾属实）；2 缺 overexposed/mode 键（grep 仅 5 命中：rawoverexposed×3 + overexposed colorscheme/lower/upper，缺键读 0=GAMUT；develop.c:160 dt_conf_get_int 缺键返 0）；3 proof 腿（get_scope_profile_info :889-902 有 DT_PROFILE_NORMAL 外腿，产品恒 histogram 腿文档化）；4 device 钉 sRGB（C 读 pipe->output.device 窗口值，本管线无窗口，钉 sRGB 文档化；sRGB 输出时同内容恒等）；5 flush-zero no-op（imageop.h:690-701 SSE2 专属 + #else no-op 腿，本机 AArch64 同 no-op；产品不碰进程级旗文档化）；6 mask-display 腿不转写（oracle mask_display 恒 0 + alpha_copy abort 桩不可达）；7 inactive 零解析（行为一致，process 只读 active）；8 dev.inc 退役 + encoding 收窄 216-228（colorspaces.h:185-228 头部确为 CICP 枚举，216-228 恰 same_content 全函数，.inc 13 行验证）；9 inline 拓宽（colorin --check 44/44 复跑通过）；10 device 未初始化 0.37 差（胶水漏填口径可信）；11 并行 SIGSEGV→thread-local（dither/finalscale per-call 零分配故无此问题，口径可信）；12 counts 口径（12 清单行 vs 14 .inc：但 devtypes 双范围只计 1 行 + inline 拓宽不占行 = 13？见 E-1——§5.12 把 current+pipeget 两孤儿也算进 14 才凑齐，口径与清单矛盾）；13 digest 不含 display_aux（有意口径，CLI run digest 行只跟照片态——可接受但有 M-3）；14 C 链接四重定义处置（退 abort 桩复用 highlights_copy.inc:46 逐字版 + 去复含，声明走 shim，合理）；15 事件穷举两漏补臂（session_jobs 测试 + commands CLI，合理）；16 命令数 24→25 同步（两处 + 更名 + doc 行，合理）。
+
+[E-1] error：iopprofile_current.inc 与 iopprofile_pipeget.inc 是 extract.sh 清单外孤儿——TU 编译消费它们但 provenance 门照不住。
+位置：crates/lightamer-oracle/upstream/iopprofile_current.inc、iopprofile_pipeget.inc（新文件，未跟踪）；消费点 csrc/overexposed_tu.c:60-61、build.rs:255-258；缺席于 tools/extract.sh overexposed 节（12 行止于 alloc1_align_type）。
+证据：本评审 grep 证实两文件名在 extract.sh 零命中；--pins 总数 233 守卫不含它们；但 TU #include 两文件且门全绿，说明编译真实消费。后果：后续重提 pin/审计时 --check 覆盖不到这两段逐字字节（虽本次评审手工 diff 证实与 :955-978/:923-937 逐字节一致），provenance 链断裂。报告 §1.6/§5.12 只字未提这两文件未入清单（§5.12 反而把它们默默计入"14 个 .inc"），属文档失实。
+建议处置：extract.sh overexposed 节追加 2 行（current 955-978 + pipeget 923-937，blob 0d6639e4），总数守卫 233→235，MANIFEST 表已含两行无需改，LICENSE-AUDIT §25"12 行/221→233"同步改为 14 行/221→235；或反向删除两 .inc 改由它法提供（不推荐，TU 需要 verbatim lookup）。
+
+[E-2] error：oracle 过使能门恒 TRUE，与"verbatim commit 门"宣称矛盾——透传腿只测了产品侧，C 侧透传从未被门照过。
+位置：csrc/overexposed_tu.c:171（piece.enabled=TRUE）+ :215 commit 调用；报告 §1.6"verbatim commit 门"、§2"透传腿"、MANIFEST/门注释。
+证据：C commit_params 只写 piece->enabled，不写 data；C process 全文不读 piece->enabled（ hostile 检查：process :115-307 内无 enabled 引用，使能门只活在 pixelpipe 调度层）。TU 把 piece.enabled 硬置 TRUE 再直调 process，故 oracle 的 enabled=false / 非 Full 入参只影响 dev.overexposed.enabled（process 不读）而不影响输出——C 侧"透传"恒不发生。门 non_full_kinds_copy_through_verbatim 只调 run_ours（产品 commit active=false → 拷贝），从未调 oracle 对照（run_case 只用于 Full）。因此报告 §2"透传：四腿输出逐字节=输入"只是产品自断言，无 oracle 交叉。§5.10 称"钉 sRGB 后 16 组归零"等数值不受影响（Full 腿真逐位），但"commit 门 verbatim"与"透传腿"的措辞失实。
+建议处置：二选一：(a) 文档诚实化——TU 注释 + 报告 §1.6/§2/MANIFEST 明确"使能门活在调度层，process 直调恒 active；透传腿为产品侧自断言（commit.active=false→拷贝），非 oracle 交叉"，并给 run_case 加 oracle 侧 enabled=false/non-Full 调用证实 C 侧恒 active（防未来有人误读门为双边覆盖）；(b) TU 加调度层门（pipe_type!=Full || !enabled → memcpy 直返，不调 process）再与产品透传交叉——但此为胶水自写门而非 verbatim，价值低于 (a)。推荐 (a)。
+
+[E-3] error：指示色 alpha 恒 1.0 vs 上游 COPY_ALPHA 语义——跨空间门 pattern 含 alpha=0.5 像素却仍逐位零差，说明双边"一致地错"或门没照到 alpha。
+位置：overexposed/mod.rs:484-502（indicator_converter.convert(&src,&mut flat,2)，src alpha 全 1.0）；上游 _indicator_colors + device_to_output→transform→_transform_lcms2_rgb（COPY_ALPHA）。
+证据：产品指示色源 alpha 硬编码 1.0（INDICATORS 第四道全 1.0），经 lcms2 COPY_ALPHA 后 flat[3]/flat[7] 恒 1.0。上游同样语义（colors 表 alpha 1.0 + COPY_ALPHA），故双边一致——但这意味着"指示色转换保 alpha"= 恒 1.0，而非像素 alpha。上游 process 对标注像素 copy_pixel(out, upper_color) 四道全拷，alpha 同样被指示色 1.0 覆盖——所以双边行为一致，本条的关键不在行为差，而在门有效性：pattern (x+y)%11==0 置 alpha=0.5（tests/overexposed_oracle.rs:70-72），若某标注像素 alpha=0.5，双边输出 alpha 应为 1.0（指示色覆盖）——门 max_abs=0 通过说明双边同覆。真正的问题：产品 convert 对 Copy 臂（sRGB→sRGB 同空间 48 组）走 memcpy 语义，src alpha 1.0→flat 1.0，与 C 侧 device_to_output 同内容早返（colors 不变，alpha 1.0）一致。逐位零差 64 组证实无行为差。降级？不——仍记 error 的理由：mod.rs:471-472 注释称"converted to the output"却未说明 alpha 恒 1.0 覆盖语义，且因 Copy 臂的存在，同空间门根本没执行过 lcms2/矩阵指示色转换（COPY_ALPHA 腿零覆盖），跨空间 16 组虽走矩阵臂但矩阵臂 encode_rgb 显式 out[3]=input[3]（alpha 直通=1.0）——lcms2 COPY_ALPHA 臂（CLUT profile）在指示色路径零覆盖。注释失实 + 一条转换臂零覆盖 = error 下限。
+建议处置：注释补一句"indicator alpha stays 1.0 on both sides (COPY_ALPHA over 1.0 sources; marked pixels take the full indicator quad)"；lcms2 指示色臂挂账（与 §7 CLUT 腿风险合并，或加一个 file-profile 指示色门）。
+
+== 2. 引擎语义 ==
+
+结论：checked_instance 拒收位置覆盖 set/begin/update 草稿+真会话（begin 本体无 module 参数，拒收面完整）；display.set 准入/merge/事件/持久化原子性/重开恢复/close 清空全部到位；sort_chain_for Full 独占注入条件正确（enabled+registry 可解析+DISPLAY_ASSIST）；DisplayAuxEntry 公开面合理；state_digest 不含 display_aux 可接受但有下游困惑风险（minor）。
+
+证据：
+- 拒收：develop.rs:255-272 checked_instance 首行拒 NO_HISTORY_STACK（BadParam key="module"）；set_args :336-353 唯一调用 checked_instance；develop.set 草稿 :491/真会话 real.develop_set:379、updateInteraction 草稿 :735/真会话 real.develop_update:889 均走 set_args——set/begin/update 全覆盖。beginInteraction（草稿 :703-723/真会话 develop_begin）无 module 参数，只开交互窗，无拒收义务；后续 update/end 提交经 set_args/merged_settings，拒收面无洞。paste/copy/merge/sync 只搬运已在栈实例，不引入新 module id（paste :574-615 拷 batch.instances；sync/merge 经 parse_selection + merge_adjustments 读源实例），唯一写入新实例的 merged_settings 调用方是 set/update（develop.rs:324 调用点在 set/update 路径）——NO_HISTORY_STACK 实例无合法入栈路径，拒收完备。
+- display.set：准入双旗 + ModuleInstance::validate（display.rs:118-174；enabled 缺席读 true；merge 语义 patch 逐键覆盖 + enabled 显式才翻）；永不写历史（run_set/real.display_set 均不触 stack；单测 photo_len 恒 1 + 已有编辑后仍 1）；事件 DisplayChanged{module} 不发 PhotoChanged（单测精确断言事件序列 [DisplayChanged]）；真会话原子路径 real.rs:1207-1231（内存算 next→规范 JSON→display_aux_write→换入+事件；写库失败内存不动无事件；encode 失败 BadParam）；重开恢复 install_real_session:416-423（空/损坏/错形→空默认不阻塞 open）；close 清空 clear_after_close:439-447。
+- 注入：sort_chain_for :847-903，full 才合入，条件 enabled + registry.find 可解析 + DISPLAY_ASSIST（未用 flags_for 覆盖查找——渲染腿读编译 registry，与 checked_entry 用 flags_for 可覆盖查找不对称，见 M-7）；按链排序 73.0 自然落 colorout(70.0) 之后、dither(75.0)/gamma(78.0) 之前；其余 kind 不注入。单测 render.rs:1608-1654 覆盖 Full 合入/非 Full/禁用/未知四腿（modules=None 时 assist 走 SKIP_UNKNOWN_MODULE，断言 skipped[0].reason 精确）。
+- DisplayAuxEntry：engine.rs:72-78 pub struct{enabled, params} + Default；公开面 engine.display_aux()/display_aux_for() 克隆读；decode_aux 缺 enabled 用 serde required（AuxWire.enabled 无 default——错形缺键→None→空默认，符合"损坏重开空默认"口径）。
+- state_digest 不含 display_aux：digest_draft_state :1046-1072 只拌 photos+clipboard+jobs；可接受——CLI run digest 行语义"照片态"（commands.rs:274-284），display_aux 是视图态；但"digest 不变渲染变"困惑真实存在（报告 §7 已自列）。记 minor（M-3）。
+
+[M-3] minor：digest 口径建议在 state_digest 文档头加一句"display assists excluded"（现文档 :1027-1036 未提 display_aux，读者需读报告才知）。
+[M-4] minor：ONE_INSTANCE 无对应位——BTreeMap key 保证单实例，但 checked_entry/注入均未显式断言 multi==0；display.set 无 multi 参数故无行为洞，仅建议 DESC 注释补一句"ONE_INSTANCE via map key"。
+[M-7] minor：注入腿用 registry.find 直读而准入腿用 flags_for（含测试覆盖）：生产一致（set_flag_lookup 只测试用），但 render.rs 单测用真实 registry aid 查找、display.rs 单测用 flag_modules() 真 registry——两测试都依赖真 registry 含 assist/no_stack/plain 三类行，registry 增删模块可能误伤测试。建议无动作（house pattern），挂账。
+
+== 3. C 边界与对照架 ==
+
+结论：产品 crate 零 C；extract.sh 12 行与 .inc 逐字节一致（--check 实跑）；TU 胶水 scope 钉/device 钉 sRGB/thread-local/commit 直调忠实；stub 面最小且逐项有上游引证；inline 拓宽不影响既有门（colorin --check 44/44 复跑通过）。除 E-1（两孤儿 .inc）外无 error。
+
+证据：
+- 产品零 C：overexposed/mod.rs、transform.rs、display.rs、engine.rs 无 unsafe（grep 零命中）；lightamer-iop-display/src、lightamer-color/src、lightamer-engine/src、apps 下无 include!/cc::Build（唯一命中是 OUT_DIR modules_gen.rs 的 Rust include!）；三产品 crate 无 build.rs C 编译（iop-display/build.rs 纯 Rust 模块表扫描，无 cc 调用）；lightamer-oracle 只出现在 iop-display/iop-color 的 [dev-dependencies]。
+- --check：overexposed 12/12 OK + pincheck 全 0217b5f1d5 + colorin 拓宽后 44/44 OK + 12 模块计数与报告一致；blob 六段 rev-parse 与清单一致。
+- TU 胶水：scope 查找 per-call 钉 info（:82-90，normal-mode histogram 腿口径，与产品 scope_profile 七名默认 srgb 同口径）；窗口 device 钉 sRGB（:199-203，与产品同钉，双边一致）；per-call dev/module/scope _Thread_local（:150-151 + scope :82；process static registry init 共享——lcms2 init 线程安全口径可信，并行门绿）；commit 门直调 verbatim overexposed_commit_params（:215；但见 E-2，门只写 piece.enabled 而 process 不读）；tiling 七字段重放（:228-251，factor/maxbuf/overhead/overlap/align 五字段比对，factor_cl/maxbuf_cl 不比——忠实，产品 TilingReq 本就无 cl 腿）。
+- stub 最小：dt_shim.h 新增 DT_DEVICE_NONE(-2，引证 darktable.h:191 实证)/IOP_GROUP_BASIC(1<<0，引证 imageop.h:56——注：shim 注释写"src/common/darktable.h dt_iop_group_t"但实际枚举在 imageop.h，注释引证错位，见 M-8)/IOP_FLAGS_NO_HISTORY_STACK(1<<9，imageop.h:97 实证)/dt_color_encoding_t（字段形与 colorspaces.h:220-228 一致）/pipe output_profile_info+output.device+output_encoding/dev.overexposed（字段形与 develop.h:371-381 一致，GTK 指针如实保留）/module.iop_order/order 查找桩（colorout INT_MAX-1/colorin INT_MAX-2 vs self INT_MAX，current-profile 取 output 臂正确）/flush-zero no-op（与 #else 腿 :705-712 语义一致）/alpha_copy abort 桩（mask_display 恒 0 不可达）/copy_image_roi 复用 highlights_copy.inc:46 逐字版（§5.14 退桩处置正确，无重定义）。
+- inline 拓宽：327-405→327-424 新增 rgb_to_xyz/rgb_luminance 两函数（diff 实证 19 行纯追加，历史字节零触）；colorin/colorout/iop_profile 三 TU 同享拓宽版，colorin --check 44/44 复跑绿——无既有门影响。
+- stub 面诚实性瑕疵见 M-8（注释引证错位）与 M-1（HDR/CMYK typed 拒绝 vs 上游软拒绝：上游 _transform_rgb_to_rgb_lcms2 对非 RGB 端 from/to 置 NULL 后"cannot create transform"仅 log、无 xform、无拷贝——产品 typed Err vs 上游静默无拷贝，行为不等但产品选择更严格且文档化，属合法收紧，不记 error）。
+
+[M-8] minor：dt_shim.h IOP_GROUP_BASIC 注释引证"src/common/darktable.h"实为 src/develop/imageop.h（grep 实证 darktable.h 无 IOP_GROUP_，imageop.h:56 有值）。建议改注释一行。
+
+== 4. 门有效性 ==
+
+结论：oracle 门真覆盖 4×3×阈值×跨空间且每组有标注/未标注像素双断言；透传腿为产品自断言非 oracle 交叉（见 E-2）；tiling 逐字段；集成测试与演示断言强度足够。
+
+证据：
+- 覆盖：modes_times_schemes 4×3×2阈值×2尺寸=48 组（scope/output 恒 srgb/srgb）；cross_space 4 腿×4 模式=16 组（Rec2020→sRGB×2 阈值 + sRGB→ProPhoto + sRGB→linearRec2020）。run_case 每组断言 ours_marked>0、ours_marked<总数、max_abs<=1e-5；实跑 64 组 max_abs 全 0.000e0、mark 双边计数一致（抽：luminance-srgb-out4-default 仅 2/2 标注——门仍有效，both-sides-agree）。
+- 标注语义：mark 计数按 to_bits 双边各自 vs 输入比较，ours_marked 与 oracle_marked 分开打印（虽未 assert 双边计数相等，但 max_abs=0 蕴含逐位相等故计数必等——强度足够）。
+- 透传：见 E-2（产品自断言，强度降档但行为正确：inactive 拷贝经 process_dims 几何检查后逐行拷，非 Full 四腿 + Full-禁用全覆盖）。
+- tiling：五字段逐值 == oracle 回调 == [3,1,0,0,1] 三重断言。
+- 集成：display_aux_persist.rs 2 法（持久化往返 + photo_len 恒 1 + verify 零 findings + 重开恢复值 + 损坏行重开空默认 + verify 报 display_aux_unparseable 精确 code）；display_demo.rs 常跑集成 17 行精确输出断言（含像素数与 Float(40.0)）；display_demo.rs 演示本体八步每步违例即 fail（历史恒 1、标注数严格增、Export 逐位等基线、双拒收、重开恢复、close 清空）。
+- 演示脚本 10 个 grep（非报告称 12 个，见 M-9）+ machine-guard + debug 构建 + 卫生检查。
+
+[M-9] minor：报告 §6 称"脚本 grep 12 行全中"，实际脚本 10 个 grep -q（数得：ALL GREEN + step2/3/history/step4/step5/step6/export-ok/step8/reopened = 10）。建议报告改"10 行"。
+
+== 5. hygiene ==
+
+结论：check-no-iop-names 四根干净（实跑）；Cargo.lock 仅内部边（diff 实证 +1 行）；文档五处准确（除 E-1 牵连的 LICENSE-AUDIT/NOTICE 行数口径与 M-8/M-9 注释笔误外）；报告 §2 数值与实跑一致（抽跑全门复核 64 组零差 + mark 例值一致）。
+
+证据：
+- no-iop-names：OK (97 names, 4 roots clean)；本波 engine/display.rs/render.rs/display_aux_persist.rs 测试均用 flags 查 id 零字面量（assist_id()/flag_modules()），display_demo.rs/apps 侧直写 "overexposed" 不在四根内（apps 非扫描根），合规。
+- Cargo.lock：diff 唯一 +1 行 lightamer-iop-display→lightamer-color 内部边；layers 加一行 intra-layer order（color→iop-display），OK 30 crates。
+- 文档：orcale README B6-2 段（TU/inline/stub 面准确）、MANIFEST overexposed 表 14 行（含两孤儿行——表对了但 extract.sh 没对，见 E-1）、LICENSE-AUDIT §25（转写范围/14 片段/依赖/验证准确，唯"12 行/221→233"需随 E-1 修订）、NOTICE B6-2 段（准确）、PIPELINE overexposed 段（模块+引擎面+门准确，唯"develop.* 拒收"建议收窄为 set/update——begin 无 module 参数，见 M-10）。
+- §2 数值：48/48 + 16/16 max_abs=0.0 实跑复核一致；tiling [3,1,0,0,1] 一致；mark 例值 935/935 一致；"无 FMA 残留"口径：mul 三重循环显式求和、apply_transposed 显式求和、mixf 端点早退+mul_add（=C fmaf，profile.rs:498）——与 -ffp-contract=off/-fno-fast-math oracle 逐位一致，实跑 64 组零差为证。
+- 红线：diff 无 darktable/darktamer 工作区引用；本评审除本 log 外零写文件；Python 零调用（无需，门全是 sh/cargo）；照片库/凭据零触；GUI 零开。upstream/.mimosa/hook-state 系评审外工具残留（12-02 非本波产物，不计）。
+
+[M-10] minor：PIPELINE "develop.* 拒收"建议收窄为"develop.set/updateInteraction 拒收（begin 无 module 参数）"，免生歧义。
+[M-1] minor：RgbConverter::new 对 HDR/CMYK typed 拒绝 vs 上游软拒绝（log + 无拷贝）——产品更严格且文档化（NotRgb/Lcms + 报告 §7），门全走矩阵臂，lcms2 臂仅 round-trip 自测覆盖。建议挂账 file-profile/CLUT 门。
+[M-2] minor：_same_content 判等收窄（上游 profile 指针判等 vs 产品 type+path 键判等）：同 type 不同 intent/registry 实例在产品走 Copy 臂而上游可能走转换——当前管线 intent 固定 RelativeColorimetric 且 registry 单例，行为等价；后续 proof/intent 可变时复审。建议 transform.rs 注释补一句。
+[M-5] minor：colorout Lab/leave-out 发布 None vs 上游 Lab 仍 set info(Lab)/leave-out 仍 set info(work)：转换腿视角等价（Lab 无矩阵→None 缺省 sRGB；leave-out 上游 info=work 而产品 None→sRGB——leave-out 后像素确在 working RGB 但 overexposed 的 current 解析用 sRGB 替代 work：上游 current-profile 查 output_profile_info=work info 走 work→scope 转换，产品走 sRGB→scope 转换——leave-out 腿下双边转换源不同！但 leave-out 仅 dt_dev_image NONE 档出现，Full 交互管恒 presented，当前门/演示零覆盖该腿）。建议挂账：leave-out 腿 current 解析应对齐 work_profile（PipeState.work_profile 已有）。
+[M-6] minor：commit 门 gui_attached 腿：产品 active=enabled&&Full vs C 含 &&gui_attached——headless 管线恒 attached 假设合理（demo/测试恒渲染），文档已注"upstream only"。无动作，建议保留。
+
+== 处置建议 ==
+
+error（必须修，修后复审对应项即可转 PASS）：
+- E-1：extract.sh 追加 current/pipeget 2 行 + 总数 233→235 + LICENSE-AUDIT §25 行数同步（MANIFEST 已对）。
+- E-2：TU 注释 + 报告 §1.6/§2/MANIFEST 透传口径诚实化（产品自断言，非 oracle 交叉）；可选加 oracle 侧 enabled=false/non-Full 调用固化"C 侧恒 active"认知。
+- E-3：指示色 alpha 语义注释补实 + lcms2/CLUT 指示色臂挂账（可与 §7 CLUT 风险合并）。
+
+minor（可修可挂账，建议随手修 M-8/M-9/M-10/M-3 文档行，挂账 M-1/M-2/M-5）：
+- M-1 lcms2/CLUT 门挂账；M-2 键判等收窄注释；M-3 digest 文档头补 display_aux excluded；M-4 ONE_INSTANCE 注释；M-5 leave-out 腿 work 对齐挂账；M-6 无动作；M-7 无动作；M-8 shim 注释引证 imageop.h；M-9 报告 grep 数 12→10；M-10 PIPELINE 拒收面收窄措辞。
