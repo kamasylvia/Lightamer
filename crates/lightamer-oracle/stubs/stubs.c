@@ -10,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
+#include "highlights_simd.inc" // DT_CACHELINE_BYTES for dt_alloc_aligned below
 
 // Thread-local: parallel test threads run the chain concurrently, and each
 // call only ever touches its own stack image.
@@ -642,4 +643,27 @@ void dt_iop_alpha_copy(const void *const ivoid, void *const ovoid, const int wid
   (void)width;
   (void)height;
   abort();
+}
+
+// Aligned allocation (`src/common/darktable.c:2971`): same shape as
+// upstream (round up to `DT_CACHELINE_BYTES`, `posix_memalign`, NULL on
+// failure) but zeroed on success — uninitialized memory reads as zero
+// (README "Uninitialized memory reads as zero"). B8-3b retired the
+// verbatim `highlights_aligned.inc` for these two stubs.
+void *dt_alloc_aligned(const size_t size)
+{
+  const size_t alignment = DT_CACHELINE_BYTES;
+  const size_t aligned_size = dt_round_size(size, alignment);
+  void *ptr = NULL;
+  if(posix_memalign(&ptr, alignment, aligned_size)) return NULL;
+  memset(ptr, 0, aligned_size);
+  return ptr;
+}
+
+// Size rounding (`src/common/darktable.c:2995`): same arithmetic as
+// upstream (round up to a multiple of `alignment`).
+size_t dt_round_size(const size_t size, const size_t alignment)
+{
+  // Round the size of a buffer to the closest higher multiple
+  return ((size % alignment) == 0) ? size : ((size - 1) / alignment + 1) * alignment;
 }

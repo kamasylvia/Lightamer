@@ -921,7 +921,7 @@ fn isolation_child_main() {
 fn spawn_self_stats(test: &str, env: &[(&str, &str)]) -> Option<String> {
     let exe = std::env::current_exe().expect("current exe");
     let mut cmd = Command::new(exe);
-    cmd.args(["--exact", test, "--nocapture"])
+    cmd.args(["--exact", test, "--nocapture", "--include-ignored"])
         .env("ORACLE_LENS_ISOLATION_CHILD", "1");
     for (k, v) in env {
         cmd.env(k, v);

@@ -7,7 +7,7 @@
 //
 // Shared fragments reused, no new lines: `highlights_simd.inc`
 // (`for_each_channel`/`for_four_channels`), `demosaic_alloc.inc` (the
-// aligned float alloc pair; the bodies link from the highlights TU),
+// aligned float alloc pair; the bodies link from stubs.c, zeroing),
 // `gaussian_types.inc` (`dt_gaussian_*` declarations; the bodies link from
 // the gaussian TU), and `highlights_bilinear.inc` (`interpolate_bilinear`,
 // `static inline`). The input-format gate links from stubs.c

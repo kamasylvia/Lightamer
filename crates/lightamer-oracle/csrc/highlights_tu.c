@@ -18,7 +18,6 @@
 #include "highlights_math.inc"
 #include "mixf.inc"
 #include "highlights_alloc.inc"
-#include "highlights_aligned.inc"
 #include "highlights_hash.inc"
 #include "highlights_fcn.inc"
 #include "pipe_type_enum.inc"

@@ -144,3 +144,5 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 4. 官方包 5.6.2 用隔离 HOME 与包内数据，不受本节影响。
 
 5. 隔离行为验证（B8-3，常跑 `lens_isolation_nail_equivalent`）：子进程置 `XDG_DATA_HOME=<空 tmp>` + 唯一 marker 机身（`T/lensfun/oracle-marker.xml`）后裸 `Load()`，机身数 = 钉子显式装载 +1（marker 阳性对照，证子进程用户目录确为 `T`）、镜头/卡口数相等、R5 与 7RM5 双边命中、X2D 双边未命中、marker 仅子命中。结论：隔离默认搜索 == 钉子字节（本机 main 系 OUT_DIR 同源安装恒供钉子数据，system 恒缺席）；`Load()` 无数据时测试 SKIP 标覆盖缺口。`user_snapshot_differs`（`#[ignore]`，不设 XDG，只报 X2D 命中）由塔台一次性核对“不隔离 ≠ 钉子”方向，本 lane 只写不跑。
+
+6. 塔台 2026-12-04 一次性核对：不隔离的裸 `Load()` 读到 1059 机身 / 1580 镜头 / 52 卡口、X2D 100C 查得到；隔离（`XDG_DATA_HOME=<空临时目录>`）下等于钉子（948 / 1304 / 49，X2D 查不到）。差值来自 glib 用户数据目录下的更新快照。

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Glue: includes the shim plus the verbatim gaussian fragments in
 // dependency order (the static coefficient ladder first, then init, the two
-// blur bodies, and free). The scratch allocator links from the highlights
-// TU (`dt_alloc_aligned` there); the inline wrapper arrives via
+// blur bodies, and free). The scratch allocator links from stubs.c
+// (`dt_alloc_aligned` there, zeroing); the inline wrapper arrives via
 // `alloc_align_float.inc`, like the demosaic TU.
 #include "dt_shim.h"
 

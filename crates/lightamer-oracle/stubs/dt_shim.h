@@ -839,13 +839,14 @@ extern dt_darktable_t darktable;
 // PFM dump (`src/common/darktable.h:582-587`): dead behind the NULL switch.
 void dt_dump_pfm(const char *filename, const void *data, const int width, const int height,
                  const int bpp, const char *modname);
-// Aligned allocation (`src/common/darktable.h:605`): defined verbatim in
-// the highlights C TU; the C++ box-mean TU calls through this declaration
-// (with C linkage there).
+// Aligned allocation (`src/common/darktable.h:605`): provided by the stubs
+// (`stubs.c`), zeroing on success — same alignment/rounding/failure shape as
+// upstream, unlike upstream's uninitialized contents (README "Uninitialized
+// memory reads as zero"). The C++ box-mean TU calls through this
+// declaration (with C linkage there).
 void *dt_alloc_aligned(const size_t size);
-// Size rounding (`src/common/darktable.c:2995`): defined verbatim in the
-// highlights C TU (`highlights_aligned.inc`); every other TU calls through
-// this declaration.
+// Size rounding (`src/common/darktable.c:2995`): provided by the stubs
+// (`stubs.c`); every other TU calls through this declaration.
 size_t dt_round_size(const size_t size, const size_t alignment);
 // Image-buffer allocator (`src/common/imagebuf.h:41-43`): defined verbatim
 // in the highlights C TU (`highlights_imgbuf.inc`).

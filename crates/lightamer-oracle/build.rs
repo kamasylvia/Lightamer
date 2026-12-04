@@ -131,7 +131,6 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/wb_late.inc",
     "upstream/demosaic_variance.inc",
     "upstream/dng_gainmap_struct.inc",
-    "upstream/highlights_aligned.inc",
     "upstream/highlights_alloc.inc",
     "upstream/highlights_clip.inc",
     "upstream/highlights_commit.inc",
@@ -335,9 +334,10 @@ const UPSTREAM_SOURCES: &[&str] = &[
 ];
 
 fn main() {
-    // B8-0: lensfun seat wiring. The header dir must resolve (the lens TU
-    // includes `<lensfun/lensfun.h>` from it); the link lines propagate
-    // from the seat's build script automatically.
+    // B8-3b: link lines do NOT propagate from the seat (only `-L` arrives:
+    // the first lens_oracle link dangled every lf C++ symbol), so this
+    // build script re-emits them below. The header dir must resolve (the
+    // lens TU includes `<lensfun/lensfun.h>` from it).
     let lf_include = std::env::var("DEP_LENSFUN_INCLUDE").expect("B8-0: DEP_LENSFUN_INCLUDE unset");
     assert!(
         std::path::Path::new(&lf_include)
@@ -372,6 +372,10 @@ fn main() {
         .opt_level(2)
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
+        // B8-3b: uninitialized stack reads as zero (README "Uninitialized
+        // memory reads as zero"), so upstream's uninitialized reads give a
+        // deterministic reference instead of stack garbage.
+        .flag("-ftrivial-auto-var-init=zero")
         .includes([
             "upstream",
             "stubs",
@@ -385,6 +389,8 @@ fn main() {
         .opt_level(2)
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
+        // B8-3b: same zero-init rule as the glue build (see above).
+        .flag("-ftrivial-auto-var-init=zero")
         .flag("-w")
         // Release assert policy, like upstream's own Release builds: the
         // X-Trans inpaint leg legitimately reaches `roff[f0][f0]` (uniform
@@ -405,6 +411,8 @@ fn main() {
         .opt_level(2)
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
+        // B8-3b: same zero-init rule as the glue build (see above).
+        .flag("-ftrivial-auto-var-init=zero")
         .flag("-w") // verbatim rawspeed bytes (shift_dcraw.inc), same policy
         .includes([
             "upstream",

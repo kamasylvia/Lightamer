@@ -126,7 +126,6 @@ its SSE header chain in.
 | `highlights_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 43-51 (cacheline sizes), 56-57 (align defines), 65-67 (SIMD lanes), 89-109 (channel loops), 261-269 (`max3f`/`min3f`) |
 | `highlights_alloc.inc` | `src/common/darktable.h` | `ddd30bdd` | 605-670 (aligned alloc family, free macro) |
 | `highlights_hash.inc` | `src/common/darktable.h` | `ddd30bdd` | 830-831, 833-843 (`dt_hash`; the `dt_hash_t` typedef at 832 lives in the shim, which the stubs share) |
-| `highlights_aligned.inc` | `src/common/darktable.c` | `aa176b4f` | 2971-2999 (`dt_alloc_aligned`, `dt_round_size`) |
 | `highlights_copy.inc` | `src/common/imagebuf.c` | `0791c030` | 143-242 (`dt_iop_image_copy`, `dt_iop_copy_image_roi`) |
 | `highlights_fast_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 365-368 (`dt_pipe_is_fast`) |
 | `highlights_ds.inc` | `src/iop/highlights.c` | `3cd89703` | 46-48 (`DS_FACTOR`, `MAX_NUM_SCALES`) |
@@ -490,8 +489,9 @@ Not extracted: `white2exposure` (:45, GUI-only), `legacy_params`
 (:1068-1085, GUI), and the rest of the GUI. The preview predicate, the
 SIMD/channel macros, the aligned allocator, and the image predicates
 reuse the already carried `temperature_preview_pred`/
-`highlights_simd`/`highlights_aligned`/`image_predicates` fragments (no
-new lines).
+`highlights_simd`/stub `dt_alloc_aligned`+`dt_round_size` (B8-3b: formerly the
+`highlights_aligned` fragment, now zeroing stubs in `stubs.c`)/
+`image_predicates` fragments (no new lines).
 
 ## lens
 

@@ -1,0 +1,48 @@
+PASS / 0 error + 2 minor
+B8-3b independent read-only review | HEAD=63b55ee7 | worktree diff + untracked | 2026-12-04
+Methods (all read-only): `git diff/show/rev-parse`, file read, grep. No build/test/cargo/omp, no source writes. Upstream solely via `Lightamer-rust-spike/refs/dt-master` @0217b5f1d5 (`git show`/`rev-parse`). No lane logs/prompts, no images, no Cloud Drive / lensfun dirs / credentials.
+
+Scope (review object):
+- Tracked: 14 files — Scripts/rust-test.sh, crates/lightamer-iop-raw/tests/demosaic_oracle.rs, crates/lightamer-oracle/{README.md,build.rs,csrc/{cacorrectrgb_tu.c,gaussian_tu.c,highlights_tu.c},stubs/{dt_shim.h,stubs.c},tests/lens_oracle.rs,tools/extract.sh,upstream/{MANIFEST.md,D highlights_aligned.inc}}, docs/ORACLE-BASELINE.md (`git diff HEAD --stat`: 108+/52-).
+- Untracked in crates/apps scope: crates/lightamer-oracle/tests/alloc_oracle.rs (new) + crates/lightamer-oracle/upstream/.mimosa/hook-state/*.json (hook env noise, not source). All other untracked (.work logs, .mimosa, evidence/) are other-lane/pre-existing artifacts outside this batch.
+
+1. Verbatim fragments untouched — PASS
+- `git diff HEAD --name-status -- crates/lightamer-oracle/upstream/` = exactly `M MANIFEST.md` + `D highlights_aligned.inc`; zero surviving `*.inc` modified. (MANIFEST.md is bookkeeping, expected per item 5, not a fragment.)
+- Deleted `highlights_aligned.inc` = 29 lines / 1079 bytes; verified ALIGNED-BYTE-IDENTICAL to upstream `src/common/darktable.c:2971-2999` (empty `diff`, see §2), so nothing of value was lost except the intended retirement.
+
+2. Stub vs deleted-verbatim semantics + cacheline chain — PASS
+- Upstream pin: `git -C refs/dt-master rev-parse 0217b5f1d5` = `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`.
+- `dt_alloc_aligned` (stubs.c:653-661) vs upstream taken (`#else`) branch: identical `alignment = DT_CACHELINE_BYTES` (:655), identical `aligned_size = dt_round_size(size, alignment)` (:656), identical `posix_memalign` + `return NULL` on failure (:657-658); sole delta = `memset(ptr, 0, aligned_size)` on success (:659), as documented (stubs.c:648-652, README "Uninitialized memory reads as zero"). Observation (not a finding): the FreeBSD<_WIN32/_DEBUG branches are dropped, all unreachable on this oracle (macOS clang; `_DEBUG` is MSVC-only; verbatim TU builds NDEBUG) — taken-branch semantics preserved.
+- `dt_round_size` (stubs.c:665-669): formula + comment token-identical to upstream line 2998 (`return ((size % alignment) == 0) ? size : ((size - 1) / alignment + 1) * alignment;`).
+- Cited upstream lines accurate: `dt_alloc_aligned` at 2971 (range start, stubs.c:648/dt_shim.h:842); `dt_round_size` at 2995 (2971+24 by line count of the 29-line range, stubs.c:663/dt_shim.h:848). `darktable.h:605` declaration ref (dt_shim.h:842) unchanged pre-existing.
+- DT_CACHELINE_BYTES chain correct: stubs.c:13 `#include "highlights_simd.inc"`; the .inc lines 1-9 carry the verbatim 128-vs-64 conditional and the whole file is SIMD-BYTE-IDENTICAL to upstream `dttypes.h` ranges 43-51,56-57,65-67,89-109,261-269 (empty `diff`); upstream comment confirms "Apple Silicon uses 128-byte cache lines". dt_shim.h never defines the macro (only lazy use in `DT_IS_ALIGNED`, dt_shim.h:70), so single definition, no conflict. Glue build has `"upstream"` in includes (build.rs:379-384), include resolves. `DT_ALIGNED_PIXEL` is defined in both dt_shim.h:279 and the .inc:11 but token-identical (`__attribute__((aligned(16)))`) → benign redefinition, and the same include-after-shim pattern pre-exists in highlights_tu.c:10+17. `static inline max3f/min3f` from the .inc get internal linkage in the glue TU — no duplicate symbols.
+- Link move consistent: highlights_tu.c drops only the `#include "highlights_aligned.inc"` (old :21; simd include stays at :17); dt_shim.h:842-850 comments now point at stubs.c; csrc comment-only updates (cacorrectrgb_tu.c:10 "bodies link from stubs.c, zeroing"; gaussian_tu.c:4-5) match.
+
+3. `-ftrivial-auto-var-init=zero` coverage + comments — PASS
+- Exactly three `cc::Build::new()` (build.rs:370 glue C11, :387 verbatim C11, :408 C++17) and exactly three flag lines (:378, :393, :415), one per build — full coverage, none missing, none extra.
+- Comments accurate: :375-377 states the rule + deterministic-reference rationale + README pointer; :392/:414 "same zero-init rule as the glue build (see above)" correctly defer. Adjacent B8-3b comment fix (:337-340 "link lines do NOT propagate…re-emits them below") matches the pre-existing re-emit code (:349-368, untouched context) and README's note.
+
+4. Product crates zero-diff — PASS
+- `git diff HEAD --name-status -- 'crates/lightamer-*' 'apps/*'` = 12 oracle paths + `M crates/lightamer-iop-raw/tests/demosaic_oracle.rs` only; `apps/*` empty; no Cargo.toml/lock or other crate touched.
+- demosaic_oracle.rs: exactly 1 hunk, 5 added lines, all `//` comments (worktree +867-871, the B8-3b uninitialized-reads note) — comment-only as allowed.
+- Scripts/rust-test.sh and docs/ORACLE-BASELINE.md are outside the crates/apps scope → allowed by the stated rule.
+
+5. Manifest-count consistency + pincheck self-consistency — PASS (read-only, script not executed)
+- extract.sh: manifest line `dt|0217b5f1d5|src/common/darktable.c|aa176b4f…|2971-2999|highlights_aligned.inc` deleted (highlights block, old :120); total guard `297`→`296` (extract.sh:420). Actual `^dt|/^rs|` lines in file = 296 (HEAD = 297 via `git show`+grep) — guard matches.
+- MANIFEST.md: table row deleted (HEAD :129 `highlights_aligned.inc | darktable.c | aa176b4f | 2971-2999`); prose :489-494 updated to "stub dt_alloc_aligned+dt_round_size (B8-3b…)".
+- build.rs UPSTREAM_SOURCES: exactly the `"upstream/highlights_aligned.inc"` line removed (unique entries 288→287). The 296-vs-287 gap is by construction and pre-existing: extract counts manifest lines incl. duplicate dests across modules (unique dests 288), and `colorspaces_lablinear.inc` is in extract but absent from the build list at HEAD too (HEAD: extract grep ×1, build grep ×0) — B8-3b introduced no skew.
+- README records `297 → 296` twice (:414, :446) plus the behavior-stub table row (:127 `dt_alloc_aligned | posix_memalign… | zeroed…`); the only other `297` hits are history (`272 -> 297` at :380) and upstream line ranges (`263-297`, extract.sh:189/MANIFEST.md:299) — no stale guard.
+- `--pincheck` self-consistent: deleted line was `dt@NEW_PIN` with no `pending`, so the "all dt at NEW_PIN, zero pending" assertion (:428-443) is unaffected; NEW_PIN unchanged (:33); case-label shapes untouched (diff shows no label hunk), so the `mods` sed (:413) parses identically; blob/range guard (:460-466) unchanged.
+- No dangling code refs: remaining `highlights_aligned` hits are prose/comments only (README.md:413,444; stubs.c:652; MANIFEST.md:493) — no `#include`, build-list, or manifest entry.
+
+6. Vanilla checks — PASS (2 minors below)
+- alloc_oracle.rs assertions consistent with the stub: `:33` `% 64 == 0` holds on both platforms (64 native; 128 ⇒ 64); rounding asserts `:38-42` each match the upstream formula (`(0,64)→0`, `(1,64)→64`, `(64,64)→64`, `(65,64)→128`, `(1000,128)→1024` — verified term by term); requested 1000 bytes lie inside the rounded-up zeroed 1024; `free` matches `posix_memalign`. Link block `:17-22` targets `lightamer_oracle_glue`, which contains stubs.c (build.rs:19).
+- lens_oracle.rs: exactly 1 hunk, one arg added (`--include-ignored`, :924) — nothing else.
+- rust-test.sh: `--no-fail-fast` (:22) correct (full-workspace run, complete totals); three sums (:23-25) use correct `cargo test` result patterns (`[0-9]+ passed/failed/ignored`) with `awk … s+0` empty-safe accumulation; header comment/usage untouched.
+- ORACLE-BASELINE §8 new line (:148, item 6): counts + `XDG_DATA_HOME=<空临时目录>` placeholder only — no absolute path. (The absolute path at §7:120 is pre-existing A5, untouched.)
+
+Minors (improvable, no rule violated):
+- M1 — crates/lightamer-oracle/tests/alloc_oracle.rs:33: alignment assert pins 64, but on Apple+aarch64 (this project's platform) `DT_CACHELINE_BYTES` is 128 (highlights_simd.inc:1-9). The assert still passes (128-aligned ⇒ 64-aligned) but under-pins the true guarantee; consider asserting the platform value (128 on `target_os="macos"+aarch64`, else 64) or documenting the weaker pin.
+- M2 — Scripts/rust-test.sh:4+22 (PRE-EXISTING structure, out of batch scope): `set -euo pipefail` + the bare `(… cargo test … | tee)` subshell means a failing test run exits at :22 before the new :23-26 summary prints — the `--no-fail-fast` complete-totals benefit only materializes on success. Consider `|| true` on :22 with explicit exit-code capture so `passed=/failed=/ignored=` always report.
+
+Compliance: read-only except this log file; no cargo/build/test; no omp subprocesses; upstream via refs/dt-master `git show`/`rev-parse` only (never darktable/darktamer checkouts); no B83b-* lane files, `*.log`, or `/tmp` lane files read; no images opened; no Cloud Drive / lensfun / credential paths touched.

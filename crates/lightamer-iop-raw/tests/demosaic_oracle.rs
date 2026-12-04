@@ -864,6 +864,11 @@ fn mono_small_raw_copies_4wide_bitwise() {
 fn patternless_rcd_runs_on_zero_filters() {
     // Mono-Bayer-shaped capture (no CFA, not small-RAW): upstream keeps RCD
     // and runs it with a zero filter word; both sides take the same leg.
+    // B8-3b: this path reads two uninitialized upstream buffers (the PPG
+    // `color[2]` lane, `demosaic_ppg.inc:111-112`, and the RCD `rgb` odd
+    // columns, `demosaic_rcd.inc:259-268/301-314`); the reference is
+    // deterministic only because the oracle defines uninitialized memory
+    // as zero (see the oracle README).
     let module = lightamer_iop_raw::lookup_implemented("demosaic").expect("implemented");
     let mut raw = synth_image(64, CfaPattern::None, 100.0).raw.expect("raw");
     raw.monochrome_bayer = true;

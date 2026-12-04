@@ -117,7 +117,6 @@ dt|0217b5f1d5|src/develop/imageop_math.h|5a44a62e16cffa7b3be4015679499751d7f5537
 dt|0217b5f1d5|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|43-51,56-57,65-67,89-109,261-269|highlights_simd.inc
 dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|605-670|highlights_alloc.inc
 dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|830-831,833-843|highlights_hash.inc
-dt|0217b5f1d5|src/common/darktable.c|aa176b4fedcce9ade0ddc027bd20396ae9d99037|2971-2999|highlights_aligned.inc
 dt|0217b5f1d5|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|143-242|highlights_copy.inc
 dt|0217b5f1d5|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|365-368|highlights_fast_pred.inc
 dt|0217b5f1d5|src/iop/highlights.c|3cd89703b1a986003a404447c2a3828f7573ce9f|46-48|highlights_ds.inc
@@ -418,7 +417,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "297" ]; then echo "extract.sh: manifest has $n lines, want 297" >&2; exit 1; fi
+  if [ "$n" != "296" ]; then echo "extract.sh: manifest has $n lines, want 296" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

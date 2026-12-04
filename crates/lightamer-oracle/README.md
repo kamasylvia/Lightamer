@@ -124,6 +124,7 @@ observed in this oracle's runs:
 | md path callees (7, TU-local) | embedded-metadata correction | `abort()` | no oracle run selects the md method; linked because the verbatim dispatch takes every address |
 | lens `reload_defaults` GUI tail | combobox + message reset behind `if(g)` | dropped (mid-function cut at lens.cc:3931) | `gui_data` is NULL, so the tail is dead on both sides |
 | `lfDatabase` lifecycle | `init_global` loads at startup, `cleanup_global` frees | entries receive a caller-owned handle | each entry wires `global_data.db` per call, like one chain stage |
+| `dt_alloc_aligned` | `posix_memalign`, contents uninitialized | zeroed on success (stub in `stubs.c`) | defined behavior below: uninitialized memory reads as zero |
 
 ## Adding another module
 
@@ -403,3 +404,47 @@ GPL-3.0-or-later.
   crate's targets (only `-L` arrives), so `build.rs` re-emits the static
   lensfun + glib lines itself, deriving the lib dir from the include dir
   the seat reports.
+
+## Uninitialized memory reads as zero
+
+Rule (B8-3b): inside this oracle, uninitialized memory reads as zero.
+Stack via `-ftrivial-auto-var-init=zero` on all three `cc::Build`s in
+`build.rs`; heap via the zeroing `dt_alloc_aligned` stub in `stubs.c`
+(`dt_round_size` moved with it; the verbatim `highlights_aligned.inc`
+retired, manifest 297 → 296).
+
+Why: a reference must be deterministic, and an upstream path that reads
+uninitialized memory has no "upstream answer" to match — zero is the only
+value consistent with both fresh-process behavior and the product's
+zero-initialized ports. Paths that write before reading are unaffected
+(their initial contents never surface).
+
+Two known upstream read points, both hit by `filters == 0` RCD runs:
+
+- `demosaic_ppg.inc:65-66,111-112`: the `color` array is never fully
+  written when every pixel takes the `c == 0` leg (`color[2]` stays
+  uninitialized) yet all four lanes store back; the second pass spreads
+  it to neighbors. (Bayer images overwrite it, so only `filters == 0`
+  shows it.)
+- `demosaic_rcd.inc:193,250,282` (writes) vs `:259-268,301-314`
+  (reads): steps 3/4.2/4.3 write `rgb[1]`/`rgb[2]` on even columns only,
+  then read diagonal/orthogonal neighbors on odd columns. Upstream's own
+  TODO at `:125` marks the same gap.
+
+Test-only: the product crates never see this rule; their ports
+zero-initialize by construction.
+
+## B8-3b additions (uninitialized memory reads as zero)
+
+- All three `cc::Build`s in `build.rs` gain
+  `-ftrivial-auto-var-init=zero` (Apple clang accepts it for C and C++
+  alike); the stale "link lines propagate from the seat" comment now
+  matches the re-emit below it.
+- `dt_alloc_aligned`/`dt_round_size` move from the verbatim
+  `highlights_aligned.inc` to zeroing stubs in `stubs.c` (same
+  alignment/rounding/NULL-on-failure shape, contents zeroed);
+  `extract.sh` drops the manifest line, manifest 297 → 296.
+- New test `tests/alloc_oracle.rs` pins the stub shape (zeroed,
+  cacheline-aligned, upstream rounding); `lens_oracle.rs`
+  `spawn_self_stats` passes `--include-ignored` so the ignored
+  `user_snapshot_differs` child no longer filters itself out.
