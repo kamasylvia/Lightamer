@@ -1917,7 +1917,7 @@ mod tests {
         }
     }
 
-    /// Test module needing whole-image statistics: streaming must refuse it
+    /// Test module wanting proxy statistics: streaming must refuse it
     /// before any `process` call.
     struct TestStats {
         desc: ModuleDesc,
@@ -1932,7 +1932,8 @@ mod tests {
         }
 
         fn stats(&self) -> StatsNeeds {
-            StatsNeeds::WholeImage
+            // Proxy stays refused; WholeImage streams since its prep hook.
+            StatsNeeds::Proxy { max_long_edge: 512 }
         }
 
         fn commit(

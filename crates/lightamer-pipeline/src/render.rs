@@ -38,7 +38,7 @@ use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     ColorSpace, ImageInfo, ModuleFlags, PipeError, PipeState, PixelFormat as WireFormat, Plane,
-    PlaneMut, RenderNotice, Roi as WireRoi, WorkProfile,
+    PlaneMut, RenderNotice, Roi as WireRoi, StatsNeeds, WorkProfile,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use lightamer_sysmem::Budget;
@@ -393,8 +393,9 @@ impl Pipe {
     /// Order: commit → forward geometry → backward check → footprint check
     /// ([`RenderError::FrameTooLarge`] before anything allocates) → format
     /// plan (any conversion step is [`RenderError::ColorGap`]) → per node:
-    /// cache peek (hit: reuse, no `process`, no realloc), else tiling
-    /// decision, make room, and one `process` run whole-frame or per tile,
+    /// cache peek (hit: reuse, no `process`, no realloc), else whole-input
+    /// statistics prep for `WholeImage` nodes, tiling decision, make room,
+    /// and one `process` run whole-frame or per tile,
     /// inserted at once. Cancel is consulted before every node and every
     /// tile; cancel or any error drops the run's transients (budget back)
     /// and keeps every completed plane cached — never a partial one.
@@ -482,6 +483,23 @@ impl Pipe {
             // The node reads the descriptor of the buffer it is given, like
             // `output_format` feeding `pipe->dsc` (`pixelpipe_hb.c:2006`).
             state.set_input(in_wire);
+            if node.module.stats() == StatsNeeds::WholeImage && !req.input.extent().is_empty() {
+                // Whole-chain-input statistics, once per run on a miss: the
+                // module seals them into its own commit product, so the run
+                // below still processes band by band. `state` here carries
+                // prior nodes' processing mutations; the streaming entry
+                // instead feeds the pristine commit state. The hook reads
+                // commit-stable publications only (see its docs), which both
+                // values carry verbatim, so the two entries agree.
+                let full = whole_plane(req.input, input_wire, &node.id)?;
+                node.module
+                    .prepare_full_stats(&node.data, &full, req.image, &state)
+                    .map_err(|source| RenderError::Node {
+                        id: node.id.clone(),
+                        tile: None,
+                        source,
+                    })?;
+            }
             let convert = convert_before.get(index).copied().flatten();
             // Tiling needs the module's blessing first (`_piece_may_tile`,
             // `src/develop/pixelpipe_hb.c:1496-1501`): only a node carrying
@@ -627,6 +645,24 @@ pub(crate) fn geo_extent(roi: &GeomRoi) -> Result<FrameExtent, RenderError> {
         detail: format!("region height {} is not a frame height", roi.height),
     })?;
     Ok(FrameExtent::new(roi.x, roi.y, width, height))
+}
+/// Borrows a whole input frame as one [`Plane`]: the full-chain-input view
+/// `prepare_full_stats` reads. Callers skip empty frames first.
+pub(crate) fn whole_plane<'a>(
+    frame: &'a Frame,
+    format: WireFormat,
+    node_id: &str,
+) -> Result<Plane<'a>, RenderError> {
+    Plane::from_slice_channels(
+        frame.as_slice(),
+        frame.extent().width,
+        frame.extent().height,
+        frame.row_stride(),
+        format.channel_count(),
+    )
+    .map_err(|err| RenderError::Frame {
+        detail: format!("node '{node_id}' full-input plane would not build: {err}"),
+    })
 }
 
 /// Builds the RGB <-> Lab converter from the working profile a `colorin`

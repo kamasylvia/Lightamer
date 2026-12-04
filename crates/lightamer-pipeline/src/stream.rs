@@ -20,8 +20,8 @@
 //! Streaming never touches the plane cache (neither peek nor insert): a
 //! streaming-size frame's planes exceed the cache byte cap anyway, and peeking
 //! would let stream-vs-whole-frame bitwise tests pass without running the
-//! streaming path. Refusals (geometry-changing, whole-image, or proxy-stats
-//! modules; contradictory overlap claims) precede any allocation, like the
+//! streaming path. Refusals (geometry-changing or proxy-stats modules;
+//! contradictory overlap claims) precede any allocation, like the
 //! whole-frame footprint check.
 
 use lightamer_color::transform::{LabConverter, LabDirection};
@@ -37,11 +37,12 @@ use std::time::Instant;
 use super::budgeted::SharedFrame;
 use super::chain::{
     ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, backward_check, build_chain,
-    format_from_wire, forward, from_wire, to_wire,
+    format_from_wire, format_to_wire, forward, from_wire, to_wire,
 };
 use super::negotiate::negotiate as negotiate_plan;
 use super::render::{
-    NodeReport, Pipe, RenderError, RenderRequest, plan_conversions, work_converter,
+    NodeReport, Pipe, RenderError, RenderRequest, geo_extent, plan_conversions, whole_plane,
+    work_converter,
 };
 
 /// Strip height in rows for point-only chains (Lumen `STRIP_ROWS`,
@@ -86,8 +87,6 @@ pub enum StreamMode {
 /// Why a chain refuses streaming.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StreamRefusal {
-    /// The module needs whole-image statistics.
-    WholeImageStats,
     /// The module wants proxy statistics; the proxy leg is a later wave.
     ProxyStats {
         /// The long edge its declaration asked for.
@@ -108,10 +107,6 @@ pub enum StreamRefusal {
 impl fmt::Display for StreamRefusal {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            StreamRefusal::WholeImageStats => write!(
-                f,
-                "needs whole-image statistics; streaming cannot serve it until the whole-frame fallback wave"
-            ),
             StreamRefusal::ProxyStats { max_long_edge } => write!(
                 f,
                 "wants proxy statistics (long edge {max_long_edge}); the proxy leg lands with the first module that needs it"
@@ -487,7 +482,7 @@ fn block_side(budget_bytes: u64, margin: u64, bytes_per_pixel: u64) -> u64 {
 /// Order per node: stats declaration, geometry probes (two interior regions
 /// plus the full-frame geometry), overlap consistency. Nodes that need no
 /// input skip the probes (there is no support region to check); empty frames
-/// skip them too (nothing renders, but stats declarations still refuse).
+/// skip them too (nothing renders, but proxy declarations still refuse).
 fn admit(
     chain: &[CommittedNode],
     geos: &[NodeGeometry],
@@ -496,10 +491,7 @@ fn admit(
     let mut overlaps = Vec::with_capacity(chain.len());
     for (node, geo) in chain.iter().zip(geos.iter()) {
         match node.module.stats() {
-            StatsNeeds::Local => {}
-            StatsNeeds::WholeImage => {
-                return refused(node, StreamRefusal::WholeImageStats);
-            }
+            StatsNeeds::Local | StatsNeeds::WholeImage => {}
             StatsNeeds::Proxy { max_long_edge } => {
                 return refused(node, StreamRefusal::ProxyStats { max_long_edge });
             }
@@ -565,6 +557,52 @@ fn refused<T>(node: &CommittedNode, reason: StreamRefusal) -> Result<T, RenderEr
         id: node.id.clone(),
         reason,
     })
+}
+/// Prepares whole-chain-input statistics for one streaming run: a single
+/// full-input fetch shared by every [`StatsNeeds::WholeImage`] node, then one
+/// hook call each. Skipped without such nodes, on empty input, and when the
+/// source will not serve the full extent (statistics unavailable: modules
+/// fall back in `process`, like upstream's NULL-histogram path).
+fn prepare_stream_stats<L: ModuleLookup + ?Sized>(
+    chain: &[CommittedNode],
+    geos: &[NodeGeometry],
+    req: &StreamRequest<'_, L>,
+    source: &dyn StreamInput,
+    state: &PipeState,
+) -> Result<(), RenderError> {
+    if !chain
+        .iter()
+        .any(|node| node.module.stats() == StatsNeeds::WholeImage)
+    {
+        return Ok(());
+    }
+    let Some(head) = geos.first() else {
+        return Ok(());
+    };
+    if head.input.is_empty() {
+        return Ok(());
+    }
+    if (req.cancel)() {
+        return Err(RenderError::Cancelled);
+    }
+    let extent = geo_extent(&head.input)?;
+    let Ok(full) = source.fetch_region(extent) else {
+        return Ok(());
+    };
+    for node in chain
+        .iter()
+        .filter(|node| node.module.stats() == StatsNeeds::WholeImage)
+    {
+        let plane = whole_plane(&full, format_to_wire(full.format()), &node.id)?;
+        node.module
+            .prepare_full_stats(&node.data, &plane, req.image, state)
+            .map_err(|source| RenderError::Node {
+                id: node.id.clone(),
+                tile: None,
+                source,
+            })?;
+    }
+    Ok(())
 }
 
 /// A centered `edge`-sided square probe inside `frame` (capped to the frame).
@@ -1265,10 +1303,11 @@ impl Pipe {
     ///
     /// Order: commit → forward geometry → backward check → format plan (any
     /// conversion step is [`RenderError::ColorGap`]) → admission and planning
-    /// ([`plan_stream`], refusals before anything allocates) → per piece:
-    /// cancel check, fetch the grown input from `source`, run the whole
-    /// chain through one reused scratch pair per format run, crop the piece
-    /// into a sink plane, call the sink. There is no footprint pre-check:
+    /// ([`plan_stream`], refusals before anything allocates) → whole-input
+    /// statistics prep for `WholeImage` nodes (one shared full-input fetch) →
+    /// per piece: cancel check, fetch the grown input from `source`, run the
+    /// whole chain through one reused scratch pair per format run, crop the
+    /// piece into a sink plane, call the sink. There is no footprint pre-check:
     /// oversized frames are why streaming exists. Every allocation still
     /// charges the budget, and a piece that does not fit fails typed
     /// ([`RenderError::OutOfBudget`]).
@@ -1346,6 +1385,7 @@ impl Pipe {
             planning_bpp,
         )?;
         let head_empty = matches!(full_geos.first(), Some(head) if head.input.is_empty());
+        prepare_stream_stats(&chain, &full_geos, req, source, &commit_state)?;
         let mut calls = vec![0u32; chain.len()];
         let mut millis = vec![0.0f64; chain.len()];
         let mut scratch: Vec<Option<StreamScratch>> = Vec::new();
@@ -1980,59 +2020,169 @@ mod tests {
     }
 
     #[test]
-    fn whole_image_and_proxy_stats_refuse_streaming() {
+    fn proxy_stats_still_refuse_streaming() {
         let frame = geom(0, 0, 96, 64);
         let input = pattern_frame(96, 64);
         let no_cancel = || false;
-        for (id, module) in [
-            (
-                "mod_whole",
-                Arc::new(FakeWhole::new("mod_whole", Arc::new(Probe::new())))
-                    as Arc<dyn lightamer_iop_traits::IopModule>,
-            ),
-            (
-                "mod_proxy",
-                Arc::new(FakeProxy::new("mod_proxy", Arc::new(Probe::new())))
-                    as Arc<dyn lightamer_iop_traits::IopModule>,
-            ),
-        ] {
-            let lookup = table(vec![module]);
-            let nodes = vec![node(id)];
-            let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
-            let req = RenderRequest {
-                nodes: &nodes,
-                lookup: &lookup,
-                image: &image(),
-                input: &input,
-                input_id: 7,
-                process: 1,
-                final_out: frame,
-                cancel: &no_cancel,
-            };
-            let err = pipe
-                .render_stream(&req, |_: StreamPiece| Ok(()))
-                .unwrap_err();
-            if id == "mod_whole" {
-                assert!(matches!(
-                    err,
-                    RenderError::StreamRefused {
-                        reason: StreamRefusal::WholeImageStats,
-                        ..
-                    }
-                ));
-            } else {
-                assert!(matches!(
-                    err,
-                    RenderError::StreamRefused {
-                        reason: StreamRefusal::ProxyStats { .. },
-                        ..
-                    }
-                ));
+        let lookup = table(vec![Arc::new(FakeProxy::new(
+            "mod_proxy",
+            Arc::new(Probe::new()),
+        ))]);
+        let nodes = vec![node("mod_proxy")];
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: frame,
+            cancel: &no_cancel,
+        };
+        let err = pipe
+            .render_stream(&req, |_: StreamPiece| Ok(()))
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            RenderError::StreamRefused {
+                reason: StreamRefusal::ProxyStats { .. },
+                ..
             }
-            assert_eq!(pipe.budget().used(), 0);
-            assert_eq!(pipe.cache_len(), 0);
-            assert!(pipe.last_trace().is_empty());
+        ));
+        assert_eq!(pipe.budget().used(), 0);
+        assert_eq!(pipe.cache_len(), 0);
+        assert!(pipe.last_trace().is_empty());
+    }
+
+    #[test]
+    fn whole_image_module_streams_after_one_prep() {
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeWhole::new(
+            "mod_whole",
+            Arc::clone(&probe),
+        ))]);
+        let nodes = vec![node("mod_whole")];
+        let input = pattern_frame(200, 150);
+        let final_out = geom(0, 0, 200, 150);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+        let whole = pipe.render(&req).unwrap();
+        assert_eq!(probe.stats_calls(), 1);
+        let (_summary, streamed) = stream_assembled(&mut pipe, &req);
+        assert_eq!(probe.stats_calls(), 2);
+        assert_eq!(streamed.as_slice(), whole.frame().as_slice());
+    }
+
+    #[test]
+    fn whole_image_prep_skips_on_cache_hit_and_reruns_on_new_input() {
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeWhole::new(
+            "mod_whole",
+            Arc::clone(&probe),
+        ))]);
+        let nodes = vec![node("mod_whole")];
+        let input = pattern_frame(96, 64);
+        let final_out = geom(0, 0, 96, 64);
+        let no_cancel = || false;
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        pipe.render(&req).unwrap();
+        assert_eq!(probe.stats_calls(), 1);
+        pipe.render(&req).unwrap();
+        assert_eq!(probe.stats_calls(), 1);
+        assert!(pipe.last_trace().iter().all(|report| report.hit));
+        let mut changed = pattern_frame(96, 64);
+        for lane in changed.as_mut_slice() {
+            *lane = -*lane;
         }
+        let changed_req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &changed,
+            input_id: 8,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        pipe.render(&changed_req).unwrap();
+        assert_eq!(probe.stats_calls(), 2);
+    }
+
+    /// [`StreamInput`] refusing exactly the full input extent, serving pieces.
+    struct RefuseFull<'a> {
+        frame: &'a Frame,
+        full: FrameExtent,
+    }
+
+    impl StreamInput for RefuseFull<'_> {
+        fn fetch_region(&self, region: FrameExtent) -> Result<Frame, RenderError> {
+            if region == self.full {
+                return Err(RenderError::Frame {
+                    detail: "test refuses the full extent".to_owned(),
+                });
+            }
+            super::WholeFrameInput { frame: self.frame }.fetch_region(region)
+        }
+    }
+
+    #[test]
+    fn whole_image_stream_survives_full_fetch_refusal() {
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeWhole::new(
+            "mod_whole",
+            Arc::clone(&probe),
+        ))]);
+        let nodes = vec![node("mod_whole")];
+        let input = pattern_frame(200, 150);
+        let final_out = geom(0, 0, 200, 150);
+        let no_cancel = || false;
+        let from = StreamRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            final_out,
+            cancel: &no_cancel,
+        };
+        let source = RefuseFull {
+            frame: &input,
+            full: input.extent(),
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+        let (_summary, streamed) = stream_from_assembled(&mut pipe, &from, &source);
+        assert_eq!(probe.stats_calls(), 0);
+        let whole_req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let whole = pipe.render(&whole_req).unwrap();
+        assert_eq!(streamed.as_slice(), whole.frame().as_slice());
     }
 
     #[test]

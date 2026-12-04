@@ -54,8 +54,8 @@ pub use params::{get_bool, get_float, get_floats, get_int, get_text};
 pub use plane::{Plane, PlaneMut};
 pub use roi::Roi;
 pub use state::{
-    BufferDataType, OutputChannels, OutputLevels, OutputPrecision, PipeState, TemperatureState,
-    WorkProfile,
+    BufferDataType, LinearPass, OutputChannels, OutputLevels, OutputPrecision, PipeState,
+    SensorLevels, TemperatureState, WorkProfile,
 };
 pub use stats::{OverlapError, StatsNeeds, check_overlap_covers};
 pub use tiling::TilingReq;

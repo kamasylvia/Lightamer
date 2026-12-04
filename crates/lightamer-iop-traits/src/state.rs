@@ -3,9 +3,8 @@
 //!
 //! Mirrors `dt_iop_buffer_dsc_t` (`src/develop/format.h:63-96` in
 //! `refs/dt-master`), minus what this pipe does not need: `cst` lives in our
-//! colorspace declarations ([`ColorRequirement`](super::ColorRequirement)),
-//! and the `rawprepare` sub-record is only read by exposure-class modules
-//! outside the RAW head. The CFA pattern rides one enum ([`CfaPattern`]):
+//! colorspace declarations ([`ColorRequirement`](super::ColorRequirement)).
+//! The CFA pattern rides one enum ([`CfaPattern`]):
 //! upstream's `filters` + `xtrans[6][6]` pair merges into a single value, so
 //! an X-Trans table without an X-Trans pattern is unrepresentable.
 //!
@@ -104,6 +103,35 @@ pub enum OutputChannels {
     Gray,
 }
 
+/// Sensor black/white levels (`dsc.rawprepare`, `format.h:76-77`): the
+/// integer mean black and the white point the head publisher's commit sealed.
+/// [`None`] until a commit publishes one, so a chain without the publisher
+/// reads the same zeros upstream's zero-initialized `dsc` carries.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct SensorLevels {
+    /// Integer mean of the four black levels.
+    pub black: u16,
+    /// White point after the at-or-below-black fallback.
+    pub white: u16,
+}
+
+/// The linear pass one module published for downstream undo
+/// (`dt_dev_pixelpipe_linear_t`, `pixelpipe_hb.h:72-80`): `out = (in -
+/// offset) * scale`, plus the EV the module adds on its own on top of its
+/// exposure setting. [`LinearPass::default`] is invalid, like upstream's
+/// `init_pipe`.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LinearPass {
+    /// Whether the transform is known for the current params.
+    pub valid: bool,
+    /// Subtracted before scaling.
+    pub offset: f32,
+    /// Applied after the offset.
+    pub scale: f32,
+    /// EV the module adds on its own on top of its exposure setting.
+    pub compensation: f32,
+}
+
 /// Output bit depth (`pipe->levels & IMAGEIO_PREC_MASK`,
 /// `src/imageio/imageio_common.h:45-52` @ `0217b5f1d5`): what the export
 /// target quantizes to.
@@ -166,6 +194,10 @@ pub struct PipeState {
     /// Export target levels (`pipe->levels`): the channel layout plus the
     /// bit depth the export quantizes to. Only dither's `FSAUTO` reads it.
     pub output_levels: OutputLevels,
+    /// Committed sensor black/white levels, once their publisher commits.
+    pub sensor_levels: Option<SensorLevels>,
+    /// The linear pass one module published for downstream undo.
+    pub linear_pass: LinearPass,
 }
 
 impl PipeState {
@@ -196,6 +228,8 @@ impl PipeState {
             work_profile: WorkProfile::None,
             output_profile: WorkProfile::None,
             output_levels: OutputLevels::default(),
+            sensor_levels: None,
+            linear_pass: LinearPass::default(),
         }
     }
 

@@ -30,8 +30,9 @@ use super::{CommitData, IopModule, Roi};
 pub enum StatsNeeds {
     /// Output pixels depend only on their support region (default).
     Local,
-    /// Must see the full frame; streaming refuses these until a later wave
-    /// teaches it whole-frame fallbacks.
+    /// Must see the full chain input before rendering: the pipe calls
+    /// [`IopModule::prepare_full_stats`](super::IopModule::prepare_full_stats)
+    /// once per run (both entries), then the module streams band by band.
     WholeImage,
     /// Accepts statistics from a downscaled proxy frame; the proxy leg lands
     /// with the first module that needs it, so streaming refuses these for now.

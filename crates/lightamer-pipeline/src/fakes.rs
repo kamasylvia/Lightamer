@@ -427,6 +427,7 @@ pub fn no_params() -> Map<String, Value> {
 #[derive(Debug, Default)]
 pub struct Probe {
     calls: AtomicUsize,
+    stats_calls: AtomicUsize,
     regions: Mutex<Vec<(Roi, Roi)>>,
 }
 
@@ -441,6 +442,11 @@ impl Probe {
         self.calls.load(std::sync::atomic::Ordering::SeqCst)
     }
 
+    /// `prepare_full_stats` calls so far.
+    pub fn stats_calls(&self) -> usize {
+        self.stats_calls.load(std::sync::atomic::Ordering::SeqCst)
+    }
+
     /// `(rin, rout)` per call, in call order.
     pub fn regions(&self) -> Vec<(Roi, Roi)> {
         self.regions.lock().unwrap().clone()
@@ -449,6 +455,11 @@ impl Probe {
     fn record(&self, rin: Roi, rout: Roi) {
         self.calls.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         self.regions.lock().unwrap().push((rin, rout));
+    }
+
+    fn record_stats(&self) {
+        self.stats_calls
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
     }
 }
 
@@ -1222,6 +1233,17 @@ impl IopModule for FakeWhole {
 
     fn stats(&self) -> lightamer_iop_traits::StatsNeeds {
         lightamer_iop_traits::StatsNeeds::WholeImage
+    }
+
+    fn prepare_full_stats(
+        &self,
+        _data: &CommitData,
+        _input: &Plane<'_>,
+        _image: &ImageInfo,
+        _state: &PipeState,
+    ) -> Result<(), PipeError> {
+        self.probe.record_stats();
+        Ok(())
     }
 
     fn process(

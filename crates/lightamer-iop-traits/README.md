@@ -3,6 +3,7 @@
 模块契约与共用词表：描述、模块 trait、错误、像素视图、按行并行。
 
 - 层：L0（见 `crates/README.md` 总表 `lightamer-iop-traits` 一行；依赖方向由 `cargo xtask layers` 强制）。
-- 主要入口：`ModuleDesc`（纯数据描述）、`IopModule`（对象安全 trait，管线按它持混合模块；B8-1 加 `image_defaults` 按图默认值钩子，默认空表 + 不启用）、`par_map_rows`（rayon 按行并行，与串行逐位相同）。
+- 主要入口：`ModuleDesc`（纯数据描述）、`IopModule`（对象安全 trait，管线按它持混合模块；B8-1 加 `image_defaults` 按图默认值钩子，默认空表 + 不启用；B8-2 加 `prepare_full_stats` 链输入整幅统计钩子，默认空实现）、`par_map_rows`（rayon 按行并行，与串行逐位相同）。
 - 图像事实：`ImageInfo`（B8-1 加常在的 `ExifFacts`：机身三串定长数组 + 七个光学/曝光浮点，仍 `Copy`）与 RAW 专有的 `RawFacts`。
+- 链状态：`PipeState`（B8-2 加 `sensor_levels` 传感器黑白位发布 + `linear_pass` 线性变换记录发布）。
 - 单独跑测试：`cargo test -p lightamer-iop-traits`。

@@ -52,7 +52,9 @@ pub type ImplementedModule = (&'static str, fn() -> SharedModule);
 /// `image_defaults` → `reload_defaults` via `dt_iop_reload_defaults`
 /// (`src/develop/imageop.c:1552-1575`, empty params + not enabled by default);
 /// `output_format` → no upstream counterpart (our declaration: per-node
-/// plane formats, like `stats` below);
+/// plane formats, like `stats` below); `prepare_full_stats` → no upstream
+/// counterpart (our scheduling: whole-chain-input statistics once per run,
+/// where upstream prepares them lazily inside the module's processing);
 /// `roi_out`/`roi_in` → `modify_roi_out`/`modify_roi_in` (`:213-243`,
 /// identity by default per `src/develop/imageop.c:108-125`); `tiling` →
 /// `tiling_callback` (`:119-124`, default per `src/develop/tiling.c:1903-1921`);
@@ -178,6 +180,41 @@ pub trait IopModule: Send + Sync {
     /// band with no extra help.
     fn stats(&self) -> super::StatsNeeds {
         super::StatsNeeds::Local
+    }
+    /// Prepares this instance's whole-chain-input statistics before it renders.
+    ///
+    /// Only nodes whose `stats()` is not [`StatsNeeds::Local`](super::StatsNeeds::Local)
+    /// get this call, once per render: the whole-frame run calls it on a cache
+    /// miss before `process`, the streaming run once after planning (fetching
+    /// the full input extent a single time for every such node). `input` is the
+    /// chain's full input frame (not this node's input), `image` the decoded
+    /// facts, `state` the chain state to read upstream publications from —
+    /// the whole-frame run passes the evolved value (prior nodes' processing
+    /// mutations included), the streaming run the pristine commit state, so
+    /// the hook reads commit-stable publications only. The module seals the
+    /// result into its own commit product (interior mutability), so `process`
+    /// stays streaming.
+    ///
+    /// No-op by default: `Local` modules never need it. A `WholeImage` module
+    /// implements it and treats an unset result in `process` as "statistics
+    /// unavailable" (like upstream's NULL-histogram path).
+    ///
+    /// # Errors
+    ///
+    /// [`PipeError`] when the statistics cannot be prepared; the whole-frame
+    /// run fails the node like a `process` failure.
+    fn prepare_full_stats(
+        &self,
+        data: &CommitData,
+        input: &Plane<'_>,
+        image: &ImageInfo,
+        state: &PipeState,
+    ) -> Result<(), PipeError> {
+        let _ = data;
+        let _ = input;
+        let _ = image;
+        let _ = state;
+        Ok(())
     }
 
     /// Typed remarks this commit renders with: substitutions the caller
