@@ -6,8 +6,27 @@ rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
 
+[dependencies]
+# B8-0: the lensfun seat. Links the same static lensfun the product uses
+# (link lines propagate from its build script) and exposes its header dir
+# as DEP_LENSFUN_INCLUDE for the lens.cc fragments B8-3 will extract. No
+# C/C++ files are added by this wiring commit.
+lightamer-lensfun = { path = "../lightamer-lensfun" }
+
 [build-dependencies]
 cc = { version = "1" }
 
-[lints]
-workspace = true
+[lints.rust]
+# B8-0: spelled out instead of `workspace = true` (cargo forbids mixing
+# inheritance with overrides): same values as the workspace table — keep in
+# sync if that table changes.
+unsafe_code = "deny"
+missing_docs = "deny"
+
+[lints.clippy]
+pedantic = "warn"
+
+[lints.cargo]
+# The seat is linked for its native static lib + DEP_LENSFUN_INCLUDE; no
+# Rust item is used until B8-3's lens.cc fragments land.
+unused_dependencies = "allow"

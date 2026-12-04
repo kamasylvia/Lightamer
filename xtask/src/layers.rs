@@ -61,6 +61,7 @@ pub const TABLE: &[(&str, Class)] = &[
     ("lightamer-iop-display", Class::Layer(1)),
     ("lightamer-meta", Class::Layer(1)),
     ("lightamer-color", Class::Layer(1)),
+    ("lightamer-lensfun", Class::Layer(1)),
     ("lightamer-blend", Class::Layer(1)),
     ("lightamer-decode", Class::Layer(1)),
     ("lightamer-scenes", Class::Layer(1)),

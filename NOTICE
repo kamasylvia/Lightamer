@@ -754,3 +754,35 @@ corresponding Rust transcription lives in
 crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs; the product
 stays pure Rust and links no darktable code. Cargo.lock gains no external
 package (only lightamer-cli internal edges).
+
+B8-0 additions (2026-12-04): lensfun 0.3.4 library seat (code + data).
+
+  Code: lensfun libs/ @ 101c745e847a5de4a1e569a94368ce2027198598
+    (v0.3.4 tag, 2023-07-12; https://github.com/lensfun/lensfun).
+    Submodule external/lensfun at that commit, unmodified. Built from
+    source as a static library (Release, arm64, -ffp-contract=off
+    -fno-fast-math) by crates/lightamer-lensfun/build.rs; only the 13
+    libs/lensfun/*.cpp objects link in (no apps/tests/tools, no bundled
+    regex/getopt). License: LGPL-3.0-only (README.md "version 3", no
+    or-later grant anywhere in the linked sources; texts at upstream
+    docs/lgpl-3.0.txt). Copyright (C) 2007 Andrew Zabolotny and the
+    lensfun contributors. Statically linked into the product and
+    distributed as part of the whole under GPL-3.0-or-later with the
+    LGPLv3 section 4 Combined Works duties (notice here, license texts
+    ship with distributions, pinned source stays available). The Rust
+    side (crates/lightamer-lensfun) holds only handwritten FFI
+    declarations plus safe wrappers; no upstream code is copied into it.
+  Data: the lensfun calibration database snapshot shipped with the same
+    commit (data/db/: 55 XML files + timestamp.txt, 4249590 bytes;
+    per-file SHA-256 manifest in
+    crates/lightamer-lensfun/tests/pins.rs). License: CC-BY-SA-3.0
+    (upstream README.md "Creative Commons Attribution-Share Alike 3.0";
+    the database authors and the calibration submission process:
+    https://lensfun.github.io/). Shipped as separate data files with
+    this attribution, unmodified (not a derivative). Share-alike: any
+    derivative database redistributable by Lightamer must carry the
+    same CC-BY-SA-3.0 attribution.
+  Audit record: docs/LICENSE-AUDIT.md §29 (adoption record with pin
+    table, license evidence, compliance path, and the Homebrew A/B
+    result). Cargo.lock gains no external package (only the new
+    workspace member lightamer-lensfun).

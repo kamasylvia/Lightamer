@@ -4046,6 +4046,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "lightamer-lensfun"
+version = "0.1.0"
+dependencies = [
+ "cmake",
+ "libloading",
+]
+
+[[package]]
 name = "lightamer-mcp"
 version = "0.1.0"
 
@@ -4062,6 +4070,7 @@ name = "lightamer-oracle"
 version = "0.1.0"
 dependencies = [
  "cc",
+ "lightamer-lensfun",
 ]
 
 [[package]]

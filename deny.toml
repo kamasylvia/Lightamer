@@ -46,7 +46,7 @@ multiple-versions = "warn"
 
 [sources]
 # Stricter than the default (warn): the lock has zero non-crates.io
-# sources (860 packages: 830 crates.io + 30 workspace), so any future
+# sources (861 packages: 830 crates.io + 31 workspace), so any future
 # git or foreign-registry source must fail loudly, not warn.
 unknown-registry = "deny"
 unknown-git = "deny"

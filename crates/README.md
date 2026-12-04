@@ -8,7 +8,7 @@
 > L1 `[lightamer-meta, lightamer-decode]`、`[lightamer-color, lightamer-iop-color]`、L2 `[lightamer-registry, lightamer-history, lightamer-pipeline]`），
 > 界面 crate 只许在 L5，`lightamer-testkit` 只许作开发依赖。
 
-30 个包（`apps/lightamer-cli` 另计在 `apps/`；`lightamer-gpui` A7b 已建）：
+31 个包（`apps/lightamer-cli` 另计在 `apps/`；`lightamer-gpui` A7b 已建）：
 
 | 层 | crate | 用途（一行） | 首填波次 |
 |---|---|---|---|
@@ -23,6 +23,7 @@
 | L1 | `lightamer-iop-display` | 显示段模块桩 46 个（exposure/曲线/finalscale/gamma/…） | A3 桩 / B3 起填像素（highlights 首用） |
 | L1 | `lightamer-meta` | 内嵌元数据解码与 sidecar helper | B2 |
 | L1 | `lightamer-color` | 色彩管理：lcms2 薄封装（`white_point_from_temp`）+ `matrix`/`lab`/`profile`（填充 3×3、Lab/XYZ/ProPhoto/HSV、ICC 档案机器；UP1-colorin 首填） | B3-2a 首填 / UP1-colorin |
+| L1 | `lightamer-lensfun` | lensfun 0.3.4 库座位：子模块钉 `101c745e` 的静态库构建 + C API 安全封装（`LensfunDb` 装载/查找 + `Modifier` 三校正；FFI `unsafe` 限本 crate 内） | B8-0 已填 |
 | L1 | `lightamer-blend` | 蒙版栅格化 + 混合 | B14 |
 | L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `b94b92bf6`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除） | B2-a 已填 / B2-b 已填 |
 | L1 | `lightamer-scenes` | 成像测试共用的确定性测试场景 | A5 |
@@ -39,7 +40,7 @@
 | L5 | `lightamer-mcp` | 基于引擎命令的 MCP 服务器，C 期占位 | C 期 |
 | L5 | `lightamer-gpui` | 界面（gpui-kit 0.11.0 + gpui-fast 特性）：原生视口画布 + 右侧滑杆面板；双输入路径（框架回调/原生子类）→ 自有 `ViewportInput` 纯数据；只走 `execute` 与快照（A7b 已填） | A7b 已填 |
 | testkit | `lightamer-testkit` | 测试套件：skip 宏 + JSONL 记录 + `IdentityModule`（恒等测试模块，B1-b 起并行拷贝）+ 只许开发依赖 + B3-2a 起跨 crate 链对照（temperature 三模块链） | A3R 已填 / B1-a 恒等模块 / B1-b 并行 |
-| testkit | `lightamer-oracle` | 上游对照：darktable 模块源码逐字抽取 + 桩接口 + 小管线，只许开发依赖（B3-1b rawprepare 首用，B3-1c hotpixels，B3-2a temperature + lcms2 系统库；UP1-a..UP1-c 起四模块钉 679d594f5d；B4-1 起 demosaic 同钉 + 逐段位宽 + ISO 通道；UP1-colorin 起 colorin 同钉 + 内置 ICC 档案表 + lcms2 变换；UP2-a 起全部 164 行清单（156 个 .inc）钉 0217b5f1d5 + rawspeed b94b92bf6） | B3-1b 已填 |
+| testkit | `lightamer-oracle` | 上游对照：darktable 模块源码逐字抽取 + 桩接口 + 小管线，只许开发依赖（B3-1b rawprepare 首用，B3-1c hotpixels，B3-2a temperature + lcms2 系统库；UP1-a..UP1-c 起四模块钉 679d594f5d；B4-1 起 demosaic 同钉 + 逐段位宽 + ISO 通道；UP1-colorin 起 colorin 同钉 + 内置 ICC 档案表 + lcms2 变换；UP2-a 起全部 164 行清单（156 个 .inc）钉 0217b5f1d5 + rawspeed b94b92bf6；B8-0 起链 lightamer-lensfun 座位〔同一静态库 + DEP 头路径，B8-3 的 lens.cc 片段用〕） | B3-1b 已填 |
 | exempt | `lightamer-cli` | 命令行 + oracle 对照工具（A5 已填：`fetch`/`render`/`cmp`/`emit-xmp`/`selftest`；A6 加 `capabilities` + `apple` 默认 feature 关断 Apple 链接；A7a 加 `commands`/`run`（JSONL 喂引擎草稿会话）；B12′-b 加 `run` 会话文件（每行作业排空 + `--hold` 留会话）；B13′-b2 加 `run` 真实会话打印（文件内照片 `short:steps:cursor`）+ `bench` 计时工具（`setup`/`paste`，开发用非导入）；B1-c 加 `render-demo`（合成画面 + 私有增益模块七步演示）；B2-a 加 `decode --dump`（解码探针：字段 + 冷热计时 + `--thumb` 占位）；B2-b 加栅格 `--dump`（宽高/位深/分量/ICC）+ `--thumb O` 写盘（格式/字节/尺寸报告）；B1d-b 加 `stream-demo`（合成画面 + 私有增益/模糊模块七步演示）+ 管道关闭安静退出 + `bench` 负载门只管计时结论（可注入探针）+ hold 残留清扫；入口 `Scripts/oracle.sh`，钉点 `Scripts/oracle.lock`）+ perf 探针（A3R 挪到 `apps/lightamer-cli`） | A4b（`history dump`）/ A5 已填 / A6 已填 / A7a 已填 / B12′-b 已填 / B13′-b2 已填 / B1-c 已填 / B2-a 已填 / B2-b 已填 / B1d-b 已填 |
 | exempt | `xtask` | 仓库维护任务：`check-i18n`（骨架，B17 启用）；`gen-iop-stubs`（解析上游 `iop_order.c` 生成夹具+桩）/`check-order-sync`（上游×夹具×桩三方比对）/`check-no-iop-names`（核心零 op 名机检）/`layers`（分层检查，A3R 加） | A2 骨架 / A3 三子命令 / A3R layers / B17 |
 
@@ -52,6 +53,7 @@
 | 在哪 | 是什么 | 进不进出厂程序 |
 |---|---|---|
 | `lightamer-decode` 的 `csrc/` | 包着 rawspeed 的一层薄 C++ 接口（约 1000 行）。rawspeed 本身是 C++，按钉住的提交 `b94b92bf6` 从源码编进来 | 进。解码后端（B2 定的） |
+| `lightamer-lensfun`（外部库） | lensfun 0.3.4（C++ 库，只用它的 C API），按钉住的提交 `101c745e` 从源码编成静态库链入；Rust 侧只有 FFI 声明与安全封装 | 进。镜头校正后端（B8-0 定的座位，B8-4 起用） |
 | `lcms2`（外部库） | 色温换算用的系统库，经 `lcms2-sys` 调用；`lightamer-color` 里只有一层薄封装 | 进 |
 | SQLite（外部库） | 会话库，经 `rusqlite` | 进 |
 | `lightamer-oracle` | darktable 上游模块的 C 代码按基线 `0217b5f1d5`（master，2026-12-01）逐字抽进来，只给测试用：Rust 转写和它逐像素比 | **不进**。分层表登记为 testkit，别的 crate 只能当开发依赖用它 |
@@ -82,7 +84,7 @@
 
 ## 不崩溃的 lint 规则（A9 收口）
 
-产品 crate（层表 L0–L5 共 26 个，以 `cargo xtask layers` 的 TABLE 为准）在**库目标的根部**声明六条拒绝：
+产品 crate（层表 L0–L5 共 27 个，以 `cargo xtask layers` 的 TABLE 为准）在**库目标的根部**声明六条拒绝：
 
 ```rust
 #![deny(

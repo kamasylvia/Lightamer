@@ -2,3 +2,7 @@
 	path = external/rawspeed
 	url = git@github.com:darktable-org/rawspeed.git
 	branch = develop
+[submodule "external/lensfun"]
+	path = external/lensfun
+	url = git@github.com:lensfun/lensfun.git
+	branch = master

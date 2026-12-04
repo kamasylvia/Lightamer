@@ -1,0 +1,24 @@
+[package]
+name = "lightamer-lensfun"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# B8-0: this crate owns the lensfun native link. `links` guarantees a single
+# builder; downstream crates (lightamer-oracle's lens fragments in B8-3) read
+# the header dir from the DEP_LENSFUN_INCLUDE env this build script emits.
+links = "lensfun"
+
+# B8-0: only crates already in Cargo.lock. `cmake` drives lensfun's own CMake
+# (static lib only); no `cc` leg (nothing of ours to compile).
+[build-dependencies]
+cmake = "0.1"
+
+[dev-dependencies]
+# Probe-only: loads the Homebrew dylib for the A/B comparison test.
+libloading = "0.8"
+
+[lints]
+workspace = true

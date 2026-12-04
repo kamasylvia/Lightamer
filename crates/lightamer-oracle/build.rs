@@ -294,6 +294,18 @@ const UPSTREAM_SOURCES: &[&str] = &[
 ];
 
 fn main() {
+    // B8-0: lensfun seat wiring. The header dir must resolve (B8-3's
+    // lens.cc fragments will `#include <lensfun.h>` from it); the link
+    // lines propagate from the seat's build script automatically.
+    let lf_include = std::env::var("DEP_LENSFUN_INCLUDE").expect("B8-0: DEP_LENSFUN_INCLUDE unset");
+    assert!(
+        std::path::Path::new(&lf_include)
+            .join("lensfun")
+            .join("lensfun.h")
+            .is_file(),
+        "B8-0: lensfun.h missing under DEP_LENSFUN_INCLUDE={lf_include}"
+    );
+    println!("cargo:rerun-if-env-changed=DEP_LENSFUN_INCLUDE");
     cc::Build::new()
         .std("c11")
         .opt_level(2)

@@ -1296,3 +1296,63 @@
 - 对照架（只进测试）：新增 5 个逐字片段（`cacorrectrgb_types/fcn/process/tiling/defaults`），全部钉 `0217b5f1d5`；`tools/extract.sh` 新增 `cacorrectrgb` 模块 5 行，清单 252 → 257，`--pincheck` 通过。高斯体/对齐分配/通道宏/双线性复用既有 `gaussian_types`/`demosaic_alloc`/`highlights_simd`/`highlights_bilinear`（不重复抽取）；`commit_params` 为胶水等价拷贝（`params_size` 恒为结构体大小，见报告）。
 - 依赖：零新增外部 crate。`Cargo.lock` 只更新工作区成员的内部边：`lightamer-cli`（+iop-geom/registry）；包集合与版本零变化。
 - 验证：合成 230 组 + 七模块真瓦片链 8 组 + 6 通道双线性 11 组对对照架全部 `max_abs = 0`（逐位）；线程数 1/2/8/默认四路逐位一致；61 MP 计时探针见报告（计划门未达，如实报数）；详见 `.work/gsd/phases/rust-core/waves/B73-REPORT.md`。
+
+## §29 B8-0 新增依赖采用记录：lensfun（代码 + 数据）（2026-12-04，lane B8-0，append-only）
+
+> 本节是 lensfun 的采用记录（§6 只做预登记，不断言钉子原文）。§6 原文不动；凡与钉子原文核对后有出入的结论，以本节为准并在此写明。
+
+### 钉点表
+
+| 项目 | 钉点 |
+|---|---|
+| 代码 | 子模块 `external/lensfun` = `101c745e847a5de4a1e569a94368ce2027198598`（`v0.3.4` tag，2023-07-12；`.gitmodules` 用 SSH URL `git@github.com:lensfun/lensfun.git`） |
+| 代码同源证据 | 实下 `https://github.com/lensfun/lensfun/archive/refs/tags/v0.3.4.tar.gz`，sha256 = `dafb39c0…b6db112`，与 Homebrew 配方 `lensfun.rb:7` 的值逐字相同（`git archive` 同一提交得 `76894cdc…e944e`，不同是预期的：GitHub tarball 与本地归档字节本就不保证相同） |
+| 数据 | 同一提交自带的 `data/db/`（55 个 XML + `timestamp.txt` = 56 文件，共 4249590 字节；逐文件 sha256 清单钉在 `crates/lightamer-lensfun/tests/pins.rs`，改一字节即红） |
+| 与对照二进制所链库的数据 | **一致**：Homebrew lensfun 0.3.4 所装 `share/lensfun/version_1/` 56 文件与钉子 `data/db/` sha256 逐个相同（预检「Homebrew 那份更新」的说法被证伪；瓶身 `source_modified_time` 1689186244 恰为 `v0.3.4` 提交时间，装后未被更新过） |
+| 与对照二进制运行时所读的数据 | **不一致，需塔台定**：对照二进制 `dt-0217b5f1d5` 启动 lens 模块时走 `lfDatabase::Load()`，按 `timestamp.txt` 取三处最新——系统库 `1645386247`（2022-01-21，随 `v0.3.4`）、本机用户更新目录 `1793828953`（2026-07-05）——**实际读的是用户目录那份 2026-07 快照**，比我方钉子新约 4.5 年。`Load()` 源码路径（`libs/lensfun/database.cpp:94-127`）与两处时间戳是内容中性的判定证据；用户目录下仅读了两个 `timestamp.txt` 的整数值（§0 字面许可外，待塔台追认，见 `B80-REPORT.md` §11 P4），快照内容未读。影响：B8-4 的整链门若在含新机身/新镜头的图上跑，对照侧与我方侧的 `find` 结果可能不同——留给塔台定（选项见 `B80-REPORT.md` 风险节） |
+
+### 代码许可证：`LGPL-3.0-only`（§6 的 only 口径经钉子原文确认，无需更正）
+
+- 钉子 `README.md:30-34`：`libs/` 适用 `the terms of the GNU Lesser General Public License, version 3`，全文无 or-later 表述；许可文本在 `docs/lgpl-3.0.txt`（LGPLv3 全文 165 行，仓库根无 `COPYING*`）。
+- `libs/lensfun/*.cpp` 源文件头只有 `Copyright (C) 2007 by Andrew Zabolotny` 式版权声明，无 or-later 授权语；全树 `grep "any later version"` 只命中 `libs/getopt/LICENSE`（Windows 专用）与 `libs/regex/*`（仅无系统 `regex.h` 时编入；macOS 有，走不到）——**编进静态库的 13 个 `libs/lensfun/*.cpp`（`ar t` 亲核）零 or-later 授权**。
+- `apps/` = GPL-3.0、`tests/`/`tools/` = 公有领域（同 `README.md:39-50`）；三者都不编译（构建只开 `lensfun` 库目标，`BUILD_LENSTOOL/BUILD_TESTS/BUILD_DOC` 全关，python 包与 helper 脚本全关），仅记录。
+- 结论：`LGPL-3.0-only`。与 rawspeed 的 or-later 不同（§3），**没有「转 GPL」升级路径可用**：LGPLv3 §2(b) 的 GPL 选项只给「修改过库副本」的情形，而我方子模块原样使用、零修改。
+
+### 数据许可证：`CC-BY-SA-3.0`（§6 的登记成立；Homebrew 元数据写法不取）
+
+- 钉子 `README.md:52-55`：`The lens database is licensed under the Creative Commons Attribution-Share Alike 3.0 license`，`data/` 下 XML 文件本身无许可头（许可是按目录声明的）。
+- Homebrew 配方元数据写 `CC-BY-3.0`（少 ShareAlike）——那是 Homebrew 打包侧的 SPDX 表达式，与钉子源码的声明矛盾时**以钉子原文为准**，记 `CC-BY-SA-3.0`。
+- 代码与数据是两个许可证：数据以独立文件分发、保留署名与原许可，不并入 GPL 代码（§6 同口径）。
+
+### 合规路径：静态链接 + 整体 GPL-3.0-or-later 分发 + LGPLv3 §4 义务（引用条文原文）
+
+机制（与 rawspeed 的 §3 路径不同——那条依赖 or-later）：未修改的 LGPL-3.0-only 库静态链入 GPL 程序，走 LGPLv3 **§4 Combined Works**。§4 帽句允许 `convey a Combined Work under terms of your choice`（GPL-3.0-or-later 满足「不限制修改与为调试而逆向」的要求），条件是同时做到 (a)–(e)。我方无修改，故 §2(b) 不适用；Rust FFI 是手写声明加不透明指针、未并入头文件内容，§3（头文件材料）不触发（B8-3 对照架若 `#include <lensfun.h>`，那是只进测试、不分发的二进制，无 convey 即无义务）。
+
+义务清单（本批已做标 ✓，分发波 B16 做的标 ◐）：
+
+- ✓ §4(a) 显著声明用了该库且受 LGPL 约束：`NOTICE` 新增 lensfun 条目（代码署名 + 许可、数据署名 + 许可、版本、来源 URL、钉点提交、改动 = 无）。
+- ◐ §4(b) 随包附 GPL 与 LGPL 文本：B16 打包时把 `LICENSE`（已有 GPLv3）与 lensfun 的 `docs/lgpl-3.0.txt` 文本随包（`Resources/Licenses/` 惯例，Swift 侧 LENS-01 有先例）。
+- ✓ §4(c) 运行时版权显示（若有）：本期无 GUI 版权屏；有之日把 lensfun 版权行列入（B16/UI 波）。
+- ✓ §4(d)(0) Minimal Corresponding Source + 可重链接：lensfun 钉住提交的源码经公开子模块可得；Application 侧本就是全开源仓库，用户可自行改库重编——§4(d)(1) 的共享库分支不取。
+- ✓ §4(e) Installation Information：GPL §6 本就不要求（非锁定设备上的 User Product），无事可做。
+- ✓/◐ 数据：`NOTICE` 给 lensfun contributors 署名 + CC-BY-SA-3.0 声明（✓）；分发时数据文件独立存放、附许可说明（◐ B16 定嵌入还是目录时落实）；快照原样、非演绎，无 share-alike 再许可动作。
+
+### `deny.toml`：不进清单（§1 第 3 条 ③）
+
+lensfun 不是 cargo crate（`Cargo.lock` 无新外部包：只增工作区成员 `lightamer-lensfun` 一节，861 包 = 830 crates.io + 31 工作区），不进 `[licenses] allow` 也不进 `exceptions`，按 §1 第 3 条 ③ 走 §6 预登记 + 本节采用记录。
+
+### 纯 Rust 替换评估结论（§6 留待本波的事项）
+
+2026-12-04 检索 crates.io（`lensfun` / `lens-correction` / `rawlens` / `lensdb` / `optic-distortion` 精确查 + `vignetting` / `lens distortion correction` 关键词查）：唯一像样的候选是 `lensfun` 0.7.0（vdavid/lensfun-rs，2026-04-19 首发，单版本，7093 下载，README 自称三校正 + 读库 + 匹配全覆盖，代码 LGPL-3.0-or-later / 数据 CC-BY-SA-3.0）；`rust-motion-lensdb` 1.1.0（2026-11-23 首发，50 下载）太年轻；其余不相关。**结论：本波保留 C 库**，理由：① 候选 0.x beta、单人单版本、无 crates.io 许可元数据，成熟度不够；② 它自报与 C 版最大差 4.9e-4 像素——非逐位，过不了我方对照门；③ 换路线是用户级决策，lane 不擅自换。复评留待 B8 收口后（见 `B80-REPORT.md`）。
+
+### 自建库对 Homebrew 那份的逐位比对结论
+
+同一份数据库文件、同一镜头（Canon RF 50mm F1.8 STM，三校正齐全）+ 机身（Canon EOS R5），3 组焦距/光圈/距离 ×（64×64 网格 + 4 角块）× 三面 + 8 组匹配计数：**编译器默认旗标的重编与 Homebrew dylib 全逐位相同**（几何 3×8704 点、TCA 3×26112 点、暗角 3×65536 字节、匹配计数 243/38/74/119/0 与 5/22/0 全等）——证明自建构建与 Homebrew 同源同行为；现行 `-ffp-contract=off -fno-fast-math` 构建仅在几何面有 ~1.24% 点差（108/8704，max_abs 2.403e-4，max_rel 4.902e-3），TCA/暗角/匹配仍逐位相同，差值确定性复现。采用严格旗标（仓库一贯口径；B8-4 对照架链同一静态库，自洽），几何面门按实测包络有界断言（见 `crates/lightamer-lensfun/tests/probe.rs`）。数值全表见 `B80-REPORT.md`。
+
+### C API 够用性边界（B8-4 输入；本批不停工的理由）
+
+实读 `lens.cc`（`0217b5f1d5`）：0.3.4 分支下它用 C++ 类（`new lfDatabase`/`->Load()`/`new lfModifier`/`->Initialize()` 九参）+ 仅有的三个 C 函数（`lf_db_find_lenses_hd`、`lf_mlstr_get`、`lf_free`）。像素路所需的 C 等价物**全有**（`lf_db_new/load_directory/find_*`、`lf_modifier_new/initialize/apply_*` 签名逐一核对，见 `B80-REPORT.md` 的 API 清单）：建库座位与探针不需要 C++ 胶水。但有两个像素路字段读没有 C 取值函数：`cam[0]->CropFactor`（`commit_params` 定 `d->crop`）与 `d->lens->Type`（`do_nan_checks` 短路）；显示名（Maker/Model）同样无取值函数。处置留给塔台定（机器生成布局绑定 / C-only 迂回 / 豁免），B8-4 开工前必须有结论——本批座位本身不受影响，故按 §0 第 2 条「不停工、报告写明」执行（未写任何 C++ 胶水）。
+
+### 例外批准
+
+按 §1 第 4 条「例外由用户批」：本节结论（采用 LGPL-3.0-only 库静态链入 + CC-BY-SA-3.0 数据快照）**待用户过目**；lane 未动 issue #32，由塔台代记。
