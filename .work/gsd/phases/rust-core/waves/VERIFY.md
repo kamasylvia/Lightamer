@@ -1051,5 +1051,28 @@
 - **挂账**：厂商注释解析器（对焦 / 高光 / 部分镜头链）无立项；`mix_raw` 漏折 `iso`；`LensSpecification` / `PanasonicRaw` 回退未转写；`_lens_sanitize` 归 B8-3；bias ±5 与 hilite −1..4 的钳制归 B8-2；引擎「原片默认态」与 `enabled` 三态待用户裁决（B8 收口时提请）。
 - **状态**：**B8-1 通过；下一条 B8-2（`exposure`）。**
 
+## B8-2 收口：整幅统计设施 + `exposure`（2026-12-04，lane B82，提交 `16d26761` / `b87fced5`）
+
+- **结论**：通过。用时 2 小时 29 分（13:16–15:45）；两个提交——设施 `16d26761`（14 文件，+484 / −87）与模块 `b87fced5`（34 文件，+3933 / −23），`refs #32`。套件 1180 → **1201**（+21：管线 4 / exposure 模块单测 3 / raster 4 / `exposure_oracle` 9 / `exposure_stream` 2；另改 1 条引擎拒收测的声明）。
+- **做了什么**：
+  - 整幅统计设施（塔台倾向的钩子方案，评审与「管线级直方图服务」「代理图」比较后选定）：`IopModule::prepare_full_stats(&self, data, input: &Plane, image, state)`，默认空实现。`stats() == WholeImage` 的节点每次渲染调一次——整幅路在缓存未命中时、`process` 前调（借链输入，零取数）；流式路在规划后、分件循环前调（全输入范围经输入源取一次，多个节点共享；取数前查 cancel；取不到就不置位，`process` 回落手动模式，与上游「直方图为空」同构）。`admit` 放行 `WholeImage`（删 `StreamRefusal::WholeImageStats`），`Proxy` 仍拒。语义是**链输入的整幅统计**，不是节点输入；两条路传给钩子的 `state` 新鲜度不同（整幅路带前面节点处理后的变化，流式路是提交时的），纪律 = 钩子只读提交期稳定的发布。
+  - 发布：`PipeState.sensor_levels: Option<SensorLevels { black, white: u16 }>`（上游 `dsc.rawprepare`；rawprepare 的 `commit` 追加 7 行发布，像素 / 默认值 / ROI 零动；`!applies` 时发布 0/0，是登记在案的安全偏离）与 `PipeState.linear_pass: LinearPass { valid, offset, scale, compensation }`（上游 `piece->linear`，默认 invalid；exposure 在手动模式发布；本波无读者）。`processed_maximum[0..3] *= scale` 在 `process` 尾。
+  - 直方图公共件 `lightamer-raster::histogram::histogram_raw`（u16 单通道 65536 桶，桶装箱）。`exposure` 替换桩，七参数全转写（手动 / 去闪烁 / 黑电平 / 两个补偿开关 / `commit` 发布 / 钩子 / 按图默认值）。对照架 15 行片段（清单 257 → 272）与 `run_exposure` / `exposure_defaults` 边界。
+  - 门（逐位，对钉子片段）：手动 8 工况（含 `black ≥ white` 两条钳制臂）× 开关 4 组合 × 偏置哨兵 / ±5 钳 / −1..4 钳；手动栅格；去闪烁合成（百分位 0 / 50 / 100，65536 桶逐桶）；裁剪映射（上游非零裁剪盒对我方预裁剪平面）；三条关闭腿（非 RAW / HDR / RGBA + 自动）；DNG 与 61 MP 整幅逐桶；默认值四个一致面与三个偏差面（各自双边钉住）；真模块经管线两个入口，流式对整幅逐位。
+- **塔台重跑**（15:48–16:14，HEAD `b87fced5`）：build 过；`Scripts/rust-test.sh` exit 0，**passed = 1201**；`cargo doc -D warnings` exit 0；layers 31 / order-sync / no-names / deny 全过；16 模块 `--check` + `--pincheck` 全 OK；lensfun `--ignored` 全矩阵过；7 演示与 Apple 边界全绿；预算脚本 overall PASS（ui rebuild 166 s、check 5 s，advisory；`target/` 17.3 GB，门 20 GB）；**61 MP `develop_gate` 过**（55.15 s，最大差 1 LSB、零像素超容差）。exposure 计时探针塔台另跑一次（`LIGHTAMER_PERF_PROBE=1`）：手动中位 41.8 ms、去闪烁预处理 38.7 ms、去闪烁合计 76.8 ms（61 MP；机器不安静——swap 5.9 GB、load1 约 2，`UNRELIABLE`；与 lane 的 42.5 / 31.1 / 63.8 ms 同量级）。
+- **边界审计**：禁动文件零 diff；`Cargo.lock` / `Cargo.toml` 零 diff；产品 crate 零 C / C++（差异里的三个 C 文件都在对照架）；`lightamer-engine` 只改了测试里一个假模块的声明（`WholeImage` → `Proxy`，拒收测试的意图不变）；registry / history / lensfun 座位 / `lens` 桩 / `external` / `.gitmodules` 零 diff；两个子模块在钉点；暂存区与工作树干净；`refs/dt-master` 干净；差异无凭据。
+- **设计评审**（`GO / 13 issue`，全 minor，全处置）：要害——流式路取数失败的语义（选「吞掉 + 回落」，取数前查 cancel）；放行后旧拒因变体删除并同步测试；钩子入口自门控 + 空帧与首节点无输入两跳过；「链输入统计」的限定写进文档；`!applies` 发布 0/0 的偏离登记；默认值发射的浮点域（f32、原序）；单色臂在生产恒死（填值层三旗硬 false）。
+- **lane 自审**（`PASS / 0 error + 6 minor`，全处置）：许可审计行号越界；引擎测试注释过期；两路 `state` 新鲜度差写进钩子文档；去闪烁臂的 `linear_pass` 改整记复位（多实例链不泄漏前一个节点的值）；补 RGBA + 自动腿与传感器 0/0 腿两道门。
+- **lane 的两起事故（已修）**：① 对照架旧翻译单元入口里的函数内 `static dt_develop_t dev; static dt_iop_module_t self;` 在并行测试下有竞态（`manual_raster` 抖动红一次）——新入口一律栈上存储；**旧入口没修**（`cacorrect_tu.c` :70 / :124 / :151、`cacorrectrgb_tu.c` :124 / :168、`dither_tu.c` :96、`finalscale_tu.c` :186 / :216 / :248、`overexposed_tu.c` :234），交 B8-3 顺带改成线程局部。② `RawHistogram` 的 256 KB 栈数组按值返回时在默认测试栈上溢出——桶改装箱。
+- **塔台源码审查**（钩子与两处调用点、`admit`、rawprepare 的发布、`SensorLevels` / `LinearPass`、exposure 的 `commit` / 钩子 / `process` / 默认值全读；对上游 `_raw_to_ev` / `_compute_deflicker_correction` 逐行）：无问题。无符号回绕、`int64_t` 取大、双精度 `log2` 都与上游一致（塔台预检把参数类型写成 `uint16`，实为 `uint32_t` 形参、`uint16` 字段）。
+- **lane 纠正 / 补充的塔台预检**（如实登记）：
+  1. `RawFacts.p_width / p_height` 填的是裁剪后尺寸——**上游也是裁剪后**（`imageio_rawspeed.cc:324-341`：`width / height` 是未裁剪尺寸，`p_width = width − crop_x − crop_right`）。塔台预检笔记和 `RawFacts` 字段上的文档注释（「Full width before crop」）都写反了。填值对、注释错，归 B8-4 顺手改注释。
+  2. 去闪烁的直方图不需要 ROI 映射：我方解码器输出的是裁剪后的紧凑平面，像素集与上游裁剪盒里的逐值相等（「裁剪映射」门为证）。
+  3. 上游 rawprepare 的发布点在 `output_format`（逐件写），我方没有这一步，放在 `commit`（提交序内写一次），语义等价。
+  4. manifest 13 行 → 15 行（补了哨兵与常数两行）；`DT_IMAGE_MONOCHROME` 位值是 `1 << 15`。
+- **已知偏差与债**（lane 登记，塔台认可）：钩子的 `input` 是链输入，不是节点输入（节点输入统计将来另加钩子）；流式开着去闪烁时输入源若没有缓存会多一次整幅解码（量到的只是直方图预处理约 31–39 ms，取数本身没量）；取数失败静默回落手动模式；`multi_priority == 0` 与链首同 id 节点在实例重排时不同、display-referred 分支在我方不可达（三个偏差面双边钉住）；单色臂恒死；`sensor_levels` 出现第二个读者时要重估 0/0 偏离。
+- **挂账**：引擎消费按图默认值（待用户裁决）；`Proxy` 腿随首个消费者落地；`levels` / `rgbcurve` 复用 `histogram_raw`；`legacy_params` 归 B12；对照架旧入口 `static` 竞态 → B8-3；`target/` 17.3 GB（门 20 GB，每条 lane 约涨 0.7 GB）。
+- **状态**：**B8-2 通过；下一条 B8-3（`lens` 对照架）。**
+
 
 
