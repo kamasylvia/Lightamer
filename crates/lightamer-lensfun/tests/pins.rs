@@ -294,6 +294,42 @@ fn submodule_pin_matches() {
         "git@github.com:lensfun/lensfun.git",
         ".gitmodules URL is not the SSH form"
     );
+    // Branch name must track the release line the pin is actually on (the
+    // pin is not on `master`, which has forked away).
+    let branch = Command::new("git")
+        .args([
+            "config",
+            "--file",
+            ".gitmodules",
+            "--get",
+            "submodule.external/lensfun.branch",
+        ])
+        .current_dir(&root)
+        .output()
+        .unwrap();
+    assert!(branch.status.success(), "git config .gitmodules failed");
+    assert_eq!(
+        String::from_utf8(branch.stdout).unwrap().trim(),
+        "release_0.3.x",
+        ".gitmodules branch does not track the pin's release line"
+    );
+    // The pin must be an ancestor of that branch (else the branch name lies).
+    let ancestor = Command::new("git")
+        .args([
+            "-C",
+            "external/lensfun",
+            "merge-base",
+            "--is-ancestor",
+            LENSFUN_PIN,
+            "origin/release_0.3.x",
+        ])
+        .current_dir(&root)
+        .status()
+        .unwrap();
+    assert!(
+        ancestor.success(),
+        "pin {LENSFUN_PIN} is not on origin/release_0.3.x"
+    );
 }
 
 #[test]
@@ -303,15 +339,21 @@ fn shipped_database_manifest_matches() {
         .join("lensfun")
         .join("data")
         .join("db");
+    assert_db_dir_matches_manifest(&dir, "shipped db");
+}
+
+/// Assert one database directory's file set and per-file sha256 equal
+/// `DB_MANIFEST` (`why` labels failures; two callers below).
+fn assert_db_dir_matches_manifest(dir: &std::path::Path, why: &str) {
     // Exact file set (no additions, no removals).
-    let mut names: Vec<String> = std::fs::read_dir(&dir)
+    let mut names: Vec<String> = std::fs::read_dir(dir)
         .unwrap()
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     names.sort();
     let mut want: Vec<String> = DB_MANIFEST.iter().map(|(n, _)| (*n).to_owned()).collect();
     want.sort();
-    assert_eq!(names, want, "shipped db file set changed");
+    assert_eq!(names, want, "{why}: file set changed");
     // One `shasum` pass over the manifest order, then compare.
     let mut cmd = Command::new("shasum");
     cmd.arg("-a").arg("256");
@@ -325,8 +367,25 @@ fn shipped_database_manifest_matches() {
     let text = String::from_utf8(out.stdout).unwrap();
     for (line, (name, want_hash)) in text.lines().zip(DB_MANIFEST.iter()) {
         let got = line.split_whitespace().next().unwrap();
-        assert_eq!(got, *want_hash, "hash drift in {name}");
+        assert_eq!(got, *want_hash, "{why}: hash drift in {name}");
     }
+}
+
+#[test]
+fn homebrew_baked_database_matches_pin() {
+    // Only a hash comparison: no file here is opened for content.
+    let dir = PathBuf::from("/opt/homebrew/opt/lensfun/share/lensfun/version_1");
+    if !dir.is_dir() {
+        eprintln!("SKIP: Homebrew lensfun baked database absent");
+        return;
+    }
+    assert_db_dir_matches_manifest(
+        &dir,
+        "Homebrew baked database drifted from the pin: the baseline oracle \
+         binary falls back to this copy when the user update dir is hidden, \
+         so lens-bearing oracle gates would compare against different data \
+         and cannot be trusted — re-evaluate the pin",
+    );
 }
 
 #[test]

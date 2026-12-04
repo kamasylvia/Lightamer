@@ -2,27 +2,101 @@
 //! Raw FFI declarations for the lensfun C API (`lensfun.h`, 0.3.4).
 //!
 //! Only the functions the correction path needs are declared (database
-//! load/find plus modifier create/initialize/apply). Lensfun objects are
-//! opaque here on purpose: the structs' fields are read by C callers
-//! directly, but this crate never copies their layout, so a future lensfun
-//! re-pin cannot silently desynchronize us. All calls happen through the
+//! load/find plus modifier create/initialize/apply, plus `lf_mlstr_get` for
+//! display strings). The database and the modifier stay opaque; the three
+//! entry structs (`lfMount`/`lfCamera`/`lfLens`) mirror the header's public
+//! data members in order (the C++ section adds member functions only, no
+//! data, no vtable — so the layout is a plain C struct). The mirror is
+//! read-only: no writer exists, and `tests/fields.rs` pins the member order
+//! against the header plus the struct sizes. All calls happen through the
 //! safe wrappers in [`crate::db`] and [`crate::modifier`]; every `unsafe`
 //! block there carries a `SAFETY` comment naming the contract it upholds.
 
-#![allow(non_camel_case_types)]
+#![allow(non_camel_case_types, non_snake_case)]
 
 use std::ffi::{c_char, c_float, c_int, c_uint, c_void};
 
-// --- Opaque object types: never dereferenced, never laid out. ---
+// --- Object types: the database and the modifier are opaque; the three ---
+// --- entry structs mirror the header's public data members read-only.  ---
 
 /// Opaque lensfun database object (`lfDatabase`).
 pub enum lfDatabase {}
-/// Opaque lensfun camera entry (`lfCamera`), owned by its database.
-pub enum lfCamera {}
-/// Opaque lensfun lens entry (`lfLens`), owned by its database.
-pub enum lfLens {}
 /// Opaque lensfun correction modifier (`lfModifier`), owned by us.
 pub enum lfModifier {}
+
+/// Read-only mirror of `lfMount` (`lensfun.h.in:203-212`): public data
+/// members in header order. Owned by the database; see [`crate::db`].
+#[repr(C)]
+pub struct lfMount {
+    /// `Name`: multi-language mount name (`lfMLstr`).
+    pub Name: *mut c_char,
+    /// `Compat`: NULL-terminated list of compatible mounts.
+    pub Compat: *mut *mut c_char,
+}
+
+/// Read-only mirror of `lfCamera` (`lensfun.h.in:320-333`): public data
+/// members in header order. Owned by the database; see [`crate::db`].
+#[repr(C)]
+pub struct lfCamera {
+    /// `Maker`: multi-language maker string (`lfMLstr`).
+    pub Maker: *mut c_char,
+    /// `Model`: multi-language model string (`lfMLstr`).
+    pub Model: *mut c_char,
+    /// `Variant`: multi-language variant string (`lfMLstr`).
+    pub Variant: *mut c_char,
+    /// `Mount`: plain mount name (not multi-language).
+    pub Mount: *mut c_char,
+    /// `CropFactor`: camera crop factor.
+    pub CropFactor: c_float,
+    /// `Score`: match score from the last search (not a camera parameter).
+    pub Score: c_int,
+}
+
+/// Read-only mirror of `lfLens` (`lensfun.h.in:801-848`): public data
+/// members in header order. Owned by the database; see [`crate::db`].
+/// Calibration arrays are opaque placeholders: only NULL checks read them,
+/// their contents are never touched.
+#[repr(C)]
+pub struct lfLens {
+    /// `Maker`: multi-language maker string (`lfMLstr`).
+    pub Maker: *mut c_char,
+    /// `Model`: multi-language model string (`lfMLstr`).
+    pub Model: *mut c_char,
+    /// `MinFocal`: minimum focal length in mm.
+    pub MinFocal: c_float,
+    /// `MaxFocal`: maximum focal length in mm.
+    pub MaxFocal: c_float,
+    /// `MinAperture`: smallest f-number.
+    pub MinAperture: c_float,
+    /// `MaxAperture`: biggest f-number.
+    pub MaxAperture: c_float,
+    /// `Mounts`: NULL-terminated list of available mounts.
+    pub Mounts: *mut *mut c_char,
+    /// `CenterX`: horizontal shift of the distortion center.
+    pub CenterX: c_float,
+    /// `CenterY`: vertical shift of the distortion center.
+    pub CenterY: c_float,
+    /// `CropFactor`: crop factor the calibration was taken at.
+    pub CropFactor: c_float,
+    /// `AspectRatio`: aspect ratio the calibration was taken at.
+    pub AspectRatio: c_float,
+    /// `Type`: lens projection (`lfLensType`, a C enum).
+    pub Type: c_uint,
+    /// `CalibDistortion`: opaque placeholder (NULL checks only).
+    pub CalibDistortion: *const c_void,
+    /// `CalibTCA`: opaque placeholder (NULL checks only).
+    pub CalibTCA: *const c_void,
+    /// `CalibVignetting`: opaque placeholder (NULL checks only).
+    pub CalibVignetting: *const c_void,
+    /// `CalibCrop`: opaque placeholder (NULL checks only).
+    pub CalibCrop: *const c_void,
+    /// `CalibFov`: opaque placeholder (NULL checks only).
+    pub CalibFov: *const c_void,
+    /// `CalibRealFocal`: opaque placeholder (NULL checks only).
+    pub CalibRealFocal: *const c_void,
+    /// `Score`: match score from the last search (not a lens parameter).
+    pub Score: c_int,
+}
 
 // --- `lfError` codes (`lensfun.h`, `enum lfError`). ---
 
@@ -109,6 +183,10 @@ unsafe extern "C" {
     /// `lf_free`: release a heap block the library returned (find-result
     /// arrays; the entries themselves stay owned by the database).
     pub fn lf_free(data: *mut c_void);
+    /// `lf_mlstr_get`: current-locale string from a multi-language string.
+    /// NULL in yields NULL; otherwise an interior pointer into the entry
+    /// (borrowed — valid while the entry lives, never freed by the caller).
+    pub fn lf_mlstr_get(mlstr: *mut c_char) -> *const c_char;
 
     // --- Database lookup. Both return a NULL-terminated array owned by the
     // caller (free with `lf_free`), or NULL when nothing matched. ---

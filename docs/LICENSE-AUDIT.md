@@ -1356,3 +1356,13 @@ lensfun 不是 cargo crate（`Cargo.lock` 无新外部包：只增工作区成�
 ### 例外批准
 
 按 §1 第 4 条「例外由用户批」：本节结论（采用 LGPL-3.0-only 库静态链入 + CC-BY-SA-3.0 数据快照）**待用户过目**；lane 未动 issue #32，由塔台代记。
+
+### 补遗（B8-0b，2026-12-04）
+
+① 构建旗标改编译器默认：B8-0 的 `-ffp-contract=off -fno-fast-math` 已撤（`crates/lightamer-lensfun/build.rs` 不再传任何浮点旗标，与 Homebrew 配方、rawspeed 座位同口径）。理由：对照二进制链的是 Homebrew 默认旗标编出的 dylib，自建库须与它逐位；代价是数值可能随编译器版本的乘加融合选择而变（本仓库不做可复现构建，不做跨机器逐位承诺）。重编后全矩阵探针：几何 3×8704 点、TCA 3×26112 点、暗角 3×65536 字节、匹配计数 8 组、鱼眼 8×8 块——**四面全部 0 差**，`tests/probe.rs` 的几何包络断言已删，改为逐位断言。`NOTICE` 的旗标半句已同步更正。
+
+② 公开结构体字段只读镜像：`lfMount`/`lfCamera`/`lfLens` 由不透明改为手写 `#[repr(C)]` Rust 声明（FFI 声明，与既有 `unsafe extern "C"` 块同类，不是 C 源码；零新增 Cargo 依赖，`Cargo.lock` 包集合不变）。`lfDatabase`/`lfModifier` 保持不透明；校准数组指针只作占位、不读内容；无任何写字段方法。取值集合按 `lens.cc @ 0217b5f1d5` 非 GUI 路径实读登记（详见 `B80b-REPORT.md` 字段登记表）：机身 `maker`/`model`（经 `lf_mlstr_get`，与 `lens.cc` 同一调用）/`mount`/`crop_factor`，镜头 `maker`/`model`/`lens_type`（`lfLensType` 同族，超族值 → `Unknown`）/`min_focal`/`min_aperture`/`has_tca_calibration`（`CalibTCA` 非空检查，内容不读）。两道常跑守卫：表头顺序守卫（解析 `lensfun.h.in` 三结构体 `#ifdef __cplusplus` 前的公开成员序列，类型 + 名字 + 顺序逐一相等；`size_of` 16/40/120 + 全字段偏移断言）与已知值数据测试（钉子 `data/db` 实测值先打印后钉）。§4 合规路径不变：Rust 侧仍是手写声明加只读封装，未并入上游代码；§3（头文件材料）仍不触发。
+
+③ 对照数据口径裁决（塔台，2026-12-04）：钉子不变（代码 `101c745e` + 其自带 `data/db`）。基线对照二进制默认读 glib 用户数据目录下的更新快照（`lfDatabase::Load()` 按 `timestamp.txt` 取最新，比钉子新）；隐藏用户更新目录后它回落到 Homebrew 自带的 `/opt/homebrew/opt/lensfun/share/lensfun/version_1/`，该目录与钉子 `data/db` 56 文件 sha256 全等（塔台复核）。规则：**今后凡启动基线对照二进制且链上含 `lens` 的门，必须设 `XDG_DATA_HOME=<空临时目录>`**（由 B8-3 落地并做行为验证）。本批只落前置检查与文档：`tests/pins.rs::homebrew_baked_database_matches_pin`（常跑；文件名集合与逐文件 sha256 等于 `DB_MANIFEST`，不等即红并写明后果；目录不存在则 SKIP）+ 可执行表述见 `docs/ORACLE-BASELINE.md` §8。
+
+④ P4 追认：塔台原话——lane 读用户更新目录两个 `timestamp.txt` 整数属任务书字面许可之外，内容是 lensfun 公共数据库的时间戳、无个人信息，追认并登记。

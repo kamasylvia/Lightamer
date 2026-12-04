@@ -77,6 +77,21 @@ impl Geometry {
             Self::FisheyeThoby => ffi::LF_FISHEYE_THOBY,
         }
     }
+
+    /// Decode a `lfLensType` value; anything outside the family is [`Self::Unknown`].
+    pub(crate) fn from_raw(raw: u32) -> Self {
+        match raw {
+            ffi::LF_RECTILINEAR => Self::Rectilinear,
+            ffi::LF_FISHEYE => Self::Fisheye,
+            ffi::LF_PANORAMIC => Self::Panoramic,
+            ffi::LF_EQUIRECTANGULAR => Self::Equirectangular,
+            ffi::LF_FISHEYE_ORTHOGRAPHIC => Self::FisheyeOrthographic,
+            ffi::LF_FISHEYE_STEREOGRAPHIC => Self::FisheyeStereographic,
+            ffi::LF_FISHEYE_EQUISOLID => Self::FisheyeEquisolid,
+            ffi::LF_FISHEYE_THOBY => Self::FisheyeThoby,
+            _ => Self::Unknown,
+        }
+    }
 }
 
 /// Component role word for packed F32 R,G,B,A pixels: the alpha lane is
@@ -314,20 +329,19 @@ impl Modifier<'_> {
         check_aligned(pixels.as_ptr(), "color")?;
         // The block must fit the buffer: every touched row's full stride
         // must be inside (u64 arithmetic: adversarial dimensions must not
-        // wrap the check itself). Nonzero `x`/`y` offsets additionally
-        // require a frame-sized buffer; that half of the contract sits with
-        // the caller (same as upstream), because the element width depends
-        // on the pixel format and role word, which this wrapper does not
-        // interpret.
+        // wrap the check itself). `x`/`y` need no bound check: upstream
+        // (`mod-color.cpp`, `ApplyColorModification`) writes `width` pixels
+        // per row starting at `pixels`, stepping `row_stride` bytes per row,
+        // and folds `x`/`y` only into the radius computation (the vignetting
+        // center) — offsets never widen the write range.
         let need = u64::from(height).saturating_mul(row_stride as u64);
         if need > pixels.len() as u64 {
             return Err(LensfunError::ApplyFailed { leg: "color" });
         }
         // SAFETY: live modifier (`const` leg, see `apply_geometry`); `pixels`
         // is borrowed mutably for the call, 16-byte aligned (checked), and
-        // spans the block's rows at stride (checked), so the in-place
-        // writes land inside the buffer for the zero-offset case; nonzero
-        // offsets are the caller's documented contract.
+        // spans the block's rows at stride (checked), so the in-place writes
+        // land inside the buffer; `x`/`y` only shift the radius computation.
         let ok = unsafe {
             ffi::lf_modifier_apply_color_modification(
                 self.raw,

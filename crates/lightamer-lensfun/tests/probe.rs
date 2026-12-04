@@ -542,29 +542,6 @@ fn total(c: &[Cmp]) -> (usize, usize) {
     (c.iter().map(|x| x.n).sum(), c.iter().map(|x| x.diffs).sum())
 }
 
-/// Geometry-leg bound: our strict build (`-ffp-contract=off`) vs Homebrew's
-/// default-contract build differ on ~1% of geometry points (attributed: the
-/// compiler-default rebuild is bit-identical, see B80-REPORT). The gate pins
-/// the measured envelope (config0: 108/8704, `max_abs` 2.403e-4, `max_rel`
-/// 4.902e-3) with headroom, so a real build/ABI/source breakage still trips.
-fn assert_geom_bound(tag: &str, geos: &[Cmp]) {
-    let (n, d) = total(geos);
-    let max_abs = geos.iter().map(|c| c.max_abs).fold(0.0, f64::max);
-    let max_rel = geos.iter().map(|c| c.max_rel).fold(0.0, f64::max);
-    assert!(
-        d * 100 <= n * 2,
-        "{tag}: geometry diff rate {d}/{n} exceeds 2%"
-    );
-    assert!(
-        max_abs <= 5e-4,
-        "{tag}: geometry max_abs {max_abs:.3e} exceeds 5e-4"
-    );
-    assert!(
-        max_rel <= 1e-2,
-        "{tag}: geometry max_rel {max_rel:.3e} exceeds 1e-2"
-    );
-}
-
 #[test]
 fn homebrew_parity_gate_small() {
     let Some(brew) = Brew::load() else {
@@ -585,7 +562,8 @@ fn homebrew_parity_gate_small() {
     );
     assert_eq!(ours_armed, brew_armed, "armed flags differ");
     assert_eq!(ours_armed & 0x0B, 0x0B, "all three legs must arm");
-    assert_geom_bound("small", &geos);
+    let (gn, gd) = total(&geos);
+    assert_eq!(gd, 0, "geometry diffs {gd}/{gn}");
     let (n, d) = total(&subs);
     assert_eq!(d, 0, "subpixel diffs {d}/{n}");
     assert_eq!(
@@ -702,15 +680,10 @@ fn geometry_target_mapping_fisheye() {
         (brew.db_destroy)(brew_db);
     }
     let cmp = cmp_f32(ours_g.as_slice(), brew_g.as_slice());
-    // Strict-build envelope for the projection-conversion path (measured
-    // 12/128, max_abs 6.104e-5; the default-flag rebuild is bit-identical,
-    // so this is the same fp-contract attribution as the prime matrix).
-    assert!(
-        cmp.diffs <= 16 && cmp.max_abs <= 2e-4,
-        "fisheye geometry outside the strict-build envelope: {}/{} max_abs={:.3e}",
-        cmp.diffs,
-        cmp.n,
-        cmp.max_abs
+    assert_eq!(
+        cmp.diffs, 0,
+        "fisheye geometry diffs {}/{}",
+        cmp.diffs, cmp.n
     );
 }
 
@@ -751,7 +724,7 @@ fn homebrew_parity_probe_full() {
             color.n * 4,
         );
         assert_eq!(ours_armed, brew_armed, "config{i}: armed flags differ");
-        assert_geom_bound(&format!("config{i}"), &geos);
+        assert_eq!(gd, 0, "config{i}: geometry diffs {gd}/{gn}");
         assert_eq!(sd, 0, "config{i}: subpixel diffs");
         assert_eq!(color.diffs, 0, "config{i}: color byte diffs");
     }

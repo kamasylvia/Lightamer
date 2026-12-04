@@ -6,7 +6,7 @@
 //! database cannot be destroyed while a handle is alive. Handles are the
 //! only way [`crate::modifier::Modifier`] receives a lens.
 
-use std::ffi::{CString, c_char};
+use std::ffi::{CStr, CString, c_char};
 use std::fmt;
 use std::marker::PhantomData;
 use std::os::unix::ffi::OsStrExt as _;
@@ -14,6 +14,7 @@ use std::path::Path;
 use std::sync::Mutex;
 
 use crate::ffi;
+use crate::modifier::Geometry;
 
 /// Errors from the lensfun database and modifier wrappers.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -290,17 +291,100 @@ unsafe impl Sync for Camera<'_> {}
 unsafe impl Send for Lens<'_> {}
 unsafe impl Sync for Lens<'_> {}
 
-impl Camera<'_> {
+impl<'db> Camera<'db> {
     /// The raw entry pointer, for the modifier constructor.
     pub(crate) fn as_ptr(&self) -> *const ffi::lfCamera {
         self.ptr
     }
+
+    /// Maker display string via `lf_mlstr_get` (the same call `lens.cc`
+    /// uses). `None` when the field is NULL, resolves to NULL, or is not
+    /// UTF-8. Borrowed from the entry: valid while the database lives.
+    #[must_use]
+    pub fn maker(&self) -> Option<&'db str> {
+        // SAFETY: `self.ptr` is live (the handle borrows the database;
+        // loads and drop take `&mut`, so neither aliases a live handle)
+        // and the mirror layout is pinned by `tests/fields.rs`; the entry
+        // is immutable while borrowed, and `mlstr_field` serializes the
+        // locale-cache read inside `lf_mlstr_get`.
+        unsafe { mlstr_field((*self.ptr).Maker) }
+    }
+
+    /// Model display string. Same contract as [`Self::maker`].
+    #[must_use]
+    pub fn model(&self) -> Option<&'db str> {
+        // SAFETY: same argument as [`Self::maker`].
+        unsafe { mlstr_field((*self.ptr).Model) }
+    }
+
+    /// Mount name (a plain C string, not multi-language). `None` when the
+    /// field is NULL or not UTF-8. Borrowed from the entry, like [`Self::maker`].
+    #[must_use]
+    pub fn mount(&self) -> Option<&'db str> {
+        // SAFETY: same liveness argument as [`Self::maker`]; `Mount` is a
+        // plain NUL-terminated field (upstream invariant), read directly.
+        unsafe { cstr_field((*self.ptr).Mount) }
+    }
+
+    /// Camera crop factor (`CropFactor`; `commit_params` reads it for `d->crop`).
+    #[must_use]
+    pub fn crop_factor(&self) -> f32 {
+        // SAFETY: same liveness argument as [`Self::maker`]; a `f32` copy.
+        unsafe { (*self.ptr).CropFactor }
+    }
 }
 
-impl Lens<'_> {
+impl<'db> Lens<'db> {
     /// The raw entry pointer, for the modifier constructor.
     pub(crate) fn as_ptr(&self) -> *const ffi::lfLens {
         self.ptr
+    }
+
+    /// Maker display string. Same contract as [`Camera::maker`].
+    #[must_use]
+    pub fn maker(&self) -> Option<&'db str> {
+        // SAFETY: same argument as [`Camera::maker`] (this handle borrows
+        // the same database the entry belongs to).
+        unsafe { mlstr_field((*self.ptr).Maker) }
+    }
+
+    /// Model display string. Same contract as [`Camera::maker`].
+    #[must_use]
+    pub fn model(&self) -> Option<&'db str> {
+        // SAFETY: same argument as [`Camera::maker`].
+        unsafe { mlstr_field((*self.ptr).Model) }
+    }
+
+    /// Lens projection (`Type`; `commit_params` and `_get_modifier` read it).
+    /// Values outside the `lfLensType` family map to [`Geometry::Unknown`].
+    #[must_use]
+    pub fn lens_type(&self) -> Geometry {
+        // SAFETY: same liveness argument as [`Camera::maker`]; a C-enum copy.
+        Geometry::from_raw(unsafe { (*self.ptr).Type })
+    }
+
+    /// Minimum focal length in mm (`MinFocal`).
+    #[must_use]
+    pub fn min_focal(&self) -> f32 {
+        // SAFETY: same liveness argument as [`Camera::maker`]; a `f32` copy.
+        unsafe { (*self.ptr).MinFocal }
+    }
+
+    /// Smallest f-number (`MinAperture`).
+    #[must_use]
+    pub fn min_aperture(&self) -> f32 {
+        // SAFETY: same liveness argument as [`Camera::maker`]; a `f32` copy.
+        unsafe { (*self.ptr).MinAperture }
+    }
+
+    /// Whether TCA calibration data is present (`CalibTCA != NULL`), the
+    /// check `commit_params` runs before installing manual TCA. The
+    /// calibration contents are never read.
+    #[must_use]
+    pub fn has_tca_calibration(&self) -> bool {
+        // SAFETY: same liveness argument as [`Camera::maker`]; a NULL check
+        // on an opaque placeholder, contents untouched.
+        unsafe { !(*self.ptr).CalibTCA.is_null() }
     }
 }
 
@@ -342,4 +426,55 @@ fn drain_find_results(array: *mut *const std::ffi::c_void) -> Vec<*const std::ff
     // `lf_free` exactly once; entry pointers were copied out, not freed.
     unsafe { ffi::lf_free(array.cast()) };
     out
+}
+
+/// Serializes `lf_mlstr_get`: upstream caches the language in function
+/// `static`s (`auxfun.cpp`), so concurrent calls from shared handles would
+/// race on them. The lock covers the call only — the returned pointer aims
+/// into the entry, not into the static buffer. Cross-database concurrency
+/// (a load on one database while another's handle reads) must stay
+/// externally serialized, same as the load/load convention on
+/// [`LensfunDb::load_dir`] — `setlocale` is process-global regardless of
+/// category.
+static MLSTR_LOCK: Mutex<()> = Mutex::new(());
+
+/// Borrow a multi-language field through `lf_mlstr_get`: a NULL field, a
+/// NULL result, or non-UTF-8 all yield `None`.
+///
+/// # Safety
+///
+/// `mlstr` must be NULL or point into a live entry whose database outlives
+/// `'db`; the entry must stay unmutated while the borrow holds.
+unsafe fn mlstr_field<'db>(mlstr: *mut c_char) -> Option<&'db str> {
+    if mlstr.is_null() {
+        return None;
+    }
+    let raw = {
+        let _locked = MLSTR_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // SAFETY: upheld by the caller (see above); `lf_mlstr_get` only
+        // scans the buffer (plus a locale-category query under the lock)
+        // and returns NULL or an interior pointer, never allocating.
+        unsafe { ffi::lf_mlstr_get(mlstr) }
+    };
+    if raw.is_null() {
+        return None;
+    }
+    // SAFETY: interior pointer into a live NUL-terminated buffer (same
+    // liveness as `mlstr`); the borrow is bounded by `'db`.
+    unsafe { CStr::from_ptr(raw) }.to_str().ok()
+}
+
+/// Borrow a plain C-string field (`char *`, not multi-language).
+///
+/// # Safety
+///
+/// Same contract as [`mlstr_field`]; the buffer must be NUL-terminated.
+unsafe fn cstr_field<'db>(ptr: *mut c_char) -> Option<&'db str> {
+    if ptr.is_null() {
+        return None;
+    }
+    // SAFETY: upheld by the caller; a direct read, no locale cache involved.
+    unsafe { CStr::from_ptr(ptr) }.to_str().ok()
 }

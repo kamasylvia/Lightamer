@@ -5,4 +5,4 @@
 [submodule "external/lensfun"]
 	path = external/lensfun
 	url = git@github.com:lensfun/lensfun.git
-	branch = master
+	branch = release_0.3.x

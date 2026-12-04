@@ -4,9 +4,13 @@
 //!
 //! Layout: everything lands under `OUT_DIR` (inside `target/`). Only the
 //! `lensfun` library target is built (static, Release); tools, apps, tests,
-//! docs, helper scripts, and the python package are all off. FP contract off
-//! and no fast math, same as the oracle builds: results must not depend on
-//! the compiler's fused multiply-add, reproducible across machines.
+//! docs, helper scripts, and the python package are all off. Floating-point
+//! flags are the compiler default (same as the Homebrew formula builds the
+//! reference dylib with, and same as the rawspeed seat): the self-built lib
+//! must be bit-identical to the dylib the baseline oracle binary links, and
+//! the A/B probe pins that bit-wise. Cost, stated plainly: results may shift
+//! with the compiler version's fused-multiply-add choices. This repo does no
+//! reproducible builds and promises no cross-machine bit-identity.
 //!
 //! After re-pinning the submodule, `touch` this file to force a rebuild
 //! (cargo cannot watch the gitlink).
@@ -79,8 +83,6 @@ fn main() {
             "PKG_CONFIG_PATH",
             "/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/glib/lib/pkgconfig",
         )
-        .cxxflag("-ffp-contract=off")
-        .cxxflag("-fno-fast-math")
         .build_arg(JOBS)
         .build();
 

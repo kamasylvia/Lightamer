@@ -6,8 +6,10 @@
 //! `OUT_DIR`), declares the small slice of its C API the correction path
 //! needs, and exposes safe RAII wrappers: [`db::LensfunDb`] (database load
 //! plus camera/lens lookup) and [`modifier::Modifier`] (per-shot correction
-//! runs). Lensfun objects stay opaque: struct layouts are never copied, so
-//! a future re-pin cannot silently desynchronize us.
+//! runs). The database and the modifier stay opaque; the three public
+//! entry structs (`lfMount`/`lfCamera`/`lfLens`) are mirrored read-only
+//! from the header, pinned by the header-order guard and known-value tests
+//! in `tests/fields.rs`, so a future re-pin cannot silently desynchronize us.
 //!
 //! Entry-pool note: [`db::LensfunDb::load_dir`] reads the shipped snapshot
 //! (`external/lensfun/data/db/`); embedding the database into the binary is

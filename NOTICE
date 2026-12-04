@@ -760,8 +760,8 @@ B8-0 additions (2026-12-04): lensfun 0.3.4 library seat (code + data).
   Code: lensfun libs/ @ 101c745e847a5de4a1e569a94368ce2027198598
     (v0.3.4 tag, 2023-07-12; https://github.com/lensfun/lensfun).
     Submodule external/lensfun at that commit, unmodified. Built from
-    source as a static library (Release, arm64, -ffp-contract=off
-    -fno-fast-math) by crates/lightamer-lensfun/build.rs; only the 13
+    source as a static library (Release, arm64, compiler-default
+    floating-point flags) by crates/lightamer-lensfun/build.rs; only the 13
     libs/lensfun/*.cpp objects link in (no apps/tests/tools, no bundled
     regex/getopt). License: LGPL-3.0-only (README.md "version 3", no
     or-later grant anywhere in the linked sources; texts at upstream

@@ -135,3 +135,10 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 数组界宏 `DT_IOP_COLOR_ICC_LEN`=512、`DT_IOP_RGBCURVE_MAXNODES`=20（=`MAX_ANCHORS`）、
 两处 `MAX_CHANNELS`=3（枚举值）、`DT_IOP_TONECURVE_MAXNODES`=20、`MAX_SAVED_LINES`=50。
 数字锚点：`release-5.6.2`=`908607e556`，`release-5.7.0`=`e5330da743`。
+
+## §8 lensfun 数据口径（B8-0b）
+
+1. 钉子不变：对照链用的 lensfun 代码与数据 = `101c745e` 及其自带 `data/db/`（`docs/LICENSE-AUDIT.md` §29 + 补遗）。
+2. 基线对照二进制（`dt-0217b5f1d5`）默认读 glib 用户数据目录下的更新快照（`lfDatabase::Load()` 按 `timestamp.txt` 取最新），不是钉子那份。**凡启动含 `lens` 的基线对照，必须设 `XDG_DATA_HOME=<空临时目录>`**，把它隔离到 Homebrew 自带数据（与钉子 56 文件 sha256 全等，前置检查见下）。
+3. 前置检查（常跑）：`cargo test -p lightamer-lensfun --test pins homebrew_baked_database_matches_pin`——Homebrew 自带 `/opt/homebrew/opt/lensfun/share/lensfun/version_1/` 的文件名集合与逐文件 sha256 等于钉子清单；红了说明 Homebrew 的 lensfun 变了，含镜头模块的对照门不可信，须重新评估钉点。
+4. 官方包 5.6.2 用隔离 HOME 与包内数据，不受本节影响。
