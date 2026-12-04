@@ -11,3 +11,4 @@ lensfun 0.3.4 的库座位：静态库构建（`build.rs` 走 lensfun 自带 CMa
 - 本 crate 是工作区里除 `lightamer-decode`、`lightamer-oracle` 外唯一含 `unsafe` 的 crate（FFI 边界，见 `src/lib.rs` 头注）。
 - 数据库嵌入二进制（约 4.2 MB）留到分发波（B16）；目前测试从子模块目录装载。
 - 单独跑测试：`cargo test -p lightamer-lensfun`（完整 A/B 探针是 `#[ignore]`，见 `tests/probe.rs`）。
+- B8-4a 增补（`lens` 模块转写）：`ffi` 加镜头生命周期（`lf_lens_new/destroy/copy`）与 TCA 标定池（`lf_lens_add/remove_calib_tca`）+ `lfLensCalibTCA` 镜像（`Model: c_int`/`Focal`/`Terms[6]`）与 `LF_TCA_MODEL_*` 三常量；`db` 加 `OwnedLens`（深拷贝 RAII：`copy_of/clear_tca/add_linear_tca`，`Send+Sync`）与显式 `sflags` 查找（`find_cameras_ext/find_lenses_ext`，旧 `find_*` 委托 `LOOSE`）；`modifier` 加 `new_for_owned/initialize_for_owned` 桥与 `Sync`（契约：并发仅四 const apply 腿，上游 OpenMP 共享为据）。守卫：`tests/fields.rs`（TCA 镜像表头顺序 + `sflags=0` 命中 + 拷贝/TCA 行为回环）。

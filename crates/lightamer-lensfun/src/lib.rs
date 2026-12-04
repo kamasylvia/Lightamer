@@ -34,7 +34,7 @@ pub mod ffi;
 #[expect(unsafe_code)]
 pub mod modifier;
 
-pub use db::{Camera, Lens, LensfunDb, LensfunError};
+pub use db::{Camera, Lens, LensfunDb, LensfunError, OwnedLens};
 pub use modifier::{Geometry, Modifier, PixelFormat, comp_role_rgba};
 
 #[cfg(test)]

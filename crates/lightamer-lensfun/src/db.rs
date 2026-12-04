@@ -6,7 +6,7 @@
 //! database cannot be destroyed while a handle is alive. Handles are the
 //! only way [`crate::modifier::Modifier`] receives a lens.
 
-use std::ffi::{CStr, CString, c_char};
+use std::ffi::{CStr, CString, c_char, c_int};
 use std::fmt;
 use std::marker::PhantomData;
 use std::os::unix::ffi::OsStrExt as _;
@@ -36,6 +36,8 @@ pub enum LensfunError {
     Errno(i32),
     /// An unrecognized positive `lfError` code.
     UnknownErrorCode(i32),
+    /// `lf_lens_new` returned NULL (out of memory).
+    LensAllocFailed,
     /// `lf_modifier_new` returned NULL (out of memory).
     ModifierAllocFailed,
     /// `lf_modifier_initialize` armed no leg (returned 0 flags).
@@ -59,6 +61,7 @@ impl fmt::Display for LensfunError {
             Self::NoDatabase => write!(f, "lensfun: no database (LF_NO_DATABASE)"),
             Self::Errno(code) => write!(f, "lensfun: -errno {code}"),
             Self::UnknownErrorCode(code) => write!(f, "lensfun: unknown lfError {code}"),
+            Self::LensAllocFailed => write!(f, "lensfun: lf_lens_new returned NULL"),
             Self::ModifierAllocFailed => write!(f, "lensfun: lf_modifier_new returned NULL"),
             Self::NoLegArmed => write!(f, "lensfun: initialize armed no leg"),
             Self::ApplyFailed { leg } => write!(f, "lensfun: apply_{leg} reported failure"),
@@ -185,6 +188,21 @@ impl LensfunDb {
         maker: Option<&str>,
         model: Option<&str>,
     ) -> Result<Vec<Camera<'_>>, LensfunError> {
+        self.find_cameras_ext(maker, model, ffi::LF_SEARCH_LOOSE)
+    }
+
+    /// Camera lookup with explicit search flags (`LF_SEARCH_*`; darktable's
+    /// lens path passes 0). Same contract as [`Self::find_cameras`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LensfunError::InteriorNul`] when a match string holds a NUL byte.
+    pub fn find_cameras_ext(
+        &self,
+        maker: Option<&str>,
+        model: Option<&str>,
+        sflags: c_int,
+    ) -> Result<Vec<Camera<'_>>, LensfunError> {
         let c_maker = to_opt_cstring(maker, "maker")?;
         let c_model = to_opt_cstring(model, "model")?;
         let guard = self
@@ -199,7 +217,7 @@ impl LensfunDb {
                 *guard,
                 opt_ptr(c_maker.as_ref()),
                 opt_ptr(c_model.as_ref()),
-                ffi::LF_SEARCH_LOOSE,
+                sflags,
             )
         };
         let found = drain_find_results(array.cast());
@@ -223,6 +241,22 @@ impl LensfunDb {
         maker: Option<&str>,
         name: Option<&str>,
     ) -> Result<Vec<Lens<'_>>, LensfunError> {
+        self.find_lenses_ext(camera, maker, name, ffi::LF_SEARCH_LOOSE)
+    }
+
+    /// Lens lookup with explicit search flags. Same contract as
+    /// [`Self::find_lenses`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LensfunError::InteriorNul`] when a match string holds a NUL byte.
+    pub fn find_lenses_ext(
+        &self,
+        camera: Option<&Camera<'_>>,
+        maker: Option<&str>,
+        name: Option<&str>,
+        sflags: c_int,
+    ) -> Result<Vec<Lens<'_>>, LensfunError> {
         let c_maker = to_opt_cstring(maker, "maker")?;
         let c_name = to_opt_cstring(name, "lens name")?;
         let guard = self
@@ -238,7 +272,7 @@ impl LensfunDb {
                 camera.map_or(std::ptr::null(), Camera::as_ptr),
                 opt_ptr(c_maker.as_ref()),
                 opt_ptr(c_name.as_ref()),
-                ffi::LF_SEARCH_LOOSE,
+                sflags,
             )
         };
         let found = drain_find_results(array.cast());
@@ -355,6 +389,21 @@ impl<'db> Lens<'db> {
         unsafe { mlstr_field((*self.ptr).Model) }
     }
 
+    /// Raw default model bytes (up to the first NUL): exactly what
+    /// darktable's `strlen(Model)`/`strlcpy` see. Unlike [`Self::model`]
+    /// (locale-resolved, e.g. `"fixed lens"` for the R1 entry under the C
+    /// locale), this is the stored default segment
+    /// (`"DSC-R1 & compatibles (Standard)"`). `None` when the field is NULL
+    /// or not UTF-8. The fixed-lens shortest-model leg needs this form.
+    #[must_use]
+    pub fn model_raw(&self) -> Option<&'db str> {
+        // SAFETY: same liveness argument as [`Camera::maker`]; the mlstr
+        // default segment is NUL-terminated by construction (`lf_mlstr_add`
+        // always terminates; entries built by `SetModel(text, lang)` with a
+        // language read their tag as the default, exactly like upstream).
+        unsafe { cstr_field((*self.ptr).Model) }
+    }
+
     /// Lens projection (`Type`; `commit_params` and `_get_modifier` read it).
     /// Values outside the `lfLensType` family map to [`Geometry::Unknown`].
     #[must_use]
@@ -385,6 +434,126 @@ impl<'db> Lens<'db> {
         // SAFETY: same liveness argument as [`Camera::maker`]; a NULL check
         // on an opaque placeholder, contents untouched.
         unsafe { !(*self.ptr).CalibTCA.is_null() }
+    }
+}
+
+/// An owned lens copy: `lf_lens_new` + `lf_lens_copy` of one database entry,
+/// so the manual TCA override can rewrite the calibration pool without
+/// touching the shared database (darktable's `*d->lens = *lens[0]`).
+///
+/// RAII: drop runs `lf_lens_destroy`. Mutation (`clear_tca`,
+/// `add_linear_tca`) takes `&mut`; after commit only `&self` reads flow
+/// into the modifier bridge, which is the `Sync` contract below.
+pub struct OwnedLens {
+    raw: *mut ffi::lfLens,
+}
+
+// `Send`: the pointer is exclusively owned (drop takes `&mut`, like every
+// mutator). `Sync`: after the owning commit publishes it, only `&self`
+// readers run (the modifier bridge passes the pointer as `*const lfLens`;
+// no `&mut` re-borrow exists past publication), so concurrent reads are
+// sound; upstream's own consumer likewise shares committed lenses across
+// its pixel threads.
+unsafe impl Send for OwnedLens {}
+unsafe impl Sync for OwnedLens {}
+
+impl OwnedLens {
+    /// Deep-copies `source` (all calibration arrays included).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LensfunError::LensAllocFailed`] when `lf_lens_new` returns NULL.
+    pub fn copy_of(source: &Lens<'_>) -> Result<Self, LensfunError> {
+        // SAFETY: `lf_lens_new` takes no input and returns an owned pointer
+        // or NULL; NULL is mapped, never stored.
+        let raw = unsafe { ffi::lf_lens_new() };
+        if raw.is_null() {
+            return Err(LensfunError::LensAllocFailed);
+        }
+        // SAFETY: `raw` is a live owned lens; `source` borrows a live
+        // database entry; `lf_lens_copy` deep-copies one into the other.
+        unsafe { ffi::lf_lens_copy(raw, source.as_ptr()) };
+        Ok(Self { raw })
+    }
+
+    /// Drops every TCA calibration row (`while remove(0)`, which ends exactly
+    /// when the pool is empty: `_lf_delobj` reports false on an empty pool).
+    pub fn clear_tca(&mut self) {
+        // SAFETY: `self.raw` is live and exclusively borrowed (`&mut`).
+        while unsafe { ffi::lf_lens_remove_calib_tca(self.raw, 0) } != 0 {}
+    }
+
+    /// Appends one linear TCA row (`Focal`, R/B terms; upstream copies it).
+    pub fn add_linear_tca(&mut self, focal: f32, r: f32, b: f32) {
+        let row = ffi::lfLensCalibTCA {
+            Model: ffi::LF_TCA_MODEL_LINEAR,
+            Focal: focal,
+            Terms: [r, b, 0.0, 0.0, 0.0, 0.0],
+        };
+        // SAFETY: `self.raw` is live and exclusively borrowed; `row` outlives
+        // the call and upstream copies what it keeps.
+        unsafe { ffi::lf_lens_add_calib_tca(self.raw, &raw const row) };
+    }
+
+    /// The raw lens pointer, for the modifier bridge.
+    pub(crate) fn as_ptr(&self) -> *const ffi::lfLens {
+        self.raw.cast_const()
+    }
+
+    /// Whether a maker string is present (copies preserve it).
+    #[must_use]
+    pub fn has_maker(&self) -> bool {
+        // SAFETY: `self.raw` is a live owned lens, shared reads are sound
+        // (see the `Sync` contract above); a NULL check on a C-string field.
+        unsafe { !(*self.raw).Maker.is_null() }
+    }
+
+    /// Model display string. `None` when the field is NULL, resolves to NULL,
+    /// or is not UTF-8. Same locale-serialized contract as [`Lens::model`].
+    #[must_use]
+    pub fn model(&self) -> Option<&str> {
+        // SAFETY: `self.raw` is live (owned; drop takes `&mut`, so no live
+        // borrow aliases destruction); the entry is unmutated while shared.
+        unsafe { mlstr_field((*self.raw).Model) }
+    }
+
+    /// Lens projection (`Type`); out-of-family values map to [`Geometry::Unknown`].
+    #[must_use]
+    pub fn lens_type(&self) -> Geometry {
+        // SAFETY: same liveness argument as [`Self::has_maker`]; a C-enum copy.
+        unsafe { Geometry::from_raw((*self.raw).Type) }
+    }
+
+    /// Minimum focal length in mm (`MinFocal`).
+    #[must_use]
+    pub fn min_focal(&self) -> f32 {
+        // SAFETY: same liveness argument as [`Self::has_maker`]; a `f32` copy.
+        unsafe { (*self.raw).MinFocal }
+    }
+
+    /// Smallest f-number (`MinAperture`).
+    #[must_use]
+    pub fn min_aperture(&self) -> f32 {
+        // SAFETY: same liveness argument as [`Self::has_maker`]; a `f32` copy.
+        unsafe { (*self.raw).MinAperture }
+    }
+
+    /// Whether TCA calibration data is present (`CalibTCA != NULL`).
+    #[must_use]
+    pub fn has_tca_calibration(&self) -> bool {
+        // SAFETY: same liveness argument as [`Self::has_maker`]; a NULL check
+        // on an opaque placeholder, contents untouched.
+        unsafe { !(*self.raw).CalibTCA.is_null() }
+    }
+}
+
+impl Drop for OwnedLens {
+    fn drop(&mut self) {
+        // SAFETY: `&mut` proves exclusive ownership; the pointer came from
+        // `lf_lens_new` and is destroyed exactly once here.
+        unsafe {
+            ffi::lf_lens_destroy(self.raw);
+        }
     }
 }
 

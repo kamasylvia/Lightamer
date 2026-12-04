@@ -10,7 +10,7 @@
 use std::ffi::c_int;
 use std::marker::PhantomData;
 
-use crate::db::{Lens, LensfunError};
+use crate::db::{Lens, LensfunError, OwnedLens};
 use crate::ffi;
 
 /// Pixel format selector for [`Modifier::initialize`].
@@ -108,20 +108,28 @@ pub const fn comp_role_rgba() -> c_int {
 
 /// A lensfun correction modifier (RAII: drop destroys it).
 ///
-/// Built from a [`Lens`] handle plus the frame geometry; the borrow keeps
-/// the database (and hence the lens entry) alive while the modifier exists.
-/// `Send` (move to a worker thread) but not `Sync`: upstream runs one
-/// modifier per thread, never one modifier from several threads.
+/// Built from a [`Lens`] handle or an [`OwnedLens`] copy plus the frame
+/// geometry; the borrow keeps the lens alive while the modifier exists.
+/// `Send` (move to a worker thread) and `Sync` for the `apply_*` legs only
+/// (see below); arming stays `&mut`.
 pub struct Modifier<'lens> {
     raw: *mut ffi::lfModifier,
-    scope: PhantomData<&'lens Lens<'lens>>,
+    scope: PhantomData<&'lens ()>,
 }
 
 // Owned pointer, exclusively held (`initialize`/`auto_scale` take `&mut`,
-// the `apply_*` legs are `const` upstream — three of the four carry an
-// explicit "safe for parallel use" note, `subpixel_geometry` does not — and
-// upstream runs one modifier per thread, hence `Send` without `Sync`).
+// so arming can never alias). The four `apply_*` legs are `const` upstream
+// (`ApplyColorModification`, `ApplyGeometryDistortion`,
+// `ApplySubpixelDistortion`, `ApplySubpixelGeometryDistortion`), and
+// upstream's own consumer shares one modifier across its OpenMP row loops
+// (darktable's `_process_lf`/`modify_roi_in` pass one `const lfModifier*`
+// into every row worker), so concurrent `&self` application is sound and
+// `Sync` holds under that contract: only the `apply_*` legs may run
+// concurrently, never `initialize`/`auto_scale` (`GetAutoScale` is
+// non-const upstream; this crate only calls it from single-threaded
+// probes).
 unsafe impl Send for Modifier<'_> {}
+unsafe impl Sync for Modifier<'_> {}
 
 impl Modifier<'_> {
     /// Create a modifier for `lens` at crop factor `crop` over a
@@ -132,13 +140,40 @@ impl Modifier<'_> {
     /// Returns [`LensfunError::ModifierAllocFailed`] when the frame exceeds
     /// `c_int` range or `lf_modifier_new` returns NULL.
     pub fn new(lens: &Lens<'_>, crop: f32, width: u32, height: u32) -> Result<Self, LensfunError> {
+        Self::new_raw(lens.as_ptr(), crop, width, height)
+    }
+
+    /// Create a modifier for an [`OwnedLens`] copy. Same contract as
+    /// [`Self::new`]; the borrow keeps the copy alive.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LensfunError::ModifierAllocFailed`] when the frame exceeds
+    /// `c_int` range or `lf_modifier_new` returns NULL.
+    pub fn new_for_owned(
+        lens: &OwnedLens,
+        crop: f32,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, LensfunError> {
+        Self::new_raw(lens.as_ptr(), crop, width, height)
+    }
+
+    /// Shared constructor behind [`Self::new`] and [`Self::new_for_owned`].
+    fn new_raw(
+        lens: *const ffi::lfLens,
+        crop: f32,
+        width: u32,
+        height: u32,
+    ) -> Result<Self, LensfunError> {
         let (width, height) = (c_int::try_from(width), c_int::try_from(height));
         let (Ok(width), Ok(height)) = (width, height) else {
             return Err(LensfunError::ModifierAllocFailed);
         };
-        // SAFETY: `lens` borrows a live database, so the entry pointer is
-        // live; NULL (out of memory or absurd geometry) is mapped, never stored.
-        let raw = unsafe { ffi::lf_modifier_new(lens.as_ptr(), crop, width, height) };
+        // SAFETY: `lens` is live (the caller borrows it for the returned
+        // lifetime); NULL (out of memory or absurd geometry) is mapped,
+        // never stored.
+        let raw = unsafe { ffi::lf_modifier_new(lens, crop, width, height) };
         if raw.is_null() {
             return Err(LensfunError::ModifierAllocFailed);
         }
@@ -167,12 +202,72 @@ impl Modifier<'_> {
         flags: c_int,
         reverse: bool,
     ) -> Result<c_int, LensfunError> {
+        self.initialize_raw(
+            lens.as_ptr(),
+            format,
+            focal,
+            aperture,
+            distance,
+            scale,
+            target,
+            flags,
+            reverse,
+        )
+    }
+
+    /// Arm the `flags` legs against an [`OwnedLens`] copy. Same contract as
+    /// [`Self::initialize`].
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LensfunError::NoLegArmed`] when upstream arms nothing.
+    #[allow(clippy::too_many_arguments)] // Mirrors upstream's 9-parameter `Initialize`.
+    pub fn initialize_for_owned(
+        &mut self,
+        lens: &OwnedLens,
+        format: PixelFormat,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        scale: f32,
+        target: Geometry,
+        flags: c_int,
+        reverse: bool,
+    ) -> Result<c_int, LensfunError> {
+        self.initialize_raw(
+            lens.as_ptr(),
+            format,
+            focal,
+            aperture,
+            distance,
+            scale,
+            target,
+            flags,
+            reverse,
+        )
+    }
+
+    /// Shared arming behind [`Self::initialize`] and [`Self::initialize_for_owned`].
+    #[allow(clippy::too_many_arguments)] // Mirrors upstream's 9-parameter `Initialize`.
+    fn initialize_raw(
+        &mut self,
+        lens: *const ffi::lfLens,
+        format: PixelFormat,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        scale: f32,
+        target: Geometry,
+        flags: c_int,
+        reverse: bool,
+    ) -> Result<c_int, LensfunError> {
         // SAFETY: `self.raw` is live and exclusively borrowed (`&mut`, and
-        // upstream's `Initialize` is non-const); `lens` is live (see `new`).
+        // upstream's `Initialize` is non-const); `lens` is live (the caller
+        // borrows it for this call).
         let armed = unsafe {
             ffi::lf_modifier_initialize(
                 self.raw,
-                lens.as_ptr(),
+                lens,
                 format.as_raw(),
                 focal,
                 aperture,
@@ -356,6 +451,46 @@ impl Modifier<'_> {
         };
         if ok == 0 {
             return Err(LensfunError::ApplyFailed { leg: "color" });
+        }
+        Ok(())
+    }
+
+    /// Vignetting factors over an `n` x 1 run at `(x, y)` into `out` (`4*n`
+    /// floats): upstream only multiplies its factors into pixels, so the
+    /// run is 0.5-filled, corrected in place, and doubled back — the grid
+    /// probe's exact shape (`_lens_grid_eval`). The row stride is the true
+    /// byte width (upstream passes `4*n`, unread at height 1 either way).
+    ///
+    /// # Errors
+    ///
+    /// Returns [`LensfunError::ApplyFailed`] when the buffer is misaligned,
+    /// undersized, or upstream reports failure.
+    pub fn sample_vignetting(
+        &self,
+        x: f32,
+        y: f32,
+        n: u32,
+        out: &mut [f32],
+    ) -> Result<(), LensfunError> {
+        check_aligned(out.as_ptr().cast(), "vignetting")?;
+        let need = u64::from(n).saturating_mul(4);
+        if (out.len() as u64) < need {
+            return Err(LensfunError::ApplyFailed { leg: "vignetting" });
+        }
+        let need =
+            usize::try_from(need).map_err(|_| LensfunError::ApplyFailed { leg: "vignetting" })?;
+        for v in out.iter_mut().take(need) {
+            *v = 0.5;
+        }
+        // SAFETY: `out` is 16-byte aligned (checked) with a 4-divisible
+        // prefix of `need` floats (checked), so the byte view is aligned
+        // and in bounds; the single row steps no stride.
+        let bytes = unsafe {
+            std::slice::from_raw_parts_mut(out.as_mut_ptr().cast::<u8>(), need * size_of::<f32>())
+        };
+        self.apply_color(bytes, x, y, n, 1, comp_role_rgba(), need * size_of::<f32>())?;
+        for v in out.iter_mut().take(need) {
+            *v *= 2.0;
         }
         Ok(())
     }

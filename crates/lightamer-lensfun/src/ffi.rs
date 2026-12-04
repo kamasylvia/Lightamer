@@ -98,6 +98,29 @@ pub struct lfLens {
     pub Score: c_int,
 }
 
+/// Mirror of `lfLensCalibTCA` (`lensfun.h.in:572-580`): TCA calibration row
+/// (`Model`, `Focal`, six `Terms`). Unlike the entry mirrors above, this one
+/// is constructed on our side (the manual TCA override) and passed in by
+/// pointer; upstream copies it (`AddCalibTCA`).
+#[repr(C)]
+pub struct lfLensCalibTCA {
+    /// `Model`: TCA model (`lfTCAModel`, a C enum).
+    pub Model: c_int,
+    /// `Focal`: focal length in mm the calibration was taken at.
+    pub Focal: c_float,
+    /// `Terms`: model coefficients, R then B (`Terms[6]`).
+    pub Terms: [c_float; 6],
+}
+
+// --- `lfTCAModel` (`enum lfTCAModel`; starts at `LF_TCA_MODEL_NONE = 0`). ---
+
+/// `LF_TCA_MODEL_NONE`: no TCA correction data.
+pub const LF_TCA_MODEL_NONE: c_int = 0;
+/// `LF_TCA_MODEL_LINEAR`: linear TCA model (`Terms[0]` = R, `Terms[1]` = B).
+pub const LF_TCA_MODEL_LINEAR: c_int = 1;
+/// `LF_TCA_MODEL_POLY3`: third-order polynomial TCA model.
+pub const LF_TCA_MODEL_POLY3: c_int = 2;
+
 // --- `lfError` codes (`lensfun.h`, `enum lfError`). ---
 
 /// `LF_NO_ERROR`: the call succeeded.
@@ -206,6 +229,20 @@ unsafe extern "C" {
         lens: *const c_char,
         sflags: c_int,
     ) -> *mut *const lfLens;
+
+    // --- Owned-lens lifetime and TCA calibration pool. ---
+
+    /// `lf_lens_new`: create an empty lens object (all zero, `Type` unknown).
+    pub fn lf_lens_new() -> *mut lfLens;
+    /// `lf_lens_destroy`: free a lens object created by `lf_lens_new`.
+    pub fn lf_lens_destroy(lens: *mut lfLens);
+    /// `lf_lens_copy`: deep-copy `source` into `dest` (all calibration
+    /// arrays included; `operator=`).
+    pub fn lf_lens_copy(dest: *mut lfLens, source: *const lfLens);
+    /// `lf_lens_add_calib_tca`: append a TCA calibration row (copied).
+    pub fn lf_lens_add_calib_tca(lens: *mut lfLens, tcac: *const lfLensCalibTCA);
+    /// `lf_lens_remove_calib_tca`: drop TCA row `idx` (nonzero when removed).
+    pub fn lf_lens_remove_calib_tca(lens: *mut lfLens, idx: c_int) -> c_int;
 
     // --- Modifier lifetime, setup, and application. ---
 

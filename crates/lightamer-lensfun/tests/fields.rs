@@ -12,8 +12,8 @@
 use std::mem::{offset_of, size_of};
 use std::path::PathBuf;
 
-use lightamer_lensfun::ffi::{lfCamera, lfLens, lfMount};
-use lightamer_lensfun::{Geometry, LensfunDb};
+use lightamer_lensfun::ffi::{LF_MODIFY_TCA, lfCamera, lfLens, lfLensCalibTCA, lfMount};
+use lightamer_lensfun::{Geometry, LensfunDb, Modifier, OwnedLens, PixelFormat};
 
 /// Workspace root derived from this crate's manifest dir.
 fn workspace_root() -> PathBuf {
@@ -170,6 +170,48 @@ fn header_member_order_matches_mirror() {
 }
 
 #[test]
+fn tca_calib_mirror_matches_header() {
+    // `struct lfLensCalibTCA` carries no `LF_EXPORT` (unlike the entry
+    // structs), so it gets its own member parse: comment-stripped `;`
+    // declarations between the struct line and the closing `};`.
+    let path = workspace_root().join("external/lensfun/include/lensfun/lensfun.h.in");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let start = text.find("struct lfLensCalibTCA").unwrap();
+    let after = &text[start..];
+    let end = after.find("};").unwrap();
+    let mut members = Vec::new();
+    for raw in after[..end].lines().skip(1) {
+        let line = raw.split("//").next().unwrap().trim();
+        let line = match line.find("/*") {
+            Some(i) => line[..i].trim(),
+            None => line,
+        };
+        if line.is_empty() || line == "{" {
+            continue;
+        }
+        assert!(line.ends_with(';'), "unexpected header line: {line}");
+        members.push(line.trim_end_matches(';').trim().to_owned());
+    }
+    assert_eq!(
+        members,
+        ["enum lfTCAModel Model", "float Focal", "float Terms [6]",],
+        "lfLensCalibTCA order drift"
+    );
+    assert_eq!(
+        (
+            lightamer_lensfun::ffi::LF_TCA_MODEL_NONE,
+            lightamer_lensfun::ffi::LF_TCA_MODEL_LINEAR,
+            lightamer_lensfun::ffi::LF_TCA_MODEL_POLY3,
+        ),
+        (0, 1, 2)
+    );
+    assert_eq!(size_of::<lfLensCalibTCA>(), 32);
+    assert_eq!(offset_of!(lfLensCalibTCA, Model), 0);
+    assert_eq!(offset_of!(lfLensCalibTCA, Focal), 4);
+    assert_eq!(offset_of!(lfLensCalibTCA, Terms), 8);
+}
+
+#[test]
 fn known_entry_values() {
     let mut db = LensfunDb::open().unwrap();
     let dir = workspace_root()
@@ -218,4 +260,115 @@ fn known_entry_values() {
     let prime = &primes[0];
     assert_eq!(prime.lens_type(), Geometry::Rectilinear);
     assert_eq!(prime.min_aperture(), 1.8);
+}
+
+#[test]
+fn strict_search_flags_match_oracle_probes() {
+    // The lens path passes `sflags = 0` (darktable verbatim); pin its
+    // results against the B8-3 isolation expectations (R5/7RM5 hit, X2D
+    // misses).
+    let mut db = LensfunDb::open().unwrap();
+    let dir = workspace_root()
+        .join("external")
+        .join("lensfun")
+        .join("data")
+        .join("db");
+    db.load_dir(&dir).unwrap();
+    for (maker, model) in [
+        (Some("Canon"), Some("Canon EOS R5")),
+        (Some("SONY"), Some("ILCE-7RM5")),
+    ] {
+        let found = db.find_cameras_ext(maker, model, 0).unwrap();
+        assert!(
+            !found.is_empty(),
+            "{maker:?}/{model:?} must hit at sflags 0"
+        );
+    }
+    let miss = db
+        .find_cameras_ext(Some("Hasselblad"), Some("X2D 100C"), 0)
+        .unwrap();
+    assert!(miss.is_empty(), "X2D must miss the nail data at sflags 0");
+    let cams = db
+        .find_cameras_ext(Some("Canon"), Some("Canon EOS R5"), 0)
+        .unwrap();
+    let primes = db
+        .find_lenses_ext(Some(&cams[0]), None, Some("Canon RF 50mm F1.8 STM"), 0)
+        .unwrap();
+    assert!(!primes.is_empty(), "RF 50/1.8 must hit at sflags 0");
+}
+
+#[test]
+fn owned_lens_copy_and_tca_roundtrip() {
+    // TCA arming is the behavioral pin: an emptied pool keeps a non-NULL
+    // (NULL-terminated) array pointer upstream too, so the NULL check
+    // cannot observe the clear — arming can.
+    fn tca_arms(owned: &OwnedLens) -> bool {
+        let mut modifier = Modifier::new_for_owned(owned, 1.0, 64, 48).unwrap();
+        modifier
+            .initialize_for_owned(
+                owned,
+                PixelFormat::F32,
+                50.0,
+                8.0,
+                10.0,
+                1.0,
+                Geometry::Rectilinear,
+                LF_MODIFY_TCA,
+                false,
+            )
+            .is_ok()
+    }
+    let mut db = LensfunDb::open().unwrap();
+    let dir = workspace_root()
+        .join("external")
+        .join("lensfun")
+        .join("data")
+        .join("db");
+    db.load_dir(&dir).unwrap();
+    let cams = db
+        .find_cameras(Some("Canon"), Some("Canon EOS R5"))
+        .unwrap();
+    let primes = db
+        .find_lenses(Some(&cams[0]), None, Some("Canon RF 50mm F1.8 STM"))
+        .unwrap();
+    let prime = &primes[0];
+    assert!(
+        prime.has_tca_calibration(),
+        "RF 50/1.8 must carry TCA data (the B8-3 all-case arms TCA)"
+    );
+    let mut owned = OwnedLens::copy_of(prime).unwrap();
+    assert!(owned.has_maker());
+    assert_eq!(owned.model(), prime.model());
+    assert_eq!(owned.lens_type(), prime.lens_type());
+    assert_eq!(owned.min_focal(), prime.min_focal());
+    assert_eq!(owned.min_aperture(), prime.min_aperture());
+    assert!(tca_arms(&owned));
+    owned.clear_tca();
+    assert!(!tca_arms(&owned));
+    // The database entry is untouched by the copy's rewrite.
+    assert!(prime.has_tca_calibration());
+    owned.add_linear_tca(0.0, 1.001, 0.999);
+    assert!(tca_arms(&owned));
+}
+
+#[test]
+fn fixed_lens_model_raw_is_the_stored_default() {
+    // The R1 fixed lens carries three model segments (default + en + de):
+    // `model_raw` reads the stored default (what darktable's
+    // `strlen`/`strlcpy` see), `model` the locale-resolved one.
+    let mut db = LensfunDb::open().unwrap();
+    let dir = workspace_root()
+        .join("external")
+        .join("lensfun")
+        .join("data")
+        .join("db");
+    db.load_dir(&dir).unwrap();
+    let cams = db.find_cameras(Some("Sony"), Some("DSC-R1")).unwrap();
+    assert!(!cams.is_empty(), "DSC-R1 must be found");
+    let lenses = db.find_lenses(Some(&cams[0]), None, None).unwrap();
+    let fixed = lenses
+        .iter()
+        .find(|lens| lens.model_raw() == Some("DSC-R1 & compatibles (Standard)"));
+    let fixed = fixed.expect("R1 fixed lens must be listed");
+    assert_eq!(fixed.model(), Some("fixed lens"));
 }

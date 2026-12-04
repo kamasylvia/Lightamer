@@ -4018,6 +4018,7 @@ name = "lightamer-iop-geom"
 version = "0.1.0"
 dependencies = [
  "lightamer-iop-traits",
+ "lightamer-lensfun",
  "lightamer-oracle",
  "lightamer-raster",
  "lightamer-testkit",
