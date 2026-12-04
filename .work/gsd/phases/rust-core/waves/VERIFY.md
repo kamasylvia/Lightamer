@@ -1024,5 +1024,32 @@
 - **挂账**：B16 分发——数据库嵌入二进制（约 4.2 MB）还是目录分发、随包附 LGPLv3 文本与数据许可说明、运行时版权屏；纯 Rust 候选 `lensfun` 0.7.0 在 B8 收口后复评；产品用哪份数据快照（B16，用户裁决）；`XDG_DATA_HOME` 隔离的行为验证归 B8-3。
 - **状态**：**B8-0 与补遗 B8-0b 均通过；下一条 B8-1（地基），之后 B8-2（`exposure`）→ B8-3（`lens` 对照架）→ B8-4（`lens` 模块），B8 整波收口后停等用户。**
 
+## B8-1 收口：地基——图像事实进 `commit`、按图默认值钩子（2026-12-04，lane B81，提交 `1af4e2ef`）
+
+- **结论**：通过。用时 1 小时 51 分（10:56–12:47）；单提交 24 文件（+2726 / −73），`refs #32`。套件 1145 → **1180**（+35：traits 9 / facts 14 / 样张表 7 / 温度钩子 3 / 探针保真 1 / 缓存场景 1）。
+- **做了什么**：
+  - 图像事实：`ImageInfo.exif: ExifFacts`（`crates/lightamer-iop-traits/src/image.rs`），恒在场、RAW 与栅格都填，十事实 = `maker` / `model`（`ExifStr<64>`）、`lens`（`ExifStr<128>`）、`focal_length` / `aperture` / `focus_distance` / `crop` / `baseline_exposure` / `exposure_bias` / `highlight_preservation`。串用定长数组保住 `Copy`（三个方案里选的；`ImageInfo::new` 136 处、70 个文件零调用点改动）。`RawFacts` 零改。
+  - 读得到、照抄的：光圈（FNumber，缺席回退 ApertureValue / 2 APEX）、焦距、曝光补偿原值（Photo 回退 Image）、DNG 基线曝光（`0xC62A + 0xC7A5`，填值层钳 ±10）、35mm 比、焦平面对角线（SubIFD 手写步进器，kamadak 不跟 SubIFD）、向 1.0 / 2.0 吸附（只在焦平面腿）、七行裁剪表、Make / Model 去尾空格、LensModel 与 RF / NIKKOR / Sigma 三整形。公式照抄但读不到的：厂商注释里的对焦五组、高光八分支、Olympus 对角线、Canon 四元焦距——抽取层恒 `None`（缺省 0），逐条登记。未转写：`LensSpecification` 回退、`PanasonicRaw` Make / Model 回退。
+  - 钩子：`IopModule::image_defaults(&self, image, first_instance) -> ImageDefaults { params, enabled }`（`module.rs`），默认空表 + 不启用；`temperature` 唯一实现；唯一调用者 `apps/lightamer-cli/src/develop_probe.rs::temperature_params`（旧公式留在单测里当搬运用 oracle）；**引擎零消费**。
+  - 缓存键：`mix_image` 末尾追加 `mix_exif`（串 = 长 + 内容字节，七个浮点按位），全键换值一次、冷缓存一次；`mix_raw` 零改。
+- **样张实读表**（先打印后钉，`crates/lightamer-decode/tests/exif_facts.rs` 7 测；lane 用 `exiv2` + `mdls` 交叉）：A7R5 = SONY / ILCE-7RM5 / FE 50mm F1.2 GM，50 / 1.2 / 0，crop 1.0，bias 0；Z8 = NIKON CORPORATION / NIKON Z 8 / Nikkor Z 14-24mm f/2.8 S（整形），24 / 8，crop 1.0，bias +1/3；5D3 DNG = Canon / 5D Mark III / EF70-200mm f/2.8L IS II USM，70 / 2.8，crop 由对角线 5920×3950@160/mm 得 0.973 后吸附，baseline 0.25；GFX100S = GF45mmF2.8 R WR，45 / 4，crop 0.8；X-T5 = XF18mmF2 R，18 / 4，crop 1.5。
+- **塔台重跑**（12:49–13:11，HEAD `1af4e2ef`）：`cargo build --workspace --all-targets --locked` 过；`Scripts/rust-test.sh` exit 0，**passed = 1180**（脚本只汇总 passed；failed / ignored 未汇总）；`cargo doc -D warnings` 无警告无错误输出（重跑脚本里这一步漏了经包装跑，退出码没单独捕获，按输出判定）；`cargo xtask layers` = 31 crates 无违规；`check-order-sync` OK；`check-no-iop-names` 四个根干净；`cargo deny check` 过；15 模块 `extract.sh --check` + `--pincheck` 全 OK；lensfun `--ignored` 全矩阵过；7 演示与 Apple 边界全绿；预算脚本三态与完整跑 overall PASS（ui rebuild 79 s、check 2 s，均 advisory——swap 6107 MB、load1 3.98，机器不安静；`target/` 16.6 GB）。**61 MP `develop_gate`（lane 跳过项）通过**：44.34 s，对基线二进制 `max_abs_diff` = 1 LSB、零像素超容差，双跑与 `--with-gamma` 一致。塔台另用 `exiv2` 独立核五张样张的机身 / 镜头 / 焦距 / 光圈 / bias / baseline，与上表逐值一致。
+- **边界审计**：禁动文件（`oracle.lock` / `oracle.sh` / `oracle-baseline.lock` / 本文件 / 顺序夹具 / `PLAN-AMENDMENTS.md`）零 diff；`Cargo.lock` / `Cargo.toml` 零 diff（零新依赖）；四个核心 crate 里只有 `lightamer-pipeline/src/cache.rs`（缓存键折叠，任务书许可）；`exposure` / `lens` 桩、lensfun 座位、对照架、`lightamer-iop-raw` 零 diff；差异里零 C / C++ 文件；两个子模块在钉点；暂存区与工作树（跟踪文件）干净；`refs/dt-master` 干净。
+- **设计评审**（`waves/B81-design-review.log`，`GO / 9 issue`，全 minor，全处置）：要害四条——链式 FNV 追加必换全键值（改表述，不动方案）；`ExposureBiasValue` 与 DNG 基线是 SRATIONAL，要新读数路；crop 判定树要按上游树序逐腿转写、吸附只在焦平面腿；`enabled: bool` 把「无意见」与「默认关」合一（本批留 bool，记债）。观察项：`mix_raw` 漏折 `iso`（B4 旧账，本批不修）。
+- **lane 自审**（`waves/B81-review.log`，`PASS / 0 error + 10 minor`，全处置）：三条是转写错——高光链里 Canon HTP 应是 else-if 链首；Nikon HLG 在场但值 ≠ 4 应穿透到 ADL；曝光补偿缺 Image-IFD 回退（唯一在生产里走得到的臂）。其余是测试缺口（HLG / Olympus 两臂零单测）、temperature 钩子文档补两处有意偏离、`ExifStr::new` 切内嵌 NUL、SubIFD 半残维度、基线单边腐坏登记为接受偏差。
+- **lane 没跑或只推断、塔台补上的**：61 MP `develop_gate` lane 因空闲内存 21% 跳过（按规则不重试），替代证据是 ca-demo 五张 PNG 逐字节一致——塔台重跑时内存够，补跑通过（见上）。DNG 直跑失败 lane 判为旧缺口〔推断〕——塔台在 `B52-REPORT.md` :193 / :243 找到同一组数字（rawprepare 的 ROI 按未裁剪 5900×3936 反推、解码给 5760×3840），证实是 B5 起的旧缺口，与本批无关。
+- **塔台源码审查**（钩子与文档、`ExifStr` / `ExifFacts`、`mix_exif`、`develop_probe` 改动、temperature 钩子全读；`facts.rs` 的光圈与 bias 段对过上游）：无问题。小瑕疵：报告头仍写「自审中」、验收清单末项（提交与清理）没勾——报告在提交内，改不了，不影响。
+- **lane 证伪 / 纠正的塔台预检**（如实登记）：
+  1. `dt_iop_reload_defaults` 的顺序塔台写反——实为模块 `reload_defaults` 先填 `default_params`，再 `memcpy` 到 `params`，没有「先回描述表默认」一步（`imageop.c:1552-1575`）。
+  2. 「钳制全在模块层」对 baseline 不成立——±10 钳在 `exif.cc` 填值层（`:1097`）；只有 bias ±5 与 hilite −1..4 在 `exposure` 的消费点。
+  3. crop「0 = 无数据」不全——初值 1.0，35mm 缺席整节跳过留 1.0；0 只来自计算失败腿。
+  4. 高光保留量的初值 0 来自 `exif.cc:1950` 的入口置零，不在 `image.c`。
+  5. `ImageInfo {` 字面量 50 处多为误命中，真字面量为零（全经 `new` + builder）。
+  6. SubIFD：kamadak 只跟顶层 IFD 链，`In(1)` 是缩略图 IFD，要手写步进器。
+  7. 标签号实为 `BaselineExposure = 0xC62A`、`BaselineExposureOffset = 0xC7A5`。
+- **已知偏差与债**（lane 登记，塔台认可）：`enabled: false` 合一——引擎消费前要先裁三态；腐坏输入两处接受偏差（分母 0 的 bias 我方读缺席、上游得 inf；基线单边腐坏我方得另一边的部分和、上游整体回 0）；非 ASCII 串在截断点附近可与上游差一个字符；厂商臂的 C double 提升按 f32 转写（臂在生产里恒死）。
+- **挂账**：厂商注释解析器（对焦 / 高光 / 部分镜头链）无立项；`mix_raw` 漏折 `iso`；`LensSpecification` / `PanasonicRaw` 回退未转写；`_lens_sanitize` 归 B8-3；bias ±5 与 hilite −1..4 的钳制归 B8-2；引擎「原片默认态」与 `enabled` 三态待用户裁决（B8 收口时提请）。
+- **状态**：**B8-1 通过；下一条 B8-2（`exposure`）。**
+
 
 
