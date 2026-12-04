@@ -231,8 +231,8 @@ int oracle_overexposed_run(int mode, int colorscheme, float lower, float upper, 
 // the gate compares factor/maxbuf/overhead/overlap/align.
 void oracle_overexposed_tiling(const oracle_roi *rin, const oracle_roi *rout, float *out5)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));

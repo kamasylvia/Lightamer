@@ -183,8 +183,8 @@ static void fill_oracle_roi(oracle_roi *o, const dt_iop_roi_t *dt)
 void oracle_finalscale_roi(const oracle_roi *rout, oracle_roi *rin, int buf_w, int buf_h,
                            int pipe_type, int tiling)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));
@@ -213,8 +213,8 @@ void oracle_finalscale_run(int exporting, int tiling, int buf_w, int buf_h, cons
                            float *out, const oracle_roi *rin, const oracle_roi *rout,
                            const char *pref)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));
@@ -245,7 +245,7 @@ void oracle_finalscale_run(int exporting, int tiling, int buf_w, int buf_h, cons
 
 void oracle_finalscale_tiling(const oracle_roi *rin, const oracle_roi *rout, float *out5)
 {
-  static dt_iop_module_t self;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));

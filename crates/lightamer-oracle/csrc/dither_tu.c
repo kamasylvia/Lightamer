@@ -93,8 +93,8 @@ int oracle_dither_run(int dither_type, float damping, int pipe_type, int levels,
                       const float *in, float *out, int width, int height, float scale,
                       int fast)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));

@@ -67,8 +67,8 @@ int oracle_cacorrect_run(int avoidshift, int iterations, int pipe_type, int fast
                          const float *processed_maximum, uint32_t filters, int bayer,
                          const float *in, float *out, int width, int height, float scale)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));
@@ -121,8 +121,8 @@ int oracle_cacorrect_run(int avoidshift, int iterations, int pipe_type, int fast
 // a 0x0 frame here).
 void oracle_cacorrect_roi_out(const oracle_roi *rin, oracle_roi *rout)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));
@@ -148,8 +148,8 @@ void oracle_cacorrect_roi_out(const oracle_roi *rin, oracle_roi *rout)
 
 void oracle_cacorrect_roi_in(const oracle_roi *rout, oracle_roi *rin, int buf_w, int buf_h)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));

@@ -121,8 +121,8 @@ int oracle_cacorrectrgb_run(int guide, float radius, float strength, int mode, i
                             float iscale, const float *in, float *out, int width, int height,
                             float scale)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));
@@ -165,8 +165,8 @@ void oracle_cacorrectrgb_tiling(int guide, float radius, float strength, int mod
                                 float iscale, const oracle_roi *rin, const oracle_roi *rout,
                                 float *out5)
 {
-  static dt_develop_t dev;
-  static dt_iop_module_t self;
+  static _Thread_local dt_develop_t dev;
+  static _Thread_local dt_iop_module_t self;
   dt_dev_pixelpipe_t pipe;
   dt_dev_pixelpipe_iop_t piece;
   memset(&pipe, 0, sizeof(pipe));
