@@ -1,0 +1,31 @@
+FAIL / 3 error + 8 minor
+## Findings
+E1 [error] ffi.rs lfLensType 全族差一：`LF_RECTILINEAR..THOBY=0..7`，上游 `lensfun.h.in:747-788` 为 `LF_UNKNOWN=0,RECTILINEAR=1..THOBY=8`（`LF_UNKNOWN` 漏声明）。证据：`sed 744,800p` 无显式赋值，首枚举 `LF_UNKNOWN`。后果：`Geometry::Rectilinear` 传 0=`UNKNOWN`；B8-4 几何路静默错。门被双重掩盖：probe 两边同传 0（probe.rs:299 vs :317 字面 `0`）且 FLAGS=0xb 不含 GEOMETRY。修：全 +1 并补 `LF_UNKNOWN=0`；全矩阵加 GEOMETRY 臂或常量断言。
+E2 [error] 暂存区 gitlink 钉错：index=`698cc51b`(master 2026-12-03，非 tag)，工作树=detached `101c745e`=`v0.3.4`(2023-07-12，对)。证据：`git ls-files -s`/`git diff --cached` vs `git -C external/lensfun rev-parse HEAD`。现状提交则 HEAD 记错钉，`submodule_pin_matches` 首断言永红，报告“提交后转绿”不成立（§14 缺失，见 m3）。修：提交前重 `git add external/lensfun` 使 index=工作树=`101c745e`。
+E3 [error] “append-only 故跨 load 句柄有效”不成立：`auxfun.cpp:277-301` 去重会 `dest()` 掉与新插入项 compare==0 的旧邻居。安全代码 `load_dir(a);find;load_dir(a);use` 即可 UAF（`load_*` 取 `&self`，与存活句柄共存；Mutex 只串行化不防悬垂）。`Send/Sync` 论证连带失效。修（三选一）：`load_dir/load_bytes` 改 `&mut self`（最干净，一次装载语义）；或单次装载守卫二次调错；或世代替纪元。另 `Send/Sync for Camera/Lens` 注释须重写。
+m1 [minor] `apply_color` 界检只验末行行首在界内（`last>=len→err`），未验末行整行（`last+stride<=len`），`x/y` 偏移亦未计；SAFETY“writes land inside”过强。修：`last.saturating_add(stride)>len→err` 或收窄 claim。正确契约调用者无事。
+m2 [minor] probe.rs 6 处 `unsafe` 无专属 SAFETY（:210 free、:333、:363 apply 块、:441、:470、:493），`unsafe fn count/first_hit` 无 `# Safety`；违背自定“every block”规则（lib.rs 头注/probe.rs 头注）。测试内调用本身正确。修：各补一行 SAFETY 或指向 :306 函数级注记。
+m3 [minor] B80-REPORT.md 截断：169 行止于 §13 R2 半句，“见末节/提交节/§14”全悬空；§10 转绿承诺无证据。修：补尾（R2 余文、提交记录、§14 复核）。
+m4 [minor] 报告“LensfunError 11 变体”实 10（db.rs:20-47 数得）。修：改数字。
+m5 [minor] §29“用户目录快照内容按纪律未读”与 §11 P4“读了两个 timestamp.txt 整数值（超 §0 字面，请追认）”措辞矛盾。修：§29 如实写“仅读两时间戳整数，待追认”。附带：第二时间戳值与对照树 `ls` 我因红线未验。
+m6 [minor] 两处注释过强：(a) 仅 3 条 apply 腿有上游“parallel-safe”注（:2326/:2359/:2393），subpixel_geometry 无；`!Sync` 使之无实质影响。(b)“movaps 未对齐即崩”不确：SSE 腿未对齐走 plain 回退（mod-color-sse.cpp:26-38、mod-coord-sse.cpp:27）。16B 门本身对头注释（4 处 Warning）✓，保守正确。
+m7 [minor] 多实例并发 `load_*`：per-db Mutex 管不住跨实例的 `setlocale(LC_NUMERIC)` 全局改写（database.cpp:741-743）。实务单次启动装载无事。修：文档注明单次装载或进程级装载锁。
+m8 [minor] `format/targeom` 用 `c_uint`，C 侧为 enum=int：32 位同宽、值非负，ABI 等价，可不修；若求逐字可用 `c_int`。
+## Checks
+- `git ls-files -s/diff --cached`：index gitlink=698cc51b；`git -C external/lensfun rev-parse HEAD`=101c745e → E2
+- `git -C external/lensfun tag --points-at 101c745e`=v0.3.4，`show -s`=2023-07-12 ✓；698cc51b=2026-12-03 master 非 tag
+- `git -C external/lensfun status/diff` 空 ✓；`git status -- '*.c(cpp/h)'` 空 ✓ 零手写 C/C++
+- `shasum` 6x6/slr-canon/timestamp.txt == pins.rs ✓ 3/3；`uv run python3` 计数 56 文件/4249590B ✓；manifest 112 行/2=56 项 ✓
+- brew 数据 vs 钉子：56/56 名等 + 内容零差（全量 python 比）✓；配方 68 行 + url=v0.3.4 + sha=dafb39c0…b6db112 ✓；receipt 在 Cellar 根 + source_modified_time=1689186244 ✓
+- README:30-34 LGPL 无 or-later ✓；README:52-55 CC-BY-SA ✓；13 cpp 零“any later version”，命中仅 getopt/regex ✓；lgpl-3.0.txt 165 行 ✓；根无 COPYING ✓
+- `grep Combined Work/terms of your choice lgpl-3.0.txt`：§4 帽句逐字 ✓；§1③ grep 逐字 ✓；issue#32 末动 12-03 ✓ 未动 + 两处“待用户过目” ✓
+- `cargo tree -p lightamer-oracle`=oracle→lensfun ✓；guard PASS 后 `cargo xtask layers`=31 OK ✓
+- pins.rs 三断言 + 精确集 + shasum 门读码 ✓；`git diff --name-only` 四 crate + iop 桩零触 ✓；Cargo.lock 仅成员+边 ✓
+- FFI 12 函数逐字 ✓（cbool=int:100、find 双 const 形、initialize 九参、apply 四腿）；MODIFY/PF/SEARCH/lfError/CR 全对 ✓；lenstype 差一 → E1
+- 头文件没有 Maker/Model/CropFactor/Type 取值函数（仅 new/destroy/copy/check/interp/add/remove/desc）✓；lens.cc 用 C++ + 仅 lf_db_find_lenses_hd/mlstr_get/free ✓；CropFactor/Type/mlstr 字段直读 ✓ → 缺口为真
+- `lf_mlstr_get` 需字段源 mlstr，不透明下不可调 → 不声明成立 ✓
+- `Load()` database.cpp:94-127 三选一 + HomeDataDir 腿 ✓；dt 改写 HomeDataDir（lens.cc:3755-64，macOS 分支）✓；用户戳值/对照树 ls 未验（红线）
+- oracle.sh 22 行，grep HOME/XDG/lensfun 零命中 ✓；`ar t` 13.o 无 regex/getopt ✓；`nm` T _lf_db_new/_lf_modifier_new ✓；OUT_DIR lensfun.h 在 ✓；otool dylib=0.3.4+glib ✓
+- budget：auto→advisory/strict→hard/advisory/伪安静→hard/伪 swap/load→advisory/非法 rc=2/unknown→hard/阈值覆盖 ✓；`exit $FAIL` + advisory 不置 FAIL ✓；④⑥ diff 零行 ✓
+- unsafe 清单全在 lensfun 内（src 每块 SAFETY ✓，probe 8 注对 10+ 块 → m2）；Initialize/GetAutoScale 非 const ✓；apply 四腿 const ✓；对齐门 4 注 ✓；drain NULL 步进 + lf_free 一次 ✓；Drop &mut ✓；去重 free → E3；load 内存 GMarkup 流式不留存 ✓；geom 界 2%/5e-4/1e-2 与码一致 ✓
+- 19 函数签名量：ffi.rs 声明 7 db + 12 modifier（含 find 2、save 不声明 ✓ 写盘非本批）；任务书 §0.2 字面未验（prompt 禁读）
