@@ -1374,3 +1374,11 @@ lensfun 不是 cargo crate（`Cargo.lock` 无新外部包：只增工作区成�
 - 对照架：本批零新增片段（`extract.sh` 清单不动，`--pincheck` 照过）。
 - 依赖：零新增外部 crate。`Cargo.lock` 只允许工作区内部边调整（以收口核对为准）。
 - 验证：CC0 五样张实读表（值先打印、再经 `exiv2`/`mdls` 独立源交叉核对后钉住）+ 纯函数合成夹具（裁剪三腿/吸附两例/对焦六式/高光全表/基线钳制/整形七例）+ 缓存键逐字段翻转；`temperature` 钩子接线由 `develop_gate` 逐字节门覆盖；详见 `.work/gsd/phases/rust-core/waves/B81-REPORT.md`。
+
+## §31 B8-2 exposure 转写与整幅统计设施（2026-12-04，lane B8-2，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写（产品纯 Rust）：`src/iop/exposure.c`（手动曝光 + 自动去闪烁 + 黑电平 + 双补偿开关：`reload_defaults` `:346-384`、`_deflicker_prepare_histogram` `:387-424`、`_raw_to_ev` `:428-441`、`_compute_deflicker_correction` `:443-475`、`_black_and_scale` `:480-486`、`_process_common_setup` `:488-518`、`process` `:550-575`、双偏置与补偿 `:578-638`、`commit_params` `:651-683`；OpenCL/`legacy_params`/预设/GUI 不转写）→ `crates/lightamer-iop-display/src/modules/exposure/mod.rs`；`src/common/histogram.c` 的 RAW 臂（`_bin_raw` `:54-70`、`_hist_worker` `:164-199` 行循环与像素计数）→ `crates/lightamer-raster/src/histogram.rs`（`histogram_raw`，串行等价于上游 OpenMP 行归约）。`dsc.rawprepare` 发布（`rawprepare.c:293-303`）转写为 `commit` 内 `PipeState.sensor_levels` 发布（一行追加）；`dt_dev_pixelpipe_linear_t`（`pixelpipe_hb.h:74-80`）转写为 `PipeState.linear_pass`。保留原版权声明与 GPL-3.0-or-later。
+- 对照架：`extract.sh` 增 `exposure` 模块 15 行（清单 257→272，`--pincheck` 照过）；测试专用桩（mipmap 缓存/两判定/GUI 不可达桩）与 `exposure_tu.c`（A-28 测试专用，不进产品）。
+- 依赖：零新增外部 crate。`Cargo.lock` 只允许工作区内部边调整（以收口核对为准）。
+- 验证：手动 8 工况 + 栅格 1 工况（像素/线性记录/processed_maximum 逐位）+ 合成去闪烁 3 百分位 + 裁剪矩形映射 + 双关闭腿 + DNG/61MP ARW 整幅 65536 桶逐桶 + 默认值 4 一致面（逐位）与 3 接受偏差面（钉住）+ 流式对整幅逐位（真模块经管线两入口）；详见 `.work/gsd/phases/rust-core/waves/B82-REPORT.md`。

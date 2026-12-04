@@ -110,6 +110,15 @@ observed in this oracle's runs:
 | `g_file_test` | glib regular-file test | `access(R_OK)` | the FILE-profile tests register real ICC paths |
 | HDR transfer decode/encode | PQ/HLG transfer functions | `abort()` | the registry holds no PQ/HLG profile, so `dt_colorspaces_hdr_transfer` answers NONE and the branches never run |
 | colorin `_commit_hsm` | copies the DNG look table | image fields stay NULL | no oracle run carries a look table (the DNG sample has none) |
+| `dt_mipmap_cache_get` / `release` | locks the mipmap buffer | hands the test's raw buffer over; release is a no-op | the exposure entry sets the thread-local buffer per call; size/flags are the FULL/BLOCKING constants |
+| `dt_is_scene_referred` | workflow preference lookup | the test's answer | the exposure entry sets it per call |
+| `dt_iop_is_first_instance` | chain-order scan | the test's answer | the exposure entry sets it per call |
+| `dt_bauhaus_toggle_set_default` | widget default marker | `abort()` | `reload_defaults` calls it behind `if(gui_data)`; NULL here |
+| `g_idle_add` | main-loop callback enqueue | `abort()` | the process setup calls it behind `if(gui_data && preview)`; NULL here |
+| `_show_computed` (TU-local) | deflicker label update | `abort()` | same guard as `g_idle_add` (its address is taken, so the TU defines it) |
+| `dt_ioppr_compensate_middle_grey`, `dt_Lab_2_LCH` (TU-local) | RGB/Lab histogram workers | `abort()` | gates pass `IOP_CS_RAW` only; linked because the verbatim switch takes every worker's address |
+| exposure gui-data shape (TU-local) | full GTK struct | the three touched fields | `gui_data` is NULL, so the layout is never observed |
+
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|
@@ -317,3 +326,33 @@ GPL-3.0-or-later.
   `default_colorspace`).
 - New stub surface: none (the gate and every macro it needs already
   exist).
+
+## B8-2 additions (exposure, the raw histogram)
+
+- `csrc/exposure_tu.c` compiles the verbatim exposure fragments
+  (types/defaults/histprep/ev/setup/process/bias/commit/pipe) plus the
+  verbatim histogram fragments (`_bin_raw`, the RGB/Lab/LCh workers for
+  the switch, `_hist_worker`, `_histogram_max`, `dt_histogram_helper`)
+  and the small type fragments (linear record, histogram
+  collection/stats structs, histogram ROI, EXIF sentinel, sqrt2
+  constant); reused shared fragments are `highlights_simd`,
+  `pipe_type_enum`, `temperature_preview_pred`, and `image_predicates`
+  (linked from the predicates TU). `extract.sh` gains the `exposure`
+  module (15 lines), manifest 257 → 272.
+- The direct entries live in the TU (dither precedent):
+  `oracle_exposure_run` (verbatim init/commit/process over one RGBA
+  tile at explicit params, image facts, buffer descriptor, and sensor
+  levels, reporting black/scale/correction/linear/pmax plus the
+  optional 65536-bin histogram) and `oracle_exposure_defaults`
+  (verbatim `reload_defaults` with sentinel percentile/target proving
+  them untouched). `src/lib.rs` gains `ExposureParams`,
+  `ExposureFacts`, `ExposureOut`, `ExposureDefaults`, `run_exposure`,
+  and `exposure_defaults`.
+- Glue, not verbatim: the TU-local `_show_computed` and GUI-data shape
+  (unreached: `gui_data` is NULL), the two unreached histogram-worker
+  declarations, and the entry storage (automatic, race-free under
+  parallel tests — unlike the older `static` entries).
+- New stub surface: the mipmap pair, the two workflow/instance answers
+  (all thread-local, set per call), the `iop`/`linear`/EXIF image
+  fields, `DT_MIPMAP_BLOCKING`, and the two GUI `abort()` stubs (see
+  the table above).

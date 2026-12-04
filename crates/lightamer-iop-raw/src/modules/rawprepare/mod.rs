@@ -20,8 +20,8 @@ use std::sync::Arc;
 use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
-    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SharedModule,
-    get_bool, get_int, par_map_rows,
+    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SensorLevels,
+    SharedModule, get_bool, get_int, par_map_rows,
 };
 use serde_json::{Map, Value};
 
@@ -127,11 +127,8 @@ struct RawprepareCommit {
     top: i32,
     right: i32,
     bottom: i32,
-    #[cfg_attr(not(test), expect(dead_code))]
-    // Sealed for the future `dsc.rawprepare` publication (no reader in the
-    // RAW head outside tests; see the commit comment).
+    // Published into the chain state by `commit` (downstream readers).
     raw_black_level: u16,
-    #[cfg_attr(not(test), expect(dead_code))]
     // Same as above: the commit product stays complete.
     raw_white_point: u16,
     applies: bool,
@@ -295,8 +292,7 @@ fn resolve_commit(
     let [v0, v1, v2, v3] = div;
     let rdiv = [1.0 / v0, 1.0 / v1, 1.0 / v2, 1.0 / v3];
     // Cached raw levels (`:848-854`): integer mean with a round-half-up bias.
-    // No reader in this wave (the `dsc.rawprepare` publication has none in
-    // the RAW head); kept so the commit product stays complete.
+    // `commit` publishes them into the chain state for downstream readers.
     let mut black_sum = 2u32;
     for level in black {
         black_sum += u32::from(level);
@@ -414,7 +410,14 @@ impl IopModule for RawprepareModule {
         state: &mut PipeState,
         _kind: PipeKind,
     ) -> Result<CommitData, PipeError> {
-        Ok(Arc::new(resolve_commit(params, image, state)?))
+        let commit = resolve_commit(params, image, state)?;
+        // Publishes what the commit sealed, like `output_format` writing
+        // `dsc.rawprepare` (`rawprepare.c:293-303`).
+        state.sensor_levels = Some(SensorLevels {
+            black: commit.raw_black_level,
+            white: commit.raw_white_point,
+        });
+        Ok(Arc::new(commit))
     }
 
     fn roi_out(&self, data: &CommitData, rin: Roi) -> Roi {

@@ -246,6 +246,15 @@ typedef enum
   DT_MIPMAP_FULL,
   DT_MIPMAP_NONE
 } dt_mipmap_size_t;
+// Blocking fetch flag (`dt_mipmap_get_flags_t`, `src/common/mipmap_cache.h:66`,
+// value copied): the only flag the exposure fragment passes.
+#define DT_MIPMAP_BLOCKING 3
+// Mipmap buffer (subset of `dt_mipmap_buffer_t`, `mipmap_cache.h:73-83`):
+// exactly the field the exposure fragment reads.
+typedef struct dt_mipmap_buffer_t
+{
+  uint8_t *buf;
+} dt_mipmap_buffer_t;
 
 // --- buffer types (order from src/develop/format.h dt_iop_buffer_type_t) ---
 typedef enum
@@ -267,6 +276,12 @@ typedef float dt_aligned_pixel_t[4]; // src/common/dttypes.h:60
 // and chroma structs below embed it by value and every consumer must agree
 // on its layout (temperature's commit writes it, the chain bridges it).
 #include "temperature_wb_struct.inc"
+
+// Published linear pass (`dt_dev_pixelpipe_linear_t`,
+// `src/develop/pixelpipe_hb.h:74-80`): the second verbatim struct this shim
+// includes instead of copying, because the piece struct below embeds it by
+// value (exposure's commit writes it, the exposure entry reads it back).
+#include "exposure_linear.inc"
 
 // --- region of interest (shape from src/develop/pixelpipe.h) ---
 typedef struct dt_iop_roi_t
@@ -519,6 +534,9 @@ typedef struct dt_image_t
   gboolean camera_missing_sample; // always FALSE (log gate only)
   float exif_iso; // EXIF ISO (`src/common/image.h:278`): the demosaic green
                   // equilibration reads it; the chain fills it per run
+  float exif_exposure_bias; // in-camera EV (`src/common/image.h:276`): exposure reads it
+  float exif_highlight_preservation; // withheld EV (`:282`): exposure reads it
+  float dng_baseline_exposure; // DNG baseline EV (`:367`): exposure defaults read it
   // colorin facts (src/common/image.h): the embedded profile bytes the
   // EMBEDDED_ICC leg opens, the DNG look table the DNG_LOOK leg reads (never
   // filled here: no oracle run carries one), and the image colorspace the
@@ -624,6 +642,7 @@ typedef struct dt_dev_pixelpipe_iop_t
   uint32_t filters; // per-piece CFA, derived by dt_dev_prepare_piece_cfa
   uint8_t xtrans[6][6]; // same, X-Trans table
   gboolean process_cl_ready; // cleared for 4Bayer (temperature commit)
+  dt_dev_pixelpipe_linear_t linear; // published linear pass (exposure commit writes it)
 } dt_dev_pixelpipe_iop_t;
 
 // White-balance summary: the old `dev->chroma` fields 5.7.0 highlights'
@@ -651,6 +670,7 @@ typedef struct dt_develop_t
   dt_dev_chroma_t chroma; // temperature's commit/processing write here
   GList *allprofile_info; // colorin's work profile info list (src/common/iop_profile.c)
   GList *iop_order_list; // always NULL here; the order-lookup stub ignores it
+  GList *iop; // module stack (always NULL here; the first-instance stub ignores it)
   // Late-scaling switch (`src/develop/develop.h:400-405` @ 0217b5f1d5):
   // finalscale's gui-fullpipe gate reads `enabled`; always FALSE here, so
   // the gate stays off.
@@ -724,6 +744,20 @@ int dt_dev_write_scharr_mask(dt_dev_pixelpipe_iop_t *piece, float *out,
 unsigned int g_list_length(GList *list);
 void *g_list_nth_data(GList *list, unsigned int n);
 void gtk_stack_set_visible_child_name(void *stack, const char *name);
+// --- exposure decls (stubs/stubs.c): test-controlled cache/workflow answers ---
+extern _Thread_local uint8_t *oracle_raw_buffer; // full-resolution u16 mosaic, set per call
+extern _Thread_local int oracle_scene_referred; // `dt_is_scene_referred` answer, set per call
+extern _Thread_local int oracle_first_instance; // `dt_iop_is_first_instance` answer, per call
+void oracle_set_raw_buffer(uint8_t *buf);
+void oracle_set_scene_referred(int value);
+void oracle_set_first_instance(int value);
+void dt_mipmap_cache_get(dt_mipmap_buffer_t *buf, dt_imgid_t imgid, dt_mipmap_size_t mip,
+                         int flags, char mode);
+void dt_mipmap_cache_release(dt_mipmap_buffer_t *buf);
+gboolean dt_is_scene_referred(void);
+gboolean dt_iop_is_first_instance(GList *modules, const dt_iop_module_t *module);
+void dt_bauhaus_toggle_set_default(GtkWidget *widget, const gboolean def);
+unsigned int g_idle_add(void *function, void *data);
 // --- highlights decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
 // Piece hash feeding the opposed GUI-cache key; the GUI struct stays NULL
 // here so the cached value is never read (see README).

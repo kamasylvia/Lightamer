@@ -461,3 +461,33 @@ plus the six kernels). The gaussian bodies, the aligned alloc pair, the
 channel macros, and `interpolate_bilinear` reuse the already carried
 `gaussian_types`/`demosaic_alloc`/`highlights_simd`/
 `highlights_bilinear` fragments (no new lines).
+
+## exposure
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `exposure_types.inc` | `src/iop/exposure.c` | `4c8975c6` | 44 (`exposure2white`), 49-53 (mode enum), 62-75 (bin count + params struct), 101-111 (commit data struct) |
+| `exposure_defaults.inc` | `src/iop/exposure.c` | `4c8975c6` | 346-385 (`reload_defaults`) |
+| `exposure_histprep.inc` | `src/iop/exposure.c` | `4c8975c6` | 387-424 (`_deflicker_prepare_histogram`) |
+| `exposure_ev.inc` | `src/iop/exposure.c` | `4c8975c6` | 426-475 (`_raw_to_ev`, `_compute_deflicker_correction`) |
+| `exposure_setup.inc` | `src/iop/exposure.c` | `4c8975c6` | 479-518 (`_black_and_scale`, `_process_common_setup`; the `_show_computed` forward declaration at 477 stays out, the TU defines it as unreachable) |
+| `exposure_process.inc` | `src/iop/exposure.c` | `4c8975c6` | 550-575 (`process`, CPU path) |
+| `exposure_bias.inc` | `src/iop/exposure.c` | `4c8975c6` | 578-638 (both bias readers, compensation, total; the GUI inverse 640-649 stays out) |
+| `exposure_commit.inc` | `src/iop/exposure.c` | `4c8975c6` | 651-683 (`commit_params`) |
+| `exposure_pipe.inc` | `src/iop/exposure.c` | `4c8975c6` | 685-701 (`init_pipe`/`cleanup_pipe`) |
+| `exposure_histogram.inc` | `src/common/histogram.c` | `8e8f0d44` | 30-50 (worker typedef + `_clamp_bin`), 54-70 (`_bin_raw`), 74-160 (RGB/Lab/LCh workers, unreached: the `dt_histogram_helper` switch takes every address), 164-199 (`_hist_worker`), 204-305 (`_histogram_max`, `dt_histogram_helper`) |
+| `exposure_linear.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 74-80 (`dt_dev_pixelpipe_linear_t`, embedded by value in the shim piece) |
+| `exposure_hist_types.inc` | `src/develop/pixelpipe.h` | `104e1776` | 100-106 (collection params), 109-119 (histogram stats) |
+| `exposure_hist_roi.inc` | `src/common/histogram.h` | `7a502efa` | 34-37 (`dt_histogram_roi_t`) |
+| `exposure_exif_sentinel.inc` | `src/common/image.h` | `93bb2cd5` | 137 (`DT_EXIF_TAG_UNINITIALIZED`) |
+| `exposure_sqrt2.inc` | `src/common/math.h` | `dea92cbe` | 58 (`M_SQRT2_F`, read by the unreached LCh worker) |
+
+Not extracted: `white2exposure` (:45, GUI-only), `legacy_params`
+(:157-309), `init_presets` (:310-344), `process_cl` (:521-547),
+`name`/`description`/`default_group`/`flags`/`default_colorspace`
+(metadata, not pixels), the color picker, `_show_computed`'s body
+(:1068-1085, GUI), and the rest of the GUI. The preview predicate, the
+SIMD/channel macros, the aligned allocator, and the image predicates
+reuse the already carried `temperature_preview_pred`/
+`highlights_simd`/`highlights_aligned`/`image_predicates` fragments (no
+new lines).

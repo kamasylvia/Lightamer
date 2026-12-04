@@ -1,0 +1,119 @@
+PASS / 0 error + 6 minor
+
+B8-2 自审（只读）。基线 HEAD 82331d3a 上未提交变更 + 27 新文件；上游唯一来源 refs/dt-master
+git show 0217b5f1d5。未跑 cargo；未读 lane 日志/prompt/tmp；未读图；未碰 darktable/darktamer、
+Cloud Drive、样张库、凭据；只写本文件。
+
+## 十项结论（逐项：结论 + 证据行号）
+
+1. 钩子线程安全：PASS。置位点唯一：render.rs:483-495（miss 路 process 前单线程）、
+   stream.rs:586-605（plan 后件循环前单线程）；读取点唯一：exposure/mod.rs:462
+   `commit.stats.get()`（分块并行只读）。CommitData=Arc<dyn Any+Send+Sync>，
+   ExposureCommit 含 OnceLock（Sync）:152-160。`let _ = set`（mod.rs:410）二次置位不
+   可达（每 render 每节点调一次，commit 数据每 render 重建）。未就绪回落=manual
+   total（mod.rs:461-464），与上游 `_compute_deflicker_correction` NULL 早返保留
+   caller correction（exposure.c:456-457，caller 初值=d->params.exposure=manual
+   total）逐位同构；双关闭腿门钉住（exposure_oracle.rs:595-689）。新代码零 unsafe
+  （grep：仅 render.rs:2673/stream.rs:2445 既有 getrusage 测试桩，不在 diff 内）。
+2. 直方图：PASS。`histogram_raw`（histogram.rs:55-69）vs 上游：分桶域 min(v,65535)
+   =`_bin_raw:68`（:62-63）；wrapping_add=C uint32++（:66）；pixels=采样数=
+   `_hist_worker:197-198`（:56-58）；行循环等价=整数加法交换律，串行==OpenMP 行归约
+   （文件头 :13-17 声明 + 61MP 整幅逐桶门为证）。装箱 Box<[u32]> 只改分配不改值
+   语义（D9 登记）。裁剪映射：C 侧 20x12 非零盒 vs 我方 15x9 预裁剪平面逐桶门
+   （:515-589）+ DNG/61MP 整幅逐桶门（:693-755）。u16 精确：f32 容纳一切 u16，
+   `as u32` 对 u16 值 float 精确；生产输入门控闭合（hook：deflicker 旗 + channels==1，
+   mod.rs:400；非 u16 值域可达集外，见 M5 讨论）。
+3. rawprepare：PASS。diff 仅：import 加 SensorLevels、两处注释、`commit` 追加 7 行发布
+   （mod.rs:413-421）。像素输出/默认值/ROI 零变化（resolve_commit/passthrough/process
+   全在 diff 外）。`!applies` 发布 0/0：`applies=raw.is_some&&!is_normalized` 且
+   is_normalized 蕴含 hdr（:152,218-238），hdr/None 恒关 exposure 门（:292-294），
+   0/0 不可读——如设计登记。发布点 commit vs 上游 output_format（rawprepare.c:293-303
+   已核逐行）：sensor_levels 跨 tile 常量，commit 写一次 == 逐 piece 写，语义等价。
+4. admit/两路逐位：PASS。admit 放行 WholeImage（stream.rs:493-494），Proxy 维持拒绝；
+   WholeImageStats 全仓零残留（grep exit 1）。调用点 state：render 路演化态、stream 路
+   pristine commit_state（stream.rs:1341-1343,1388,1409 每件 clone）——sensor_levels
+   commit-stable 且 process 零写（grep 唯一写点 rawprepare commit:416），故逐位成立，
+   真模块两入口（去闪烁+手动）逐位门钉住（exposure_stream.rs:206-285）。缓存命中跳过
+   sound（键含输入/事实/全节点参数；stream.rs:2065-2115 测钉住跳过+新输入重算）。
+   取数失败吞掉同构（stream.rs:589-592；cancel 取数前查 :585-587；fetch_region 实现族
+   只返 Frame/InputMismatch，无 Cancelled 可吞）。空帧/head_empty 双跳过
+   （render.rs:483 条件 + stream.rs:579-584）。
+5. 曝光记录/pmax：PASS。commit 手动臂发布 offset/scale/comp（mod.rs:326-333，与
+   exposure.c:676-682 逐行同：valid=mode!=DEFLICKER、_black_and_scale(total,black)、
+   compensation）；去闪烁 valid=false（M4 记残留）。process 尾 lanes 0..2 *=scale，
+   lane3 不动（:481-483 = exposure.c:573-574）；分块重置沿框架既有机制（process 按 tile
+   入口态重算，零新增）。
+6. 默认实现零变化：PASS。钩子默认 Ok 空实现（module.rs:196-213），Local 模块永不被调
+   （两调用点皆以 stats()==WholeImage 门控）；15 旧模块无实现=行为不变。唯一行为声明
+   变化是 engine 拒收测改 Proxy（render.rs:1934-1936），意图保持（stream_refusal_
+   passes_through_without_fallback 仍断言拒收透传+零 region/零 process/零预算，
+   :2914-2952；M2 记注释过期）。
+7. 四 crate 零模块名：PASS。xtask 规则=quoted fixture 名子串（no_names.rs:97-114）；
+   本批 diff 在四 crate 内零 quoted 命中（grep exit 1）。新名 prepare_full_stats/
+   whole_plane/prepare_stream_stats/SensorLevels/LinearPass 全中性；whole_plane 错误串
+   内 node_id 是运行值非字面量。
+8. 片段逐字：PASS。抽 7/15 与上游 diff 全等：exposure_ev（426-475）、setup（479-518）、
+   bias（578-638）、commit（651-683）、process（550-575）、types（44/49-53/62-75/
+   101-111）、histogram（30-50,54-70,74-160,164-199,204-305 多段拼接序）。TU 只增不改
+   片段字节（宏重命名在 include 层，exposure_tu.c:71-84；胶水=入口+桩）。他臂 abort 桩
+   不可达论证成立：bauhaus/g_idle/_show_computed 皆在 gui_data（恒 NULL）后
+   （exposure.c:377-384/509-517）；RGB/Lab/LCh worker linked 只因 switch 取址，门恒传
+   IOP_CS_RAW（histogram.c:243-266 已核）。
+9. 转写逐位：PASS。black_and_scale：f32、`white-0.01`=0.01f、1/(w-b)（mod.rs:160-168 =
+   :480-486）；raw_to_ev：wrapping_sub 对应 C unsigned 减、i64 max 1、f64 双 log2
+   （:209-213 = :428-441）；deflicker 扫描：f64 thr 钳制、u64 累加（macOS size_t=u64）、
+   (double)n>=thr、target-ev 转 f32（:217-237 = :443-475）；补偿钳制±5/-1..4+哨兵
+   （:170-205 = :578-638，hilite `>0` 门已含哨兵排除）；image_defaults f32 原序加、
+   -2^-12 字面量、四格发射+三键不发射+enabled=false（:344-382 = :346-384，multi/重排/
+   display 三偏差钉住 :861-894）。测试缺口见 M5/M6（皆低风险同构腿）。
+10. 红线冲突：PASS。冻结六件 git status 全空；lensfun/registry/history/Cargo 全空
+    （零新依赖，Cargo.lock 不动）；新 C 止于 oracle（TU+桩+inc，A-28 测试专用）；
+    引擎零消费 image_defaults（engine diff 仅 1 测声明行）。
+
+## Findings
+
+[M1 minor] docs/LICENSE-AUDIT.md §31 行号越界
+位置：§31 转写行"双偏置与补偿 `:578-642`"。
+证据：上游 639 空行、640-642 是 GUI inverse `_required_exposure_slider_ev` 的注释头
+（640-649 完整函数；MANIFEST 明确 stays out；片段 exposure_bias.inc 止于 638，
+diff 已验逐字）。审计多 claim 4 行未转写行。
+改法：改为 `:578-638`。
+
+[M2 minor] engine TestStats 注释过期
+位置：crates/lightamer-engine/src/render.rs:1920。
+证据：注释"needing whole-image statistics"但 stats() 已改 Proxy（:1932-1936）；
+WholeImage 现可流式，注释与声明矛盾（测试本身意图保持，见十项 6）。
+改法：注释改为 proxy statistics。
+
+[M3 minor] render 路钩子收演化态 vs 文档"committed chain state"
+位置：render.rs:490（传 `&state`）vs module.rs hook 文档"committed chain state" vs
+stream.rs:1388（传 pristine commit_state）。
+证据：render 循环中 state 经 set_input/process 突变（:482-495 上下文）；当前无行为差
+（hook 唯一读 sensor_levels，commit-stable，process 零写已 grep 证；逐位门绿）。
+风险：后加读 process 演化字段（processed_maximum/temperature 系数）的 WholeImage
+模块会两路分叉。
+改法：render 路在循环前 clone 一份 commit state 传钩子；或文档注明两路 state 新鲜度
+差异 + 新 hook 只读 commit-stable 字段纪律。
+
+[M4 minor] 去闪烁臂 linear_pass 残留
+位置：exposure/mod.rs:326-333。
+证据：deflicker 模式只写 valid=false，offset/scale/compensation 残留链上此前节点值；
+上游 piece->linear 是 per-piece calloc 新鲜零（exposure.c:685-701 init_pipe 已核）。
+本波无读者，零行为影响；多实例链（manual 在前 + deflicker 在后）语义偏离。
+改法：deflicker 臂 `state.linear_pass = LinearPass::default()`（valid=false 全零）。
+
+[M5 minor] 测试缺口：RAW + automatic + RGBA 链输入腿无 oracle 门
+位置：exposure_oracle.rs（缺席）。
+证据：该腿 ours=hook 通道门退（mod.rs:400）+ stats 未置位→manual total；上游=histprep
+buf_dsc 门退→NULL→manual total。两侧同构已目检；现有门各覆一半（deflicker_off 双腿
+覆 flags/hdr 维，manual_raster 覆 RGBA+手动，缺 RGBA+automatic 组合）。
+改法：补一测（img_flags=RAW、buf 4ch float、mode automatic，断言像素/pmax/linear-invalid
+逐位 + pixels_sampled==0）。
+
+[M6 minor] 测试缺口：sensor (0,0) + deflicker 开腿无门
+位置：exposure_oracle.rs（缺席）。
+证据：链无 rawprepare 时 sensor 缺席→(0,0)（mod.rs:403-405），与上游 dsc 零初值同构；
+raw_max=0 → log2(0) 两侧同 libm 同输入同输出，构造同构但无门直钉。生产 RAW 链恒有
+rawprepare，低风险。
+改法：M5 同测内加 sensor=None 一行，或单测钉 deflicker_correction(50,-4,hist,0,0)
+有限性/确定性（与 C 同机比对）。

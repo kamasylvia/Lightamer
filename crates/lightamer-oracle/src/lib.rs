@@ -470,6 +470,61 @@ unsafe extern "C" {
         rout: *const CRoi,
         out5: *mut f32,
     );
+    fn oracle_exposure_run(
+        mode: c_int,
+        black: f32,
+        exposure: f32,
+        percentile: f32,
+        target: f32,
+        comp_bias: c_int,
+        comp_hilite: c_int,
+        width: i32,
+        height: i32,
+        crop_x: i32,
+        crop_y: i32,
+        crop_right: i32,
+        crop_bottom: i32,
+        img_flags: i32,
+        buf_channels: c_int,
+        buf_datatype: c_int,
+        exif_bias: f32,
+        exif_hilite: f32,
+        baseline: f32,
+        raw: *const u16,
+        raw_black: u16,
+        raw_white: u16,
+        scene_referred: c_int,
+        first_instance: c_int,
+        multi_priority: c_int,
+        input: *const f32,
+        out: *mut f32,
+        w: c_int,
+        h: c_int,
+        out_black: *mut f32,
+        out_scale: *mut f32,
+        out_correction: *mut f32,
+        out_valid: *mut c_int,
+        out_offset: *mut f32,
+        out_lscale: *mut f32,
+        out_comp: *mut f32,
+        out_pmax: *mut f32,
+        bins_out: *mut u32,
+        pixels_out: *mut u32,
+    ) -> c_int;
+    fn oracle_exposure_defaults(
+        img_flags: i32,
+        baseline: f32,
+        scene_referred: c_int,
+        first_instance: c_int,
+        multi_priority: c_int,
+        mode: *mut c_int,
+        exposure: *mut f32,
+        black: *mut f32,
+        percentile: *mut f32,
+        target: *mut f32,
+        comp_bias: *mut c_int,
+        comp_hilite: *mut c_int,
+    );
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -3607,6 +3662,275 @@ pub fn finalscale_blob(params: &FinalscaleParams) -> Result<Vec<u8>, OracleError
 #[must_use = "the oracle filled a blob"]
 pub fn dither_blob(params: &DitherParams) -> Result<Vec<u8>, OracleError> {
     fill_ditherparams(params)
+}
+
+/// Manual exposure mode (`EXPOSURE_MODE_MANUAL`).
+pub const EXPOSURE_MANUAL: i32 = 0;
+/// Automatic (deflicker) exposure mode (`EXPOSURE_MODE_DEFLICKER`).
+pub const EXPOSURE_DEFLICKER: i32 = 1;
+/// Deflicker histogram bins (`DEFLICKER_BINS_COUNT`).
+pub const EXPOSURE_BINS: usize = 65536;
+
+/// Exposure params for [`run_exposure`]: mirrors
+/// `dt_iop_exposure_params_t` field by field, so Rust never mirrors the C
+/// struct layout.
+#[derive(Debug, Clone, Copy)]
+pub struct ExposureParams {
+    /// [`EXPOSURE_MANUAL`] or [`EXPOSURE_DEFLICKER`].
+    pub mode: i32,
+    /// Black level correction.
+    pub black: f32,
+    /// Exposure slider (EV).
+    pub exposure: f32,
+    /// Deflicker percentile.
+    pub percentile: f32,
+    /// Deflicker target level (EV).
+    pub target: f32,
+    /// Compensate the in-camera exposure bias.
+    pub comp_bias: bool,
+    /// Compensate the highlight-preservation mode.
+    pub comp_hilite: bool,
+}
+
+/// Image facts for [`run_exposure`]: the cached-image fields the verbatim
+/// fragments read, plus the committed sensor levels and the
+/// workflow/instance answers the stubs serve.
+#[derive(Debug, Clone, Copy)]
+pub struct ExposureFacts {
+    /// Raw buffer width and height (stride = width).
+    pub width: i32,
+    /// Raw buffer height.
+    pub height: i32,
+    /// Loader crop: left, top, right, bottom.
+    pub crop: [i32; 4],
+    /// `DT_IMAGE_*` flag bits.
+    pub flags: i32,
+    /// Stored buffer channels (1 mono, 4 float).
+    pub buf_channels: i32,
+    /// Stored buffer scalar type.
+    pub buf_datatype: BufferType,
+    /// In-camera exposure bias (EV).
+    pub exif_bias: f32,
+    /// Withheld highlight-preservation exposure (EV).
+    pub exif_hilite: f32,
+    /// DNG baseline exposure (EV).
+    pub baseline: f32,
+    /// Committed sensor black level (`dsc.rawprepare`).
+    pub raw_black: u16,
+    /// Committed sensor white point (`dsc.rawprepare`).
+    pub raw_white: u16,
+    /// `dt_is_scene_referred` answer.
+    pub scene_referred: bool,
+    /// `dt_iop_is_first_instance` answer.
+    pub first_instance: bool,
+    /// Instance multi-priority.
+    pub multi_priority: i32,
+}
+
+/// Output of [`run_exposure`]: the processed tile plus every probe the
+/// gates compare.
+#[derive(Debug, Clone)]
+pub struct ExposureOut {
+    /// Processed RGBA tile, `width` by `height`.
+    pub pixels: Vec<f32>,
+    /// Applied black level (`d->black`).
+    pub black: f32,
+    /// Applied scale (`d->scale`).
+    pub scale: f32,
+    /// Applied exposure: the deflicker correction when a histogram
+    /// exists, else the manual total.
+    pub correction: f32,
+    /// Linear record validity (`piece->linear.valid`).
+    pub valid: bool,
+    /// Linear record offset/scale/compensation.
+    pub offset: f32,
+    /// Linear record scale.
+    pub lscale: f32,
+    /// Linear record compensation.
+    pub comp: f32,
+    /// Processed maxima after the run.
+    pub pmax: [f32; 4],
+    /// Histogram bins ([`EXPOSURE_BINS`]), iff `want_bins`.
+    pub bins: Option<Vec<u32>>,
+    /// Sampled pixels (0 without a histogram).
+    pub pixels_sampled: u32,
+}
+
+/// Runs verbatim exposure init/commit/process over one RGBA float tile:
+/// `raw` is the `facts`-sized u16 mosaic the deflicker histogram bins,
+/// `input` the `width` by `height` RGBA tile. `want_bins` also copies the
+/// 65536-bin histogram out.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or a buffer is
+/// short; [`OracleError::Chain`] when the C side reports failure.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+// Fixed shapes: both inputs borrow the caller, every output is owned and
+// exactly its region; the call cannot observe anything else.
+pub fn run_exposure(
+    params: &ExposureParams,
+    facts: &ExposureFacts,
+    raw: &[u16],
+    input: &[f32],
+    width: i32,
+    height: i32,
+    want_bins: bool,
+) -> Result<ExposureOut, OracleError> {
+    let raw_need = area_of(facts.width, facts.height)?;
+    if raw.len() < raw_need {
+        return Err(OracleError::BadInput("raw buffer short"));
+    }
+    let need = area_of(width, height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("tile area overflows"))?;
+    if input.len() < need {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let mut output = vec![0.0f32; need];
+    let mut black = 0.0f32;
+    let mut scale = 0.0f32;
+    let mut correction = 0.0f32;
+    let mut valid = 0 as c_int;
+    let mut offset = 0.0f32;
+    let mut lscale = 0.0f32;
+    let mut comp = 0.0f32;
+    let mut pmax = [0.0f32; 4];
+    let mut bins = vec![0u32; EXPOSURE_BINS];
+    let mut pixels_sampled = 0u32;
+    let rc = unsafe {
+        oracle_exposure_run(
+            params.mode,
+            params.black,
+            params.exposure,
+            params.percentile,
+            params.target,
+            c_int::from(params.comp_bias),
+            c_int::from(params.comp_hilite),
+            facts.width,
+            facts.height,
+            facts.crop[0],
+            facts.crop[1],
+            facts.crop[2],
+            facts.crop[3],
+            facts.flags,
+            facts.buf_channels,
+            facts.buf_datatype.abi(),
+            facts.exif_bias,
+            facts.exif_hilite,
+            facts.baseline,
+            raw.as_ptr(),
+            facts.raw_black,
+            facts.raw_white,
+            c_int::from(facts.scene_referred),
+            c_int::from(facts.first_instance),
+            facts.multi_priority,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width,
+            height,
+            &raw mut black,
+            &raw mut scale,
+            &raw mut correction,
+            &raw mut valid,
+            &raw mut offset,
+            &raw mut lscale,
+            &raw mut comp,
+            pmax.as_mut_ptr(),
+            if want_bins {
+                bins.as_mut_ptr()
+            } else {
+                std::ptr::null_mut()
+            },
+            &raw mut pixels_sampled,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(ExposureOut {
+        pixels: output,
+        black,
+        scale,
+        correction,
+        valid: valid != 0,
+        offset,
+        lscale,
+        comp,
+        pmax,
+        bins: want_bins.then_some(bins),
+        pixels_sampled,
+    })
+}
+
+/// Exposure defaults reported by [`exposure_defaults`]: the seven params
+/// after verbatim `reload_defaults` (percentile/target prove untouched by
+/// coming back as their entry sentinels).
+#[derive(Debug, Clone, Copy)]
+pub struct ExposureDefaults {
+    /// Default mode code.
+    pub mode: i32,
+    /// Default exposure slider.
+    pub exposure: f32,
+    /// Default black level.
+    pub black: f32,
+    /// Percentile after the run (sentinel iff untouched).
+    pub percentile: f32,
+    /// Target level after the run (sentinel iff untouched).
+    pub target: f32,
+    /// Default bias compensation switch.
+    pub comp_bias: bool,
+    /// Default highlight compensation switch.
+    pub comp_hilite: bool,
+}
+
+/// Runs verbatim exposure `reload_defaults` at explicit image flags,
+/// baseline, workflow answer, instance answers, and reports the seven
+/// params back.
+#[must_use = "the oracle ran for its defaults"]
+#[expect(unsafe_code)]
+// Fixed shapes: every output is one scalar; the call cannot observe
+// anything else.
+pub fn exposure_defaults(
+    flags: i32,
+    baseline: f32,
+    scene_referred: bool,
+    first_instance: bool,
+    multi_priority: i32,
+) -> ExposureDefaults {
+    let mut mode = 0 as c_int;
+    let mut exposure = 0.0f32;
+    let mut black = 0.0f32;
+    let mut percentile = 0.0f32;
+    let mut target = 0.0f32;
+    let mut comp_bias = 0 as c_int;
+    let mut comp_hilite = 0 as c_int;
+    unsafe {
+        oracle_exposure_defaults(
+            flags,
+            baseline,
+            c_int::from(scene_referred),
+            c_int::from(first_instance),
+            multi_priority,
+            &raw mut mode,
+            &raw mut exposure,
+            &raw mut black,
+            &raw mut percentile,
+            &raw mut target,
+            &raw mut comp_bias,
+            &raw mut comp_hilite,
+        );
+    }
+    ExposureDefaults {
+        mode,
+        exposure,
+        black,
+        percentile,
+        target,
+        comp_bias: comp_bias != 0,
+        comp_hilite: comp_hilite != 0,
+    }
 }
 
 /// Runs verbatim finalscale `modify_roi_in` for one output roi: `buf_in`

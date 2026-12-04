@@ -799,3 +799,18 @@ as data. Upstream is GPL-3.0-or-later, same variant as this project; the
 product stays pure Rust and links no darktable code. Cargo.lock gains no
 external package (workspace-internal edges only).
 Audit record: docs/LICENSE-AUDIT.md §30.
+
+B8-2 additions (2026-12-04, pin 0217b5f1d5): Rust transcription of
+the exposure module (manual mode, deflicker histogram + correction,
+black level, both compensation switches, commit incl. the linear
+record, per-image defaults) from src/iop/exposure.c into
+crates/lightamer-iop-display/src/modules/exposure/mod.rs, and of the
+RAW histogram arm from src/common/histogram.c into
+crates/lightamer-raster/src/histogram.rs; the dsc.rawprepare
+publication (rawprepare.c) becomes a PipeState.sensor_levels write in
+commit. Fifteen new oracle fragments (extract.sh 257 -> 272 lines),
+all test-only (A-28). Upstream is GPL-3.0-or-later, same variant as
+this project; the product stays pure Rust and links no darktable
+code. Cargo.lock gains no external package (workspace-internal edges
+only).
+Audit record: docs/LICENSE-AUDIT.md §31.

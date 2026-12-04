@@ -1,0 +1,138 @@
+GO / 13 issue
+
+B8-2 设计评审（只读）。被审：waves/B82-REPORT.md §1（Q1–Q6）。上游钉子 0217b5f1d5（refs/dt-master 只读 git show）。
+7 项结论：①锚点属实（1 处行号 nit→M1）；②Q1 四断言成立（措辞 1 处→M2）；③Q2 机制成立，调用点语义 3 缺口（M3–M6 均为 minor）；
+④Q3 命名/初值/发布成立（1 登记缺口→M7）；⑤Q4 四格/映射成立（4 minor→M8–M11）；⑥Q5 范围精确、新桩完备（2 待实现时确认→M12–M13）；
+⑦Q6+§0 红线无冲突。无 error，不触发 NO-GO。
+
+[M1 minor] Q1/§1-L22：rawprepare 发布点行号截断
+位置：B82-REPORT.md §1 Q1 "rawprepare.c:293-300"。
+证据：git show 0217b5f1d5:src/iop/rawprepare.c:293-304：293 `void output_format(` … 298 `default_output_format` …
+302-303 `dsc->rawprepare.raw_black_level/white_point = d->rawprepare.*`。发布行 302-303 落在引用范围外。
+建议：改引 `rawprepare.c:293-303`（或 293-304）。发布事实本身无误（commit 算值见 :848-854 → output_format 发布）。
+
+[M2 minor] Q1/§1-L24-26：sRAW"恒一致"措辞过强
+位置：门映射"非 CFA/sRAW 在 pipe_image 已拒 … 在此恒一致"。
+证据：上游 sRAW 经 dt_imageio_open_rawspeed_sraw 置 channels=4/TYPE_FLOAT（imageio_rawspeed.cc:528-531），exposure
+commit 门（exposure.c:666-669 RAW&&ch1&&U16）关闭但整管继续渲染；我方 pipe_image 对非 CFA 直接
+Err UnsupportedFormat（pipe.rs:270-276），整图拒收。去闪烁"不生效"结果一致，但管级行为（拒收 vs 带手动曝光渲染）不同。
+建议：改述为"可达集内门结果一致；sRAW 整图拒收是解码层既有行为，非本批引入"。
+
+[M3 minor] Q2：钩子错误语义 vs 上游 NULL 静默回落未定
+位置：§1 Q2 钩子签名 `-> Result<(), PipeError>` + "未就绪 = 上游 NULL 分支"。
+证据：上游 _deflicker_prepare_histogram 失败路（img NULL/非 U16/mipmap 取不到，exposure.c:395/399-404）→ histogram
+NULL → _compute_deflicker_correction :450 原样返回调用方 correction（= 手动总量），render 不失败。设计整幅路零取数
+（infallible）无此问题；流式路"经 StreamInput 取一次"可失败（source region 拒绝），若 Err 传播则整 render 失败，
+与上游"记日志 + 手动总量"分歧。
+建议：二选一并写明：(a) 钩子内吞掉取数失败（留 OnceLock 未置 → 手动回落，与上游同构）；(b) 论证大声失败可接受
+（类型化管线惯例）。推荐 (a)。另：取数前查 cancel（61MP 全解码可达秒级）。
+
+[M4 minor] Q2：admit 放行后 WholeImageStats 变体去留 + 旧测试未交代
+位置：§1 Q2 "admit 放行 WholeImage、Proxy 维持拒绝"。
+证据：现 admit 对 WholeImage/Proxy 均拒绝（stream.rs:498-506），StreamRefusal::WholeImageStats/ProxyStats 皆有；
+放行后 WholeImageStats 变体变死代码，且既有拒收测试（stream.rs tests 内 WholeImage 拒绝用例）必红。
+建议：写明变体保留（API 稳定，死变体 + allow 或保留构造测试）还是删除；实现 checklist 加"更新流式拒收测试，
+Proxy 仍拒测保留"（任务书 §3.1 已要求后者）。
+
+[M5 minor] Q2：调用点三缺口——门控点 / 空帧 / head_empty
+位置：§1 Q2 两个调用点。
+证据：(a) 门控点：管线是否对每个 WholeImage 节点无条件调钩子？栅格链（raw=None）调钩子取整幅纯浪费；钩子须自查
+`image.raw.is_some()&&!hdr` 先返 Ok（设计未写）。(b) 空帧：full input extent 为空时 fetch_region 行为未定
+（WholeFrameInput 覆盖空区即拒，stream.rs:857-894 意）。(c) head_empty 链（首节点无输入，stream.rs:1348）：
+"全输入 extent"无像素可取，钩子输入平面如何构造未定。
+建议：补三行：钩子入口自门控（关即 Ok 不置位）；空输入跳过（Ok 不置位）；head_empty 同跳过。process 侧未就绪回手动已覆盖。
+
+[M6 minor] Q2：钩子输入 = 链输入的通用性限定未声明
+位置：§1 Q2 "input = req.input 的借视图" / "全输入 extent 经 StreamInput 取一次"。
+证据：对 exposure 正确（上游读 mipmap 全局缓冲，非模块输入，exposure.c:391-404）。但作为管线通用设施，
+语义是"链输入统计"而非"节点输入统计"；未来 WholeImage 模块若需经上游模块处理后的整幅（如 levels 自动档读
+pipe 输入？）此钩子不够用。任务书 §2-Q2 原倾向"钩子里向输入源取区"同样是链输入语义，实现一致。
+建议：加一句限定："本钩子语义 = 链输入整幅统计（mipmap 源类）；节点输入统计未来另加钩子"。不改实现。
+
+[M7 minor] Q3：!applies 发布 0/0 与上游的偏离未登记
+位置：§1 Q3 "!applies 发布 0/0——该形下 exposure 门恒关，不可读"。
+证据：上游 rawprepare commit 无 !applies 早返（rawprepare.c:797-854 全程计算），output_format 恒发布计算值；
+我方 resolve_commit 在 !applies 直接返 0/0 且不读 level 键（rawprepare/mod.rs:226-242，既有行为）。
+exposure 门（raw&&!hdr）在 !applies 可达形（非 RAW 无 rawprepare 节点走 None→(0,0)；归一化 HDR 走 hdr 关门）
+下恒关，故不可读、逐位安全。
+建议：加一句："0/0 vs 上游恒发布计算值是安全偏离（门关不可读），未来若有第二读者须重估"。
+
+[M8 minor] Q4：发射值浮点域未钉
+位置：§1 Q4 "exposure=(单色?0:0.7)+baseline、black=(单色?0:−2⁻¹²)"。
+证据：上游 exposure.c:361 `d->exposure = (mono ? 0.0f : 0.7f) + dng_baseline`（f32 加序固定）；
+:362 `-0.000244140625f` = −2⁻¹² 精确（二进精确，f32 同位）。设计未写明 f32 域与加序；若实现用 f64 中转再收窄，
+0.7f+baseline 在边界输入可差 1ulp。
+建议：补"f32 域、(0.7f + baseline) 原序；black 字面量 -0.000244140625f32"。
+
+[M9 minor] Q4：default_enabled 锚点误引 + §8 前向引用
+位置：§1 Q4 "enabled=false 恒（上游 default_enabled=0…）"；Q4 "见§8"。
+证据：exposure.c 内无 default_enabled 符号（全文件 grep 零命中）；真锚点 = imageop.c:404
+`module->enabled = module->default_enabled = FALSE; // all modules disabled by default` + exposure.c 无覆盖；
+自动启用靠 init_presets（:310-344，归 C 阶段不管）——结论正确，引用错位。另报告现仅 §0–§1，"见§8"前向引用待收口补。
+建议：锚点改引 imageop.c:404；收口时确认 §8 落"multi_priority 合并偏差"登记。
+
+[M10 minor] Q4：单色臂在填值层恒死未声明
+位置：§1 Q4 "单色 ⇔ raw.monochrome||monochrome_bayer"。
+证据：fill_facts 硬编码 s_raw/monochrome/monochrome_bayer=false（pipe.rs:170-174；非 CFA 拒收在先），
+故 image_defaults 的单色分支在生产恒不可达；可达 CFA 集内恒走彩色分支（0.7/−2⁻¹²），与上游在彩色输入下一致，
+无害但映射 vacuous。若未来有单色 CFA 可解码，将错发彩色默认值。
+建议：加一句死臂声明（B8-1 高光恒 0 先例：公式保留 + 抽取恒 None 登记）；转写 mono 旗标列挂账（非本批）。
+
+[M11 minor] Q4：mode/percentile/target 的 commit 回落值未引 DESC
+位置：§1 Q4 "mode/percentile/target 为常量走 commit 回落（MANUAL/50/−4），不发射"。
+证据：与上游 reload_defaults 行为一致（:354 置 MANUAL；percentile/target 不碰 = 参数默认值 50/−4，
+见 :71-72 `$DEFAULT: 50.0/−4.0`）。但"commit 回落给同值"依赖 exposure DESC/params 默认与缺键回落实现，
+设计未引用，缺键语义（B8-1 钩子契约：缺键走模块既有回落，module.rs:128-130）成立与否待实现保证。
+建议：实现 checklist 加"核对 DESC 三字段默认 = MANUAL/50/−4 且缺键回落同值"。
+
+[M12 minor] Q5/Q6：stub DESC（flags/group/order/RGB）未核对，评审白名单外待实现确认
+位置：§1 Q5 类型片段跳过 :112-163（name/description/group/flags/colorspace 不抽）；Q6 "组 Base，order 沿桩"。
+证据：上游真值 exposure.c:137-153：default_group BASIC|TECHNICAL、flags ALLOW_TILING|SUPPORTS_BLENDING、
+default_colorspace RGB。exposure 桩 DESC 不在本次只读白名单内，无法核对"沿桩"值是否已与之一致。
+建议：实现时逐项核对桩 DESC（flags 含 TILING+BLEND、组 Basic、order(raw 21.0/jpg 28.0)、RGB 双边、
+multi 允许（无 ONE_INSTANCE）），偏差记 §8。
+
+[M13 minor] Q5：dt_pipe_is_preview 与 mipmap 缓冲体的复用存在性待实现确认
+位置：§1 Q5 "复用：temperature_preview_pred.inc …"。
+证据：setup 片段（:507）引用 dt_pipe_is_preview；histprep 引用 dt_mipmap_buffer_t。白名单内已确认：
+谓词 decl（dt_shim.h:700-706）、read_release（stubs.c:419）、gui 进出临界（stubs.c:244-252）、
+alloc/align（dt_shim.h:769-773）、unreachable/print（∃）；新桩侧 shim 缺 dev.iop（dt_shim.h:647-676 无）、
+缺 image 三浮点（:498-533 无）、缺 piece.linear（:613-627 无）——三者新加必要充分。BLOCKING=3
+与上游 mipmap_cache.h:66 一致。bauhaus_toggle（:378 if(g) 守卫）与 g_idle_add（:507 g&&preview 守卫）
+在 gui_data NULL 下不可达，abort 桩 sound。_show_computed 被取用（:513）而定义在 GUI 区（:1068），
+TU 内桩是链接必需，方案 sound（dither_tu.c 宏改名前例：片段字节不动、外加 glue）。
+复用项中 temperature_preview_pred.inc 与 dt_mipmap_buffer_t 定义体在白名单外，未亲证存在。
+建议：实现时先 grep 确认两复用项存在；缺则补桩（scope 仍属"桩接口按需最小扩展"，任务书 §3.4 允许）。
+
+[逐项复核结论]
+1. 上游锚点：exposure.c 各段（44/49-53/62-75/101-111/346-385/387-424/426-475/479-518/550-575/578-638/
+651-683/685-701）、histogram.c（54-70/164-199/204-305，经逐段起止 brace 验算精确）、
+imageio_rawspeed.cc:325-341、pixelpipe_hb.h:74-80、pixelpipe.h:100-106+109-119、histogram.h:34-37、
+image.c:183/:267 在 0217b5f1d5 下全部对上；1392 行/INTROSPECTION(7)/flags/group/RGB 属实。仅 M1 行号 nit。
+2. Q1：四断言源码证据齐：裁剪紧凑（image.rs:230-237 + copy_plane 去 pitch :400-437 + pipe_input :311-376）、
+u16 精确（pipe.rs:315/361 f32::from，来回无损）、未减黑（减法在 rawprepare process，mod.rs:559+，钩子输入在其前）、
+裁剪同源（shim :429-438 与 imageio :324-341 同三 getter）。像素集相等推理成立（ROI 面积 = dim 相等；Sony 无特殊分支，
+imageio grep  uniform；pitch 在 copy_plane 消化）。HDR/sRAW/单色/非 CFA 门：可达集内与上游一致（M2 措辞除外）。
+3. Q2：对象安全（与 process 同 &Plane<'_> 形，module.rs:203-211 先例）、L0 零依赖（Plane 在 traits，plane.rs）、
+默认空实现零影响（无 WholeImage 声明者）成立；整幅路 state（render.rs:414-416 commit 序 + :472/:567 缓存态恢复）
+与流式路 commit_state（stream.rs:1302-1304 build + :1369 per-piece 克隆）均含 rawprepare 发布，稳定；
+OnceLock 未就绪 = NULL 手动回落同构（M3 错误路除外）；缓存键含 input/事实/全节点参数（cache.rs:151-188）故
+"命中跳过" sound；分块只读 get（B1-b tile 串行 + rayon 行并行，get Sync）成立。缺口见 M3–M6。
+4. Q3：sensor_levels/LinearPass 无模块名字面量；state.rs 在 traits 非四扫描 crate，且管线注释本就含模块名
+（render.rs colorin/highlights/finalscale 注释）而门现绿，注释写法安全。from_image 初值（None/valid=false）
+对零初值/init_pipe FALSE；linear 发布条件对 commit :676-682；lane3 不动对 process :573-574（k<3）；
+分块重置对 run_tiled 入口值重置（render.rs:932-933）。仅 M7 登记缺口。
+5. Q4：scene 恒真（workflow 偏好恒线性，utility.c:1255 四 scene 档）登记成立；raw/单色/first 映射成立
+（M10 死臂除外）；multi_priority==0（首创）vs first_instance（链首同 id，imageop.c:4529，
+197 行链首扫描）分歧面"多实例重排"说全，接受登记成立；enabled=false 结论成立（M9 锚点修正）。
+6. Q5：13 行/257→270 算术成立（extract.sh:373 守卫 257）；全部范围逐段精确（477 跳过 = 空白+fwd+空白，
+被 :513 取用故 TU 桩必需；640-649 仅 :804 GUI 取用；45/54-61/76-100/112+ 跳过项均为 GUI/legacy/preset，
+white2exposure :45 仅 :804 用）；新桩逐引用对账完备（M13 两复用项待实现确认）；TU 内桩只增不改成立；
+wb_struct 先例（dt_shim.h:269）引用准确（同为逐字结构嵌入精神）。
+7. Q6+红线：tiling 默认（ALLOW_TILING→TILING，逐点默认 tiling_req 合适；BLEND/RGB/组/order/multi 见 M12）
+成立；OnceLock 只读成立。§0 对照：四 crate 无字面量（钩子/类型中性名）、引擎不消费（探针唯一调用者延续）、
+rawprepare 只追加发布（像素/ROI/默认不动）、冻结六件不动（extract.sh manifest 编辑是任务书 §3.4 明示动作）、
+lens/持久化/fixture 不动、零新依赖（std OnceLock）、无新 C/C++ 产品代码（oracle 测试专用 A-28）。无红线冲突。
+
+[观察·不计 issue] B8 prompt"RawFacts p_width/p_height 裁剪前全尺寸"误述：fill_facts 取 meta.width/height
+= 裁剪后 active 宽高（image.rs:114-117 doc + pipe.rs:159-162）。Q1 无需 ROI 映射故无影响；ROI 若未来被用须纠正。

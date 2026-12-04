@@ -40,6 +40,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/gaussian_tu.c",
     "csrc/cacorrect_tu.c",
     "csrc/cacorrectrgb_tu.c",
+    "csrc/exposure_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -291,6 +292,21 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/cacorrectrgb_process.inc",
     "upstream/cacorrectrgb_tiling.inc",
     "upstream/cacorrectrgb_defaults.inc",
+    "upstream/exposure_types.inc",
+    "upstream/exposure_defaults.inc",
+    "upstream/exposure_histprep.inc",
+    "upstream/exposure_ev.inc",
+    "upstream/exposure_setup.inc",
+    "upstream/exposure_process.inc",
+    "upstream/exposure_bias.inc",
+    "upstream/exposure_commit.inc",
+    "upstream/exposure_pipe.inc",
+    "upstream/exposure_histogram.inc",
+    "upstream/exposure_linear.inc",
+    "upstream/exposure_hist_types.inc",
+    "upstream/exposure_hist_roi.inc",
+    "upstream/exposure_exif_sentinel.inc",
+    "upstream/exposure_sqrt2.inc",
 ];
 
 fn main() {

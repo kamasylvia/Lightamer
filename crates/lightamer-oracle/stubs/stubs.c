@@ -421,6 +421,85 @@ void dt_image_cache_read_release(dt_image_t *img)
   (void)img;
 }
 
+// --- B8-2 exposure stubs: test-controlled cache/workflow answers ---
+// Thread-local: parallel test threads run entries concurrently, and each
+// call only ever reads what its own thread set.
+_Thread_local uint8_t *oracle_raw_buffer = NULL;
+_Thread_local int oracle_scene_referred = 0;
+_Thread_local int oracle_first_instance = 0;
+
+void oracle_set_raw_buffer(uint8_t *buf)
+{
+  oracle_raw_buffer = buf;
+}
+
+void oracle_set_scene_referred(int value)
+{
+  oracle_scene_referred = value;
+}
+
+void oracle_set_first_instance(int value)
+{
+  oracle_first_instance = value;
+}
+
+// Upstream dt_mipmap_cache_get: locks the requested mipmap buffer.
+// Oracle: hands the test's raw buffer straight over (the exposure entry
+// sets it per call); size and flags are the FULL/BLOCKING constants.
+void dt_mipmap_cache_get(dt_mipmap_buffer_t *buf, dt_imgid_t imgid, dt_mipmap_size_t mip,
+                         int flags, char mode)
+{
+  (void)imgid;
+  (void)mip;
+  (void)flags;
+  (void)mode;
+  buf->buf = oracle_raw_buffer;
+}
+
+// Upstream dt_mipmap_cache_release: drops the lock. Oracle: nothing locked.
+void dt_mipmap_cache_release(dt_mipmap_buffer_t *buf)
+{
+  (void)buf;
+}
+
+// Upstream dt_is_scene_referred: workflow preference lookup. Oracle: the
+// test's answer (the exposure entry sets it per call).
+gboolean dt_is_scene_referred(void)
+{
+  return oracle_scene_referred;
+}
+
+// Upstream dt_iop_is_first_instance: chain-order scan. Oracle: the test's
+// answer (the exposure entry sets it per call).
+gboolean dt_iop_is_first_instance(GList *modules, const dt_iop_module_t *module)
+{
+  (void)modules;
+  (void)module;
+  return oracle_first_instance;
+}
+
+// Upstream dt_bauhaus_toggle_set_default: widget default marker. Oracle:
+// unreachable (reload_defaults only calls it behind `if(gui_data)`, and
+// gui_data is always NULL here).
+void dt_bauhaus_toggle_set_default(GtkWidget *widget, const gboolean def)
+{
+  (void)widget;
+  (void)def;
+  fprintf(stderr, "oracle: bauhaus reached, gui_data must be NULL\n");
+  abort();
+}
+
+// glib g_idle_add: main-loop callback enqueue. Oracle: unreachable (the
+// process setup only calls it behind `if(gui_data && preview)`, and
+// gui_data is always NULL here).
+unsigned int g_idle_add(void *function, void *data)
+{
+  (void)function;
+  (void)data;
+  fprintf(stderr, "oracle: idle callback requested, gui_data must be NULL\n");
+  abort();
+}
+
 // glib g_file_test: regular-file predicate, answered from access(2). The
 // registry holds real ICC paths in these runs, so the FILE profile survives
 // the same check upstream makes.

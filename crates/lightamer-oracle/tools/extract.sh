@@ -350,6 +350,25 @@ dt|0217b5f1d5|src/iop/cacorrectrgb.c|c79e952561ce3c4c6b32b49882a26ad434e2221f|69
 dt|0217b5f1d5|src/iop/cacorrectrgb.c|c79e952561ce3c4c6b32b49882a26ad434e2221f|889-897,909-909|cacorrectrgb_defaults.inc
 EOF
       ;;
+    exposure)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|44-44,49-53,62-75,101-111|exposure_types.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|346-385|exposure_defaults.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|387-424|exposure_histprep.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|426-475|exposure_ev.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|479-518|exposure_setup.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|550-575|exposure_process.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|578-638|exposure_bias.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|651-683|exposure_commit.inc
+dt|0217b5f1d5|src/iop/exposure.c|4c8975c63dbde45222bd7869db97e4217cf2e892|685-701|exposure_pipe.inc
+dt|0217b5f1d5|src/common/histogram.c|8e8f0d44d1ba42c60fd7c62c5688bdc349f3837c|30-50,54-70,74-160,164-199,204-305|exposure_histogram.inc
+dt|0217b5f1d5|src/develop/pixelpipe_hb.h|925780b0bc726385d3360ec8c6bbd21e6ab88904|74-80|exposure_linear.inc
+dt|0217b5f1d5|src/develop/pixelpipe.h|104e17760cb9232b1c5056581da0a2a850f2bb9d|100-106,109-119|exposure_hist_types.inc
+dt|0217b5f1d5|src/common/histogram.h|7a502efa0c6951f07cc22afaa0b21b842407db42|34-37|exposure_hist_roi.inc
+dt|0217b5f1d5|src/common/image.h|93bb2cd5d32c0369bc8a3429340cbf42e0434f1a|137-137|exposure_exif_sentinel.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|58-58|exposure_sqrt2.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -370,7 +389,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "257" ]; then echo "extract.sh: manifest has $n lines, want 257" >&2; exit 1; fi
+  if [ "$n" != "272" ]; then echo "extract.sh: manifest has $n lines, want 272" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'
