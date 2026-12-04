@@ -15,7 +15,7 @@
 | L0 | `lightamer-geom` | 区域：`Roi`（x/y/w/h/scale，dt 取整移植）+ 相交/合并/平移/换缩放/包含/子区域，checked 整数 | B1-a 已填 |
 | L0 | `lightamer-raster` | 画面：`Frame`（缓冲+区域+格式，工作格式 float32 RGBA 预乘）+ 行区间/子视图/整体拷贝，u64 尺寸核算 | B1-a 已填 |
 | L0 | `lightamer-color-math` | 颜色矩阵数学与曲线 helper，无 profile 状态 | B3 |
-| L0 | `lightamer-iop-traits` | ModuleDesc/OrderKeys/ModuleGroup/ParamsDesc（自有设置模型）/ModuleFlags/ColorSpace/Control/HistoryKeys（A3）+ 对象安全 `IopModule`（commit/roi 对/tiling/process，JSON 参数 + 不透明提交）+ `PipeError` + 参数取值五 helper + `TilingReq`/`ImageInfo`/像素视图（含整片访问器）+ 按行并行 `par_map_rows`（rayon，与串行逐位相同）+ B1d-a 流式声明（`stats` 默认 `Local` + `check_overlap_covers`） | A3 已填 / B1-a 接口已填 / B1-b 并行工具 / B1d-a 流式声明 |
+| L0 | `lightamer-iop-traits` | ModuleDesc/OrderKeys/ModuleGroup/ParamsDesc（自有设置模型）/ModuleFlags/ColorSpace/Control/HistoryKeys（A3）+ 对象安全 `IopModule`（commit/roi 对/tiling/process，JSON 参数 + 不透明提交）+ `PipeError` + 参数取值五 helper + `TilingReq`/`ImageInfo`/像素视图（含整片访问器）+ 按行并行 `par_map_rows`（rayon，与串行逐位相同）+ B1d-a 流式声明（`stats` 默认 `Local` + `check_overlap_covers`）+ B8-1 按图默认值钩子（`image_defaults`，默认空表 + 不启用）与常在 `ExifFacts` | A3 已填 / B1-a 接口已填 / B1-b 并行工具 / B1d-a 流式声明 / B8-1 钩子与事实已填 |
 | L0 | `lightamer-sysmem` | 硬上限字节预算：`Budget`（超限是错）+ RAII `Grant`（drop 归还）+ 共享 `SharedGrant`（`Arc` 授权，随画面走）+ 余量可问，线程共享 | B1-a 已填 / B1-b 共享授权 |
 | L1 | `lightamer-iop-raw` | raw 段模块桩 8 个（rawprepare/demosaic/…；`build.rs` 扫 `src/modules/*/mod.rs` 自动发现） | A3 桩 / B3 起填像素 |
 | L1 | `lightamer-iop-geom` | 几何模块 21 个（lens/crop/…；`cacorrect`/`cacorrectrgb` 已填像素，其余桩） | A3 桩 / B7 起填像素（B7-2 首填 `cacorrect`，B7-3 填 `cacorrectrgb`） |
@@ -25,7 +25,7 @@
 | L1 | `lightamer-color` | 色彩管理：lcms2 薄封装（`white_point_from_temp`）+ `matrix`/`lab`/`profile`（填充 3×3、Lab/XYZ/ProPhoto/HSV、ICC 档案机器；UP1-colorin 首填） | B3-2a 首填 / UP1-colorin |
 | L1 | `lightamer-lensfun` | lensfun 0.3.4 库座位：子模块钉 `101c745e` 的静态库构建 + C API 安全封装（`LensfunDb` 装载/查找 + `Modifier` 三校正；FFI `unsafe` 限本 crate 内） | B8-0 已填 |
 | L1 | `lightamer-blend` | 蒙版栅格化 + 混合 | B14 |
-| L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `b94b92bf6`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除） | B2-a 已填 / B2-b 已填 |
+| L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `b94b92bf6`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除；B8-1 已填：`exif.cc` 判定树纯函数 `facts` + 扩展 `read_exif` + `pipe_image`/`pipe_image_for_raster` 事实装配） | B2-a 已填 / B2-b 已填 / B8-1 事实已填 |
 | L1 | `lightamer-scenes` | 成像测试共用的确定性测试场景 | A5 |
 | L2 | `lightamer-registry` | 描述聚合 + 按标识查找 + raw/jpg 默认顺序链（`(prio,tie)` 排序）；夹具 `lightamer-registry/fixtures/dt-order-*.json` | A3 已填 |
 | L2 | `lightamer-history` | 照片设置（宽容 serde + 规范 JSON + FNV 缓存键）+ 快照历史栈 + 处理版本号（`HISTORY_LIMIT` 200）+ B13′-b1 栈重建（`from_steps`）/ 调整合并（`merge_adjustments`，模块/参数两档）/ `INITIAL_LABEL` 公开 | A4b 已填 / B13′-b1 落库接口 |

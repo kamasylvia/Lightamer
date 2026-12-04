@@ -21,6 +21,18 @@ pub type CommitData = Arc<dyn Any + Send + Sync>;
 /// these, mixing every module kind in a single `Vec`.
 pub type SharedModule = Arc<dyn IopModule>;
 
+/// Per-image defaults one module reports: the parameter cells that differ
+/// per image plus whether the module is enabled by default for it. See
+/// [`IopModule::image_defaults`].
+#[derive(Debug, Clone, Default)]
+pub struct ImageDefaults {
+    /// Default parameter cells (`{"type": ..., "value": ...}` each); only
+    /// cells that differ per image need listing.
+    pub params: Map<String, Value>,
+    /// Whether the module is enabled by default for this image.
+    pub enabled: bool,
+}
+
 /// One implemented module behind its id: what domain `IMPLEMENTED` tables hold.
 pub type ImplementedModule = (&'static str, fn() -> SharedModule);
 
@@ -37,6 +49,8 @@ pub type ImplementedModule = (&'static str, fn() -> SharedModule);
 /// `desc` → `op`/`flags()`; `colorspaces` → `default/input/output_colorspace`
 /// (`iop_api.h:97-110`, defaulting to `default_colorspace` per
 /// `src/develop/format.c:81-93`); `commit` → `commit_params` (`:199`);
+/// `image_defaults` → `reload_defaults` via `dt_iop_reload_defaults`
+/// (`src/develop/imageop.c:1552-1575`, empty params + not enabled by default);
 /// `output_format` → no upstream counterpart (our declaration: per-node
 /// plane formats, like `stats` below);
 /// `roi_out`/`roi_in` → `modify_roi_out`/`modify_roi_in` (`:213-243`,
@@ -102,6 +116,30 @@ pub trait IopModule: Send + Sync {
         state: &mut PipeState,
         kind: PipeKind,
     ) -> Result<CommitData, PipeError>;
+
+    /// Per-image default parameters and default-enabled state.
+    ///
+    /// Upstream counterpart: `dt_iop_reload_defaults` plus the module's
+    /// `reload_defaults` (`src/develop/imageop.c:1552-1575` in
+    /// `refs/dt-master`), which refills `default_params` from the current
+    /// image and copies them over the instance params. Here the same
+    /// decision is a pure function: `image` carries the capture facts,
+    /// `first_instance` marks the chain's first node with this module's id
+    /// (upstream's `dt_iop_is_first_instance`, `:4529`), and the result
+    /// only lists cells that differ per image — absent keys keep whatever
+    /// fallback the module's `commit` already applies to missing keys.
+    ///
+    /// The default says nothing: empty params, not enabled. Modules whose
+    /// defaults never vary with the image keep it, and their behavior is
+    /// unchanged. No engine consumer exists yet (per-image defaults in the
+    /// engine are an open decision): the only caller is a developer probe.
+    /// Debt note: `enabled: false` merges "no opinion" with "off by
+    /// default"; revisit as a tri-state when the engine consumes this.
+    fn image_defaults(&self, image: &ImageInfo, first_instance: bool) -> ImageDefaults {
+        let _ = image;
+        let _ = first_instance;
+        ImageDefaults::default()
+    }
 
     /// Pixel format this module outputs for `input`.
     ///
@@ -399,5 +437,113 @@ mod tests {
             doubler.output_format(crate::PixelFormat::MonoF32),
             crate::PixelFormat::MonoF32
         );
+    }
+
+    /// Fake with per-image defaults: tags RAW captures, follows the flag.
+    struct PerImage {
+        desc: ModuleDesc,
+    }
+
+    impl IopModule for PerImage {
+        fn desc(&self) -> &ModuleDesc {
+            &self.desc
+        }
+
+        fn image_defaults(&self, image: &ImageInfo, first_instance: bool) -> crate::ImageDefaults {
+            let mut params = Map::new();
+            params.insert(
+                "tag".to_owned(),
+                serde_json::json!({"type": "int", "value": i32::from(image.is_raw())}),
+            );
+            crate::ImageDefaults {
+                params,
+                enabled: first_instance,
+            }
+        }
+
+        fn commit(
+            &self,
+            _params: &Map<String, Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: PipeKind,
+        ) -> Result<CommitData, PipeError> {
+            Ok(Arc::new(ZeroerCommit))
+        }
+
+        fn process(
+            &self,
+            _data: &CommitData,
+            _input: &Plane<'_>,
+            _output: &mut PlaneMut<'_>,
+            _rin: Roi,
+            _rout: Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), PipeError> {
+            Ok(())
+        }
+    }
+
+    fn raw_image() -> ImageInfo {
+        use crate::{CfaColor, CfaPattern, RawFacts};
+        ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(RawFacts {
+            black: [0; 4],
+            white: 16383,
+            wb: [1.0; 4],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([
+                CfaColor::Red,
+                CfaColor::Green,
+                CfaColor::Green,
+                CfaColor::Blue,
+            ]),
+            crop_x: 0,
+            crop_y: 0,
+            p_width: 64,
+            p_height: 64,
+            linear_response_limit: 1.0,
+            iso: 0.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        })
+    }
+
+    #[test]
+    fn default_image_defaults_say_nothing() {
+        let doubler = Doubler {
+            desc: stub_desc("test_doubler"),
+        };
+        for (facts, first) in [
+            (image(), true),
+            (image(), false),
+            (raw_image(), true),
+            (raw_image(), false),
+        ] {
+            let defaults = doubler.image_defaults(&facts, first);
+            assert!(defaults.params.is_empty());
+            assert!(!defaults.enabled);
+        }
+    }
+
+    #[test]
+    fn hook_reports_per_image_defaults() {
+        let module = PerImage {
+            desc: stub_desc("test_per_image"),
+        };
+        let raw_first = module.image_defaults(&raw_image(), true);
+        assert_eq!(crate::get_int(&raw_first.params, "tag").unwrap(), 1);
+        assert!(raw_first.enabled);
+        let rgb_later = module.image_defaults(&image(), false);
+        assert_eq!(crate::get_int(&rgb_later.params, "tag").unwrap(), 0);
+        assert!(!rgb_later.enabled);
+        // Same image twice reads the same defaults (pure function).
+        let again = module.image_defaults(&raw_image(), true);
+        assert_eq!(again.params, raw_first.params);
     }
 }

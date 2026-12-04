@@ -1366,3 +1366,11 @@ lensfun 不是 cargo crate（`Cargo.lock` 无新外部包：只增工作区成�
 ③ 对照数据口径裁决（塔台，2026-12-04）：钉子不变（代码 `101c745e` + 其自带 `data/db`）。基线对照二进制默认读 glib 用户数据目录下的更新快照（`lfDatabase::Load()` 按 `timestamp.txt` 取最新，比钉子新）；隐藏用户更新目录后它回落到 Homebrew 自带的 `/opt/homebrew/opt/lensfun/share/lensfun/version_1/`，该目录与钉子 `data/db` 56 文件 sha256 全等（塔台复核）。规则：**今后凡启动基线对照二进制且链上含 `lens` 的门，必须设 `XDG_DATA_HOME=<空临时目录>`**（由 B8-3 落地并做行为验证）。本批只落前置检查与文档：`tests/pins.rs::homebrew_baked_database_matches_pin`（常跑；文件名集合与逐文件 sha256 等于 `DB_MANIFEST`，不等即红并写明后果；目录不存在则 SKIP）+ 可执行表述见 `docs/ORACLE-BASELINE.md` §8。
 
 ④ P4 追认：塔台原话——lane 读用户更新目录两个 `timestamp.txt` 整数属任务书字面许可之外，内容是 lensfun 公共数据库的时间戳、无个人信息，追认并登记。
+
+## §30 B8-1 EXIF 事实转写与按图默认值钩子（2026-12-04，lane B8-1，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写（产品纯 Rust）：`src/common/exif.cc` 的可读分支（光圈 `FNumber→ApertureValue` APEX `:2277-2285`、焦距 `:2325-2332`、曝光补偿原值 `:2271-2274`、DNG 双基线求和与 ±10 钳 `:1075-1098`、35mm 比 `:2333-2338`、焦平面对角线 `:2342-2420` 与 1.0/2.0 吸附 `:2416-2417`、Make/Model 去尾空格 `:2179-2221`、LensModel 与 RF/NIKKOR/Sigma 三整形 `:2736-2774`、标准 `SubjectDistance` `:2551`）→ `crates/lightamer-decode/src/facts.rs`（纯函数）+ `exif.rs`（抽取层）；makernote 分支（对焦 5 组 `:2472-2560`、高光 8 分支 `:1947-2083`、Olympus 对角线 `:2423`、Canon 四元焦距）公式照抄、抽取恒喂 `None` 落上游缺省值（逐条登记见报告）；七行 `dt_cropfactors[]`（`:92-115`）逐字携带为数据。`reload_defaults` 机制（`imageop.c:1552-1575`）转写为 `IopModule::image_defaults` 纯函数钩子（`lightamer-iop-traits`）。保留原版权声明与 GPL-3.0-or-later。
+- 对照架：本批零新增片段（`extract.sh` 清单不动，`--pincheck` 照过）。
+- 依赖：零新增外部 crate。`Cargo.lock` 只允许工作区内部边调整（以收口核对为准）。
+- 验证：CC0 五样张实读表（值先打印、再经 `exiv2`/`mdls` 独立源交叉核对后钉住）+ 纯函数合成夹具（裁剪三腿/吸附两例/对焦六式/高光全表/基线钳制/整形七例）+ 缓存键逐字段翻转；`temperature` 钩子接线由 `develop_gate` 逐字节门覆盖；详见 `.work/gsd/phases/rust-core/waves/B81-REPORT.md`。

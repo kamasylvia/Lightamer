@@ -6,12 +6,15 @@ use std::hash::{Hash, Hasher};
 use super::{ColorSpace, PixelFormat};
 
 /// What `commit` knows about the image: decoded full-frame size, the camera
-/// input colorspace, the buffer format the pipe actually holds, and — for
-/// RAW captures — the sensor facts RAW modules transcribe from `dt_image_t`
+/// input colorspace, the buffer format the pipe actually holds, the EXIF
+/// capture facts every capture carries, and — for RAW captures — the sensor
+/// facts RAW modules transcribe from `dt_image_t`
 /// (`src/common/image.h` in `refs/dt-master`).
 ///
-/// Stays [`Copy`]: string facts (camera make/model, file name) are deferred
-/// to a later wave, when the fill path from decode lands.
+/// Stays [`Copy`]: the three string facts are fixed-capacity byte arrays
+/// ([`ExifStr`]), mirroring upstream's `char[64]`/`char[128]` fields, so no
+/// heap and no global interner is involved. The file name stays deferred to
+/// a later wave, when the session library owns it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct ImageInfo {
     /// Decoded full-frame width in pixels.
@@ -23,6 +26,9 @@ pub struct ImageInfo {
     /// Buffer format of the frames this render holds. The probe reports it
     /// alongside the extent so sizing never assumes RGBA.
     pub format: PixelFormat,
+    /// EXIF capture facts (optics + exposure), present for every capture;
+    /// unknown fields read their upstream defaults (see [`ExifFacts`]).
+    pub exif: ExifFacts,
     /// Sensor facts for RAW captures; [`None`] for anything else.
     pub raw: Option<RawFacts>,
 }
@@ -36,6 +42,7 @@ impl ImageInfo {
             height,
             input_space,
             format: PixelFormat::RgbaF32Premul,
+            exif: ExifFacts::empty(),
             raw: None,
         }
     }
@@ -48,6 +55,7 @@ impl ImageInfo {
             height: self.height,
             input_space: self.input_space,
             format,
+            exif: self.exif,
             raw: self.raw,
         }
     }
@@ -60,7 +68,21 @@ impl ImageInfo {
             height: self.height,
             input_space: self.input_space,
             format: self.format,
+            exif: self.exif,
             raw: Some(raw),
+        }
+    }
+
+    /// Attaches EXIF capture facts, replacing the unknown-everything default.
+    #[must_use]
+    pub const fn with_exif(self, exif: ExifFacts) -> Self {
+        Self {
+            width: self.width,
+            height: self.height,
+            input_space: self.input_space,
+            format: self.format,
+            exif,
+            raw: self.raw,
         }
     }
 
@@ -69,6 +91,203 @@ impl ImageInfo {
     #[must_use]
     pub const fn is_raw(self) -> bool {
         self.raw.is_some()
+    }
+}
+
+/// Fixed-capacity EXIF string: `len` valid UTF-8 bytes in a zero-padded
+/// `[u8; N]`, mirroring upstream's `char[N]` fields (`exif_maker[64]`,
+/// `exif_model[64]`, `exif_lens[128]` in `src/common/image.h`).
+/// Capacity reserves one byte for upstream's NUL: at most `N - 1` content
+/// bytes are kept, cut at a UTF-8 boundary. Equality and hashing read only
+/// the content bytes, so padding never distinguishes two facts.
+#[derive(Clone, Copy)]
+pub struct ExifStr<const N: usize> {
+    len: u8,
+    bytes: [u8; N],
+}
+
+impl<const N: usize> ExifStr<N> {
+    /// Empty string, usable in `const` contexts.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            len: 0,
+            bytes: [0; N],
+        }
+    }
+
+    /// Stores `text`, cut at the first NUL (upstream's C-string semantics)
+    /// and truncated to `N - 1` bytes at a UTF-8 boundary. Over-long
+    /// non-ASCII input keeps whole characters only, never a split sequence
+    /// (upstream's byte cut can differ there by a char).
+    #[must_use]
+    pub fn new(text: &str) -> Self {
+        let text = text.split('\0').next().unwrap_or("");
+        let cap = N.saturating_sub(1).min(usize::from(u8::MAX));
+        let mut len = 0;
+        for (idx, ch) in text.char_indices() {
+            let end = idx.saturating_add(ch.len_utf8());
+            if end > cap {
+                break;
+            }
+            len = end;
+        }
+        let mut bytes = [0; N];
+        for (slot, byte) in bytes.iter_mut().zip(text.bytes()).take(len) {
+            *slot = byte;
+        }
+        // `len` counts bytes under `cap`, which fits `u8` by construction.
+        #[expect(clippy::cast_possible_truncation)]
+        let len_u8 = len.min(usize::from(u8::MAX)) as u8;
+        Self { len: len_u8, bytes }
+    }
+
+    /// Content length in bytes.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.len as usize
+    }
+
+    /// Whether no content was stored.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    /// Stored content. Infallible by construction (only whole `str` prefixes
+    /// are kept); the fallback only guards hand-built values.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        self.bytes
+            .get(..self.len())
+            .and_then(|prefix| core::str::from_utf8(prefix).ok())
+            .unwrap_or("")
+    }
+}
+
+impl<const N: usize> PartialEq for ExifStr<N> {
+    fn eq(&self, other: &Self) -> bool {
+        self.len == other.len
+            && self
+                .bytes
+                .iter()
+                .take(self.len())
+                .eq(other.bytes.iter().take(other.len()))
+    }
+}
+
+impl<const N: usize> Eq for ExifStr<N> {}
+
+impl<const N: usize> Hash for ExifStr<N> {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        state.write_u8(self.len);
+        for byte in self.bytes.iter().take(self.len()) {
+            state.write_u8(*byte);
+        }
+    }
+}
+
+impl<const N: usize> core::fmt::Debug for ExifStr<N> {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_tuple("ExifStr").field(&self.as_str()).finish()
+    }
+}
+
+/// Exposure-bias "tag absent" sentinel: upstream's
+/// `DT_EXIF_TAG_UNINITIALIZED` (`-FLT_MAX`, `src/common/image.h:137`).
+/// Stored verbatim at fill time; the exposure module (B8-2) maps it to 0
+/// and clamps present values to ±5 EV at its single consumption point.
+pub const EXPOSURE_BIAS_UNSET: f32 = -f32::MAX;
+
+/// EXIF capture facts every capture carries into `commit`: the `dt_image_t`
+/// optics and exposure fields (`src/common/image.h`) the lens and exposure
+/// modules read. Unlike [`RawFacts`], this is always present — upstream
+/// fills these for raster captures too.
+/// Floats compare and hash by bits (see the manual impls below), like
+/// [`RawFacts`]: facts that differ re-key the pipe cache, facts that
+/// repeat hit it.
+#[derive(Debug, Clone, Copy)]
+pub struct ExifFacts {
+    /// Camera maker (`exif_maker[64]`); empty when the file carries none.
+    pub maker: ExifStr<64>,
+    /// Camera model (`exif_model[64]`); empty when the file carries none.
+    pub model: ExifStr<64>,
+    /// Lens name (`exif_lens[128]`); empty when the file carries none.
+    pub lens: ExifStr<128>,
+    /// Focal length in mm (`exif_focal_length`); 0 when the file carries none.
+    pub focal_length: f32,
+    /// Aperture f-number (`exif_aperture`); 0 when the file carries none.
+    pub aperture: f32,
+    /// Focus distance in meters (`exif_focus_distance`); 0 means unknown.
+    pub focus_distance: f32,
+    /// Crop factor (`exif_crop`); 1.0 default, 0 means explicitly no data.
+    pub crop: f32,
+    /// DNG baseline exposure in EV (`dng_baseline_exposure`), clamped to
+    /// ±10 EV at fill time like upstream; 0 for non-DNG captures.
+    pub baseline_exposure: f32,
+    /// In-camera exposure compensation in EV (`exif_exposure_bias`),
+    /// verbatim: [`EXPOSURE_BIAS_UNSET`] when the tag is absent.
+    pub exposure_bias: f32,
+    /// Withheld exposure of an in-camera highlight-preservation mode in EV
+    /// (`exif_highlight_preservation`); 0 means none.
+    pub highlight_preservation: f32,
+}
+
+impl ExifFacts {
+    /// Unknown-everything state: upstream's `dt_image_init` values
+    /// (`src/common/image.c`), usable in `const` contexts.
+    #[must_use]
+    pub const fn empty() -> Self {
+        Self {
+            maker: ExifStr::empty(),
+            model: ExifStr::empty(),
+            lens: ExifStr::empty(),
+            focal_length: 0.0,
+            aperture: 0.0,
+            focus_distance: 0.0,
+            crop: 1.0,
+            baseline_exposure: 0.0,
+            exposure_bias: EXPOSURE_BIAS_UNSET,
+            highlight_preservation: 0.0,
+        }
+    }
+}
+
+impl Default for ExifFacts {
+    fn default() -> Self {
+        Self::empty()
+    }
+}
+
+impl PartialEq for ExifFacts {
+    fn eq(&self, other: &Self) -> bool {
+        self.maker == other.maker
+            && self.model == other.model
+            && self.lens == other.lens
+            && self.focal_length.to_bits() == other.focal_length.to_bits()
+            && self.aperture.to_bits() == other.aperture.to_bits()
+            && self.focus_distance.to_bits() == other.focus_distance.to_bits()
+            && self.crop.to_bits() == other.crop.to_bits()
+            && self.baseline_exposure.to_bits() == other.baseline_exposure.to_bits()
+            && self.exposure_bias.to_bits() == other.exposure_bias.to_bits()
+            && self.highlight_preservation.to_bits() == other.highlight_preservation.to_bits()
+    }
+}
+
+impl Eq for ExifFacts {}
+
+impl Hash for ExifFacts {
+    fn hash<H: Hasher>(&self, state: &mut H) {
+        self.maker.hash(state);
+        self.model.hash(state);
+        self.lens.hash(state);
+        state.write_u32(self.focal_length.to_bits());
+        state.write_u32(self.aperture.to_bits());
+        state.write_u32(self.focus_distance.to_bits());
+        state.write_u32(self.crop.to_bits());
+        state.write_u32(self.baseline_exposure.to_bits());
+        state.write_u32(self.exposure_bias.to_bits());
+        state.write_u32(self.highlight_preservation.to_bits());
     }
 }
 
@@ -250,7 +469,10 @@ impl Hash for RawFacts {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
-    use super::{CfaColor, CfaPattern, ColorSpace, ImageInfo, PixelFormat, RawFacts};
+    use super::{
+        CfaColor, CfaPattern, ColorSpace, EXPOSURE_BIAS_UNSET, ExifFacts, ExifStr, ImageInfo,
+        PixelFormat, RawFacts,
+    };
 
     #[test]
     fn carries_decoded_size_and_input_space() {
@@ -345,5 +567,116 @@ mod tests {
         nan_a.wb[0] = f32::from_bits(0x7fc0_0001);
         nan_b.wb[0] = f32::from_bits(0x7fc0_0001);
         assert_eq!(hash_of(&nan_a), hash_of(&nan_b));
+    }
+
+    #[test]
+    fn exif_defaults_match_upstream_init() {
+        let facts = ExifFacts::empty();
+        assert!(facts.maker.is_empty());
+        assert!(facts.model.is_empty());
+        assert!(facts.lens.is_empty());
+        assert_eq!(facts.focal_length.to_bits(), 0.0f32.to_bits());
+        assert_eq!(facts.aperture.to_bits(), 0.0f32.to_bits());
+        assert_eq!(facts.focus_distance.to_bits(), 0.0f32.to_bits());
+        assert_eq!(facts.crop.to_bits(), 1.0f32.to_bits());
+        assert_eq!(facts.baseline_exposure.to_bits(), 0.0f32.to_bits());
+        assert_eq!(facts.exposure_bias.to_bits(), EXPOSURE_BIAS_UNSET.to_bits());
+        assert_eq!(facts.highlight_preservation.to_bits(), 0.0f32.to_bits());
+        assert_eq!(EXPOSURE_BIAS_UNSET.to_bits(), (-f32::MAX).to_bits());
+        assert_eq!(ExifFacts::default(), facts);
+    }
+
+    #[test]
+    fn new_carries_empty_exif_and_builder_replaces_it() {
+        let info = ImageInfo::new(64, 48, ColorSpace::Rgb);
+        assert_eq!(info.exif, ExifFacts::empty());
+        let mut facts = ExifFacts::empty();
+        facts.maker = ExifStr::new("SONY");
+        facts.crop = 1.5;
+        let info = info.with_exif(facts);
+        assert_eq!(info.exif.maker.as_str(), "SONY");
+        assert_eq!(info.exif.crop.to_bits(), 1.5f32.to_bits());
+        let carried = info
+            .with_format(PixelFormat::MonoF32)
+            .with_raw(sample_raw());
+        assert_eq!(carried.exif, facts);
+    }
+
+    #[test]
+    fn exif_str_truncates_ascii_byte_exact() {
+        let full = "FE 50mm F1.2 GM";
+        assert_eq!(ExifStr::<64>::new(full).as_str(), full);
+        let long = "A".repeat(100);
+        let cut: ExifStr<64> = ExifStr::new(&long);
+        assert_eq!(cut.len(), 63);
+        assert_eq!(cut.as_str(), "A".repeat(63));
+        let lens: ExifStr<128> = ExifStr::new(&long);
+        assert_eq!(lens.len(), 100);
+    }
+
+    #[test]
+    fn exif_str_keeps_utf8_boundary() {
+        // Three CJK chars (9 bytes) in a 8-byte payload: keeps two whole
+        // chars, never a split sequence.
+        let cut = ExifStr::<8>::new("佳能尼");
+        assert_eq!(cut.as_str(), "佳能");
+        assert_eq!(ExifStr::<64>::new("").as_str(), "");
+        assert!(ExifStr::<64>::empty().is_empty());
+        // Embedded NUL cuts like upstream's C strings (defense in depth:
+        // extraction already cuts, and the fields are private).
+        assert_eq!(ExifStr::<64>::new("AB\0CD").as_str(), "AB");
+    }
+
+    #[test]
+    fn exif_str_compares_and_hashes_content_only() {
+        use std::collections::hash_map::DefaultHasher;
+        fn hash_of<const N: usize>(text: &ExifStr<N>) -> u64 {
+            let mut state = DefaultHasher::new();
+            std::hash::Hash::hash(text, &mut state);
+            std::hash::Hasher::finish(&state)
+        }
+        let a = ExifStr::<64>::new("SONY");
+        let b = ExifStr::<64>::new("SONY");
+        assert_eq!(a, b);
+        assert_eq!(hash_of(&a), hash_of(&b));
+        assert_ne!(a, ExifStr::<64>::new("Canon"));
+        assert_ne!(hash_of(&a), hash_of(&ExifStr::<64>::new("Canon")));
+        assert_ne!(a, ExifStr::<64>::empty());
+        // Same content in different capacities compares by content; the
+        // length prefix keeps unequal lengths apart within one capacity.
+        assert_ne!(a, ExifStr::<64>::new("SONYX"));
+    }
+
+    #[test]
+    fn exif_facts_compare_floats_bitwise() {
+        let base = ExifFacts::empty();
+        assert_eq!(base, ExifFacts::empty());
+        let mut neg_zero = ExifFacts::empty();
+        neg_zero.aperture = -0.0;
+        assert_ne!(base, neg_zero);
+        let mut named = ExifFacts::empty();
+        named.model = ExifStr::new("ILCE-7RM5");
+        assert_ne!(base, named);
+        let mut cropped = ExifFacts::empty();
+        cropped.crop = 1.5;
+        assert_ne!(base, cropped);
+    }
+
+    #[test]
+    fn exif_facts_hash_matches_eq() {
+        use std::collections::hash_map::DefaultHasher;
+        fn hash_of(facts: &ExifFacts) -> u64 {
+            let mut state = DefaultHasher::new();
+            std::hash::Hash::hash(facts, &mut state);
+            std::hash::Hasher::finish(&state)
+        }
+        let base = ExifFacts::empty();
+        assert_eq!(hash_of(&base), hash_of(&ExifFacts::empty()));
+        let mut other = ExifFacts::empty();
+        other.lens = ExifStr::new("FE 50mm F1.2 GM");
+        assert_ne!(hash_of(&base), hash_of(&other));
+        other = ExifFacts::empty();
+        other.exposure_bias = 0.5;
+        assert_ne!(hash_of(&base), hash_of(&other));
     }
 }

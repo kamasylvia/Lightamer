@@ -43,9 +43,11 @@ mod tiling;
 
 pub use error::PipeError;
 pub use format::PixelFormat;
-pub use image::{CfaColor, CfaPattern, ImageInfo, RawFacts};
+pub use image::{
+    CfaColor, CfaPattern, EXPOSURE_BIAS_UNSET, ExifFacts, ExifStr, ImageInfo, RawFacts,
+};
 pub use kind::PipeKind;
-pub use module::{CommitData, ImplementedModule, IopModule, SharedModule};
+pub use module::{CommitData, ImageDefaults, ImplementedModule, IopModule, SharedModule};
 pub use notice::RenderNotice;
 pub use parallel::par_map_rows;
 pub use params::{get_bool, get_float, get_floats, get_int, get_text};

@@ -1,0 +1,119 @@
+PASS / 0 error + 10 minor
+
+B8-1 独立只读复审（地基批：ExifFacts + image_defaults 钩子）。实物基线 HEAD c7943636；
+17 跟踪文件改 + 2 新文件（facts.rs / exif_facts.rs）。上游只读 refs/dt-master @0217b5f1d5。
+复核手段：全产物源码精读 + 上游逐段 git show 对照 + 独立复跑 cargo xtask check-no-iop-names
+（OK, 97 names, 4 roots clean）+ machine-guard 通过后 cargo check 四包（traits/decode/
+pipeline/iop-color/cli 全绿）。样张目录与凭据零触碰（样张实测值采信报告 + 测试文件互核，
+未独立跑 exiv2；全套测试未跑，见 M9）。
+
+已验证无误（结论 + 证据）：
+- RawFacts PartialEq/Hash/mix_raw 零变化：image.rs diff 的减行仅 5 行（doc 4 + 测试 import 1），
+  RawFacts 体/mix_raw 无 hunk；mix_image 改动仅把 match 改赋值 + 尾部追加 mix_exif（cache.rs:193-203）。
+- ImageInfo 零字面量：`ImageInfo {` 全仓命中仅 `-> ImageInfo {` 函数体 + RsImageInfo，
+  报告 D5 属实；RawMetadata 两构造点（image.rs:513 生产 + probe.rs:213 测试）同批补齐 20 字段。
+- ExifStr：N-1 字节 UTF-8 边界截断（image.rs:123-141，无 panic 路径，中/ASCII 单测钉死），
+  按内容 Eq/Hash 且互洽（len+内容字节，填充零参与），字段私有故 as_str 回退不可达；
+  Copy 保留（ImageInfo 仍 derive Copy/Hash，#[derive] 未动）。
+- ExifFacts::empty 与上游一致：crop=1.0/bias=-FLT_MAX（image.h:137 `#define DT_EXIF_TAG_UNINITIALIZED
+  (-FLT_MAX)`，f32::MAX==FLT_MAX）/其余 0/空；hilite 初值 0 来自 exif.cc:1950 入口置零（D4 属实，
+  image.c:2595-2640 内确无该字段）。
+- 钩子零爆破：fn image_defaults 定义仅 3 处（trait 默认 module.rs:138 + temperature 实现 +
+  1 测试桩），15 模块零变化；无引擎消费点（唯一调用者探针 temperature_params，
+  develop_probe.rs:61-64，且只取 .params，enabled 无人读）。
+- 探针搬迁逐字：除法顺序/1.0 常量/fourth 有限守卫/as f32 收窄/6 键顺序与删前代码逐字一致
+  （float_cell 内联为同一 json! 形）；非 RAW 空表复现；develop_probe 新增单测以内联旧公式为 oracle。
+- temperature enabled 等价：matrix_supported=!monochrome，加上 RAW 由 Option 门控，
+  等于上游 dt_image_is_matrix_correction_supported=(RAW|S_RAW)&&!MONOCHROME（image.c:261-265；
+  MONOCHROME=32768 非 BAYER 变体）；mono 由 commit applies 门控为 passthrough，params 内容不可观测。
+- 转写保真（抽查全过）：35mm 腿/初值 1.0（D3 属实，含“对角线腿仅 crop==0 进”）、对角线单位换算/
+  width-only 维度门（含 pick_dims 对该 quirk 的忠实复刻 + 单测）、1.0/2.0 吸附（严格 <0.1，
+  仅此腿）、七行裁剪表逐字逐值、CROP 静态覆盖最后、FNumber→APEX（exp2f f32 同操作）、
+  bias 原值、基线双标签 count==1 求和 ±10 钳、RF/RF-S（lens[2]=='-'→lens[4..] 与 strip 形等价，
+  含 "RF"/"RF-" 边界）、NIKKOR/TAMRON/VILTROX 六字符小写化、Sigma（Photo LensMake=="SIGMA" +
+  非 "Sigma" 本体）、Make/Model 去尾空格（Image 主 + PanasonicRaw 回退已登记未转写）。
+- 对焦链：Z 门“有门无值回 0 且截链”、F/ Olympus(fmax/1000)/CanonFi 上下限整形等价/
+  CanonSi /100/标准 subject（photo else image）/Sony（非零门 + 35mm 门 + 公式）全对，
+  含 C double 提升 ~1ulp（报告 §9 已登记）；Z /256 采 exiv2≥0.28.1 路径，注释已声明版本假设
+  （上游 src/CMakeLists 要求 exiv2≥0.27.2，0.28 分支为构建期条件——见 M-注）。
+- SubIFD 步进器：端序/界检查/条目帽/首偏移/SHORT 高低字/NewSubfileType==0 主图门全对；
+  DNG 5920×3950 钉住且缩略图未误用；kamadak 不跟 SubIFD 故手写（D6 属实）。
+- lens/exposure 锚点行号属实：_lens_sanitize（lens.cc:3781，" or "/" (" 截断，未越界进事实层 ✓）、
+  distance 0→1000（:3832-3834）、exposure reload（exposure.c:345）与 _get_exposure_bias（:577 起）；
+  D1（reload 先填 default_params 再 memcpy）、D2（基线钳在填值层 :1097）、D7（0xC62A/0xC7A5，
+  样张 baseline 0.25 互证）、D8（派生 Hash 换值内存态）全属实。
+- 红线全净：exposure/lens 桩、external/lensfun*、lightamer-lensfun、§29、oracle 锁、VERIFY.md、
+  顺序夹具、PLAN-AMENDMENTS.md 零触碰（git status/diff name-only 双核）；Cargo.lock 零 diff；
+  无新 C/C++（新文件皆 .rs）；engine/registry/history 零文件改动（sort_chain_for 未动）。
+- 样张表：报告 §3 五张 55 断言值在 exif_facts.rs 中逐值找到对应断言（含 NEF bias bits
+  0x3eaaaaab、DNG SubIFD/基线/35mm 缺席、GFX 0.8/X-T5 1.5、栅格缺省 + 哨兵 + NotFound）。
+- 文档：NOTICE 尾部条目与 LICENSE-AUDIT §30 互洽（pin/行号/零新依赖口径一致）；PIPELINE.md 两处
+  增量准确；lens_model 改 verbatim（旧 first_ascii 双端 trim，上游存原文）更忠实，唯一消费是
+  CLI 打印 + 本批事实链，无既有断言受扰。
+
+Findings（严重度：M1-M4 转写/抽取偏差但死臂或罕见输入；M5-M10 测试/文档/过程）：
+
+[M1 minor] 高光链结构错：HTP 应为 else-if 链首，非独立 if。
+  位置：crates/lightamer-decode/src/facts.rs:311-314 + 报告 §Q3/§2。
+  证据：上游 `if(FIND HTP){...} else if(FIND Fuji...){...} else if(Nikon3.ColorSpace...)...`
+  （exif.cc:1984-1996）。Rust 把 HTP 做成独立 if：HTP 标签在场（即使 state=0）+ Fuji 在场时，
+  上游取 HTP 臂（Fuji 被挡），Rust 取 Fuji 臂。报告“Canon ALO plus Canon HTP（independent ifs）”与源码矛盾。
+  影响：抽取恒 None，生产恒 0，无可观测差。修法：HTP 以 presence 判进入链首
+  （`if htp.is_some(){ if state>0 {+=1} } else if fuji...`）。现存 HTP 测试（ALO0+HTP1=1.5）
+  修后仍绿（该组合上游亦 1.5），无钉错之忧。
+
+[M2 minor] Nikon-HLG present-but-≠4 应穿透到 ADL，非截链。
+  位置：facts.rs:320-324 + 报告“present-but-unmatched stops the chain, like upstream”。
+  证据：上游 `else if(FIND(Nikon3.ColorSpace) && toLong()==4)`（exif.cc:1997-2000）——条件含 ==4，
+  在场但值≠4 时条件为假，落到 ADL 臂。Rust `else if let Some(space)` 在场即占住链条。
+  其余臂（Fuji/Olympus/Pentax 尾/Sony 尾）“在场即停”是对的，仅 HLG 例外，报告一概而论错。
+  影响：同 M1 死臂。修法：`else if maker.nikon_colorspace == Some(4)`。
+
+[M3 minor] Canon ALO 第二标签未建模且无优先级规则。
+  位置：facts.rs:262-264（MakerHilite::canon_alo 文档注明双标签共用一槽）。
+  证据：上游 ALO 是 `if(Canon.LightingOpt[2]) ... else if(CanonLiOp.AutoLightingOptimizer[0])`
+  （exif.cc:1952-1983），经典款优先。单槽无法表达“双在场且 state 不同”（上游取经典款）。
+  修法：文档注明“经典款优先”或拆第二槽（未来 makernote 读数器依赖此规则）。
+
+[M4 minor] bias 缺 Image-IFD 回退（活臂）。
+  位置：crates/lightamer-decode/src/exif.rs optics_from_parsed（exposure_bias 取值行）。
+  证据：上游 `FIND(Photo.ExposureBiasValue) || FIND(Image.ExposureBiasValue)`（exif.cc:2271-2274）；
+  Rust 只读 Photo 上下文（subject_distance 同函数内有 or_else Image 回退作对照）。
+  影响：bias 只存 Image IFD 的罕见文件读到 UNSET（B8-2 得 0）而非真值。修法：照抄 or_else 回退一行。
+
+[M5 minor] 高光两臂零单测：nikon_colorspace==4→2.0 与 olympus s4==1→0.33 无覆盖。
+  位置：facts.rs tests::highlight_vendor_table（:593-636）。
+  证据：该测试覆盖 ALO 四态/HTP 叠加/Fuji/ADL/低键/Pentax，独缺 HLG 与 Olympus 自动模式。
+  M2 若被钉住本可早抓。修法：补两断言 + M1/M2 修后的链首/穿透断言。
+
+[M6 minor] temperature 钩子文档超前认领整段 reload_defaults，未声明两处有意偏离。
+  位置：temperature/mod.rs:904-909。
+  证据：(a) 现代工作流臂（is_modern && bogus-ok → as-shot 系数 + late=TRUE，
+  temperature.c:1729-1740）未转写——与 Q4“本批不加工作流上下文”一致但文档未说；
+  (b) 真单色 RAW 上游 dcoeffs 留 1.0，钩子照发计算值（mono 单测已钉此行为并注明 probe parity，
+  commit applies 门控使其不可观测）。修法：文档加两行偏离声明，免后人误作全量。
+
+[M7 minor] ExifStr::new 不切内嵌 NUL，与上游 C 串语义差一层。
+  位置：image.rs:123-141。
+  证据：new() 把 \0 当普通内容计入 len/比较/哈希；上游 char[N] 读到 NUL 即止。
+  现不可达（抽取层 first_ascii_verbatim 已预切 + 字段私有），属纵深欠账。修法：new() 内
+  `text.split('\0').next()` 一行。
+
+[M8 minor] SubIFD 半残维度（有宽无高）走 image 腿，上游归 0。
+  位置：pipe.rs:248-253（both-or-none 组装）vs exif.cc:2383-2394（宽高独立读）。
+  证据：SubIFD 仅有宽时上游 (w,0)→crop 0；Rust subifd=None 落入 image 腿，或得非零值。
+  双重退化输入。修法：任一缺席即按 (w,h 含 0) 喂 pick_dims，或 §9 登记为接受偏差。
+
+[M9 minor] 报告 §6/§10/§11 留空，§0 数字（1145→1180/0 失败/develop_gate 逐字节）无随附证据。
+  位置：waves/B81-REPORT.md:141-143,175-181。
+  证据：§6“（实现后填）”、§10/§11 占位；自审无权跑全套（只许单包 check），无法代验。
+  修法：收口前填 §6（命令 + 关键输出行）或给出日志路径；本复审仅确认四包 check 绿。
+
+[M10 minor] 基线单边腐坏（其一分母 0）与上游差一值，未登记。
+  位置：facts.rs:351-355 + exif.rs first_single_srational（缺席与腐坏皆 None）+ 报告 §9。
+  证据：上游单边 toFloat=inf → !isfinite → 整体回 0（exif.cc:1094-1095）；Rust 腐坏边按缺席，
+  得另一边部分和。§9 只登记了 bias 的分母 0。修法：§9 加一行接受偏差（腐坏输入限定），
+  或抽取引入三态（absent/corrupt）——建议前者。
+
+注（非 finding）：Nikon Z /256 取 exiv2≥0.28.1 路径，上游要求 exiv2≥0.27.2 且 0.28 为构建期
+条件分支——死臂 + 文档已声明版本假设，可接受；待 makernote 读数器立项时按实际 exiv2 版本复核。

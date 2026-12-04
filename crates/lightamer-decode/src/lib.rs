@@ -20,6 +20,7 @@
 
 pub mod error;
 pub mod exif;
+pub mod facts;
 // B2-a: this crate owns the rawspeed FFI boundary. `unsafe` is confined to
 // `ffi` (declarations) plus one documented block per extern call in `image`;
 // every block carries a `SAFETY` comment naming the contract it upholds.

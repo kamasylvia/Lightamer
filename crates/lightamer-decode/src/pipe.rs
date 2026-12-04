@@ -10,11 +10,16 @@
 
 use lightamer_iop_traits::CfaColor as FactsColor;
 use lightamer_iop_traits::{
-    CfaPattern, ColorSpace, ImageInfo, PixelFormat as WireFormat, RawFacts,
+    CfaPattern, ColorSpace, EXPOSURE_BIAS_UNSET, ExifFacts, ExifStr, ImageInfo,
+    PixelFormat as WireFormat, RawFacts,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat as RasterFormat};
 
 use crate::error::{DecodeError, ErrorCode};
+use crate::facts::{
+    CropDims, FocalPlane, MakerFocus, MakerHilite, fill_aperture, fill_baseline_exposure,
+    fill_crop, fill_focal_length, fill_focus_distance, fill_highlight_preservation, prettify_lens,
+};
 use crate::image::{CfaColor, DecodedImage, Mosaic, MosaicKind, RawMetadata};
 
 // Dcraw filter words darktable treats as four-color Bayer
@@ -175,9 +180,88 @@ fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError>
     })
 }
 
+/// EXIF-shaped view of decoded metadata: the [`ExifOptics`] fields
+/// [`exif_from_optics`] reads, copied out (four small strings clone on the
+/// cold metadata path; renders call this once per image, not per pixel).
+fn optics_view(meta: &RawMetadata) -> crate::exif::ExifOptics {
+    crate::exif::ExifOptics {
+        exposure_time: None,
+        aperture: meta.aperture,
+        aperture_image: meta.aperture_image,
+        aperture_apex: meta.aperture_apex,
+        focal_length: meta.focal_length,
+        focal_image: meta.focal_image,
+        lens_model: meta.lens_model.clone(),
+        lens_make: meta.lens_make.clone(),
+        capture_time: None,
+        orientation: None,
+        make: meta.exif_make.clone(),
+        model: meta.exif_model.clone(),
+        exposure_bias: meta.exposure_bias,
+        baseline_exposure: meta.baseline_exposure,
+        baseline_offset: meta.baseline_offset,
+        focal_35mm: meta.focal_35mm,
+        focal_plane_x: meta.focal_plane_x,
+        focal_plane_y: meta.focal_plane_y,
+        focal_plane_unit: meta.focal_plane_unit,
+        pixel_x: meta.pixel_x,
+        pixel_y: meta.pixel_y,
+        subifd_w: meta.subifd_w,
+        subifd_h: meta.subifd_h,
+        image_w: meta.image_w,
+        image_h: meta.image_h,
+        subject_distance: meta.subject_distance,
+        white_balance_kelvin: None,
+        white_balance_tint: None,
+    }
+}
+
+/// EXIF capture facts from parsed optics, via the [`crate::facts`]
+/// decision trees. Strings truncate to upstream's `char[64/64/128]`
+/// capacities; makernote slots always read [`MakerFocus::none`] /
+/// [`MakerHilite::none`] (no makernote parser in scope).
+fn exif_from_optics(optics: &crate::exif::ExifOptics) -> ExifFacts {
+    let focal = fill_focal_length(optics.focal_length, optics.focal_image);
+    let model = optics.model.as_deref().unwrap_or("");
+    let lens = optics.lens_model.as_deref().unwrap_or("");
+    ExifFacts {
+        maker: ExifStr::new(optics.make.as_deref().unwrap_or("")),
+        model: ExifStr::new(model),
+        lens: ExifStr::new(&prettify_lens(lens, optics.lens_make.as_deref())),
+        focal_length: focal,
+        aperture: fill_aperture(optics.aperture, optics.aperture_image, optics.aperture_apex),
+        focus_distance: fill_focus_distance(
+            optics.subject_distance,
+            MakerFocus::none(),
+            optics.focal_35mm,
+        ),
+        crop: fill_crop(
+            focal,
+            optics.focal_35mm,
+            FocalPlane {
+                x: optics.focal_plane_x,
+                y: optics.focal_plane_y,
+                unit: optics.focal_plane_unit,
+            },
+            CropDims {
+                pixel: (optics.pixel_x, optics.pixel_y),
+                subifd: match (optics.subifd_w, optics.subifd_h) {
+                    (Some(w), Some(h)) => Some((w, h)),
+                    _ => None,
+                },
+                image: (optics.image_w, optics.image_h),
+            },
+            model,
+        ),
+        baseline_exposure: fill_baseline_exposure(optics.baseline_exposure, optics.baseline_offset),
+        exposure_bias: optics.exposure_bias.unwrap_or(EXPOSURE_BIAS_UNSET),
+        highlight_preservation: fill_highlight_preservation(MakerHilite::none()),
+    }
+}
+
 /// Pipe facts for decoded metadata: size, RAW input space, mono format,
-/// and the transcribed sensor facts. Needs no pixels, so probes answer
-/// from it without decoding.
+/// the transcribed sensor facts, and the EXIF capture facts. Needs no
+/// pixels, so probes answer from it without decoding.
 ///
 /// # Errors
 ///
@@ -198,9 +282,30 @@ pub fn pipe_image(meta: &RawMetadata) -> Result<ImageInfo, DecodeError> {
     }
     let is_hdr = meta.mosaic_kind == MosaicKind::F32;
     let facts = fill_facts(meta, is_hdr)?;
+    let exif = exif_from_optics(&optics_view(meta));
     Ok(ImageInfo::new(meta.width, meta.height, ColorSpace::Raw)
         .with_format(WireFormat::MonoF32)
+        .with_exif(exif)
         .with_raw(facts))
+}
+
+/// Pipe facts for a decoded raster plus its file's EXIF: size, RGB input
+/// space, RGBA float format, EXIF capture facts, and no sensor facts.
+/// Pixels are out of scope here (no raster frame path feeds the pipe yet);
+/// this answers probes that only need facts.
+///
+/// # Errors
+///
+/// Returns [`ErrorCode::NotFound`] when `path` cannot be opened for its
+/// EXIF read. Absent or corrupt EXIF yields default facts, never an error.
+pub fn pipe_image_for_raster(
+    raster: &crate::raster::RasterImage,
+    path: &std::path::Path,
+) -> Result<ImageInfo, DecodeError> {
+    let optics = crate::exif::read_exif(path)?;
+    Ok(ImageInfo::new(raster.width, raster.height, ColorSpace::Rgb)
+        .with_format(WireFormat::RgbaF32Premul)
+        .with_exif(exif_from_optics(&optics)))
 }
 
 impl DecodedImage {

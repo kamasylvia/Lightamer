@@ -24,7 +24,8 @@ use super::budgeted::SharedFrame;
 use super::chain::{NodeGeometry, PipeNode};
 use super::kinds::PipeKind;
 use lightamer_iop_traits::{
-    CfaColor, CfaPattern, ColorSpace, ImageInfo, PipeState, PixelFormat as WireFormat, RawFacts,
+    CfaColor, CfaPattern, ColorSpace, ExifFacts, ImageInfo, PipeState, PixelFormat as WireFormat,
+    RawFacts,
 };
 
 /// FNV-1a offset basis (64-bit).
@@ -143,9 +144,9 @@ pub fn chain_keys(
 }
 
 /// Per-node cache keys with image facts folded in: same contract as
-/// [`chain_keys`], plus the decoded size, input space, buffer format, and
-/// RAW facts. Changed facts re-key the chain, repeated facts hit it;
-/// floats fold by bits.
+/// [`chain_keys`], plus the decoded size, input space, buffer format, RAW
+/// facts, and EXIF capture facts. Changed facts re-key the chain, repeated
+/// facts hit it; floats fold by bits, strings by content bytes.
 #[must_use]
 pub fn chain_keys_with_image(
     kind: PipeKind,
@@ -186,17 +187,19 @@ pub fn chain_keys_with_image(
     keys
 }
 
-/// Folds image facts into a running key: size, space and format tags, then
-/// the RAW facts field by field (floats by bits, options tagged).
+/// Folds image facts into a running key: size, space and format tags, the
+/// RAW facts field by field (floats by bits, options tagged), then the
+/// EXIF capture facts the same way.
 fn mix_image(mut key: u64, image: &ImageInfo) -> u64 {
     key = mix(key, &image.width.to_le_bytes());
     key = mix(key, &image.height.to_le_bytes());
     key = mix(key, &[space_tag(image.input_space)]);
     key = mix(key, &[format_tag(image.format)]);
-    match &image.raw {
+    key = match &image.raw {
         None => mix(key, &[0]),
         Some(raw) => mix_raw(key, raw),
-    }
+    };
+    mix_exif(key, &image.exif)
 }
 
 /// One byte per colorspace, fixed here (never `as u8`: enum order is not
@@ -301,6 +304,30 @@ fn mix_opt_floats<const N: usize>(mut key: u64, values: Option<&[f32; N]>) -> u6
             mix_floats(key, v)
         }
     }
+}
+
+/// Folds EXIF capture facts field by field: strings as length plus content
+/// bytes (padding never keys), floats by bits.
+fn mix_exif(mut key: u64, exif: &ExifFacts) -> u64 {
+    for text in [exif.maker.as_str(), exif.model.as_str(), exif.lens.as_str()] {
+        // Fixed-width lengths; saturation only guards platforms where
+        // memory outgrows u64 (impossible in practice).
+        let len = u64::try_from(text.len()).unwrap_or(u64::MAX);
+        key = mix(key, &len.to_le_bytes());
+        key = mix(key, text.as_bytes());
+    }
+    for value in [
+        exif.focal_length,
+        exif.aperture,
+        exif.focus_distance,
+        exif.crop,
+        exif.baseline_exposure,
+        exif.exposure_bias,
+        exif.highlight_preservation,
+    ] {
+        key = mix(key, &value.to_bits().to_le_bytes());
+    }
+    key
 }
 
 /// One cached node output: the plane plus the chain state as the node left
@@ -800,6 +827,31 @@ mod tests {
             }
             assert_ne!(keys(&image), base);
         }
+        let exif_flips: [fn(&mut lightamer_iop_traits::ExifFacts); 11] = [
+            |exif: &mut lightamer_iop_traits::ExifFacts| {
+                exif.maker = lightamer_iop_traits::ExifStr::new("SONY");
+            },
+            |exif: &mut lightamer_iop_traits::ExifFacts| {
+                exif.model = lightamer_iop_traits::ExifStr::new("ILCE-7RM5");
+            },
+            |exif: &mut lightamer_iop_traits::ExifFacts| {
+                exif.lens = lightamer_iop_traits::ExifStr::new("FE 50mm F1.2 GM");
+            },
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.focal_length = 50.0,
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.aperture = 1.2,
+            // `-0.0` keys apart from `0.0` (bitwise fold).
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.aperture = -0.0,
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.focus_distance = 3.5,
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.crop = 1.5,
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.baseline_exposure = 0.25,
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.exposure_bias = 0.0,
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.highlight_preservation = 1.0,
+        ];
+        for flip in exif_flips {
+            let mut image = sample_image();
+            flip(&mut image.exif);
+            assert_ne!(keys(&image), base);
+        }
     }
 
     #[test]
@@ -819,6 +871,24 @@ mod tests {
             raw.wb[0] = f32::from_bits(0x7fc0_0001);
         }
         assert_eq!(keys(&nan_a), keys(&nan_b));
+    }
+
+    #[test]
+    fn same_pixels_different_optics_miss_the_cache() {
+        // Two inputs identical in size, format, and RAW facts but shot on
+        // different lenses must not share a cached plane: the lens module
+        // reads the optics, so equal pixels still render differently.
+        let nodes = vec![node("mod_a"), node("mod_b")];
+        let geos = vec![geo_pair(8), geo_pair(8)];
+        let keys = |image: &lightamer_iop_traits::ImageInfo| {
+            super::chain_keys_with_image(PipeKind::Full, 7, 1, image, &nodes, &geos)
+        };
+        let mut other = sample_image();
+        other.exif.lens = lightamer_iop_traits::ExifStr::new("85mm F1.4");
+        other.exif.focal_length = 85.0;
+        assert_ne!(keys(&sample_image()), keys(&other));
+        // Same optics twice still hit.
+        assert_eq!(keys(&other), keys(&other.clone()));
     }
 
     #[test]

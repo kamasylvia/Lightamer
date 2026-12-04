@@ -175,6 +175,47 @@ pub struct RawMetadata {
     pub capture_time: Option<String>,
     /// Orientation, from EXIF (`None` when absent).
     pub orientation: Option<u16>,
+    /// Camera maker, from EXIF `Make` (`None` when absent). Unlike [`RawMetadata::make`]
+    /// (rawspeed's demangled name), this is the verbatim tag for `exif_maker` facts.
+    pub exif_make: Option<String>,
+    /// Camera model, from EXIF `Model` (`None` when absent). See [`RawMetadata::exif_make`].
+    pub exif_model: Option<String>,
+    /// Lens make, from EXIF `LensMake` (`None` when absent).
+    pub lens_make: Option<String>,
+    /// Aperture f-number from the image IFD (`None` when absent).
+    pub aperture_image: Option<f32>,
+    /// APEX aperture value (`None` when absent).
+    pub aperture_apex: Option<f32>,
+    /// Focal length from the image IFD (`None` when absent).
+    pub focal_image: Option<f32>,
+    /// Exposure bias in EV (`None` when absent).
+    pub exposure_bias: Option<f32>,
+    /// DNG baseline exposure (`None` when absent, always for non-DNG).
+    pub baseline_exposure: Option<f32>,
+    /// DNG baseline exposure offset (`None` when absent).
+    pub baseline_offset: Option<f32>,
+    /// 35mm-equivalent focal length (`None` when absent).
+    pub focal_35mm: Option<f32>,
+    /// Focal-plane x/y resolution (`None` when absent).
+    pub focal_plane_x: Option<f32>,
+    /// Focal-plane y resolution (see above).
+    pub focal_plane_y: Option<f32>,
+    /// Focal-plane resolution unit (`None` when absent).
+    pub focal_plane_unit: Option<u32>,
+    /// `PixelXDimension` / `PixelYDimension` (`None` when absent).
+    pub pixel_x: Option<u32>,
+    /// `PixelYDimension` (see above).
+    pub pixel_y: Option<u32>,
+    /// Primary-gated first-`SubIFD` dims (`None` when absent or not primary).
+    pub subifd_w: Option<u32>,
+    /// Height of the above.
+    pub subifd_h: Option<u32>,
+    /// `ImageWidth` / `ImageLength` (`None` when absent).
+    pub image_w: Option<u32>,
+    /// `ImageLength` (see above).
+    pub image_h: Option<u32>,
+    /// Subject distance in meters (`None` when absent).
+    pub subject_distance: Option<f32>,
     /// Pixel subsampling.
     pub subsampling: (u32, u32),
     /// Pixel aspect ratio.
@@ -511,6 +552,26 @@ fn metadata_from_info(info: &ffi::RsImageInfo, path: &Path) -> Result<RawMetadat
         lens_model: optics.lens_model,
         capture_time: optics.capture_time,
         orientation: optics.orientation,
+        exif_make: optics.make,
+        exif_model: optics.model,
+        lens_make: optics.lens_make,
+        aperture_image: optics.aperture_image,
+        aperture_apex: optics.aperture_apex,
+        focal_image: optics.focal_image,
+        exposure_bias: optics.exposure_bias,
+        baseline_exposure: optics.baseline_exposure,
+        baseline_offset: optics.baseline_offset,
+        focal_35mm: optics.focal_35mm,
+        focal_plane_x: optics.focal_plane_x,
+        focal_plane_y: optics.focal_plane_y,
+        focal_plane_unit: optics.focal_plane_unit,
+        pixel_x: optics.pixel_x,
+        pixel_y: optics.pixel_y,
+        subifd_w: optics.subifd_w,
+        subifd_h: optics.subifd_h,
+        image_w: optics.image_w,
+        image_h: optics.image_h,
+        subject_distance: optics.subject_distance,
         subsampling: (
             to_u32(info.subsampling_x, "subsampling")?,
             to_u32(info.subsampling_y, "subsampling")?,

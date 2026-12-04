@@ -786,3 +786,16 @@ B8-0 additions (2026-12-04): lensfun 0.3.4 library seat (code + data).
     table, license evidence, compliance path, and the Homebrew A/B
     result). Cargo.lock gains no external package (only the new
     workspace member lightamer-lensfun).
+
+B8-1 additions (2026-12-04, pin 0217b5f1d5): Rust transcription of
+upstream EXIF decision trees (no oracle fragments added this batch).
+Transcribed from src/common/exif.cc (aperture/focal-length/bias reads,
+DNG baseline exposure, 35mm and focal-plane crop legs with the 1.0/2.0
+snap, focus-distance and highlight-preservation vendor tables, Make/Model
+trims, lens-name pretty print) into crates/lightamer-decode/src/facts.rs
+(pure functions) with extraction in crates/lightamer-decode/src/exif.rs;
+the seven-row dt_cropfactors[] table (exif.cc:92-115) is carried verbatim
+as data. Upstream is GPL-3.0-or-later, same variant as this project; the
+product stays pure Rust and links no darktable code. Cargo.lock gains no
+external package (workspace-internal edges only).
+Audit record: docs/LICENSE-AUDIT.md §30.

@@ -69,7 +69,8 @@ L0 的四个 crate 互相不依赖，所以缓冲和预算的配对住在管线�
 未填的描述默认走 `(Rgb, Rgb)`——本管线的工作空间是线性 RGB，
 缓冲是 RGBA；darktable 那边 `input/output` 默认回落到
 `default_colorspace`，见 `src/develop/format.c:81-93`）；
-`commit` → `commit_params`（`:199`）；`roi_out`/`roi_in` →
+`commit` → `commit_params`（`:199`）；`image_defaults` → `reload_defaults`
+（B8-1 起：经 `dt_iop_reload_defaults` 的纯函数版，`src/develop/imageop.c:1552-1575`；默认空表 + 不启用，暂无引擎消费点）；`roi_out`/`roi_in` →
 `modify_roi_out`/`modify_roi_in`（`:213-243`，默认恒等）；
 `tiling` → `tiling_callback`（`:119-124`，默认见下）；
 `process` → `process`；`stats` → 无上游对应（我们的声明：默认 `Local`，`WholeImage`/`Proxy` 在流式下拒绝，见「行带流式」）；`output_format` → 无上游对应（我们的声明：默认输出格式 = 输入格式，管线按它给每个节点分配输出平面）；`notices` → 无上游对应（B4-1 起：提交产物里带分了类型的提示，管线收进每节点的 `NodeReport`，随渲染结果带出来，首个用途是去马赛克在 X-Trans 上的回退提示）。
@@ -89,6 +90,7 @@ L0 的四个 crate 互相不依赖，所以缓冲和预算的配对住在管线�
 RAW 事实，可选）也住这里——
 L0 不许跨 crate 依赖，trait 要用的类型只能和 trait 住一起。
 RAW 输入由解码 crate 的 `pipe_input` 喂入（`MonoF32` 帧 + `RawFacts`，输入空间 `Raw`）；引擎侧 `RawFileSource`（CLI）实现 `InputSource`，探尺寸只解元数据、整帧与流式共享一次像素解码。
+B8-1 起 `commit` 还能看到 EXIF 拍摄事实（`ExifFacts`：机身三串 + 焦距/光圈/对焦距离/裁剪系数 + DNG 基线/机内补偿/高光保留；字符串是定长数组故 `ImageInfo` 仍是 `Copy`；栅格图同样有，`raw` 为空而已）。缺数据读上游缺省值（裁剪 1.0、补偿哨兵 `-FLT_MAX`、其余 0/空），不报错。
 
 ## 几何链
 

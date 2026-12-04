@@ -24,10 +24,10 @@ use rayon::prelude::*;
 use std::sync::Arc;
 
 use lightamer_iop_traits::{
-    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
-    IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
-    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SharedModule,
-    get_bool, get_float, get_int, par_map_rows,
+    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults,
+    ImageInfo, IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField,
+    ParamType, ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi,
+    SharedModule, get_bool, get_float, get_int, par_map_rows,
 };
 use serde_json::{Map, Value};
 
@@ -901,6 +901,53 @@ impl IopModule for TemperatureModule {
         Ok(Arc::new(resolve_commit(params, image, state, kind)?))
     }
 
+    /// Upstream's `reload_defaults` as pure defaults (`temperature.c:1615-1745`):
+    /// the as-shot coefficients `default_coeffs` publishes, green-normalized,
+    /// with the as-shot tag and the flag clear; enabled exactly when the
+    /// capture takes matrix correction (like `commit`'s `applies`). Does not
+    /// depend on the instance (upstream's temperature reload reads no
+    /// multi-instance state either). Non-RAW captures read empty defaults.
+    /// Two deliberate deviations: the modern-workflow arm (`:1729-1740`,
+    /// as-shot coefficients plus late-correction set) needs a workflow
+    /// context this wave has no carrier for, so the legacy arm always
+    /// applies; monochrome captures publish computed values (probe parity)
+    /// instead of upstream's ones, unobservable through `applies`.
+    fn image_defaults(&self, image: &ImageInfo, first_instance: bool) -> ImageDefaults {
+        let _ = first_instance;
+        let Some(raw) = image.raw.as_ref() else {
+            return ImageDefaults::default();
+        };
+        let coeffs = default_coeffs(raw);
+        let normed = [
+            coeffs[0] / coeffs[1],
+            1.0,
+            coeffs[2] / coeffs[1],
+            coeffs[3] / coeffs[1],
+        ];
+        let fourth = if normed[3].is_finite() { normed[3] } else { 1.0 };
+        let mut params = Map::new();
+        for (name, value) in [
+            ("red", normed[0]),
+            ("green", 1.0),
+            ("blue", normed[2]),
+            ("various", fourth),
+        ] {
+            // Coefficients are ~1; the f32 fields are exactly what commit reads.
+            #[expect(clippy::cast_possible_truncation)]
+            let cell = serde_json::json!({"type": "float", "value": value as f32});
+            params.insert(name.to_owned(), cell);
+        }
+        params.insert("preset".to_owned(), serde_json::json!({"type": "int", "value": 0}));
+        params.insert(
+            "late_correction".to_owned(),
+            serde_json::json!({"type": "bool", "value": false}),
+        );
+        ImageDefaults {
+            params,
+            enabled: matrix_supported(raw),
+        }
+    }
+
     fn process(
         &self,
         data: &CommitData,
@@ -1182,8 +1229,8 @@ mod tests {
     };
     use super::{CIE_1931, CIE_DAYLIGHT};
     use lightamer_iop_traits::{
-        CfaColor, CfaPattern, ColorSpace, ImageInfo, PipeError, PipeKind, PipeState, Plane,
-        PlaneMut, RawFacts, Roi,
+        CfaColor, CfaPattern, ColorSpace, ImageInfo, IopModule, PipeError, PipeKind, PipeState,
+        Plane, PlaneMut, RawFacts, Roi,
     };
     use serde_json::{Map, Value, json};
 
@@ -1223,6 +1270,53 @@ mod tests {
     fn commit_of(params: &Map<String, Value>, image: &ImageInfo) -> TemperatureCommit {
         let mut state = PipeState::from_image(image);
         resolve_commit(params, image, &mut state, PipeKind::Full).expect("commit")
+    }
+
+    #[test]
+    fn hook_reports_as_shot_defaults() {
+        let module = super::TemperatureModule;
+        for first in [true, false] {
+            let defaults = module.image_defaults(&raw_image(), first);
+            assert!(defaults.enabled);
+            assert_eq!(defaults.params.len(), 6);
+            let red = lightamer_iop_traits::get_float(&defaults.params, "red").unwrap();
+            let green = lightamer_iop_traits::get_float(&defaults.params, "green").unwrap();
+            let blue = lightamer_iop_traits::get_float(&defaults.params, "blue").unwrap();
+            let various = lightamer_iop_traits::get_float(&defaults.params, "various").unwrap();
+            assert_eq!(red, f64::from(2.5273f32));
+            assert_eq!(green, 1.0);
+            assert_eq!(blue, f64::from(1.7344f32));
+            assert_eq!(various, 0.0);
+            assert_eq!(
+                lightamer_iop_traits::get_int(&defaults.params, "preset").unwrap(),
+                0
+            );
+            assert!(
+                !lightamer_iop_traits::get_bool(&defaults.params, "late_correction").unwrap()
+            );
+        }
+    }
+
+    #[test]
+    fn hook_empty_for_non_raw() {
+        let module = super::TemperatureModule;
+        let image = ImageInfo::new(8, 8, ColorSpace::Rgb);
+        let defaults = module.image_defaults(&image, true);
+        assert!(defaults.params.is_empty());
+        assert!(!defaults.enabled);
+    }
+
+    #[test]
+    fn hook_params_ignore_matrix_support_like_the_probe() {
+        // Probe parity: params still publish for monochrome captures (the
+        // probe never filtered); only `enabled` follows matrix support.
+        let module = super::TemperatureModule;
+        let mut facts = raw_facts();
+        facts.monochrome = true;
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        let defaults = module.image_defaults(&image, true);
+        assert_eq!(defaults.params.len(), 6);
+        assert!(!defaults.enabled);
     }
 
     #[test]

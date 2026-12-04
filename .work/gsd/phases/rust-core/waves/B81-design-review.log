@@ -1,0 +1,66 @@
+GO / 9 issue
+
+B8-1 设计评审（只读）。被审：waves/B81-REPORT.md §1（Q1–Q6）。上游钉 0217b5f1d5（rev-parse PIN-OK，
+refs/dt-master 只读 git show）。7 大项结论：锚点属实（行号 nit 见 M6/M9）；Q1 数字 136/50/70 精确复现、
+丙决策成立；Q2/Q4/Q5 方案成立；Q3 划分准确、分层正确；Q6 追加方案成立但“旧键不漂移”表述错；
+红线零冲突。9 条全 minor，无 error，可带进实现修。
+
+复核通过项（证据略写，只记结论）：
+- D1 成立：dt_iop_reload_defaults 先调 reload_defaults（imageop.c:~1564）再 load_default_params
+  （:~1571）；任务书 §1.4 顺序确反。load 臂 memcpy default_params→params（:100-106）。
+- D2 成立：baseline CLAMPS ±10 在 exif.cc 填值层（:1097）；任务书“钳制全在模块层”对 baseline 不成立。
+  bias ±5 / hilite −1..4 在 exposure 消费点 _get_exposure_bias/_get_highlight_bias（exposure.c:577-608），
+  设计分层与上游一致且单点。
+- D3 成立：dt_image_init 置 crop=1.0；无 crop 系标签时该值存活（35mm 缺席则整节跳过，:2331 外层 if），
+  故填值缺省 1.0 正确，任务书 §3.1“0=无数据”仅覆盖计算失败腿（:2337/:2420 “no data”）。
+- exposure reload（:345-381 内容逐字对）、lens reload+sanitize（:3781/:3810-3837）、
+  temperature reload（:1615-1745，is_color_raw→default_enabled=TRUE）、DT_EXIF_TAG_UNINITIALIZED=(-FLT_MAX)
+  （image.h:137，== -f32::MAX 精确）、image.h 字段声明（float×7 + char[64/64/128]）、
+  dt_cropfactors 7 条（:92-115）、exif.cc 各段（光圈/焦距/bias/35mm/焦平面/Make/Model/LensModel/
+  SubjectDistance/对焦 5 组/高光 8 分支/Olympus 对角线）全部命中。
+- kamadak-exif = 0.6.2（Cargo.lock）：标准 Tag 全有（Make/Model/ApertureValue/ExposureBiasValue/
+  SubjectDistance/FocalPlane*/FocalLengthIn35mmFilm/LensModel），Tag(Context::Tiff,n) 公开可构
+  DNG 私有标签（0xC62A/0xC7A5），Value::SRational 存在，无 makernote 支持——可读/不可读划分准确。
+- Q4 签名对象安全（&self + 具体类型，无泛型/关联类型）；Map/Value 已在 module.rs 在册，零新依赖；
+  first_instance≈dt_iop_is_first_instance（同 op 首节点，:4529）映射合理。
+- 红线：四 crate 无模块名（钩子泛型签名）、引擎零消费、exposure/lens 桩不动、零新依赖、
+  持久化零变化（事实不进历史，缓存键内存态）——零冲突。
+
+---
+M1 [minor] Q1“按值 162 处”无法复现。证据：rg 实测 ImageInfo::new=136（57 文件）、
+`ImageInfo {`字面量=50（42 文件）、提及 ImageInfo 文件=70——三数与设计逐位吻合；但按值形
+`: ImageInfo`=15、`&ImageInfo`=138、总提及 417，无一口径得 162。建议：给出计数口径或删该数字。
+不影响丙决策（乙 70 文件 churn 成立）。
+M2 [minor] Q6“追加在后、旧键不漂移”对 FNV-1a 链式 mix 不成立。证据：cache.rs:158-186 链式
+mix——mix_image 追加任何字节改变其后全部 key 值（含 chain_keys 经 :135 委派的默认腿）。
+无害：键纯内存态（PlaneCache），已核 cache.rs 测试全相对断言（assert_ne/eq 互比，无绝对钉死值；
+钉死的仅 fnv1a 标准向量）；oracle/gate 只比像素。改法：修正表述为“全键换值、冷缓存一次”，
+不改方案。
+M3 [minor] 设计漏记字面量改动量。证据：ImageInfo 加字段 → 50 处字面量（42 文件）须补
+`exif: ExifFacts::default()`（或构造器改线）；RawMetadata 加 Option 字段 → 5 处字面量。
+全由编译器报错定位，零遗漏风险，但应进实现 checklist。RawFacts 手写 PartialEq/Hash 零改可行。
+M4 [minor] Q3 漏记 SRATIONAL 读数路径。证据：现行 first_rational（exif.rs:54-63）只 match
+Value::Rational；bias（ExposureBiasValue）与 baseline（DNG 私有）上游皆 SRATIONAL，
+kamadak 产 Value::SRational。改法：新增 first_srational（分母非零 + 经 f64 比值），SHORT 型
+（35mm/Unit）与 RATIONAL 复用既有路。
+M5 [minor] crop 转写须写全判定树与吸附作用域。证据：吸附 :2416-2417 位于焦平面腿内部，
+35mm 比腿（:2331-2340）与静态表覆盖腿（:2441-2448）无吸附；树序 = 初值 1.0 → 35mm 腿
+（有 tag 才进，无 tag 整节跳过留 1.0）→ 焦平面腿（crop==0 守卫）→ Olympus 腿（crop==0 守卫）
+→ 静态表覆盖。改法：实现时照此序逐腿转写，吸附只放焦平面腿；各腿各一单测。
+M6 [minor] hilite 初值引用不实。证据：image.c 全文件无 exif_highlight_preservation 赋值，
+设计引用的 image.c:2595-2640 不含该行；0 初值来自 _check_highlight_preservation 入口无条件
+置 0（exif.cc:1950）。行为结论（缺省 0）正确，只修正引用。
+M7 [minor] Q4 `enabled: bool` 默认 false 把“无意见”与“默认关”合一；上游 static default_enabled
+与 reload override 分离。证据：module.rs 现状无静态默认启用面，未来引擎消费时无法区分。
+本批无引擎消费点可暂行。改法（二选一）：文档记一笔债，或改 Option<bool>（None=无意见）。
+M8 [minor] ExifStr 截断语义边缘差。证据：设计“N-1 字节处 UTF-8 边界截断”注明对齐上游 NUL
+语义即可；但上游系字节截断（g_strlcpy 系 + _strlcpy_to_utf8），非 ASCII 镜头名在截断点附近
+可能差一两字符。比较/哈希按内容手写正确（Copy 保留：u8+[u8;N] 全 Copy）。改法：单测钉
+ASCII 截断逐字节 + 非 ASCII 不 panic不断裂不断言逐字节。
+M9 [minor] 行号 nit 组（不影响结论）：imageop.c reload 全函数 1552-~1579（设计写 1575）；
+load_default_params 100-106（设计 99-105）；高光 Sony×2 臂实为 TODO 空桩（只定 0，
+:2073-2083），归入“读不到→0”行为正确；Canon 四元焦距段未在评审时间盒内逐行验，
+实现时以实读行号落报告。
+观察（不计数、不堵门）：现行 mix_raw（cache.rs:242-285）漏折 RawFacts.iso（B4 加字段时
+缓存键未跟进）——设计“raw 逐字段”前提略有不实。本批不修旧账；新 ExifFacts 折叠须逐字段无漏，
+建议加“改任一事实即换键”参数化测试。

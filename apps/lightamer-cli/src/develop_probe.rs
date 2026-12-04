@@ -16,7 +16,7 @@ use lightamer_decode::decode_file;
 use lightamer_iop_traits::{ImageInfo, PipeKind};
 use lightamer_pipeline::{Pipe, PipeNode, RenderRequest};
 use lightamer_raster::Frame;
-use serde_json::{Map, Value, json};
+use serde_json::{Map, Value};
 
 use crate::util::{self, Error};
 
@@ -55,46 +55,12 @@ fn lookup(id: &str) -> Option<lightamer_iop_traits::SharedModule> {
         .or_else(|| lightamer_iop_display::lookup_implemented(id))
 }
 
-/// Upstream's `dt_iop_temperature` defaults for a RAW: the as-shot
-/// coefficients `reload_defaults` publishes, green-normalized.
+/// Upstream's `dt_iop_temperature` defaults for a RAW: the module's own
+/// per-image defaults hook, first (and only) instance. Non-RAW captures
+/// read empty params.
 pub(crate) fn temperature_params(image: &ImageInfo) -> Map<String, Value> {
-    let Some(raw) = image.raw.as_ref() else {
-        return Map::new();
-    };
-    let coeffs = lightamer_iop_color::modules::temperature::default_coeffs(raw);
-    let normed = [
-        coeffs[0] / coeffs[1],
-        1.0,
-        coeffs[2] / coeffs[1],
-        coeffs[3] / coeffs[1],
-    ];
-    let fourth = if normed[3].is_finite() {
-        normed[3]
-    } else {
-        1.0
-    };
-    let mut params = Map::new();
-    for (name, value) in [
-        ("red", normed[0]),
-        ("green", 1.0),
-        ("blue", normed[2]),
-        ("various", fourth),
-    ] {
-        params.insert(name.to_owned(), float_cell(value));
-    }
-    params.insert("preset".to_owned(), json!({"type": "int", "value": 0}));
-    params.insert(
-        "late_correction".to_owned(),
-        json!({"type": "bool", "value": false}),
-    );
-    params
-}
-
-/// One f32 parameter cell.
-#[expect(clippy::cast_possible_truncation)]
-// Coefficients are ~1; the f32 fields are exactly what the module reads.
-fn float_cell(value: f64) -> Value {
-    json!({"type": "float", "value": value as f32})
+    let module = lightamer_iop_color::modules::temperature::create();
+    lightamer_iop_traits::IopModule::image_defaults(module.as_ref(), image, true).params
 }
 
 fn node(id: &str, params: Map<String, Value>) -> PipeNode {
@@ -273,5 +239,73 @@ mod tests {
         assert_eq!(image.channels, 3);
         assert_eq!(image.samples, vec![0, 32768, 65535, 16384, 0, 0]);
         std::fs::remove_dir_all(&dir).ok();
+    }
+    #[test]
+    fn temperature_params_match_the_hook_formula() {
+        use lightamer_iop_traits::{CfaColor, CfaPattern, ColorSpace, ImageInfo, RawFacts};
+        use serde_json::{Map, Value};
+        let facts = RawFacts {
+            black: [512, 512, 512, 512],
+            white: 15360,
+            wb: [2.5273, 1.0, 1.7344, 0.0],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([
+                CfaColor::Red,
+                CfaColor::Green,
+                CfaColor::Green,
+                CfaColor::Blue,
+            ]),
+            crop_x: 0,
+            crop_y: 0,
+            p_width: 64,
+            p_height: 64,
+            linear_response_limit: 1.0,
+            iso: 0.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        };
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        // Pre-move inline formula, kept as the move oracle: any drift in
+        // the hook body's arithmetic fails here before the pixels move.
+        let coeffs = lightamer_iop_color::modules::temperature::default_coeffs(&facts);
+        let normed = [
+            coeffs[0] / coeffs[1],
+            1.0,
+            coeffs[2] / coeffs[1],
+            coeffs[3] / coeffs[1],
+        ];
+        let fourth = if normed[3].is_finite() {
+            normed[3]
+        } else {
+            1.0
+        };
+        let mut expected = Map::new();
+        for (name, value) in [
+            ("red", normed[0]),
+            ("green", 1.0),
+            ("blue", normed[2]),
+            ("various", fourth),
+        ] {
+            #[expect(clippy::cast_possible_truncation)]
+            let cell: Value = serde_json::json!({"type": "float", "value": value as f32});
+            expected.insert(name.to_owned(), cell);
+        }
+        expected.insert(
+            "preset".to_owned(),
+            serde_json::json!({"type": "int", "value": 0}),
+        );
+        expected.insert(
+            "late_correction".to_owned(),
+            serde_json::json!({"type": "bool", "value": false}),
+        );
+        assert_eq!(super::temperature_params(&image), expected);
+        let rgb = ImageInfo::new(8, 8, ColorSpace::Rgb);
+        assert!(super::temperature_params(&rgb).is_empty());
     }
 }
