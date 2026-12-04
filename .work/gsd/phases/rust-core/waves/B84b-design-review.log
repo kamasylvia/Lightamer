@@ -1,0 +1,2 @@
+GO / 1 issue
+[minor] .work/gsd/phases/rust-core/waves/B84b-REPORT.md:88 — ROI scratch“两对”与后文只描述一对（in+out两块）矛盾 — “roi用两对最大尺寸scratch：scratch_in取max(iroi_full宽高)，scratch_out取max(oroi_full宽高)”仅定义两块缓冲（即一对），“两对”应为“一对”/“两块”；各自上确界语义本身正确（对照上游tiling.c:1104-1113按iroi_full/oroi_full逐瓦片分配）。

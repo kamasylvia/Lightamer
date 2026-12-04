@@ -38,7 +38,7 @@ use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     ColorSpace, ImageInfo, ModuleFlags, PipeError, PipeState, PixelFormat as WireFormat, Plane,
-    PlaneMut, RenderNotice, Roi as WireRoi, StatsNeeds, WorkProfile,
+    PlaneMut, RenderNotice, StatsNeeds, WorkProfile,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use lightamer_sysmem::Budget;
@@ -52,7 +52,7 @@ use super::chain::{
 use super::kinds::{PipeKind, quota, quota_for, singlebuffer_floor, system_physical_memory};
 use super::negotiate::{ColorPlan, negotiate as negotiate_plan};
 use super::stream::StreamRefusal;
-use super::tiling::{Tile, TileGrid, TilingDecision, decide};
+use super::tiling::{Tile, TileGrid, TileMode, TilingDecision, decide, decide_roi};
 
 /// What one node did in the latest render: cache hit or recompute, how many
 /// `process` calls it took, and how long they took. The engine copies these
@@ -444,6 +444,11 @@ impl Pipe {
         // refuses here, typed, with nothing allocated and nothing cached.
         let input_wire = format_to_wire(req.input.format());
         check_footprints(self.budget.cap(), self.floor, &chain, &geos, input_wire)?;
+        // The roi fit's Nelder-Mead normalizer is the pipe input buffer size
+        // (`piece->iwidth/iheight`, `pipe->iwidth/iheight` upstream), not the
+        // decoded image or the node's own region.
+        let pipe_input_w = i32::try_from(req.input.extent().width).ok();
+        let pipe_input_h = i32::try_from(req.input.extent().height).ok();
 
         let mut prev: Option<Arc<SharedFrame>> = None;
         let mut protected: HashSet<u64> = HashSet::new();
@@ -525,7 +530,34 @@ impl Pipe {
                 treq.factor += 1.0;
             }
             let frame_bytes = plane_bytes(&geo.output, out_format.bytes_per_pixel())?;
-            let decision = if may_tile {
+            let input_bytes = plane_bytes(&geo.input, format_from_wire(in_wire).bytes_per_pixel())?;
+            // darktable dispatches ptp-vs-roi by bitwise roi equality or the
+            // module's `TILING_FULL_ROI` flag (`tiling.c:1187`).
+            let same_bits = geo.input.x == geo.output.x
+                && geo.input.y == geo.output.y
+                && geo.input.width == geo.output.width
+                && geo.input.height == geo.output.height
+                && geo.input.scale.to_bits() == geo.output.scale.to_bits();
+            let use_roi = !same_bits || node.module.flags().contains(ModuleFlags::TILING_FULL_ROI);
+            let decision = if !may_tile {
+                TilingDecision::NoTiling
+            } else if use_roi {
+                match (pipe_input_w, pipe_input_h) {
+                    (Some(w), Some(h)) => decide_roi(
+                        &treq,
+                        &geo.input,
+                        &geo.output,
+                        input_bytes,
+                        frame_bytes,
+                        self.budget.cap(),
+                        self.floor,
+                        w,
+                        h,
+                        |rout| node.module.roi_in(&node.data, rout),
+                    ),
+                    _ => TilingDecision::NoTiling,
+                }
+            } else {
                 decide(
                     &treq,
                     &geo.input,
@@ -534,8 +566,6 @@ impl Pipe {
                     self.budget.cap(),
                     self.floor,
                 )
-            } else {
-                TilingDecision::NoTiling
             };
             let started = Instant::now();
             let (plane, process_calls) = match decision {
@@ -961,12 +991,16 @@ fn run_untiled(
 /// Runs one node per tile: copy each tile's input (overlap included) out of
 /// the full upstream plane, call `process` per tile, copy each good part back.
 ///
-/// Follows `_default_process_tiling_ptp` (`src/develop/tiling.c:690-806`):
+/// ptp follows `_default_process_tiling_ptp` (`src/develop/tiling.c:690-806`):
 /// one reusable input/output scratch pair sized to the largest tile; per-tile
 /// absolute-coordinate rois (`iroi`/`oroi`, `:740-741`); only the good part
-/// (leading overlap trimmed) copied back (`:780-790`). Each tile restarts the
-/// maxima from the node's entry value (`:757-758`); every other state field
-/// carries across tiles, and the node leaves its last tile's value behind.
+/// (leading overlap trimmed) copied back (`:780-790`). roi follows
+/// `_default_process_tiling_roi` (`:839-1170`): scratch planes sized to the
+/// largest `iroi_full`/`oroi_full`, and each tile processed through **tight**
+/// `Plane` views (`stride == width * channels`) because upstream allocates
+/// per-tile buffers and lens rejects strided planes. Each tile restarts the
+/// maxima from the node's entry value; every other state field carries
+/// across tiles, and the node leaves its last tile's value behind.
 #[expect(clippy::too_many_arguments)] // one tiled run with its budget, cache, geometry, and input; splitting would scatter the tiling loop
 fn run_tiled(
     budget: &Arc<Budget>,
@@ -1000,25 +1034,30 @@ fn run_tiled(
         // untiled), and keeping the entry value is the saner wart-free read.
         return Ok((out, 0));
     }
-    // Scratch pair sized to the largest tile, reused across all tiles.
-    let mut widest: u32 = 1;
-    let mut tallest: u32 = 1;
+    // Two scratch planes, each sized to its own largest tile: input to the
+    // input rois, output to the process-output rois (roi's oroi_full can be
+    // larger than its good block and than the input tile).
+    let mut in_widest: u32 = 1;
+    let mut in_tallest: u32 = 1;
+    let mut out_widest: u32 = 1;
+    let mut out_tallest: u32 = 1;
     for tile in &grid.tiles {
         let (width, height) = tile_dims(&node.id, tile)?;
-        widest = widest.max(width);
-        tallest = tallest.max(height);
+        in_widest = in_widest.max(width);
+        in_tallest = in_tallest.max(height);
+        let (width, height) = tile_out_dims(&node.id, tile)?;
+        out_widest = out_widest.max(width);
+        out_tallest = out_tallest.max(height);
     }
     // Scratch planes charge the budget while the node runs (transient, like
-    // upstream's `input`/`output` tile buffers at `tiling.c:694-711`); each
-    // yields unhit cache entries first, and a refusal past that is a typed
-    // out-of-budget, where upstream falls back to untiled processing with a
-    // log line.
-    let scratch_extent = FrameExtent::new(0, 0, widest, tallest);
+    // upstream's per-tile `input`/`output` buffers); each yields unhit cache
+    // entries first, and a refusal past that is a typed out-of-budget, where
+    // upstream falls back to untiled processing with a log line.
     let mut scratch_in = alloc_room(
         budget,
         cache,
         protected,
-        scratch_extent,
+        FrameExtent::new(0, 0, in_widest, in_tallest),
         in_format,
         &node.id,
     )?;
@@ -1026,14 +1065,13 @@ fn run_tiled(
         budget,
         cache,
         protected,
-        scratch_extent,
+        FrameExtent::new(0, 0, out_widest, out_tallest),
         out_format,
         &node.id,
     )?;
     let entry_maximum = state.processed_maximum;
     let mut run = TileRun {
         node,
-        geo,
         input,
         scratch_in: &mut scratch_in.frame,
         scratch_out: &mut scratch_out.frame,
@@ -1042,6 +1080,7 @@ fn run_tiled(
         convert,
         converter,
     };
+    let tight = grid.mode == TileMode::Roi;
     let mut calls: u32 = 0;
     for tile in &grid.tiles {
         if cancel() {
@@ -1052,7 +1091,7 @@ fn run_tiled(
         // the last write (`:764-775` aggregate the same way; their
         // differs-between-tiles warning has no log home here).
         run.state.processed_maximum = entry_maximum;
-        run_tile(&mut run, tile)?;
+        run_tile(&mut run, tile, tight)?;
         calls += 1;
     }
     Ok((out, calls))
@@ -1061,7 +1100,6 @@ fn run_tiled(
 /// Scratch state one tiled node reuses across its tiles.
 struct TileRun<'a> {
     node: &'a CommittedNode,
-    geo: &'a NodeGeometry,
     input: &'a Frame,
     scratch_in: &'a mut Frame,
     scratch_out: &'a mut Frame,
@@ -1072,7 +1110,7 @@ struct TileRun<'a> {
     converter: Option<&'a LabConverter>,
 }
 
-/// One tile's dimensions as frame widths.
+/// One tile's input dimensions as frame widths.
 fn tile_dims(id: &str, tile: &Tile) -> Result<(u32, u32), RenderError> {
     let width = u32::try_from(tile.input.width).map_err(|_| RenderError::Frame {
         detail: format!("node '{id}' tile width overflows"),
@@ -1083,9 +1121,30 @@ fn tile_dims(id: &str, tile: &Tile) -> Result<(u32, u32), RenderError> {
     Ok((width, height))
 }
 
+/// One tile's process-output dimensions as frame widths.
+fn tile_out_dims(id: &str, tile: &Tile) -> Result<(u32, u32), RenderError> {
+    let width = u32::try_from(tile.process_output.width).map_err(|_| RenderError::Frame {
+        detail: format!("node '{id}' tile output width overflows"),
+    })?;
+    let height = u32::try_from(tile.process_output.height).map_err(|_| RenderError::Frame {
+        detail: format!("node '{id}' tile output height overflows"),
+    })?;
+    Ok((width, height))
+}
+
+/// Scratch stride for one tile: tight for the roi path (lens and upstream's
+/// per-tile buffers), the frame's own stride for ptp's reused pair.
+fn scratch_stride(frame: &Frame, width: u32, tight: bool) -> usize {
+    if tight {
+        width as usize * frame.format().channel_count() as usize
+    } else {
+        frame.row_stride()
+    }
+}
+
 /// Runs one tile: fill its input, call `process`, copy its good part back.
-fn run_tile(run: &mut TileRun<'_>, tile: &Tile) -> Result<(), RenderError> {
-    let in_len = fill_tile_input(run, tile)?;
+fn run_tile(run: &mut TileRun<'_>, tile: &Tile, tight: bool) -> Result<(), RenderError> {
+    let in_len = fill_tile_input(run, tile, tight)?;
     // The tile's copied input is piece-local, so the colorspace step runs in
     // place here (no extra plane).
     if let (Some(direction), Some(converter)) = (run.convert, run.converter) {
@@ -1096,7 +1155,11 @@ fn run_tile(run: &mut TileRun<'_>, tile: &Tile) -> Result<(), RenderError> {
         let height = usize::try_from(height).map_err(|_| RenderError::Frame {
             detail: format!("node '{}' tile height overflows", run.node.id),
         })?;
-        let stride = run.scratch_in.row_stride();
+        let stride = scratch_stride(
+            run.scratch_in,
+            tile.input.width.max(0).cast_unsigned(),
+            tight,
+        );
         let slice = run
             .scratch_in
             .as_mut_slice()
@@ -1106,24 +1169,16 @@ fn run_tile(run: &mut TileRun<'_>, tile: &Tile) -> Result<(), RenderError> {
             })?;
         converter.convert_rows_in_place(direction, slice, height, width, stride);
     }
-    let oroi = process_tile(run, tile, in_len)?;
-    let stride = run.scratch_out.row_stride();
-    // Good part back into the full output plane (leading overlap trimmed;
-    // the next tile overwrites the trailing margin).
-    copy_good_part(
-        run.node,
-        tile,
-        &oroi,
-        &*run.scratch_out,
-        stride,
-        &mut *run.out,
-    )
+    process_tile(run, tile, in_len, tight)?;
+    // Good part back into the full output plane (leading overlap trimmed on
+    // ptp; roi copies the whole good rect).
+    copy_good_part(run, tile, tight)
 }
 
 /// Copies one tile's input (overlap included, frame-clamped by the grid
 /// builder) out of the full upstream plane into the scratch input.
 /// Returns the scratch elements the tile occupies.
-fn fill_tile_input(run: &mut TileRun<'_>, tile: &Tile) -> Result<usize, RenderError> {
+fn fill_tile_input(run: &mut TileRun<'_>, tile: &Tile, tight: bool) -> Result<usize, RenderError> {
     let id = &run.node.id;
     let (width, height) = tile_dims(id, tile)?;
     let tile_extent = FrameExtent::new(tile.input.x, tile.input.y, width, height);
@@ -1139,7 +1194,7 @@ fn fill_tile_input(run: &mut TileRun<'_>, tile: &Tile) -> Result<usize, RenderEr
     let rows = usize::try_from(height).map_err(|_| RenderError::Frame {
         detail: format!("node '{id}' tile height overflows its row count"),
     })?;
-    let stride = run.scratch_in.row_stride();
+    let stride = scratch_stride(run.scratch_in, width, tight);
     let channels = run.scratch_in.format().channel_count();
     let in_len = rows.checked_mul(stride).ok_or_else(|| RenderError::Frame {
         detail: format!("node '{id}' tile input rows overflow"),
@@ -1172,15 +1227,20 @@ fn fill_tile_input(run: &mut TileRun<'_>, tile: &Tile) -> Result<usize, RenderEr
     Ok(in_len)
 }
 
-/// Calls the module's `process` on one filled tile; returns the tile's
-/// output roi for the good-part copy.
-fn process_tile(run: &mut TileRun<'_>, tile: &Tile, in_len: usize) -> Result<WireRoi, RenderError> {
+/// Calls the module's `process` on one filled tile.
+fn process_tile(
+    run: &mut TileRun<'_>,
+    tile: &Tile,
+    in_len: usize,
+    tight: bool,
+) -> Result<(), RenderError> {
     let id = run.node.id.clone();
     let (width, height) = tile_dims(&id, tile)?;
-    let rows = usize::try_from(height).map_err(|_| RenderError::Frame {
-        detail: format!("node '{id}' tile height overflows its row count"),
+    let (out_width, out_height) = tile_out_dims(&id, tile)?;
+    let rows = usize::try_from(out_height).map_err(|_| RenderError::Frame {
+        detail: format!("node '{id}' tile output height overflows its row count"),
     })?;
-    let stride_out = run.scratch_out.row_stride();
+    let stride_out = scratch_stride(run.scratch_out, out_width, tight);
     let out_channels = run.scratch_out.format().channel_count();
     let out_len = rows
         .checked_mul(stride_out)
@@ -1195,12 +1255,11 @@ fn process_tile(run: &mut TileRun<'_>, tile: &Tile, in_len: usize) -> Result<Wir
             detail: format!("node '{id}' tile output exceeds its scratch"),
         })?;
     let mut tile_out =
-        PlaneMut::from_slice_channels(out_sub, width, height, stride_out, out_channels).map_err(
-            |err| RenderError::Frame {
+        PlaneMut::from_slice_channels(out_sub, out_width, out_height, stride_out, out_channels)
+            .map_err(|err| RenderError::Frame {
                 detail: format!("node '{id}' tile output plane would not build: {err}"),
-            },
-        )?;
-    let stride_in = run.scratch_in.row_stride();
+            })?;
+    let stride_in = scratch_stride(run.scratch_in, width, tight);
     let in_sub = run
         .scratch_in
         .as_slice()
@@ -1218,7 +1277,6 @@ fn process_tile(run: &mut TileRun<'_>, tile: &Tile, in_len: usize) -> Result<Wir
     .map_err(|err| RenderError::Frame {
         detail: format!("node '{id}' tile input plane would not build: {err}"),
     })?;
-    let oroi = tile_output_roi(run.node, run.geo, tile)?;
     run.node
         .module
         .process(
@@ -1226,7 +1284,7 @@ fn process_tile(run: &mut TileRun<'_>, tile: &Tile, in_len: usize) -> Result<Wir
             &tile_in,
             &mut tile_out,
             to_wire(&tile.input),
-            oroi,
+            to_wire(&tile.process_output),
             run.state,
         )
         .map_err(|source| RenderError::Node {
@@ -1234,61 +1292,26 @@ fn process_tile(run: &mut TileRun<'_>, tile: &Tile, in_len: usize) -> Result<Wir
             tile: Some((tile.tx, tile.ty)),
             source,
         })?;
-    Ok(oroi)
-}
-
-/// Output roi for one tile: the tile's size at the output origin plus the
-/// tile's offset into the input region (`tiling.c:740-741` shapes `iroi` and
-/// `oroi` with the same per-tile origin math).
-fn tile_output_roi(
-    node: &CommittedNode,
-    geo: &NodeGeometry,
-    tile: &Tile,
-) -> Result<WireRoi, RenderError> {
-    let frame = |here: i32, base: i32| -> Result<i32, RenderError> {
-        let offset = i64::from(here) - i64::from(base);
-        i32::try_from(offset).map_err(|_| RenderError::Frame {
-            detail: format!("node '{}' tile offset overflows", node.id),
-        })
-    };
-    let dx = frame(tile.input.x, geo.input.x)?;
-    let dy = frame(tile.input.y, geo.input.y)?;
-    let ox = i64::from(geo.output.x) + i64::from(dx);
-    let oy = i64::from(geo.output.y) + i64::from(dy);
-    let (Ok(ox), Ok(oy)) = (i32::try_from(ox), i32::try_from(oy)) else {
-        return Err(RenderError::Frame {
-            detail: format!("node '{}' tile output origin overflows", node.id),
-        });
-    };
-    Ok(WireRoi::new(
-        ox,
-        oy,
-        tile.input.width,
-        tile.input.height,
-        geo.output.scale,
-    ))
+    Ok(())
 }
 
 /// Copies one tile's good part from the scratch output into the full output.
-fn copy_good_part(
-    node: &CommittedNode,
-    tile: &Tile,
-    oroi: &WireRoi,
-    scratch: &Frame,
-    stride: usize,
-    out: &mut Frame,
-) -> Result<(), RenderError> {
+fn copy_good_part(run: &mut TileRun<'_>, tile: &Tile, tight: bool) -> Result<(), RenderError> {
+    let node = run.node;
+    let out = &mut *run.out;
+    let scratch = &*run.scratch_out;
     let fail = |what: &str| RenderError::Frame {
         detail: format!("node '{}' tile ({},{}): {what}", node.id, tile.tx, tile.ty),
     };
-    let ox = i64::from(tile.output.x) - i64::from(oroi.x);
-    let oy = i64::from(tile.output.y) - i64::from(oroi.y);
+    let (tile_w, tile_h) = tile_out_dims(&node.id, tile)?;
+    let stride = scratch_stride(scratch, tile_w, tight);
+    let ox = i64::from(tile.output.x) - i64::from(tile.process_output.x);
+    let oy = i64::from(tile.output.y) - i64::from(tile.process_output.y);
     let (Ok(ox), Ok(oy)) = (u32::try_from(ox), u32::try_from(oy)) else {
         return Err(fail("good part starts before its tile"));
     };
     let good_w = u32::try_from(tile.output.width).map_err(|_| fail("good width overflows"))?;
     let good_h = u32::try_from(tile.output.height).map_err(|_| fail("good height overflows"))?;
-    let tile_h = u32::try_from(tile.input.height).map_err(|_| fail("tile height overflows"))?;
     let rows = usize::try_from(tile_h).map_err(|_| fail("tile height overflows its row count"))?;
     let sub_len = rows
         .checked_mul(stride)
@@ -1297,7 +1320,6 @@ fn copy_good_part(
         .as_slice()
         .get(0..sub_len)
         .ok_or_else(|| fail("good part exceeds its scratch"))?;
-    let tile_w = u32::try_from(tile.input.width).map_err(|_| fail("tile width overflows"))?;
     let channels = usize::try_from(scratch.format().channel_count())
         .map_err(|_| fail("good channels overflow"))?;
     let src_plane = Plane::from_slice_channels(

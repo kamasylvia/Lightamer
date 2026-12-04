@@ -170,7 +170,7 @@ pub trait IopModule: Send + Sync {
     /// overridden.
     fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {
         let _ = data;
-        TilingReq::default_for(rin, rout)
+        TilingReq::default_for(rin, rout, self.flags())
     }
 
     /// What whole-image statistics this module needs before it renders.

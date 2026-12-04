@@ -148,10 +148,10 @@ XYZ→Lab；取不到矩阵时退回 lcms2，`cmsFLAGS_COPY_ALPHA`，与上游
 （`src/develop/tiling.h:25-41`）的处理器侧：`factor`/`maxbuf`/
 `overhead`/`overlap`/`align`。图形处理器那一侧的分块请求等图形处理器
 那一波再加。默认值照 `default_tiling_callback`
-（`src/develop/tiling.c:1903-1921`）：`factor = 1 + 输出面积/输入面积`，
-`maxbuf = 1`，零开销、零重叠、对齐 1。
-两处写明的偏离：空输入给 `factor = 2`（上游是除零得 `inf`）；
-`TILING_FULL_ROI` 的 overlap-4 分支暂无对应（我们的标志词汇没有这一位）。
+（`src/develop/tiling.c:1903-1932`）：`factor = 1 + 输出面积/输入面积`（f32），
+`maxbuf = 1`，零开销、零重叠、对齐 1；带 `ModuleFlags::TILING_FULL_ROI`
+的模块取 overlap 4。写明的偏离：空输入给 `factor = 2`（上游
+`out>0/in=0` 得 `inf`、`0/0` 得 `NaN`；决策在空 ROI 处先回落整幅）。
 
 决策的前提是节点带 `ModuleFlags::TILING`（上游 `IOP_FLAGS_ALLOW_TILING`
 → `process_tiling_ready`（`src/develop/imageop.c:2542-2544`）→
@@ -161,11 +161,13 @@ XYZ→Lab；取不到矩阵时退回 lcms2，`cmsFLAGS_COPY_ALPHA`，与上游
 模块内的整幅门；`_piece_may_tile` 里细节蒙版那一项我方无对应物
 （无细节蒙版）。B7-2 起 `cacorrect`（拜耳 RAW 色差校正）也在此列：整幅（`roi_in` 恒整帧、无 `TILING` 标志、块调用类型化拒绝）、拜耳专用（非拜耳透传）、快管线（`Preview`）只做缩放往返。
 
-决策（`lightamer-pipeline::tiling::decide`）是纯函数：
-输入（请求，输入/输出区域，一块画面的字节数，预算），
-输出 `NoTiling` 或 `Tiled(TileGrid)`（块数、每块位置大小、
-每块含重叠的输入区域）。算法照 `_default_process_tiling_ptp`
-（`src/develop/tiling.c:571-822`）移植：
+决策是纯函数，分两条：`tiling::decide`（ptp，形状按位相等）与
+`tiling::decide_roi`（roi 变体，形状不等或 `TILING_FULL_ROI`）。
+`render` 按上游 `tiling.c:1187` 的 `memcmp || TILING_FULL_ROI` 判据派发。
+两条输入（请求，输入/输出区域，两块画面的字节数，预算，单块下限，
+pipe 输入缓冲宽高），输出 `NoTiling` 或 `Tiled(TileGrid)`（块数、
+每块 `input`/`good_input`/`output`/`process_output`，`mode` 标明算法）。
+ptp 算法照 `_default_process_tiling_ptp`（`src/develop/tiling.c:582-833`）移植：
 
 1. 吻合检查：`factor * 画面 + overhead <= 预算` 则不分块
    （`dt_tiling_piece_fits_host_memory`，`:1923-1933`）。
@@ -188,9 +190,25 @@ XYZ→Lab；取不到矩阵时退回 lcms2，`cmsFLAGS_COPY_ALPHA`，与上游
 8. 逐块：末块钳到帧内；两端都窄过 2*重叠的末块跳过（`:733`）；
    好块只裁前侧重叠（后侧由下一块覆盖写，`:780-790`）。
 
-分发照 `:1176`（roi 按位相等才走 ptp；`TILING_FULL_ROI` 那半暂无）。
-形状对不上的回答 `NoTiling`：roi 变体路（迭代拟合 `:527-567` + 单纯形
-`:496-525`）要模块回调进循环，仍在后面（B1-b 只执行 ptp 网格）。
+roi 变体照 `_default_process_tiling_roi`（`tiling.c:839-1170`）：
+`fullscale = maxf(scale 比, sqrtf(输入面积/输出面积))`、`delta = ceilf`、
+`inacc = 5*delta`；无增益门与 ptp 同形（factor < 2.2 且开销小 → 整幅）；
+可用内存减两块整帧与开销后按 `max(factor,1)` 分单块；宽高取输入/输出
+较大者，收缩/方形/对齐全走上游 f32 公式（注意 `_align_up(n,a)` 在已对齐时
+仍加 `a`：overlap 4 / align 1 得 `overlap_in = 5`，逐字保留）。
+每块 `oroi_good` 不前缘裁重叠，`iroi_good = modify_roi_in(oroi_good)` 钳到
+输入 ROI；`iroi_full` 由 overlap+delta 估出，`_fit_output_to_input_roi`
+先做 10 次迭代，失败再走 Nelder-Mead（`tiling.c:507-578`；上游生产构建
+只在 `DT_TILING_DEBUG` 下写回最优顶点，故 NM 产物是原 `oroi` 的量化，
+迭代数决定成功/回落——逐字复现）。拟合失败、块数 > 10000、回调 malformed
+一律 `NoTiling`（整幅 `process`），与上游 fallback 同义。
+
+执行：ptp 沿用一对按最大块分配的复用暂存；roi 的暂存分别按最大
+`iroi_full` 与最大 `oroi_full` 分配，每块用**紧致** `Plane` 视图
+（`stride == width * channels`）填输入、调 `process`、从 `oroi_full`
+原点偏移拷回 `oroi_good`（lens 的逐字 process 要求紧致步长，上游也是每块
+单独分配）。暂存分配失败仍是类型化的预算错误（上游 log + 整幅回退，
+确定性优先的已登记偏离）。
 
 ## 四种管线实例
 
@@ -298,12 +316,15 @@ B1-b2 删掉了：块大小已经由活预算定死（`可用 / factor` 再夹�
 244,022,272 B，占 Full 上限 19.7%）、Preview 90,596,966 像素、Thumbnail
 56,035,901 像素。预算、占用检查、缓存记账一律按每块平面自己的格式算。
 
-分块执行照 `_default_process_tiling_ptp`（`tiling.c:690-806`）：一对可复用的
-输入/输出暂存（按最大块分配，充电到预算上，分配前先让路）；每块绝对坐标的
-`iroi`/`oroi`（`:740-741`）；只把好块（裁掉前侧重叠）拷回（`:780-790`）。帧边截掉的
-重叠由网格 builder 钳掉（B1-a 已定），执行侧按 `view` containment 拷贝。
-与上游的两处偏离：块与块之间串行（块级并行不做）；暂存分配失败是分了类型
-的预算错误（上游回落不分块加一条日志，我方确定性优先）。
+分块执行：ptp 照 `_default_process_tiling_ptp`（`tiling.c:690-806`），一对
+可复用输入/输出暂存（按最大块分配，充电到预算上，分配前先让路），每块
+绝对坐标 `iroi`/`oroi`（`:740-741`），只把好块（裁前侧重叠）拷回
+（`:780-790`）；roi 照 `:839-1170`，暂存分别按最大 `iroi_full`/`oroi_full`
+分配，每块紧致视图，`process` 收 `iroi_full`/`oroi_full`，好块从
+`oroi_full` 原点偏移拷回。帧边截掉的重叠由网格 builder 钳掉（B1-a 已定），
+执行侧按 `view` containment 拷贝。与上游的两处偏离：块与块之间串行
+（块级并行不做）；暂存分配失败是分了类型的预算错误（上游回落不分块加
+一条日志，我方确定性优先）。
 
 缓存键（`cache::chain_keys`）是链式的 FNV-1a：域名标签 +
 实例种类 ＋ 输入标识 ＋ 处理版本号 ＋ 逐节点（链位置、模块标识、多实例

@@ -681,7 +681,7 @@ impl IopModule for DemosaicModule {
     }
 
     fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {
-        let base = TilingReq::default_for(rin, rout);
+        let base = TilingReq::default_for(rin, rout, self.flags());
         let Some(commit) = data.downcast_ref::<DemosaicCommit>() else {
             return base;
         };

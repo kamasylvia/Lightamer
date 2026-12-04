@@ -450,7 +450,7 @@ impl IopModule for CacorrectrgbModule {
         // practice: no `ALLOW_TILING` means the B7-1 pipeline gate never
         // consults it. `factor_cl` has no field here (host only).
         let Some(commit) = data.downcast_ref::<CaRgbCommit>() else {
-            return TilingReq::default_for(rin, rout);
+            return TilingReq::default_for(rin, rout, self.flags());
         };
         let scale = (1.0 / rin.scale).max(1.0);
         let sigma = (commit.radius / scale).max(1.0);

@@ -45,4 +45,4 @@ pub use stream::{
     StreamPiece, StreamPiecePlan, StreamPlan, StreamRefusal, StreamRequest, StreamSummary,
     plan_stream,
 };
-pub use tiling::{MAX_TILES, Tile, TileGrid, TilingDecision, decide};
+pub use tiling::{MAX_TILES, Tile, TileGrid, TileMode, TilingDecision, decide, decide_roi};

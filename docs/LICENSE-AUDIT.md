@@ -1398,3 +1398,11 @@ lensfun 不是 cargo crate（`Cargo.lock` 无新外部包：只增工作区成�
 - 对照架：零触碰（`extract.sh` 17 模块 `--check` + `--pincheck` 全绿；B8-3 边界即门面）。
 - 依赖：零新增外部 crate。`Cargo.lock` 仅增一条工作区内部边（`lightamer-iop-geom → lightamer-lensfun`，`xtask/src/layers.rs` 层内链同步登记）。
 - 验证：CC0 五机身默认值 + 单色/R1/一体机/sanitize 九串逐位 + 提交探针全字段（方法/去 TCA/暗角三件/双命中/光学四件/几何/NaN/TCA/mods/autoscale，含 unset 反馈腿/内嵌回落/越界 99）+ B83 §6 像素全表逐位（三校正各开各关/inverse/scale/几何目标/TCA 覆盖/鱼眼 step-1/一体机/仅暗角四档/Lensfun+暗角/99）+ 失配与无库恒等及 notice + ROI/tiling 全幅与子框 + 确定性双跑 + 顺序邻接 + 产品二进制链接门（CLI 集成测试，X-T5 真标定对）+ X-T5 整幅计时探针（`#[ignore]`）；详见 `.work/gsd/phases/rust-core/waves/B84a-REPORT.md`。
+
+## §34 B8-4b 管线 roi 分块转写与对照架（2026-12-05，lane B8-4b，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写（产品纯 Rust）：`src/develop/tiling.c` 的 roi 变体（`_default_process_tiling_roi`、`_fit_output_to_input_roi`、`_nm_fit_output_to_input_roi`、`_align_up/_align_down/_align_close`、`_nm_fitness`、`_simplex`）→ `crates/lightamer-pipeline/src/tiling.rs`（`decide_roi` + 私有拟合/simplex；`decide` ptp 保持原样）；派发与默认 overlap 4 在 `render.rs` / `lightamer-iop-traits`。
+- 对照架：`extract.sh` 增 `tiling` 模块 11 行（清单 296→307，`--pincheck` 照过）：`src/develop/tiling.c` 十段（RESERVE、三对齐、MAX_TILES、`_nm_fitness`+Hutt+simplex、`_nm_fit`、`_fit`、ptp、roi、派发、默认回调）+ `src/develop/format.c:22-40`；`csrc/tiling_tu.c`（C11，测试专用）与 `csrc/lens_tu.cpp` 追加 `oracle_lens_tiling_run`。Hutt 的 nmsimplex.c 版权与许可声明按上游原文进入 NOTICE 与 `tiling.rs` 注释。
+- 依赖：零新增外部 crate。`Cargo.lock` 只增工作区内部 dev 边（pipeline → iop-geom/lensfun/oracle）。
+- 验证：对照架 vs 产品四字段瓦片方案（多组 ROI/预算/重叠/对齐）、位置 fake 与 lens 真模块像素逐位、默认回调 overlap 4、无增益/块数超限/拟合失败三条回落、Nelder-Mead 进入与 1001 轮失败、产品 ptp 回归；详见 `.work/gsd/phases/rust-core/waves/B84b-REPORT.md`。

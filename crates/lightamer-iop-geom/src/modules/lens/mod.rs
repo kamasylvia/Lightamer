@@ -1127,7 +1127,7 @@ impl IopModule for LensModule {
     fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {
         // Upstream ignores both regions; foreign products take the default.
         let Ok(commit) = commit_of(data) else {
-            return TilingReq::default_for(rin, rout);
+            return TilingReq::default_for(rin, rout, self.flags());
         };
         if commit.method == METHOD_LENSFUN {
             // `factor = 4.5`, plus 1.0 with manual vignette, verbatim.
