@@ -26,6 +26,13 @@ pub enum RenderNotice {
         /// Requested `dt_colorspaces_color_profile_type_t` value (`0` = FILE).
         requested: i32,
     },
+    /// The `lens` module found no correction database (the configured
+    /// directory was absent or empty) and rendered the identity instead.
+    CorrectionDatabaseMissing,
+    /// The `lens` module found no camera or lens entry for its names and
+    /// rendered the identity instead (upstream bypasses the same way when
+    /// its lookups miss).
+    CorrectionEntryUnmatched,
 }
 
 #[cfg(test)]

@@ -356,9 +356,11 @@ pub struct RawFacts {
     pub crop_x: i32,
     /// Top crop (`crop_y`).
     pub crop_y: i32,
-    /// Full width before crop (`p_width`).
+    /// Cropped width in pixels (`p_width`): the active area, like upstream's
+    /// `imageio_rawspeed.cc:324-341` crop application (despite the
+    /// "before crop" reading the old comment suggested).
     pub p_width: i32,
-    /// Full height before crop (`p_height`).
+    /// Cropped height in pixels (`p_height`); see [`RawFacts::p_width`].
     pub p_height: i32,
     /// Sensor linearity ceiling (`linear_response_limit`).
     pub linear_response_limit: f32,

@@ -1,0 +1,41 @@
+Working...
+FAIL / 3 error + 7 minor
+
+1) 默认搜索面：PASS。产品唯一默认源 `crates/lightamer-iop-geom/src/modules/lens/db.rs:16,20-25`（`LIGHTAMER_LENSFUN_DB` 经 `var_os` 在 `LazyLock` 内读一次，`load_dir` 显式目录）；座位 `crates/lightamer-lensfun/src/*` 无 `Load()` 形 API（仅 `open/load_dir/load_bytes` + `lf_db_load_directory` 显式路径）；产品三处 `find_*_ext` 全传 `sflags=0`（`mod.rs:481,506,995`、`params.rs:322,331`）；`lens_oracle` 除 `no_database` 全注入，`no_database` 独占默认源+`remove_var` 无竞争（他测不触 `resolve()`），`lens_perf` 显式 `load_dir` 不读 env，`lens_link` 单测二进制内 `set_var` 先于首次 `resolve`。`grep` 全仓产品/座位零 `Load(`/隐式位置。
+
+2) 无库/失配恒等：LF 腿 PASS，vig 腿 FAIL（见 E3）。LF：`owned=None||crop<=0` → `process_lf` 经 `copy_by_size(rout)`（`mod.rs:700-705`），`v=0` 时 `src==input` 即逐位恒等（`mismatch/no_database` 门 `assert_eq!(ours,input)`）；`v>0` 时拷预暗角后 `data`，与上游 `_process_lf` bypass 同形。`modroi` 失配返 `*rout`（`mod.rs:784-789`）。`notices()` 由 `bypass` 映射两 `RenderNotice`（`mod.rs:1132-1141`）。
+
+3) 并行逐位：PASS。`vignette::preprocess`（`vignette.rs:85-104`）按行 `par_chunks_exact`，行间读写不交集（`irow/orow` 独立，`spline` 只读），列内串行同序；`process_lf` 逆臂/正臂（`mod.rs:735-764`）按输出行 `par_chunks_mut`，每行 `AlignedF32` 独立 scratch，共享仅 `&Modifier/&Grid/&[f32]` 只读，写域 `orow/trow` 按行切分；`grid::build` 与 `modroi_lf` 纯串行。无跨行归约/共享可变，线程数不影响值。`Modifier: Sync` 四 const 腿并行安全（头文件 `const` + 三腿文档“safe in parallel”，`ApplyColor` 经上游行循环并行实证），`GetAutoScale/Initialize` 取 `&mut` 永不并发。
+
+4) 对照架零 diff：PASS。`git diff HEAD --stat/--name-only` 与 `git status --porcelain -- crates/lightamer-oracle external/lensfun` 均空；本批 `M/??` 仅在 `iop-geom/lensfun/raster/iop-traits/cli`。
+
+5) 拷贝释放/头一致性：PASS。`OwnedLens::copy_of`=`lf_lens_new+lf_lens_copy` 深拷（对 `new+operator=`），`Drop→lf_lens_destroy`（`db.rs:460-558`），`clear_tca=while remove(0)` 等价上游 `while(CalibTCA[0])`（空池 `remove` 返 0），`add_linear_tca` 置 `Terms=[r,b,0,0,0,0]/Focal=0` 逐字；`ffi.rs` 三入口镜像 + `lfLensCalibTCA` 经 `fields.rs` 头序/尺寸/偏移三重钉（`lfLens=120`、`TCA=32`），`cbool=int`、`LF_TCA_MODEL 0/1/2` 一致；`copy` 保字段 + TCA 回环 + 库 untouched 由 `owned_lens_copy_and_tca_roundtrip` 钉。
+
+6) 门逐位：PASS + minor（见 M3）。像素 `assert_gate` 逐 lane `to_bits`（`lens_oracle.rs:109-120`），`assert_commit` 浮点全 `to_bits`（`crop/focal/aperture/distance/autoscale`），`defaults` 浮点 `to_bits`，`roi` 整数精确，`order` 精确；无 `eps/max_abs` 放宽。放宽仅三处 `assert_eq` 直比浮点（M3）。
+
+7) check-no-iop-names：PASS。四根 `pipeline/engine/registry/history` 内 `"lens"` 唯一命中为 `registry/fixtures/dt-order-*.json`（扫描跳过 `fixtures` 目录）；本批改动未触四根源码；`notice.rs` 在 `traits`（非扫描根）命名自由。
+
+8) Send/Sync：PASS + minor（见 M4）。`Modifier: Send+Sync`（`modifier.rs:131-132`）契约成立：并发仅 `&self` 四 apply 腿（`apply_geometry/subpixel/subpixel_geometry/color` 全 `&self`→`const`），`initialize/auto_scale` 取 `&mut`（借用检查器禁并发别名），产品仅在共享前单线程 arm；`LensfunDb: Send+Sync` 经 `Mutex<*mut>` 串行 finds，`load` 取 `&mut` 防别名；`Camera/Lens: Send+Sync` 读不可变条目（`Score` 写被 finds 互斥串行，不同成员无 race，`mlstr` 经 `MLSTR_LOCK`）；`OwnedLens` 见 M4。
+
+9) 与 §1 偏离：除 E1/E2/E3/M2 外一致。Q7 distort + Q6 `TILING_FULL_ROI` 同步欠归 B8-4b 属设计允许舍路径；`OnceLock→LazyLock`/`default_db→DEFAULT_DB` 同语义改名；`LensCommit` 多 `target: Geometry` 映射件属合理携带；25 键/DESC/order/flags（`TILING|TILING_FULL_ROI|DISTORT`，`DISTORT` 源自 `operation_tags` 符合 `ModuleFlags` 注释）/`with_db`/探针三元组/双步长无门声明全对齐。
+
+E1 · error · `mod.rs:480-520`（`commit_lf`）· lens 查询嵌套于 `cam_found` 内，上游 `_commit_params_lf` 两 `if` 独立（`camera=NULL` 仍查 lens）。`camera` 空/miss + `lens` 命中时上游得 `owned`，产品恒 `None`（`lens_found`/`mods_done`/像素全错）；设计 Q4 写 `if lens[0]→FindLenses(cam?,…)`（`cam?` 可空）亦被违背；现有门无此组合故漏检。修：解嵌套——`camera` 腿与 `lens` 腿分离，`lens` 腿传 `Option<&Camera>`（miss 则 `None`），`autoscale` 保持 camera 限定。
+
+E2 · error · `mod.rs:900-918`（`modroi_lf`）· `in_w/in_h` 用浮点 `in_x/in_y`，上游先截断 `roi_in->x/y` 为 int 再算宽高。分数 `in_x` 差 <1 经截断可差 1（如 `xm=10.7→in_x=8.7`：上游 `w=MIN(56,44.3)→44`，产品 `MIN(55.3,43.6)→43`）。修：先 `let x=(in_x as i32)`/`y`，再用 `x/y` 算 `in_w/in_h`，与 `CLAMP` 同式。
+
+E3 · error · `mod.rs:984-1048`（vig 腿 `bypass`）· vig 腿 `db=None` 置 `NoDatabase→CorrectionDatabaseMissing`（文案“rendered the identity”），但 vig 腿恒渲染暗角（`v>0` 时 `out!=in`），无库手动暗角本应无 notice 工作。上游 vig 腿不触库。修：vig 腿 `bypass=None` 恒（`autoscale/cam_found` 探针保留），或拆 notice 语义。
+
+M1 · minor · `mod.rs:700-704,784-788` + `params.rs` 旁路谓词 · 省 `Maker` 非空臂（上游三臂 `!lens||!Maker||crop<=0`）。设计点名两臂覆盖，DB 条目全带 `Maker` 时等价；拷贝保 `Maker` 已钉。修：`commit_lf` 置 `owned` 前加 `has_maker` 守卫，或注记偏离。
+
+M2 · minor · `params.rs:135-148`（`truncate_name`）· 设计 Q2 点名 `strlcpy` 字节截 127，产品按 char boundary 截。ASCII 门一致，非 ASCII 差一截。修：改字节截（与 `ExifStr` 一致化或设计改字）。
+
+M3 · minor · `lens_oracle.rs:550,1086-1099,774,942,1009,1039` · `v` 三元组/`tiling.factor`/确定性双跑/恒等断言用 `assert_eq` 直比 `f32`（`-0==+0`、`NaN!=NaN`），弱于 `to_bits`。修：四处改 `to_bits` 逐 lane。
+
+M4 · minor · `lensfun/db.rs:447-458` + `geom/mod.rs:238-287`（`LensCommit.owned: pub`）· `OwnedLens: Sync` 依赖“发布后无 `&mut` 再借用”社会契约，`pub owned` 经 `Arc::get_mut+downcast_mut` 可得 `&mut` 破约。管线内 `Arc` 共享致 `get_mut=None` 故实践安全。修：`owned` 改私有 + 只读 accessor，或 `Sync` 文档点名 `get_mut` 禁区。
+
+M5 · minor · `mod.rs:510-516` · `OwnedLens::copy_of` 的 `LensAllocFailed`（OOM）被吞为 `NoMatch` 旁路+notice，混淆语义。修：`commit_lf` 对 `Err(LensAllocFailed)` 返 `PipeError::Backend`。
+
+M6 · minor · `mod.rs:765-773` · 正臂无坐标且 `rin!=rout` 时产品 `Err(RoiMismatch)`，上游 `memcpy(bufsize=rin)` 越界拷。不可达（无坐标则 `modroi` 恒等），产品硬化更优。修：保留，注记偏离。
+
+M7 · minor · `lens/grid.rs:110-128` + `lensfun/modifier.rs:301-496` · 产品 `eval` 传播 `ApplyFailed` 为 `Err`，上游 `_lens_grid_eval` 忽略 `Apply*` 返回。`build_grids` 仅在对应位 armed 时建网故 `false` 不可达。修：保留，注记严格化。
+

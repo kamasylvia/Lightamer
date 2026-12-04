@@ -89,8 +89,10 @@ impl InterpolatorKind {
         }
     }
 
-    /// Kernel half width, mirroring `dt_interpolator[].width`.
-    const fn half_width(self) -> usize {
+    /// Kernel half width, mirroring `dt_interpolator[].width`. Public: the
+    /// `lens` module's ROI math reads the warp filter's width (bicubic: 2).
+    #[must_use]
+    pub const fn half_width(self) -> usize {
         match self {
             Self::Bilinear => 1,
             Self::Bicubic | Self::Lanczos2 => 2,
@@ -118,6 +120,11 @@ pub enum InterpolationError {
         /// Buffer floats on hand.
         have: u64,
     },
+    /// The sample lane is not an RGBA lane (`lane` vs 4 lanes).
+    BadLane {
+        /// Requested lane.
+        lane: u32,
+    },
 }
 
 impl fmt::Display for InterpolationError {
@@ -130,6 +137,7 @@ impl fmt::Display for InterpolationError {
             Self::OutputTooSmall { need, have } => {
                 write!(f, "output holds {have} floats, roi needs {need}")
             }
+            Self::BadLane { lane } => write!(f, "interpolation lane {lane} is not an RGBA lane"),
         }
     }
 }
@@ -698,6 +706,90 @@ pub fn compute_pixel4c(
     }
 }
 
+/// Interpolates one lane of one pixel (`dt_interpolation_compute_sample`,
+/// `interpolation.c:502-574`): `in_buf` is a tight `width * height` RGBA
+/// image, `lane` the lane to sample, `(x, y)` the sample position.
+/// Out-of-range positions read zeros, like upstream. The `lens` module
+/// samples each channel at its own TCA-shifted position through this.
+///
+/// # Errors
+///
+/// [`InterpolationError::InputTooSmall`] when the buffer is short for
+/// `width * height`, [`InterpolationError::EmptyRoi`] for a zero extent,
+/// [`InterpolationError::BadLane`] when `lane` is past the RGBA lanes.
+#[expect(clippy::similar_names)]
+// `kernelh`/`kernelv` mirror the C locals; same port-diff rationale.
+#[allow(clippy::too_many_arguments)] // Seven narrow scalars, like the C signature.
+#[allow(clippy::many_single_char_names)] // `x`/`y`/`w`/`h` are the C coordinates.
+pub fn compute_sample(
+    kind: InterpolatorKind,
+    in_buf: &[f32],
+    width: u32,
+    height: u32,
+    lane: u32,
+    x: f32,
+    y: f32,
+) -> Result<f32, InterpolationError> {
+    if width == 0 || height == 0 {
+        return Err(InterpolationError::EmptyRoi);
+    }
+    if lane >= 4 {
+        return Err(InterpolationError::BadLane { lane });
+    }
+    let need = u64::from(width) * u64::from(height) * 4;
+    if (in_buf.len() as u64) < need {
+        return Err(InterpolationError::InputTooSmall {
+            need,
+            have: in_buf.len() as u64,
+        });
+    }
+    let half = kind.half_width();
+    let taps = 2 * half;
+    let mut kernelh = vec![0.0f32; taps.div_ceil(4) * 4];
+    let mut kernelv = vec![0.0f32; taps.div_ceil(4) * 4];
+    let (normh, _) = upsampling_kernel(kind, &mut kernelh, x);
+    let (normv, _) = upsampling_kernel(kind, &mut kernelv, y);
+    let oonorm = 1.0 / (normh * normv);
+    let (w, h) = (i64::from(width), i64::from(height));
+    let ix = x.floor() as i64;
+    let iy = y.floor() as i64;
+    let hw = half as i64;
+    let stride = w as usize * 4;
+    let lane = lane as usize;
+    if ix >= hw - 1 && iy >= hw - 1 && ix < w - hw && iy < h - hw {
+        // Inside the image: index straight at the top-left tap.
+        let mut s = 0.0f32;
+        for i in 0..taps {
+            let row = ((iy - (hw - 1) + i as i64) as usize) * stride
+                + ((ix - (hw - 1)) as usize) * 4
+                + lane;
+            let mut lane_sum = 0.0f32;
+            for j in 0..taps {
+                lane_sum += kernelh[j] * in_buf[row + j * 4];
+            }
+            s += kernelv[i] * lane_sum;
+        }
+        Ok(s * oonorm)
+    } else if ix >= -1 && iy >= -1 && ix < w && iy < h {
+        // Mirror apron: clip each tap index once, like `_mirror`.
+        let ox = ix - (hw - 1);
+        let oy = iy - (hw - 1);
+        let mut s = 0.0f32;
+        for i in 0..taps {
+            let clip_y = mirror(oy + i as i64, h - 1) as usize;
+            let mut lane_sum = 0.0f32;
+            for j in 0..taps {
+                let clip_x = mirror(ox + j as i64, w - 1) as usize;
+                lane_sum += kernelh[j] * in_buf[clip_y * stride + clip_x * 4 + lane];
+            }
+            s += kernelv[i] * lane_sum;
+        }
+        Ok(s * oonorm)
+    } else {
+        Ok(0.0)
+    }
+}
+
 /// Why bilinear interpolation refused the call.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BilinearError {
@@ -835,7 +927,7 @@ pub fn interpolate_bilinear(
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
-    use super::{InterpolationError, InterpolatorKind, compute_pixel4c, resample};
+    use super::{InterpolationError, InterpolatorKind, compute_pixel4c, compute_sample, resample};
     use lightamer_geom::Roi;
 
     fn roi(x: i32, y: i32, w: i32, h: i32, scale: f32) -> Roi {
@@ -968,6 +1060,39 @@ mod tests {
         assert_eq!(
             compute_pixel4c(InterpolatorKind::Bicubic, &input, 8, 8, 50.0, 50.0).expect("far"),
             [0.0; 4]
+        );
+    }
+
+    #[test]
+    fn sample_matches_pixel4c_lane_by_lane() {
+        // Same kernels, same mirror, same accumulation: one lane sampled
+        // alone must equal that lane of the four-channel sample, on the
+        // fast path, the mirror apron, and out of range.
+        let input: Vec<f32> = (0..16 * 12 * 4u32)
+            .map(|i| (i.wrapping_mul(2_654_435_761) % 1000) as f32 / 1000.0)
+            .collect();
+        for (x, y) in [
+            (5.25, 6.75),
+            (0.0, 0.0),
+            (-0.5, 11.9),
+            (15.5, -0.5),
+            (50.0, 50.0),
+        ] {
+            let four =
+                compute_pixel4c(InterpolatorKind::Bicubic, &input, 16, 12, x, y).expect("4c");
+            for lane in 0..4 {
+                let one = compute_sample(InterpolatorKind::Bicubic, &input, 16, 12, lane, x, y)
+                    .expect("1c");
+                assert_eq!(
+                    one.to_bits(),
+                    four[lane as usize].to_bits(),
+                    "({x}, {y}) lane {lane}"
+                );
+            }
+        }
+        assert_eq!(
+            compute_sample(InterpolatorKind::Bicubic, &input, 16, 12, 4, 1.0, 1.0),
+            Err(InterpolationError::BadLane { lane: 4 })
         );
     }
 }

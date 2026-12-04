@@ -1,0 +1,93 @@
+Working...
+NO-GO / 5 error + 17 minor（大括号抽查 5 处全过：见末尾核验注）
+
+E1 位置：B84a §1 Q4（commit 内不建 Modifier）vs Q8（commit 门 mods_done/autoscale 逐位）
+错因：LensCommit 无 mods_done/autoscale 字段且 commit 不建 Modifier，但 Q8 要求对 `lens_commit` 逐位含 mods_done/autoscale（B83 §6 commit 行 mods=0x0b/autoscale=1.0027083，oracle 由 C 侧探针哑 modifier 产生）；`run_lens` 的 mods/autoscale/grid 双步长/filter 探针同样无产品侧产生路径。门不可执行。
+修正方向：Q8 明确探针由测试侧复算（commit 产物 + 座位现建哑 modifier + GetAutoScale + grid.rs 步长回读），或 commit 增 pure 探针函数；LensCommit 保持小。
+
+E2 位置：B84a §1 Q2（行并行内零 lensfun 调用）vs Q5（网格串行建）vs 上游 buffer=FALSE
+错因：上游 CPU 腿 `_lens_grids(...,buffer=FALSE)`，step-1 网格 data=NULL，行循环内逐行调 lensfun（grid.inc:176-180）；B83 fish 用例 grid=1/1 证明 step-1 可达。设计既不断言 buffer=TRUE（61MP step-1 坐标网 9568×6376×6×4≈1.46GB，Q5 的 1.02GB 估算未含），又禁行内 lensfun——实现无路可走。
+修正方向：二选一定死：grid.rs 走 buffer=TRUE（重估内存）或行内共享 `&Modifier` 调 apply 腿（座位 apply_* 皆 `&self`，上游 OpenMP 同形共享）。
+
+E3 位置：B84a §1 Q1（OwnedLens）+ Q2（Send+Sync 论证）
+错因：`Modifier::new/initialize` 取 `&Lens<'_>`（modifier.rs:134/158），非 Q2 所称 `*const lfLens`；Q1 只列 copy_of/clear_tca/add_linear_tca，未定义 OwnedLens→Modifier 桥——代码写不出（类型对不上），Send+Sync 论证地基失实。另 pipe.inc（init/cleanup）→RAII 映射未点名。
+修正方向：座位加桥（如 `Modifier::new_owned(&OwnedLens)`，借用链 OwnedLens→Modifier，Drop 配对 `lf_lens_destroy`）；Q2 重写为“发布前 `&mut` 独占构造、发布后 `&` 共享只读”，契约写进 `unsafe impl`。
+
+E4 位置：B84a §1 Q1（DESC 沿 stub 只定 order）vs B83 §11 挂账（B8-4 含 TILING_FULL_ROI 分支）
+错因：上游 operation_tags 含 ALLOW_TILING|TILING_FULL_ROI（lens.cc:319，refs 实证），ModuleFlags 有 TILING/TILING_FULL_ROI/DISTORT 位（traits lib.rs:166-184），但 DESC flags 全未设计；B83 §11 点名分支无落点。
+修正方向：DESC 补 flags（至少 TILING|TILING_FULL_ROI；DISTORT 按 traits 口径由 operation_tags 掩码判定），并声明引擎 use_roi/overlap honoring 现状（tiling.c:1187/1771/1931）。
+
+E5 位置：B84a §1 Q3（resolve_defaults）+ Q4（commit 查找）vs defaults.inc:37/commit_lf.inc:20,31,100
+错因：三处查找守卫 + 一处命中覆写全漏：①defaults 双空守卫（maker/model 皆空跳过查找；无守卫则 find(None,None) 取全库首机身，EXIF 缺失图 crop/scale 错）；②commit `if(p->camera[0])`/`if(p->lens[0])` 双守卫——B83 D12 已证 r1 腿（DSC-R1+空镜头=commit 不查空名→bypass）是门命脉，无守卫传 "" 进查必偏；③defaults 命中覆写 `target_geom=_lenstype_from_lensfun_lenstype`（defaults.inc:100，鱼眼头 geom=2）。
+修正方向：Q3/Q4 按原文三守卫 + 命中覆写表逐条列；model[100] 截断可等值简化为未截断守卫但须证（非空截后恒非空）。
+
+M1 位置：Q1（FIELDS 24 键）+ Q4（24 键读取）
+错因：Q4 自举 int5+text2+bool2+float16=25（oracle LensParams 亦 25 字段；B83“24 标量”同误）。数错。
+修正方向：改 25 键（或点名剔除键）。
+
+M2 位置：Q5（mixf=mul_add 对 DT_FMA=fmaf，darktable.h:318-322）
+错因：引证失实——`DT_FMA` 全仓零命中；darktable.h:318-322 是 GUI 宏；mixf 真身 math.h:143（含 a==0/1 早退 + fmaf，refs 实证）。
+修正方向：改引 math.h:143；声明早退臂处置（grid_row 内 ty/tx∈[0,1) 取值下早退恒等值，或逐字转写）。
+
+M3 位置：Q4/Q5/Q6/Q7 派发（只定 LENSFUN/ONLYVIGNETTE）
+错因：显式 EMBEDDED（method=0 + has_been_set=true）与越界 method（如 99；上游 commit.inc:59-68 else→vig）五处钩子走向全未定。
+修正方向：点名显式 0/越界走向（commit/process/tiling/modroi/distort 各一）+ 钉一测。
+
+M4 位置：Q8 默认值门 vs B83 §5（correction=3 腿 method=0）
+错因：内嵌恒假故产品 method 恒 1，该对照腿不可逐位；Q8 沉默遗漏。
+修正方向：Q8 点名该腿不适用（设计决定），非漏。
+
+M5 位置：Q8（B83 §6“全表”）vs Q1（`_distort_mask_lf` 未列入不转写）vs B83 §6 mask/distort/探针列
+错因：超 claim——mask 行（distort_mask 不做，无产品门；且 Q1 不转写表漏列 `_distort_mask_lf` 本体）、distort 行（门形态未定）、grid 双步长/filter 探针无门；像素门输入源须点名 B83 lens_oracle.rs（R5/RF50、E-P1/Samyang、DSC-R1 皆非 B81 五机身）。
+修正方向：§6 逐行列门归属（像素门/commit 门/不适用），mask 行点名无覆盖。
+
+M6 位置：Q7（门不同步欠）+ Q8（无 distort 门行）
+错因：“舍实现但门不欠”则门必红，自相矛盾；lens_distort(+back) 五点正/反（B83 §6）无门行。
+修正方向：Q8 增 distort 正/反逐位门；欠实现则门同步欠归 B8-4b。
+
+M7 位置：Q3 一体机腿（Mount[0]小写→清空重查→仍无→…写回）
+错因：“仍无”歧义（可读作重查仍无才写回——错；应为名仍空 + 查中才写回），且漏原始空名 + 首查即中的直达路径（defaults.inc:80-98，不经清空）。
+修正方向：按 defaults.inc:55-98 两腿分写（首查 NULL→清空重查；名空 + 查中→`<` 最短写回）。
+
+M8 位置：Q5（process modifier）、Q6（modroi）、Q7（distort）调用点
+错因：三元组（orig, reverse, mask）多处缺行：process orig=rin.scale×full、reverse=d->inverse、used_lf_mask 单色源（commit 已剥 vs 处理时再算）；distort orig=full 无 scale（distort.inc:9-10）+ mono 剥；modroi orig 取 roi_out.scale（先 `*roi_in=*roi_out`）。
+修正方向：逐调用点列（orig, reverse, mask）。
+
+M9 位置：Q5 网格段
+错因：未定 coords←roi_out、vig←vroi（inverse?roi_out:roi_in，grid.inc:275），且 grid_cache 弃用（无 params_hash、每 process 重建）未声明。
+修正方向：Q5 补三行。
+
+M10 位置：Q5（reverse 臂“对称”；ONLYVIGNETTE→copy_roi）
+错因：“对称”掩盖不对称：tmp 源维度（correct 拷 roi_in/reverse 直读输入）、vig 顺序（correct 先乘 roi_in/reverse 后乘 roi_out）、无坐标臂 memcpy 源（vig 后 buf）；另 ONLYVIGNETTE 拷贝源须是预暗角后 data 非 ivoid（process_dispatch.inc:43）。
+修正方向：两臂分开逐式列，删“对称”；点名拷贝源。
+
+M11 位置：Q2/Q4/Q8（无库/失配→旁路 + typed notice）
+错因：RenderNotice 无 lens 变体；LensCommit 仅 owned:Option 无法区分无库/无命中；Q8 要两者皆 notice 出現——缝不存在。
+修正方向：加 RenderNotice 变体（如 LensfunBypass{reason}）+ commit 载原因位 + notices() 实现。
+
+M12 位置：Q2（DbSource::Injected）vs Q8（他测全注入）
+错因：create() 签名固定（自动发现），测试注入需的 with_db/setter 无落点。
+修正方向：点名注入 API。
+
+M13 位置：Q4 commit LENSFUN 段（commit_lf.inc:20-93）
+错因：部分命中直通表未列：camera 中 + lens miss 时 crop=cam 值 + lens 空；focal/aperture/distance/scale/inverse/target 恒 params；miss 时空镜 Type=Unknown（lens.cpp:115 memset+UNKNOWN 实证）入 do_nan 规则。
+修正方向：Q4 补直通表。
+
+M14 位置：Q3（scale=autoscale 哑 modifier）
+错因：哑件列参缺：scale=1.0、mask=ALL、reverse=FALSE、inverse 透传 GetAutoScale、空 lens 名→1.0（autoscale.inc:8/20-38）。
+修正方向：按 autoscale.inc 列参。
+
+M15 位置：Q3（D10）
+错因：十元组字段表未显式列；aperture/focal 恒 EXIF 直写（defaults.inc:15-16）未在 Q3 点名。
+修正方向：列 D10 十字段（lens/camera/crop/aperture/focal/scale/flags/distance/geom/method）+ 直写声明。
+
+M16 位置：Q3（orig=image.width/height=上游 p_width/p_height）vs B83 §11 挂账
+错因：RawFacts.p_width/p_height 注释待改“裁剪后”——预裁剪尺寸在产品事实层无源；Q3 等值断言对裁剪 RAW 不成立，且挂账无人接。
+修正方向：B84a 接下注释修复 + 声明 orig 口径（门内无裁剪故等值；裁剪 RAW 记偏差或找预裁剪源）。
+
+M17 位置：散引证
+错因：distort.inc:24/backtransform.inc:21 实为 18/18；imageop.c:404 缺 src/develop/ 前缀；CORE-DESIGN 行 51 是 flags 行，非 distort_mask 否决据；“§1.10”报告内无此节（params_hash 不比）；Load 审计须沿用 B83 `\.Load(\|LoadDirectory` 式；lfLensCalibTCA.Model 是 C enum（c_int 非 c_uint，:572-580），且 add 腿构造写入非“只读镜像”，Terms[2..6] 置零须显式；行 scratch 61MP 为 w×6 floats≈0.23MB 非 ~2MB。
+修正方向：逐条改。
+
+核验注（抽查 5 处，大括号配对 + 逐字比对 refs 0217b5f1d5，结论全过）：①sanitize.inc 30 行 == lens.cc 3782-3811（含 NULL 相减 verbatim）；②commit.inc 28-38 unset 腿 == 上游 commit_params 同段；③process.inc 旁路谓词 14-20 + used_lf_mask 25-27 + mask/passthrusp 22-23；④grid.inc 常量 step8/TOL_COORD 0.01/TOL_VIG 1e-4/NOISE 0.05 == lens.cc 1110-1113；⑤helpers.inc 双向穷举 + default→Unknown == lens.cc 330-380（GUI 专用 382-403 正确跳过）。另实证：operator=/lf_lens_copy 深拷全 calib 数组；空镜 Maker=NULL/Type=UNKNOWN；`_lf_delobj` 空表返 false 故 `while remove(0)` 等价；run 输出零初值（alpha 门前提成立）；oracle 胶水 mask_display 恒 0（Q1 mask 臂“先核胶水”条件已可关闭，无需补转写）；exposure opt_float/enabled=false/单色式先例引用成立；extent 序 scalepixels(12.0/13)<lens(13.0/14)<cacorrectrgb(13.5)成立。
+

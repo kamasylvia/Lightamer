@@ -1,0 +1,39 @@
+Working...
+NO-GO / 3 error + 6 minor（其余13项通过：M1/M2/M4/M5/M6/M8/M9/M10/M11/M12/M14/M15/M16；mixf.inc=math.h:143逐字、defaults.inc:100/commit.inc:59-68/autoscale.inc:8/20-38/imageop.c:404/p_width裁剪后实证全对）
+
+R2-E1 位置：§1 Q4 L81-82（探针）+Q1 L31-32（四字段）vs lens_tu.cpp:345-371/466。
+错因：①三元组未列：lens_probe_mods:349以(mask=ALL,force=FALSE,orig=full)调_get_modifier，§1仅写“全尺寸”，mask/force缺失（注：mono下因commit已剥TCA，ALL与used值coincident，但仍须显式）；②-1歧义：probe仅camera空/miss→-1（:361/365-368），camera中+lens空/miss经_get_autoscale返1.0（autoscale.inc:7-8），§1“无名/无命中→-1.0”未限定camera，r1腿（DSC-R1+空镜头）将误-1 vs 1.0；③cam_found/lens_found赋值未定义：oracle为lens_found=(lens&&Maker)(:466)、cam_found=FindCameras命中(:367)，§1仅列字段，Q5旁路谓词又省Maker，与probe守卫(:347 !lens||!Maker||crop<=0)不对齐。
+修正方向：Q4补probe三元组(ALL/FALSE/full)并点名与process mask关系；-1改“camera空/miss→-1，camera中走_get_autoscale语义（含lens空→1.0）”；补cam_found/lens_found赋值式+Maker归属。
+
+R2-E2 位置：§1 Q3 L57-58（命中则三件）vs defaults.inc:71-105。
+错因：上游两层命中：cam中→crop+scale（:104-105，if(cam)内if(lens)外），lens中→target_geom（:100，if(lens)内）；cam中+lens miss时target_geom留RECTILINEAR初值（:25）。§1“命中则”三者并列，未分层；部分命中时无lens.Type可读，实现无路，fish/一体机腿失配。
+修正方向：拆两行：cam中→crop+scale；lens中→target_geom；补cam中+lens miss→target_geom留RECTILINEAR（点名）。
+
+R2-E3 位置：§1 Q4 L77-82 vs commit_lf.inc:20-30/pipe.inc:1-6。
+错因：①“否则crop=0.0（calloc逐字）”不完整：calloc在init_pipe（pipe.inc:5，每管一次），_commit_params_lf对miss不写crop（:24-28仅命中写），同管重commit miss保留旧值（stale）；0仅首轮fresh成立，§1未声明按oracle单轮fresh语义（lens_tu.cpp:456-457）取0、不复制stale；②部分命中行缺失：cam中+lens miss→crop=cam值+owned None+bypass，§1“否则0.0”与“无命中→bypass”并列，易误读为任一miss→0，r1类腿crop 0 vs cam Crop失配。
+修正方向：改“camera miss→0.0（fresh语义；stale不复制，点名偏离）”；补行cam中+lens miss→crop=cam值+lens空+bypass。
+
+R2-M1 位置：§1 Q1 L21-22+Q2 L43-44 vs lensfun.h.in:2280/2311/2344/2378/2411+lens.cc OMP四处。
+错因：OpenMP共享实证成立（process shared(grids,modifier)×4+modroi shared+grid build内DT_OMP经_eval调apply），但“四const apply腿”未枚举（ApplyColorModification/ApplyGeometryDistortion/ApplySubpixelDistortion/ApplySubpixelGeometryDistortion，产品并发仅首尾两腿）；非const GetAutoScale（:2280无const）排除未点名。
+修正方向：枚举四腿全名+“并发仅两腿，另两零调用同覆盖；GetAutoScale永不并发（探针单线程）”写入unsafe impl。
+
+R2-M2 位置：§1 Q1 L21/L33+Q2 L46-47 vs pipe.inc:1-23。
+错因：①处置要点名pipe.inc，§1仅写函数名未落文件名；②OwnedLens Sync“发布后&共享只读”缺前提：commit后永不暴露&mut OwnedLens，否则数据竞争，§1未声明。
+修正方向：RAII行补“（pipe.inc:1-6/8-23）”；契约补“发布后仅&OwnedLens流入桥与探针，全仓无&mut再借用”。
+
+R2-M3 位置：§1 Q1 L27-28+Q6 L105-106 vs 处置E4后半。
+错因：前半落实（operation_tags 312-316返DISTORT，flags 318-322含双TILING位，313-322偏差1行可接受）；后半“引擎全幅跑，TILING_FULL_ROI分支归B8-4b（任务书§1.8）”零落字，tiling值honoring不明。
+修正方向：Q6或Q1补一行全幅声明+TILING_FULL_ROI归B8-4b。
+
+R2-M4 位置：§1 Q7 L110-112 vs Q4 L74-75（五派发）vs lens.cc:3524-3560。
+错因：Q4已定越界→distort FALSE且与commit.inc:59-68同形（实证成立），Q7写“否则恒返true”未列越界（如99）→FALSE，自相矛盾；按Q7将对99建modifier返true，上游FALSE。
+修正方向：Q7补越界→false（不建modifier）；Q8 99门补distort点或点名仅覆盖process。
+
+R2-M5 位置：§1 Q3 L56-57 vs defaults.inc:55-69/80-98。
+错因：A腿缺miss前件：上游if(!lens&&islower(Mount[0]))（:55，首查miss才清空重查），§1省“miss”；直达路径（原始空名+首查即中→跳过A直入B）未点名；B腿“名空含A腿清空后之空”未澄清。
+修正方向：A腿补“首查miss+小写→清空重查”；补直达路径句；B腿补空源二态。
+
+R2-M6 位置：§1 Q7 L113+Q8 L121 vs R1-M17。
+错因：①表行未消歧：仍写“表行51否”，R1已证51是flags行非distort_mask据，修订零动；②任务书引证缺失：params_hash不比撤“§1.10”后未补“任务书§1第10条”，现零引证。其余M17项全对（lensfun.h.in三段抽查+前缀+审计式+Model:c_int/Terms置零+0.23MB）。
+修正方向：①改正确行号或“51(flags行)+另行否决据”；②补任务书§1第10条引证。
+

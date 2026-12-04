@@ -1,0 +1,20 @@
+Working...
+GO / 0 issue
+
+R2-E1 通过：§1 Q4 L87-91 落实三元组`mask=ALL/force=FALSE/orig=full`+`ALL与used coincident`+`camera空/miss→-1.0，camera中走_get_autoscale，lens空/miss→1.0`+`cam_found/lens_found`赋值+`拷贝保Maker，!owned||crop<=0覆盖三臂`，Q1 L33-34 四字段在位。refs 一致：`lens.cc:1092-1093`哑件`LF_MODIFY_ALL/FALSE`+`iwd/iht=p_width/p_height`全尺寸；`1070-1080` lens 空/miss 留`scale=1.0`；`1021-1022 mods&filter`故commit 已剥 TCA 后 ALL 与 used 值 coincident；`2227-2230` commit 探针`used/FALSE/full`；`2142/2154` Find*+`2161 *d->lens=*lens[0]`拷 Maker；`1853/1895/2022 !lens||!Maker||crop<=0`三臂由`!owned||crop<=0`覆盖（miss→None）。-1 系 oracle `lens_probe_autoscale`探针语义非上游返回值，处置已点名同探针，无 refs 冲突。
+
+R2-E2 通过：§1 Q3 L61-62 拆两层`cam→crop+scale；lens→geom；cam中+lens miss→geom留RECTILINEAR`。refs 一致：`lens.cc:3837` geom 初值 RECTILINEAR；`3858-3917 if(cam){FindLenses…if(lens){target_geom=…} crop=cam0.CropFactor;scale=_get_autoscale}`即 cam 层在外、lens 层在内，部分命中 geom 不动。
+
+R2-E3 通过：§1 Q4 L82-85 落实`camera miss→0.0（fresh轮calloc逐字，非params.crop；stale不复制点名偏离）`+`cam中+lens miss→crop=cam值+owned=None+bypass`。refs 一致：`3672-3677 init_pipe calloc` fresh 0；`2142-2148 if(p->camera[0]){Find…if(cam)d->crop=…}` miss 不写，同管重 commit stale 保留，不复制系点名偏离；`2137-2140 new lfLens`空镜+cam 命中写 crop 对应部分命中行。
+
+R2-M1 通过：§1 Q1 L21-24 枚举四腿全名`ApplyColorModification/ApplyGeometryDistortion/ApplySubpixelDistortion/ApplySubpixelGeometryDistortion`+`产品仅首尾两腿，另两零调用同覆盖`+`GetAutoScale非const永不并发，探针单线程`。实证一致：`lensfun.h.in:2311/2344/2378/2411`四腿全 `const`，`2280 GetAutoScale`无 const；`2344/2378/2411`注“safe in parallel”；`lens.cc:1460/1529/1556/1579 shared(grids,modifier)×4`+`2049-2052 shared(modifier)`+`1873/1914 distort OMP`共享同一 modifier；`lens.cc`内仅首尾两腿有调用（`1129`+`1133/1877/1918/2056+`），另两零命中；`GetAutoScale`仅`1095`经`3917/4563/4695`非 OMP 路调用。
+
+R2-M2 通过：§1 Q1 L34-35 补`pipe.inc:1-6/8-23`+`init_pipe/calloc↔构造，cleanup_pipe↔Drop`；Q2 L48-50 补`发布后仅&OwnedLens流入桥与探针，全仓无&mut再借用，写进unsafe impl`。refs 一致：`lens.cc:3672-3692 init_pipe calloc/cleanup_pipe delete+free`语义对上；`lensfun.h.in:2039 lfModifier(const lfLens*)`+`2115-2117 Initialize(const lfLens*…)`证`*const lfLens`形参，`&OwnedLens`只读桥成立，无新反证。
+
+R2-M3 通过：§1 Q6 L114-116 补`引擎全幅跑（roi_in⊃roi_out即NoTiling），TILING_FULL_ROI分支归B8-4b（任务书§1.8）`。refs 无冲突：`lens.cc:312-316 operation_tags()=IOP_TAG_DISTORT`+`318-322 flags()=ALLOW_TILING|TILING_FULL_ROI|…`（R2 已认 313-322 偏差 1 行可接受），全幅系引擎现状声明， tiling 值 honoring 落点明确。
+
+R2-M4 通过：§1 Q7 L120-122 补`旁路谓词或越界→false（不建modifier），否则…恒返true`；Q8 L134-135 限`99→vig-only（process+tiling+modroi对run_lens(99)；distort(99)=false钉distort门，同步欠）`。refs 一致：`3524-3558 distort_transform/backtransform` else `return FALSE`不建 modifier；`3668-3669 commit`/`3396-3399 process`/`3521 tiling`/`3597 modroi` else→vig；`1848-1930`旁路`!lens||!Maker||crop<=0→FALSE`在建 modifier 前，建成后恒`TRUE`，`orig=buf_in无scale、transform TRUE/back FALSE、单色剥TCA、buf[0]/buf[3]`逐字。
+
+R2-M5 通过：§1 Q3 L59-61 落实`A首查miss+Mount[0]小写→清空重查；B查中+名空（原始空或A清空后）+小写→首个最短Model写回，<留首个；原始空名+首查即中跳过A直入B`。refs 一致：`lens.cc:3864 FindLenses`首查；`3869 if(!lens&&islower(Mount[0])){清空重查}` A 腿；`3883 if(lens){…3892 if(!d->lens[0]&&islower…){<最短写回}}` B 腿，空源二态（原空/A 清空）同满足`!d->lens[0]`，首查即中跳 A 直入 B，`<`留首个。
+
+R2-M6 通过：①驳回成立：`CORE-DESIGN-TABLES.md`文件行 50=`| 51 | distort_mask | … | 否 |`即表行 51（`#`列）=distort_mask 否，文件行 50；flags 系表行 7/文件行 19，文件行 51 系 introspection，R1/R2“51 是 flags 行”两度误读文件行为表行；§1 Q7 L123 已改`表行51（文件行50）`消歧。②§1 Q8 L131 已补`params_hash不比，任务书§1第10条`。

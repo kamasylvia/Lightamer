@@ -831,3 +831,17 @@ as this project; the product stays pure Rust and links no darktable
 code. Cargo.lock gains no external package (workspace-internal edges
 only).
 Audit record: docs/LICENSE-AUDIT.md §32.
+B8-4a additions (2026-12-04, pin 0217b5f1d5): Rust transcription of
+the lens module (the Lensfun correction path, manual vignette
+preprocessing, dispatch, and the roi/tiling pair; the embedded-
+metadata path, OpenCL, legacy params, and GUI are not transcribed)
+from src/iop/lens.cc into crates/lightamer-iop-geom/src/modules/lens/
+(mod.rs, params.rs, grid.rs, vignette.rs, db.rs), of
+dt_interpolation_compute_sample from src/common/interpolation.c into
+crates/lightamer-raster/src/interpolation.rs, and of mixf from
+src/common/math.h into the grid row interpolator. Zero new oracle
+fragments (the B8-3 scaffold stands unmodified as the gate). Upstream
+is GPL-3.0-or-later, same variant as this project; the product stays
+pure Rust and links no darktable code. Cargo.lock gains no external
+package (workspace-internal edges only).
+Audit record: docs/LICENSE-AUDIT.md §33.
