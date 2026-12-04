@@ -1108,5 +1108,35 @@
 - **挂账**：`lens` 模块转写 + 逐位门（B8-4a）；管线 `TILING_FULL_ROI` 分支 + 对照架逐字分块探针（B8-4b）；`distort_transform` / `distort_backtransform` 钩子（B8-4a，最先舍；欠则归 B8-4c）；对照二进制 + `lens` 上链的门与广角演示（B8-4c，必须 `XDG_DATA_HOME` 隔离 + 偏好前后比对）；`distort_mask` 不做（设计表第 51 行「否」）；内嵌元数据路径（A-36 缺口）；`legacy_params` 归 B12；引擎消费按图默认值（`image_defaults` 至今没有引擎读者，`lens` 是第一个真需要它的模块——本波让模块的 `commit` 自己回退到按图默认值，引擎级「原片默认态」仍无归属波，待用户裁决）；上游 `ppg.c` 与 `rcd.c` 读未初始化内存——可向 darktable / darktamer 上报（塔台建议，由用户定）；61 MP 门在 B8-3 与 B8-3b 两棵树上都没跑（swap 贴线，两批产品零 diff）；`target/` 17.2 GB（门 20 GB）。
 - **状态**：**B8-3 通过；下一条 B8-4a（`lens` 模块转写）。B8-4 拆三条：4a 模块 → 4b 分块分支 → 4c 整链门与演示。**
 
+## B8-4a 收口：`lens` 模块转写（2026-12-04/05，lane B84a，提交 `4c855ef5` / `33444697`）
+
+- **结论**：通过。用时 3 小时 13 分（20:59–00:12）；两个提交——`4c855ef5`（座位补齐 + 层内链，9 文件 +520 / −20）与 `33444697`（模块 + 门 + 文档，19 文件 +4412 / −18），`refs #32`。套件 1218 → **1241**（+23：`lens_oracle` 17 / `lens_link` 1 / 座位 `fields` 4 / raster 1；忽略 23 → 24，多的是计时探针 `lens_perf`）。
+- **做了什么**：
+  - 座位 crate `lightamer-lensfun`（只增）：`OwnedLens`（`lf_lens_new` + `lf_lens_copy` 深拷贝，`Drop → lf_lens_destroy`；`clear_tca` / `add_linear_tca`；`Send + Sync`）；`lfLensCalibTCA` 的只读镜像与增删 TCA 标定两个入口；`find_cameras_ext` / `find_lenses_ext`（显式 `sflags`——上游 lens 路三处都传 0，座位旧函数硬编码的是宽松匹配；旧函数委托过去，行为不变）；`Lens::model_raw`（多语言型号串的默认段，上游读的就是它，`lf_mlstr_get` 取不到）；`Modifier` 的 owned 桥与 `unsafe impl Sync`（契约：并发只许四条 `const` 的 apply 腿——钉子头文件 `lensfun.h.in:2311/2344/2378/2411` 四腿都是 `const`，`GetAutoScale` 不是、永不并发）；三道守卫测试。
+  - 层内链 `lightamer-lensfun → lightamer-iop-geom` 进 `xtask/src/layers.rs`；`Cargo.lock` 只多一条边。**产品二进制的链接是通的**（`apps/lightamer-cli/tests/lens_link.rs`）——B8-3 记的「座位链接参数不传播」只发生在对照架自编 C++ 直调 lensfun 的形态。
+  - `lightamer-raster::interpolation::compute_sample`（`interpolation.c:502-574`，单通道采样，TCA 分通道要用；产品原先只有同坐标四通道的 `compute_pixel4c`）。
+  - 模块 `crates/lightamer-iop-geom/src/modules/lens/`（`mod.rs` 1240 行 / `params.rs` / `grid.rs` / `vignette.rs` / `db.rs`）：25 个参数键，标志位 `TILING | TILING_FULL_ROI | DISTORT`；`commit` 在 `has_been_set` 为假时自己回退到按图默认值（引擎不消费 `image_defaults`）；Lensfun 路径的提交、像素、输入 ROI、分块字段、暗角预处理；两条新提示 `CorrectionDatabaseMissing` / `CorrectionEntryUnmatched`；没有库或没有命中时逐字节恒等。**库句柄只认环境变量 `LIGHTAMER_LENSFUN_DB`**（`db.rs` 一处、进程内读一次；产品里没有 lensfun 默认搜索，也不探测任何隐式位置）。
+  - 门 `crates/lightamer-iop-geom/tests/lens_oracle.rs`（17 条，全逐位）：默认值五机身 / 单色 / 一体机 / sanitize 九串；commit 探针（含未设置腿、内嵌回落、越界方法、部分失配）；像素对照架 B8-3 整张用例表；失配与无库恒等 + 提示；ROI 与分块字段；确定性双跑；注册表里的相对顺序。
+- **设计评审**：三轮收敛（`NO-GO / 5 error + 17 minor` → `NO-GO / 3 error + 6 minor` → `GO / 0`）。
+- **lane 自审**：首判 `FAIL / 3 error + 7 minor`。三个 error 都是真缺陷，当批全修并各加了一条门——① 镜头查询被嵌套在机身命中里（上游两段 `if` 各自独立：机身没命中仍要查镜头）；② 输入 ROI 的宽高用了没截断的浮点原点（上游先截断再算宽高，分数原点能差 1 像素）；③ 仅暗角且没有库时错报「没有校正库」（上游这条路不碰库）。minor 改了 4 条（机身空名守卫、浮点断言改逐位、`owned` 字段改私有、镜头拷贝失败改成类型化错误）；保留并注记 3 条（非 ASCII 名字按字符边界截断；上游越界拷贝的那条臂我方改成报错；`Apply*` 返回失败我方报错而上游忽略）。
+- **塔台重跑**（00:14–00:44，HEAD `33444697`）：build 过；`Scripts/rust-test.sh` exit 0，**1241 / 0 / 24**（150 个测试二进制，逐个加总同数）；新门 17/17 ×3 + 单线程，哈希行我方与对照架逐条相同；对照架 `lens_oracle` 16/16 ×3；座位测试含忽略的 A/B 探针全过；`lens_link` 过；`cargo doc -D warnings` exit 0；layers 31 / order-sync 97 / no-names 97 / deny 全过；17 模块 `--check` + `--pincheck` 全 OK（296）；7 演示与 Apple 边界全绿；预算 overall PASS（ui rebuild 92 s、check 2 s，advisory）。61 MP `develop_gate` 与 39.8 MP 计时探针未跑（swap 10.3 GB ≥ 8.5 GB）。默认链没被碰：`modules/` 下只有 `lens/` 有改动，raster 只增不改。
+- **塔台源码审查**（三处 error 的修复、`commit_lf`、`process_lf`、`modroi_lf`、`db.rs`、座位的 `Sync` 契约、lensfun 头文件四腿的 const 声明）：与报告一致，无问题。
+- **边界审计**：禁动文件零 diff；对照架与 `external/` 零 diff；`Cargo.lock` / `Cargo.toml` 各一行；oracle 之外零 C / C++；`NOTICE` 与 `docs/LICENSE-AUDIT.md` 纯追加（新增 §33，§29 / §32 未动）；产品源码零 `unwrap` / `expect` / `panic`；两个子模块在钉点；暂存区与工作树干净；`refs/dt-master` 干净；差异无凭据。
+- **lane 纠正的塔台预检**（如实登记）：
+  1. 单色标志在 `RawFacts.monochrome / monochrome_bayer`，不在我说过的 `PipeState`（`state.rs:270` 是测试固件）。
+  2. 产品的重采样里原先没有 `compute_sample`（我写成了「已有」）——本批照上游转写。
+  3. 参数是 25 个键，不是 24。
+  4. 链接参数在产品二进制里是传播的；B8-3 的结论只对对照架成立。
+  5. `commit` 不读参数里的 `crop`：提交的 `crop` 只由机身命中写入，失配留 0。
+  6. `refs/dt-master` 工作树检出在 `679d594f5d`，`mixf` 在那个版本没有早退——读上游一律 `git show 0217b5f1d5:…`。
+- **已知偏差与债**（lane 登记 + 塔台补记）：
+  - 重采样那条臂把 alpha 写成 0（上游不写，对照架输出缓冲零初值）。RAW 链上去马赛克之后 alpha 本来就是 0，无差；栅格输入（jpg 链，优先级 28）若带真实 alpha 会被清零——**导出落地前要定 alpha 语义**（塔台补记）。
+  - 网格构建串行（保对照逐位），行循环并行；39.8 MP 约 1.7 秒是机器不安静时的读数（UNRELIABLE）。网格填充按值独立，并行化不改数值，留后波。
+  - `tanh` / `hypot` 的逐位相等依赖同机同 libm（仓库既有口径）。
+  - lane 报告首行的状态字段还写着「设计评审前」，风险节有一处 61 MP 峰值内存「待回填」——没量到。
+- **`target/` 清理**：重跑时预算脚本报到 **19.6 GB**（门 20 GB）。根因是 `target/debug/build/<crate>/` 下堆了过期的测试二进制哈希目录（`lightamer-testkit` 177 个、`lightamer-cli` 133 个、`lightamer-iop-geom` 124 个……共约 14 GB）。无 lane 在飞时按既有配方删掉工作区各 crate 的构建输出，19.11 GB → 11.66 GB；随后全量重建（5 分 23 秒，零警告）并抽测对照架与 lens 门全绿，重建后 **12.91 GB**。
+- **挂账**：`distort_transform` / `distort_backtransform` 钩子与五点门（B8-4a 舍，归 B8-4c；设计稿在其报告 Q7）；管线 `TILING_FULL_ROI` 分支 + 对照架逐字分块探针（B8-4b）；对照二进制整链门与广角演示（B8-4c）；内嵌元数据路径（A-36）；`legacy_params` 归 B12；引擎消费按图默认值与「原片默认哪些模块开着」（待用户裁决，`lens` 不在默认链）；61 MP 门连续三棵树未跑（swap 贴线）；lens 的计时与峰值内存待安静机器复量。
+- **状态**：**B8-4a 通过；下一条 B8-4b（管线 `TILING_FULL_ROI` 分支 + 对照架分块探针）。**
+
 
 
