@@ -108,6 +108,13 @@ static inline double dt_get_lap_utime(double *time)
   (void)time;
   return 0.0;
 }
+// Debug wall time (`src/common/darktable.h:753-756`): the lens grid builder
+// only feeds it to the silent perf log, so the stub answers 0.0 (matching
+// the `unmuted = 0` rest state).
+static inline double dt_get_debug_wtime(void)
+{
+  return 0.0;
+}
 // Per-thread chunk size (`src/common/dttypes.h:69-75`): no OpenMP here, so
 // the transform runs one chunk per row anyway.
 #if defined(__APPLE__) && defined(__aarch64__)
@@ -160,6 +167,7 @@ static inline size_t dt_cacheline_chunks(const size_t npixels, const size_t nthr
 typedef void GtkWidget;
 typedef void GtkToggleButton;
 typedef void GtkLabel;
+typedef void GtkBox; // the lens gui-data struct names it (never dereferenced: gui_data stays NULL)
 
 // Opaque upstream struct, value field of the temperature gui-data type:
 // oracle-local size (never read here; only the matrix fields beside it are).
@@ -208,6 +216,9 @@ typedef int32_t dt_mask_id_t; // src/common/darktable.h:181
 // never sets it (`mask_display` stays 0), so `process` never takes the
 // passthrough leg.
 #define DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU (16 << 3)
+// Display-mask type (`src/develop/pixelpipe.h:71-97`): the lens fragments
+// spell it; values arrive via the macros below.
+typedef int dt_dev_pixelpipe_display_mask_t;
 // Display bits (src/develop/pixelpipe.h:73-74): the demosaic GUI-mask block
 // names them but never runs here (`gui_attached` stays FALSE).
 #define DT_DEV_PIXELPIPE_DISPLAY_NONE 0
@@ -537,6 +548,18 @@ typedef struct dt_image_t
   float exif_exposure_bias; // in-camera EV (`src/common/image.h:276`): exposure reads it
   float exif_highlight_preservation; // withheld EV (`:282`): exposure reads it
   float dng_baseline_exposure; // DNG baseline EV (`:367`): exposure defaults read it
+  // Lens EXIF facts (`src/common/image.h:277-293`): the verbatim
+  // `reload_defaults` reads maker/model/lens strings plus the four optics
+  // floats; `correction_type` is upstream's `dt_image_correction_type_t`
+  // (0 = none), spelled `int` here since only its truthiness is read.
+  char exif_maker[64];
+  char exif_model[64];
+  char exif_lens[128];
+  float exif_crop;
+  float exif_aperture;
+  float exif_focal_length;
+  float exif_focus_distance;
+  int exif_correction_type;
   // colorin facts (src/common/image.h): the embedded profile bytes the
   // EMBEDDED_ICC leg opens, the DNG look table the DNG_LOOK leg reads (never
   // filled here: no oracle run carries one), and the image colorspace the
@@ -707,6 +730,7 @@ typedef struct dt_iop_module_t
   gboolean default_enabled;
   void *widget;
   void *gui_data; // always NULL here; process skips its GUI branch
+  void *global_data; // module-global state (the lens entries point it at their db holder)
   // Chain position (`src/develop/imageop.h`); the overexposed oracle entry
   // pins it past colorout, like the real order list does.
   int iop_order;
@@ -786,12 +810,30 @@ void dt_unreachable_codepath(void);
 // `develop` (`src/common/darktable.h:456`) anchors finalscale's
 // gui-fullpipe gate (`darktable.develop->late_scaling.enabled`); the chain
 // runs always point it at their own dev, whose switch stays FALSE.
+typedef struct dt_pthread_mutex_t
+{
+  pthread_mutex_t mutex;
+} dt_pthread_mutex_t;
+// Plugin lock, release shape (`src/common/dtpthread.h:383-386,413-443` @
+// 0217b5f1d5): plain pthread calls (the debug-only reporting/timing layer
+// is compiled out upstream too). Inline in the header so no out-of-line
+// copy perturbs binaries that never lock; semantics equal a real lock on
+// the shared `darktable.plugin_threadsafe` object.
+static inline void dt_pthread_mutex_lock(dt_pthread_mutex_t *mutex)
+{
+  pthread_mutex_lock(&mutex->mutex);
+}
+static inline void dt_pthread_mutex_unlock(dt_pthread_mutex_t *mutex)
+{
+  pthread_mutex_unlock(&mutex->mutex);
+}
 typedef struct
 {
   dt_develop_t *develop;
   char *dump_pfm_module;
   int32_t unmuted;
   struct dt_colorspaces_t *color_profiles; // colorin's registry lookup
+  dt_pthread_mutex_t plugin_threadsafe; // real lock (see above)
 } dt_darktable_t;
 extern dt_darktable_t darktable;
 // PFM dump (`src/common/darktable.h:582-587`): dead behind the NULL switch.

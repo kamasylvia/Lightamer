@@ -814,3 +814,20 @@ this project; the product stays pure Rust and links no darktable
 code. Cargo.lock gains no external package (workspace-internal edges
 only).
 Audit record: docs/LICENSE-AUDIT.md §31.
+
+B8-3 additions (2026-12-04, pin 0217b5f1d5): oracle-only lens
+correction scaffold, no product transcription yet (the `lens` stub is
+untouched; B8-4 transcribes against it). Twenty-five new oracle
+fragments (extract.sh 272 -> 297 lines), all test-only (A-28): the
+Lensfun path, manual vignette, and dispatch/lifecycle from
+src/iop/lens.cc (types, helpers, modifier/autoscale, the grid family,
+CPU process, distort/mask/modroi, commit, vignette triple, dispatch,
+pipe pair, sanitize, non-GUI defaults), `dt_interpolation_compute_sample`
+from src/common/interpolation.c, `hypotf_refined` from
+src/common/math.h, and `dt_strlcpy_to_fixed` from
+src/common/utility.c; the embedded-metadata path, OpenCL, legacy
+params, and GUI stay out. Upstream is GPL-3.0-or-later, same variant
+as this project; the product stays pure Rust and links no darktable
+code. Cargo.lock gains no external package (workspace-internal edges
+only).
+Audit record: docs/LICENSE-AUDIT.md §32.

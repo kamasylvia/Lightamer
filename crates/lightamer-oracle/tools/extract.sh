@@ -259,6 +259,7 @@ dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fe
 dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|378-408|interpolation_table.inc
 dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|410-482|interpolation_kernels.inc
 dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|484-500|interpolation_mirror.inc
+dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|502-574|interpolation_compute_sample.inc
 dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|576-680|interpolation_pixel4c.inc
 dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|682-751|interpolation_new.inc
 dt|0217b5f1d5|src/common/interpolation.c|226be3cbfa17b3b3e0e53cf6c895d63574545fee|753-976|interpolation_plan.inc
@@ -369,6 +370,34 @@ dt|0217b5f1d5|src/common/image.h|93bb2cd5d32c0369bc8a3429340cbf42e0434f1a|137-13
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|58-58|exposure_sqrt2.inc
 EOF
       ;;
+    lens)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|51-52,67-284|lens_types.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|330-380,405-428|lens_helpers.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1012-1057|lens_modifier.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1059-1102|lens_autoscale.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1104-1392|lens_grid.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1394-1643|lens_process.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1833-1846|lens_tiling_lf.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1848-1887|lens_distort.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1889-1927|lens_backtransform.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|1930-2010|lens_distort_mask.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|2012-2118|lens_modroi.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|2120-2237|lens_commit_lf.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|2240-2305|lens_vignette.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|2930-2943|lens_commit_vig.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|2958-2969|lens_tiling_vg.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|3345-3352|lens_modroi_vg.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|3355-3401|lens_process_dispatch.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|3504-3598|lens_dispatch.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|3602-3670|lens_commit.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|3672-3694|lens_pipe.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|3782-3811|lens_sanitize.inc
+dt|0217b5f1d5|src/iop/lens.cc|74a50f1006ae87eb66cacc9665b5ab69b78a30e8|3813-3931|lens_defaults.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|184-207|lens_hypot.inc
+dt|0217b5f1d5|src/common/utility.c|9cb7dc544c87a94ff4e4f36630cdabed32a53626|359-363|lens_strlcpy.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -389,7 +418,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "272" ]; then echo "extract.sh: manifest has $n lines, want 272" >&2; exit 1; fi
+  if [ "$n" != "297" ]; then echo "extract.sh: manifest has $n lines, want 297" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

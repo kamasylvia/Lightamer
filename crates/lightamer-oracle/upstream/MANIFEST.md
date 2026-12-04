@@ -316,6 +316,7 @@ Not extracted: the mask/channel display arms (`_write_pixel`,
 | `interpolation_table.inc` | `src/common/interpolation.c` | `226be3cb` | 378-408 (`dt_interpolator[]`) |
 | `interpolation_kernels.inc` | `src/common/interpolation.c` | `226be3cb` | 410-482 (`_compute_upsampling_kernel`, `_compute_downsampling_kernel`) |
 | `interpolation_mirror.inc` | `src/common/interpolation.c` | `226be3cb` | 484-500 (`MAX_KERNEL_REQ`, `_mirror`) |
+| `interpolation_compute_sample.inc` | `src/common/interpolation.c` | `226be3cb` | 502-574 (`dt_interpolation_compute_sample`; compiled in the lens TU, whose static deps mirror/kernels it shares) |
 | `interpolation_pixel4c.inc` | `src/common/interpolation.c` | `226be3cb` | 576-680 (`dt_interpolation_compute_pixel4c`) |
 | `interpolation_new.inc` | `src/common/interpolation.c` | `226be3cb` | 682-751 (`dt_interpolation_new`) |
 | `interpolation_plan.inc` | `src/common/interpolation.c` | `226be3cb` | 753-976 (`_prepare_resampling_plan`) |
@@ -491,3 +492,41 @@ SIMD/channel macros, the aligned allocator, and the image predicates
 reuse the already carried `temperature_preview_pred`/
 `highlights_simd`/`highlights_aligned`/`image_predicates` fragments (no
 new lines).
+
+## lens
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `lens_types.inc` | `src/iop/lens.cc` | `74a50f10` | 51-52 (`MAXKNOTS`, `VIGSPLINES`), 67-284 (method/modflag/lenstype/mode enums, params, gui structs, global data, grid + grid cache + commit data structs) |
+| `lens_helpers.inc` | `src/iop/lens.cc` | `74a50f10` | 330-380 (`_have_embedded_metadata`, lenstype/modflag converters), 405-428 (`_lenstype_from_lensfun_lenstype`; the GUI-only `_shading_overcorrected` stays out) |
+| `lens_modifier.inc` | `src/iop/lens.cc` | `74a50f10` | 1012-1057 (`_get_modifier`) |
+| `lens_autoscale.inc` | `src/iop/lens.cc` | `74a50f10` | 1059-1102 (`_get_autoscale_lf`) |
+| `lens_grid.inc` | `src/iop/lens.cc` | `74a50f10` | 1104-1114 (grid comment + step/tolerance defines), 1117-1392 (`_lens_grid_eval`, `_lens_coords_finite`, `_lens_grid_build`, `_lens_grid_row`, cache free/release, `_lens_grids`) |
+| `lens_process.inc` | `src/iop/lens.cc` | `74a50f10` | 1394-1643 (`_process_lf`, CPU path) |
+| `lens_tiling_lf.inc` | `src/iop/lens.cc` | `74a50f10` | 1833-1846 (`_tiling_callback_lf`) |
+| `lens_distort.inc` | `src/iop/lens.cc` | `74a50f10` | 1848-1887 (`_distort_transform_lf`) |
+| `lens_backtransform.inc` | `src/iop/lens.cc` | `74a50f10` | 1889-1927 (`_distort_backtransform_lf`) |
+| `lens_distort_mask.inc` | `src/iop/lens.cc` | `74a50f10` | 1930-2010 (`_distort_mask_lf`) |
+| `lens_modroi.inc` | `src/iop/lens.cc` | `74a50f10` | 2012-2118 (`_modify_roi_in_lf`) |
+| `lens_commit_lf.inc` | `src/iop/lens.cc` | `74a50f10` | 2120-2237 (`_commit_params_lf`) |
+| `lens_vignette.inc` | `src/iop/lens.cc` | `74a50f10` | 2240-2305 (vignette spline init/eval, `_preprocess_vignette`) |
+| `lens_commit_vig.inc` | `src/iop/lens.cc` | `74a50f10` | 2930-2943 (`_commit_params_vig`) |
+| `lens_tiling_vg.inc` | `src/iop/lens.cc` | `74a50f10` | 2958-2969 (`_tiling_callback_vg`) |
+| `lens_modroi_vg.inc` | `src/iop/lens.cc` | `74a50f10` | 3345-3352 (`_modify_roi_in_vg`) |
+| `lens_process_dispatch.inc` | `src/iop/lens.cc` | `74a50f10` | 3355-3401 (`process`, CPU dispatch) |
+| `lens_dispatch.inc` | `src/iop/lens.cc` | `74a50f10` | 3504-3598 (`tiling_callback`, `distort_transform`/`backtransform`, `distort_mask`, `modify_roi_in`) |
+| `lens_commit.inc` | `src/iop/lens.cc` | `74a50f10` | 3602-3670 (`_get_method`, `commit_params`) |
+| `lens_pipe.inc` | `src/iop/lens.cc` | `74a50f10` | 3672-3694 (`init_pipe`/`cleanup_pipe`) |
+| `lens_sanitize.inc` | `src/iop/lens.cc` | `74a50f10` | 3782-3811 (`_lens_sanitize`) |
+| `lens_defaults.inc` | `src/iop/lens.cc` | `74a50f10` | 3813-3931 (`reload_defaults` up to the md block; the GUI tail 3933-3949 stays out and the TU supplies the closing brace — the first mid-function cut) |
+| `lens_hypot.inc` | `src/common/math.h` | `dea92cbe` | 184-207 (`hypotf_refined`) |
+| `lens_strlcpy.inc` | `src/common/utility.c` | `9cb7dc54` | 359-363 (`dt_strlcpy_to_fixed`) |
+
+Not extracted: `legacy_params` (:430-1011, B12), the whole embedded-metadata
+path (A-36; the TU aborts its seven callees), the OpenCL path, `init_global`/
+`cleanup_global` (the entries manage the database handle instead), the GUI,
+and module metadata. The hash/alloc/perthread/SIMD/mixf/pipe/interpolation
+support reuses the already carried `highlights_hash`/`alloc_align_float`/
+`highlights_thread`/`highlights_simd`/`mixf`/`pipe_type_enum`/
+`pipe_predicates`/`temperature_preview_pred`/`interpolation_{types,border,
+mirror,kernels}` fragments (no new lines).

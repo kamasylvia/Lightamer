@@ -307,12 +307,37 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/exposure_hist_roi.inc",
     "upstream/exposure_exif_sentinel.inc",
     "upstream/exposure_sqrt2.inc",
+    "upstream/interpolation_compute_sample.inc",
+    "upstream/lens_types.inc",
+    "upstream/lens_helpers.inc",
+    "upstream/lens_modifier.inc",
+    "upstream/lens_autoscale.inc",
+    "upstream/lens_grid.inc",
+    "upstream/lens_process.inc",
+    "upstream/lens_tiling_lf.inc",
+    "upstream/lens_distort.inc",
+    "upstream/lens_backtransform.inc",
+    "upstream/lens_distort_mask.inc",
+    "upstream/lens_modroi.inc",
+    "upstream/lens_commit_lf.inc",
+    "upstream/lens_vignette.inc",
+    "upstream/lens_commit_vig.inc",
+    "upstream/lens_tiling_vg.inc",
+    "upstream/lens_modroi_vg.inc",
+    "upstream/lens_process_dispatch.inc",
+    "upstream/lens_dispatch.inc",
+    "upstream/lens_commit.inc",
+    "upstream/lens_pipe.inc",
+    "upstream/lens_sanitize.inc",
+    "upstream/lens_defaults.inc",
+    "upstream/lens_hypot.inc",
+    "upstream/lens_strlcpy.inc",
 ];
 
 fn main() {
-    // B8-0: lensfun seat wiring. The header dir must resolve (B8-3's
-    // lens.cc fragments will `#include <lensfun.h>` from it); the link
-    // lines propagate from the seat's build script automatically.
+    // B8-0: lensfun seat wiring. The header dir must resolve (the lens TU
+    // includes `<lensfun/lensfun.h>` from it); the link lines propagate
+    // from the seat's build script automatically.
     let lf_include = std::env::var("DEP_LENSFUN_INCLUDE").expect("B8-0: DEP_LENSFUN_INCLUDE unset");
     assert!(
         std::path::Path::new(&lf_include)
@@ -321,6 +346,26 @@ fn main() {
             .is_file(),
         "B8-0: lensfun.h missing under DEP_LENSFUN_INCLUDE={lf_include}"
     );
+    // The seat's `links` metadata reaches us as env, but its `rustc-link-lib`
+    // lines do not propagate to this crate's targets (only `-L` arrives: the
+    // first lens_oracle link dangled every lf C++ symbol), so re-emit them
+    // here. The lib dir is the `lib/` sibling of the emitted include dir, a
+    // layout the seat's build script owns; glib follows the hardcoded
+    // Homebrew-prefix precedent of lcms2 below. Harmless if cargo ever
+    // propagates the seat's own lines too (the linker dedupes `-l` flags).
+    let lf_lib = std::path::Path::new(&lf_include)
+        .parent()
+        .expect("DEP_LENSFUN_INCLUDE has a parent dir")
+        .join("lib");
+    assert!(
+        lf_lib.join("liblensfun.a").is_file(),
+        "B8-3: liblensfun.a missing under {}",
+        lf_lib.display()
+    );
+    println!("cargo:rustc-link-search=native={}", lf_lib.display());
+    println!("cargo:rustc-link-lib=static=lensfun");
+    println!("cargo:rustc-link-search=native=/opt/homebrew/opt/glib/lib");
+    println!("cargo:rustc-link-lib=dylib=glib-2.0");
     println!("cargo:rerun-if-env-changed=DEP_LENSFUN_INCLUDE");
     cc::Build::new()
         .std("c11")
@@ -366,9 +411,11 @@ fn main() {
             "stubs",
             "csrc",
             "/opt/homebrew/opt/lcms2/include",
+            &lf_include,
         ])
         .file("csrc/crop_tu.cpp")
         .file("csrc/boxmean_tu.cpp")
+        .file("csrc/lens_tu.cpp")
         .compile("lightamer_oracle_cpp");
     // System lcms2: the temperature spectrum calls `cmsWhitePointFromTemp`
     // (Homebrew 2.19, same library the `lcms2` Rust crate links dynamically,
@@ -384,6 +431,7 @@ fn main() {
             [
                 "csrc/crop_tu.cpp",
                 "csrc/boxmean_tu.cpp",
+                "csrc/lens_tu.cpp",
                 "csrc/oracle_abi.h",
                 "stubs/dt_shim.h",
             ]

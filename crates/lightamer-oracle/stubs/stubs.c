@@ -197,7 +197,9 @@ gboolean dt_image_altered(const dt_imgid_t imgid)
 // demosaic tiling report stays silent behind `unmuted = 0`. `develop` stays
 // NULL at rest: every chain run points it at its own dev before commits,
 // and finalscale's gui-fullpipe gate dereferences it there.
-dt_darktable_t darktable = { NULL, NULL, 0, NULL };
+// `plugin_threadsafe` starts statically initialized: the verbatim lens
+// fragments lock it around every lensfun database access.
+dt_darktable_t darktable = { NULL, NULL, 0, NULL, { PTHREAD_MUTEX_INITIALIZER } };
 
 // Upstream dt_unreachable_codepath: log-and-trap marker. Oracle: abort
 // (the box-mean dispatcher only calls it for unsupported channel counts,

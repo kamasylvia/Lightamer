@@ -1,0 +1,131 @@
+NO-GO / 14 issue (error 4, minor 10)
+# B8-3 设计评审（只读，基线 0217b5f1d5 / HEAD 723381cc）
+# 输入：B83-REPORT.md §1（Q1–Q6）+ 本仓 oracle/lensfun 现状 + refs/dt-master 只读 git show/grep/rev-parse
+# 方法：逐段起止行大括号配对核、符号来源映射、两轮循环手走、跨TU/跨进程语义核；未跑构建/测试（硬约束）
+
+## Q1 抽取清单 — 结论：范围配对多对，共享清单不完备（E1/E2 + M3/M6/M7）
+- 对：blob 前缀 `74a50f10` = `rev-parse 0217b5f1d5:src/iop/lens.cc` → `74a50f1006ae…` 前缀；`wc -l` = 5209 行；272 现状 = extract.sh:392 断言，297 = 272+24+1 算术对。
+- 对（抽查）：类型 `51-52`（双 `#define`）/`67-284`（284 `} dt_iop_lens_data_t;`）；辅助 `330-380`（380 `}`）跳 `382-403`（382 注释+383-403 `_shading_overcorrected`，调用仅 4707/4849 GUI）接 `405-428`（428 `}`）；`_get_modifier 1012-1057`（1057 `}`）；`_get_autoscale 1059-1102`（1102 `}`）；网格 `1104-1392`（1104-1109 注释+1110/1111/1112/1114 四 defines+`_lens_grid_eval/_lens_coords_finite/_lens_grid_build/_lens_grid_row/_lens_grid_cache_free/_lens_grid_cache_release/_lens_grids` 七函数，1392 `}` 收 `_lens_grids`，段内零 `#ifdef`/GUI）；`_process_lf 1394-1643`（1643 `}`，1645 `#ifdef HAVE_OPENCL` 在外）；`tiling_lf 1833-1846`；distort `1848-1887`/`1889-1927`；mask `1930-2010`；modroi `2012-2118`（2117 `delete`+2118 `}`）；`commit_lf 2120-2237`（2237 `}`）；暗角三段 `2240-2305`（init 2240-2256/calc 2258-2269/preprocess 2272-2305）；`commit_vig 2930-2943`；`tiling_vg 2958-2969`；`modroi_vg 3345-3351`（3352 空行，设计多计一空行无害）；`process 3355-3401`；派发五段 `3504-3598`（tiling 3504-3522/distort 3524-3540/back 3542-3558/mask 3560-3579/modroi 3581-3598）；`method+commit 3602-3670`（`_get_method` 3602-3619/`commit_params` 3621-3670）；pipe 对 `3672-3694`；sanitize `3782-3811`；defaults `3813-3931` 中段（3931 为 `if(_have…)` 收括号，函数 3950 才闭，3933-3949 GUI 尾仅触 `g`/combobox/label 不碰 `d`，截断等同 `g==NULL` 成立，见 M6）；不抽：OpenCL 三段 1645/3177/3404 均在抽段外，GUI 3971 起（3971 `/* Lensfun GUI start */`），`init_global 3696-3780`/`cleanup_global 3952-3969` 含默认 `Load()`+OpenCL 不抽对。
+- 对：7 md 桩位 2879/2945/2971/3017/3047/3090/3255 与定义行一致；注意 lf/md distort 签名差异（lf 1848 `float *const __restrict` vs md 2971 `float *`+`const size_t`），桩须照 md 行抄（设计写对）。
+- 对：`math.h:184-207 hypotf_refined`（207 `}`）、`utility.c:359-363 dt_strlcpy_to_fixed`（363 `}`，区别于 365-375 `fixed_to_fixed`）、`interpolation.c:502-574 compute_sample`（502 签名+574 `}`）起止对。
+- 错/缺：见 E1（`dt_get_debug_wtime`）、E2（`dt_interpolation_new` 声明）、M1（spline 计数）、M3（共享清单）、M6（补括号措辞）、M7（`G_BEGIN_DECLS`/版本）。
+
+## Q2 生命周期/线程/locale — 结论：串行化方向对，垫片与可证性缺件（M2/M4/M9）
+- 对：release 上游即 pthread 直包（dtpthread.h:383-386 struct 单 `pthread_mutex_t` + 413-443 lock/unlock 直调），设计引用对；每测一库 + 装载走 Rust static Mutex 与 db.rs:122-128 `LC_NUMERIC` 注释同源，find/apply 不碰 locale 在零 `lf_mlstr_get` 前提下成立（见 M9）。
+- 对：`lf_free` 配对逐字齐：autoscale 1098、commit 2188/2191（含 `lf_free(cam)` 空指针直调，依赖 `free(NULL)` 安全，与 db.rs:409-428 `drain_find_results` 同语义）、defaults 3913/3919。
+- 缺：见 M2（指派初始化无编译证）、M4（垫片缺字段/锁函数）、M9（“仅两入口”未来代码不可 grep）。
+
+## Q3 重采样 — 结论：回落推演对，跨 TU 声明缺（E2）
+- 对：`""` → bicubic 推演正确。`dt_interpolation_new`（interpolation.c:686-751，本仓 interpolation_new.inc 逐字）：USERPREF_WARP 臂 `uipref=""` 非 NULL，首轮 `i=0..3` 比 `dt_interpolator[i].name`（table 387-408：bilinear/bicubic/lanczos2/lanczos3）全失配 → `type=DEFAULT_WARP=BICUBIC=1`；次轮 `i=0` 命中 DEFAULT 暂存、`i=1` 命中 BICUBIC break，终值 `&dt_interpolator[1]`，与直命中 `"bicubic"` 同一指针；`itor->id` 探针钉 BICUBIC 成立。
+- 对（半）：compute_sample 自包含：依赖 `_compute_upsampling_kernel`（kernels.inc:5 static）、`_mirror`（mirror.inc:9 static）、`MAX_HALF_FILTER_WIDTH`（border.inc:16 宏）、`MAX_KERNEL_REQ`（mirror.inc:7 宏）、`DT_ALIGNED_ARRAY`（highlights_simd.inc:10 宏）全 static/宏，进 lens TU 无全局冲突；自身 `float dt_interpolation_compute_sample` 非 static 全局，現 finalscale TU 未含（manifest 484-500/576-680 留 501-575 缺口）故暂无重定义，但成单 owner 约束（后 TU 再含即重定义，见 M3 注）。
+- 错：见 E2（C++ TU 调 C 全局 `dt_interpolation_new` 无 `extern "C"` 声明，shim 零声明）。
+
+## Q4 缓存/确定性 — 结论：等价论证成立，表述一处错（M8）
+- 对：单轮等价成立。`init_pipe:3676 calloc` 致 `grid_cache=NULL`，`_lens_grids:1343-1352` 全键比对（params_hash+roi_in/out+orig+lf_mask+pass+modflags+buffer）空缓存必走构建，与上游提交后首次跑同路；`cleanup_pipe:3690` 释缓存，跨调用无残留。
+- 对：`params_hash` 跨进程确定：`dt_hash` DJB2（highlights_hash.inc:3-13）字节确定；`dt_iop_lens_params_t:118-160` 全 4 字节场（int/float/`char[128]`）无 8 字节对齐洞，入口 `memset` 无害；浮点按位确定依赖 Rust 侧同位传入（`-0.0`/NaN 上游亦按位哈希，同入同出）。
+- 对：串行唯一口径：`DT_OMP_FOR` 空（dt_shim.h:51）+ `DT_OMP_PRAGMA` 空（dt_shim.h:62）→ modroi 2049-2091 并行区退化串行 `for`，`reduction(min/max)` 结合律确定；“无双测”与既有全 TU 串行一致（任务书允略不可核，见 M9 类）。
+- 错：见 M8（“状态全栈上”与 `calloc` 堆事实不符）。
+
+## Q5 Rust 边界 — 结论：四类覆盖对，归属/类型名两处错（E3 + M5/M10）
+- 对：四类覆盖：默认值（`lens_defaults` 10 结果）、提交（`lens_commit` 两套腿）、像素（`run_lens` 平面+探针）、几何（roi/tiling/distort/mask）+ `lens_sanitize` + `nail_db_stats`，与任务书四类对齐；`area_of`+缓冲长+ROI 界+NUL 扫描与 lib.rs:1054/1272-1305 同形。
+- 错/缺：见 E3（exif 事实/垫片扩展缺）、M5（截断语义归属）、M10（`Send` 非 `Sync` 主体须显名 `NailDb`≠`LensfunDb`）。
+
+## Q6 隔离测试 — 结论：自 spawn 形对，等价断言不成立（E4）
+- 形对：父调子二进制 `--exact <filter> --nocapture` 形对（filter 位 + 双 flag，`--nocapture` 使子 `println! ORACLE_LENS_STATS` 可见）；子 env `ORACLE_LENS_ISOLATION_CHILD=1` + `XDG_DATA_HOME=<空tmp>` 进程隔离形对（glib 按进程首算，子 fresh 进程首算见新 env）。
+- 不成立：见 E4（默认 `Load()` 搜 system+user，空 XDG 仅清 user；无 system DB 恒 SKIP 空转，有则计数必不等恒 FAIL；另 `--exact` 须全路径、`NO_DATA` SKIP 口径、glib/ lensfun 用户目录实现均未证）。
+
+## Q7 找茬 — 结论：除 E/M 所列，另无行号/名/值硬错
+- 已核：函数名（`_get_modifier/_get_autoscale_lf/_process_lf/_tiling_callback_lf/_distort_transform_lf/_distort_backtransform_lf/_distort_mask_lf/_modify_roi_in_lf/_commit_params_lf/_init_vignette_spline/_calc_vignette_spline/_preprocess_vignette/_commit_params_vig/_tiling_callback_vg/_modify_roi_in_vg/process/tiling_callback/distort_transform/distort_backtransform/distort_mask/modify_roi_in/_get_method/commit_params/init_pipe/cleanup_pipe/_lens_sanitize/reload_defaults` 全与定义行对）、字段名（`params_hash/grid_cache/vighash/crop/focal/aperture/distance/target_geom/do_nan_checks/tca_override/custom_tca` 与 data_t:243-284 对）、枚举值（`DT_INTERPOLATION_BICUBIC=1/DEFAULT_WARP=BICUBIC` interpolation_types.inc:6-11 对；`LF_MODIFY_*` 与 ffi.rs:113-123 对）、文件路径（`src/iop/lens.cc`/`src/common/interpolation.c`/`src/common/math.h`/`src/common/utility.c` 全对）。
+
+## Issues（14：error 4 + minor 10）
+### 1 [error] Q1/Q7 网格段外部符号 `dt_get_debug_wtime` 无来源
+- 位置：B83-REPORT.md:29-32（共享清单） vs lens.cc:1356/1390 vs 本仓零命中
+- 证据：`_lens_grids` 内 `const double start = dt_get_debug_wtime();`（1356）与 perf 行 `dt_get_debug_wtime() - start`（1390）在抽段 `1104-1392` 内；上游正本 `darktable.h:753-756` 为 static inline（读 `darktable.unmuted` + `dt_get_wtime()`→`darktable.start_mtime`+`g_get_monotonic_time()`）；`grep -rn dt_get_debug_wtime crates/lightamer-oracle` 零命中，shim 仅有 `dt_get_times/dt_get_perf_times/dt_get_lap_time`（dt_shim.h:82-110）无此函数；设计共享清单未列。
+- 处置：二选一并落设计：(a) 胶水桩 `static inline double dt_get_debug_wtime(void){return 0.0;}`（对应 `unmuted` 恒 0 语义，perf 行恒打 `0.000`，与 `dt_print` 静默一致）；(b) 抽 `darktable.h:748-756` + 垫片补 `start_mtime`。推荐 (a)（零上游逻辑，行为桩）。
+
+### 2 [error] Q3 lens C++ TU 调 `dt_interpolation_new` 缺 C 连接声明
+- 位置：B83-REPORT.md:29-32/48-51 vs lens.cc:1444/1966/2105 vs finalscale_tu.c:37 vs dt_shim.h（零声明）
+- 证据：抽段三处直调 `dt_interpolation_new(DT_INTERPOLATION_USERPREF_WARP)`（`_process_lf:1444`、`_distort_mask_lf:1966`、`_modify_roi_in_lf:2105`）；上游声明 `interpolation.h:108` 在 `G_BEGIN_DECLS`（24）内即 C 连接，定义 `interpolation.c:686` 非 static 全局；本仓唯一定义在 finalscale TU（finalscale_tu.c:37 `#include "interpolation_new.inc"`，C11 编译）；`grep dt_interpolation_new stubs/dt_shim.h` 仅注释提及（1035/1038），无函数声明；lens TU 必为 C++（`new/delete`+`lfDatabase::`），无 `extern "C"` 声明即调 C 符号编不过；设计共享清单列 `interpolation_{types,border,mirror,kernels}` 刻意不含 `new`（防重定义对）却未补跨 TU 声明。
+- 处置：shim 加（C++ guard）：`G_BEGIN_DECLS const dt_interpolation_t *dt_interpolation_new(enum dt_interpolation_type type); G_END_DECLS`（或 lens TU 胶水头内 `extern "C"` 声明）；设计补一行“C++ 调 C 全局”条目。
+
+### 3 [error] Q5 exif 事实与垫片扩展整缺（defaults 7 字段无座）
+- 位置：B83-REPORT.md:62-66（“8 事实→10 结果”） vs lens.cc:332/3822-3909 vs dt_shim.h:513-551 vs lib.rs Facts
+- 证据：抽段读 `img->exif_lens`（3822）、`exif_model`（3825/3844/3858）、`exif_maker`（3849/3858）、`exif_crop`（3826）、`exif_aperture`（3827）、`exif_focal_length`（3828）、`exif_focus_distance`（3833）+ `_have_embedded_metadata:332` 读 `exif_correction_type`；shim `dt_image_t:513-551` 仅 `exif_iso/exif_exposure_bias/exif_highlight_preservation/dng_baseline_exposure`（535-539），缺上述 8 字段全部；`grep exif_ dt_shim.h` 仅 3 行；oracle `Facts`/`oracle_facts` 同缺；设计未列垫片/`oracle_abi.h`/Rust 侧三处扩展。
+- 处置：设计补扩展清单：shim `dt_image_t` 加 8 exif 字段（类型照 `src/common/image.h`：`char exif_lens/model/maker[]` + `float crop/aperture/focal/distance` + `int correction_type`，注明 NUL/长度约定）+ `oracle_abi.h` facts 扩展 + Rust `Facts` 扩展 + 填充（`dt_strlcpy` 语义）；`correction_type` 非 0/1 值域须给断言。
+
+### 4 [error] Q6 默认库等价断言脆弱且两头不成立（空转/恒 FAIL）
+- 位置：B83-REPORT.md:74-78 vs lens.cc:3696-3780（`init_global` 默认 `Load()` 语义）vs 本仓 external/lensfun/data/db（56 xml 钉子）
+- 证据：子跑 `default_db_stats`（裸 `Load()` 搜 system+user，见上游 `init_global:3724/3757/3766` 三处 `Load()` + `HomeDataDir`/`UserLocation` 逻辑）+ 空 `XDG_DATA_HOME` 仅清 user 侧不清 system 侧；父断言“计数与 R5 命中等于钉子装载”：(a) 机上无 system DB（如 CI 未 `lensfun-update-data`）→ 子恒 `NO_DATA` → 父恒 SKIP，测试永不覆盖等价（空转）；(b) 机上有 system DB（如 Homebrew 数据或旧版库）→ 计数必与 56xml 钉子不等 → 恒 FAIL（版本/条目漂移）。另 `--exact lens_isolation_nail_equivalent` 须为 libtest 全路径（含 `mod::`，裸函数名在嵌套 mod 下零命中）；“glib 只算一次”须 lensfun 源码证其走 `g_get_user_data_dir()` 而非直读 env/硬路径（设计未引）。
+- 处置：改断言三选一：(a) 钉子数据 symlink/copy 到子 `XDG_DATA_HOME/lensfun` 再 `Load()`，比对“隔离默认搜索 == 显式钉子目录”（真等价）；(b) 只断言 R5/X2D 命中存在性 + 计数>0，不做全等；(c) 保留 SKIP 但记覆盖缺口（`NO_DATA` 时标 `ignored-coverage` 非 pass）。并补 `--exact` 全路径写法 + lensfun 用户目录实现引用。
+
+### 5 [minor] Q1/Q7 `_interpolate_linear_spline` 调用计数 11 vs 实测 12
+- 位置：B83-REPORT.md:26 vs `git grep -c` + 行号
+- 证据：`git -C refs/dt-master grep -c _interpolate_linear_spline 0217b5f1d5 -- src/iop/lens.cc` = 13 行 = 1 定义（2314）+ 12 调用（2488/2593/2611/2613/2802/2996/3037/3079/3133/3163/3294/3316）；设计写“11 处调用全在 2337-3344 内”：范围对调用成立（最早 2488、最晚 3316，定义 2314 在外不计调用），数量少 1。
+- 处置：改“11 处”→“12 处”；不抽结论不变（全在 md 路径 2337-3344 内）。
+
+### 6 [minor] Q2 `_get_autoscale_lf` C++17 指派初始化“能编过”无编译证
+- 位置：B83-REPORT.md:39（“-w 下能编过”） vs lens.cc:1078-1090 vs build.rs:357-372（C++17 + `-w`）
+- 证据：1078-1090 为 C++20 指派初始化（含嵌套 `.custom_tca = { .Model = … }`），C++17 下 Clang 作 GNU 扩展告警（`-Wc++20-designator`），`-w` 压告警理论可过；字段序 `modify_flags→lens→inverse→scale→crop→focal→aperture→distance→target_geom→custom_tca` 与 data_t:243-259 声明序一致（跳 `method/do_nan_checks/tca_override` 合法，`custom_tca` 首字段 `Model` 待 lensfun 头确认）；但硬约束禁跑构建，设计“能编过”为推演非实证，AppleClang 版本差异可翻。
+- 处置：实现批首编即验并贴证；预案：(a) lens TU 升 `std("c++20")`（仅该 TU），或 (b) 改顺序构造（失逐字，须判红线）。
+
+### 7 [minor] Q1 共享清单“simd/alloc”未定文件 + “不列清单”与先例反
+- 位置：B83-REPORT.md:29-32 vs cacorrect_tu.c:23-34 vs highlights_simd.inc:10/demosaic_simd.inc
+- 证据：lens 需 `DT_ALIGNED_ARRAY`（compute_sample:513-514 用）仅 highlights_simd.inc:10 有，demosaic_simd.inc 通篇无（仅 `DT_ALIGNED_PIXEL`）；`for_three_channels`/`DT_CACHELINE_BYTES` 两 simd 皆有；`dt_alloc_align_float` 三处同名（highlights_alloc.inc:32/demosaic_alloc.inc:1/alloc_align_float.inc:1），任选其一须定；设计写“只 `#include` 不列清单（cacorrect 先例）”与事实反——cacorrect_tu.c:23-34 显式列 12 个 `#include`（含 `highlights_simd.inc`/`demosaic_alloc.inc` 等），注释 8-17 另列复用表。另须定序：`types→border→mirror→kernels→compute_sample`、`pipe_type_enum→predicates/preview_pred`、`simd→thread/alloc`。
+- 处置：定清单：`highlights_simd.inc`（非 demosaic 系）+ `demosaic_alloc.inc`（或三选一明示）+ `highlights_hash/thread.inc` + `mixf.inc`（grid 1300/1301/1306 用，设计列对）+ `pipe_type_enum/pipe_predicates/temperature_preview_pred` + `interpolation_types/border/mirror/kernels` + 新 `compute_sample`，并给 `#include` 序；改“不列清单”→“cacorrect 式显式列”。
+
+### 8 [minor] Q2 垫片 `plugin_threadsafe` 现状缺字段，设计“给真锁”缺 diff 清单
+- 位置：B83-REPORT.md:39-40 vs dt_shim.h:789-796（零命中）vs dtpthread.h:383-386/413-443
+- 证据：`grep -rn plugin_threadsafe crates/lightamer-oracle` 零命中；shim `dt_darktable_t:789-796` 仅 `develop/dump_pfm_module/unmuted/color_profiles`，无 `plugin_threadsafe`；上游 release 确 pthread 直包（design 引对）；抽段锁/解锁对 10+ 处（1068/1099、1425/1431、1948/1954、2141-2155、2222/2231、3857-3880）须垫片提供类型 + 函数 + 静态初值 `{ PTHREAD_MUTEX_INITIALIZER }`。
+- 处置：设计补垫片 diff：shim struct 加 `dt_pthread_mutex_t plugin_threadsafe;`（release 形 `struct{ pthread_mutex_t mutex; }`）+ `dt_pthread_mutex_lock/unlock` 胶水（pthread 直调）+ 全局 `darktable` 静态初值；注明 C++ TU 可见性（`extern "C"` 或同 TU 定义）。
+
+### 9 [minor] Q5/Q7 字符串截断归属误植（commit 不调 strlcpy）
+- 位置：B83-REPORT.md:64-66 vs lens.cc:3641-3643/3823-3909 vs utility.c:359-375
+- 证据：`commit_params:3642-3643` 仅 `p->camera/lens[127] = '\0'`，段内零 `strlcpy`；`dt_strlcpy_to_fixed`（utility.c:359-363，`g_strlcpy` 语义）仅 defaults 用（3823/3825/3876/3909）；`dt_strlcpy_fixed_to_fixed`（365-375）仅 `legacy_params` 用（512-937，不抽）；设计 Q5 写“`lens_commit`…字符串拷贝走逐字 `dt_strlcpy_to_fixed`”应属 `lens_defaults`。
+- 处置：改 Q5 为“`lens_defaults` 字符串走 `to_fixed`（`g_strlcpy` 截断+NUL），`lens_commit` 仅las byte NUL 保底”；另 `sanitize:3789-3790` 空指针减（`found_or/parenthesis`其一 NULL 时）为上游 verbatim 缺陷，Oracle 侧 NUL/空串用例须覆盖但不修上游。
+
+### 10 [minor] Q1 默认段“字节逐字”与补 `}` 矛盾（配对自洽，措辞错）
+- 位置：B83-REPORT.md:23-24 vs lens.cc:3813-3950
+- 证据：3813 `{` 开函数，经 3849/3862/3867/3883/3892/3899/3901 嵌套至 3914/3920/3921 逐层收，3924 `if` 至 3931 `}` 收后深度回 1（函数仍开，3950 才闭）；TU 补一 `}` 配对自洽；3933-3949 尾段仅 `dt_iop_lens_gui_data_t *g` + combobox + `corrections_done` + label，不碰 `d`，等同 `g==NULL` 成立。但补 `}` 非上游字节，“字节逐字”不成立；且为首个函数中段截断先例（`.inc` 自身括号不平衡，`--check` 按字节过但编辑器/lint 可报）。
+- 处置：改“字节逐字”→“除 TU 补一 `}` 外逐字” + 注“首个中段截断先例，`.inc` 非独立可编译”。
+
+### 11 [minor] Q1 `G_BEGIN_DECLS`/LF 版本 guards 省略未交代 linkage 与 API 臂
+- 位置：B83-REPORT.md:17（`51-52,67-284` 跳 54-65） vs lens.cc:54/56-65/5202 vs ffi.rs:2（lensfun 0.3.4）
+- 证据：54 `G_BEGIN_DECLS` / 5202 `G_END_DECLS` 框全文件为 C 连接，抽段在上游全 C 连接，Oracle C++ TU 省略后 verbatim 函数变 C++ 连接（TU 内自调无碍，C 胶水调须 `extern "C"` 入口，类 boxmean_tu.cpp:7-9 包法，设计未提）；56-64 LF guards 定 `LF_0395`（0.3.95+ 新 `Enable*` 臂 1025-1046/2161-2175 vs 0.3.4 旧 `Initialize` 臂 1048-1052/2177-2185），本仓 lensfun 0.3.4 走旧臂，省 guards 后 `LF_0395` 恒未定义恰对 0.3.4，但换头版本即静默错臂（上游 0.3.95+ 直接 `#error`）。
+- 处置：设计补两行：(a) linkage：“verbatim 函数 TU 内 C++ 连接自洽，`oracle_lens_*` 入口 `extern "C"`”；(b) 版本：“`static_assert(LF_VERSION<0.3.95)` 或纳入 56-64 guards，锁旧 `Initialize` 臂”。
+
+### 12 [minor] Q4 “状态全栈上”与 `calloc` 堆事实不符
+- 位置：B83-REPORT.md:55 vs lens.cc:3676/1357/1981 vs grid/mask 分配
+- 证据：`init_pipe:3676 piece->data = calloc(1, sizeof(dt_iop_lens_data_t))`（data_t 含 `vigspline[512]` 2KB + knots/cor/vig ≈ 2.7KB）在堆；`_lens_grids:1357 calloc` + `dt_alloc_perthread_float:1981` + `dt_alloc_align_float` 网格/行缓冲全堆；栈上仅 module/piece/pipe 壳（指针+int，<1KB）。“<4KB”量级对，“全栈上”错。
+- 处置：改“状态全栈上（<4KB；像素/网格全堆）”→“除 `data`/`grids`/行缓冲（堆，`calloc`/对齐分配）外全栈上（壳 <1KB）”。
+
+### 13 [minor] Q2 “默认搜索仅两入口 grep 为证”现无针可 grep
+- 位置：B83-REPORT.md:41-43 vs 本仓 db.rs:104-253（仅 `load_dir/load_bytes`，无 `Load()`）
+- 证据：所指 `db_load`（显式钉子目录）/`default_db_stats`（隔离子进程）为未来 Rust 入口，本仓 lensfun 侧仅 `lf_db_load_directory/load_data`（ffi.rs:175-182），零 `Load()` 默认搜索；设计未给 grep 模式，实现前无法证“其余入口只收 `db` 指针”。
+- 处置：设计给模式并列实现批实跑贴命中，如 `grep -rn "lf_db_load\|\.Load(\|LoadDirectory" crates/lightamer-oracle/crates/lightamer-lensfun --include=*.rs --include=*.c --include=*.cpp --include=*.h` 期望仅两入口命中。
+
+### 14 [minor] Q5 `Send` 非 `Sync` 主体与 `LensfunDb:Send+Sync` 同名易混
+- 位置：B83-REPORT.md:69-70 vs db.rs:99-102/431-439
+- 证据：本仓 `LensfunDb:99-102 unsafe impl Send+Sync`（`Mutex<*mut lfDatabase>` 内锁，`find` 取 `&self` + 锁，`load` 取 `&mut`）；设计 Q2/Q5 的 “DB 句柄” 指新 `NailDb`（`oracle_lens_db_load(dir)` 裸 `lfDatabase*` RAII，无内 Mutex，每测一库独占）：“C 锁只保片段内 Find*/modifier 对（1068-1099 等），不保句柄 `&` 跨线程共享 Find”故 `!Sync` 成立；`Send` 靠 per-test 独占转移 sound。两类型同称“DB 句柄”易误读为改 `LensfunDb` 为 `!Sync`。
+- 处置：显名“`NailDb`（oracle 侧，每测一库）`Send` 非 `Sync` ≠ `LensfunDb`（产品侧，`Send+Sync` 不动）” + 注 `mlstr` 锁（db.rs:439 `MLSTR_LOCK`）在非 GUI 零 `lf_mlstr_get` 下不触发。
+
+ROUND2: NO-GO / 2 issue
+# B8-3 设计复审第二轮（只验处置；基线 0217b5f1d5 / HEAD 723381cc；未跑构建/测试）
+- E1 已关闭：Q2垫片列dt_get_debug_wtime胶水恒0.0对应unmuted恒0；stubs.c:200初值unmuted=0，1356/1390 perf行恒打0.000，与dt_print静默一致。处置(a)落实。
+- E2 已关闭：Q1末/Q3改lens TU内extern "C"声明dt_interpolation_new，签名抄interpolation.h:108（该行即声明已grep实证）；finalscale TU(C11)唯一定义，抽段三处1444/1966/2105经此声明；属首轮二选一后者。成立。
+- E3 已关闭：Q2垫片8字段尺寸类型对image.h:277-293（277/279/280/281/284/285/286/293全落区间；correction上游enum 0..5，int兼容）+global_data void*（imageop.h:230同形）；Q5 correction整型0/非0双腿对_have_embedded(330-332)真值语义（3924-3931翻EMBEDDED+md_version V2），10结果清单对。关闭。
+- E4 未关闭：Q6机制全对（拷钉子至T/lensfun、X2D未命中、NO_DATA标缺口SKIP、user_snapshot_differs #[ignore]、根函数--exact），但核心前提假：“main(OUT_DIR前缀，无数据)恒缺席，胜者恒空”与实测矛盾——cmake无条件安装数据（CMakeLists:195-197），两份OUT_DIR share/lensfun/version_1均55 xml+timestamp.txt(1645386247)；Load()实际=LoadDirectory(main)+LoadDirectory(T/lensfun)双份经Add*去重（_lf_ptr_array_insert_unique）后计数恒等，拷入失败亦PASS，真等价不成立。对侧：database.cpp:23-25/93-126引用对，system(/var/lib缺席)对，钉子55xml+timestamp=56对，R5在mil-canon.xml对，X2D钉子零命中对（用户目录有无X2D待塔台核对，设计已留口）。修：加T/lensfun独有canary断言命中，或计入main贡献重写等价式。
+- M1 已关闭：Q1改12处；git grep=13行=1定义2314+12调用（2488/2593/2611/2613/2802/2996/3037/3079/3133/3163/3294/3316），全在2337-3344 md内，不抽结论不变。
+- M2 已关闭：Q2首编即验贴证+预案仅升c++20（改构造否决）；Model首字段与lensfun.h.in:572-578一致；autoscale 1078-1090序与data_t:243-259一致。
+- M3 已关闭：Q1定文件（highlights_simd唯一DT_ALIGNED_ARRAY，demosaic_simd零命中已验；alloc_align_float 5行已验；hash/thread含perthread；mixf/pipe三件/interpolation四件全在位）+定序（simd→alloc/thread，enum→preds，types→border→mirror→kernels→compute_sample）+改cacorrect式显式列。成立。
+- M4 已关闭：Q2垫片diff全列（8字段+global_data+plugin_threadsafe release形+lock/unlock pthread直调+PTHREAD_MUTEX_INITIALIZER+GtkBox/display_mask int代enum pixelpipe.h:71-97兼容+debug_wtime胶水）；GtkBox因185在抽段67-284内确需，collapsible(169)/Widget/Label shim已有；可见性随boxmean extern "C"包shim先例（Q1已引）。
+- M5 已关闭：Q5截断归defaults（commit 3642-3643仅末字节NUL已验），sanitize覆盖空串/单侧" or "/" ("（3782-3811双strstr+NULL相减实测），verbatim不修在案。
+- M6 已关闭：Q1改“除TU补一}外逐字”+首个中段截断先例注记；3931为if收括号（深度回1）、3933-3949 GUI尾、3950函数闭，行号实测对。
+- M7 未关闭：linkage半对（C++内洽+oracle_lens_* extern "C"+boxmean包法）；版本锁错：TU胶水#ifdef LF_0395 #error恒不触发——LF_0395系lens.cc 56-64自定宏（0.3.95+才定义且上游自带#error），lensfun头全include grep零命中，省略guards后永未定义，换0.3.95+头静默错臂（Enable* vs Initialize，1012-1057/2161-2185）。修：改查LF_VERSION（<0.3.95断言）或保留56-64 guards。
+- M8 已关闭：Q4改除data/grids/行缓冲堆外全栈上（壳<1KB；data_t≈2.7KB calloc堆），与init_pipe:3676/grid:1357/perthread:1981一致。
+- M9 已关闭：Q2给grep -rn "\.Load(\|LoadDirectory" csrc stubs（BRE；\.Load\(配C++默认Load，LoadDirectory配显式；大小写敏感，产品侧lf_db_load_directory小写不命中零噪）+实现批实跑贴命中；两入口为oracle C++侧，范围窄于首轮建议但充分（Rust侧无默认Load FFI可漏）。
+- M10 已关闭：Q2/Q5显名NailDb≠LensfunDb(Send+Sync不动)+Send非Sync（C锁只保片段对）+MLSTR_LOCK零lf_mlstr_get不触发（mlstr仅4131起GUI，抽段零命中；setlocale仅database.cpp:741/831/lens.cpp:251解析路，Find/apply不碰）。
+
+ROUND3: GO / 0 issue
+# B8-3 设计复审第三轮（只验E4/M7再处置；基线 0217b5f1d5 / HEAD 723381cc；未跑构建/测试，未读图/用户lensfun目录/tmp b83*）
+- E4 已关闭：Q6 marker阳性对照成立。子Load()=main+marker确立：database.cpp:99 main=CONF_DATADIR/DATABASE_SUBDIR + :23-24 HomeDataDir=g_get_user_data_dir()/lensfun + :106-124 timestamp胜者+LoadDirectory(HomeDataDir) + :63-92 LoadDirectory仅*.xml；XDG_DATA_HOME=T→Home=T/lensfun，oracle-marker.xml命中glob。胜选：auxfun.cpp:464-483缺席/空=-1、无timestamp=0，T干净→user_updates=-1，system /var/lib/lensfun-updates/version_1实测缺席=-1，main 1645386247恒胜。main恒供钉子字节：cmake 195 FILE(GLOB data/db/*.xml)+197-198 INSTALL至share/lensfun/version_${DB_VERSION}无条件（报告写195-197，timestamp行198在外一行，属引用窄一行的可接受 imprecision）；OUT_DIR share/lensfun/version_1实测55 xml+timestamp 1645386247，mil-canon.xml/timestamp.txt与external/lensfun/data/db逐字节同。无空转：marker缺席/不可解析→子=nail≠nail+1 FAIL；XDG泄漏读真用户目录无ORACLE（钉子grep零命中已验）→计数≠+1 FAIL，probe miss第二道FAIL。无恒FAIL：正常态main钉子+R5(mil-canon.xml:143-144)/7RM5(mil-sony.xml:163)双边命中+X2D钉子零命中双边未命中+marker +1+镜头/卡口相等（marker零lens零顶层mount；camera的<mount>文本不增mount表，mount仅顶层<mount><name>计数）+probe仅子命中全PASS。去重不吞+1：AddCamera经_lf_ptr_array_insert_unique(auxfun.cpp:277-301)+_lf_camera_compare按Maker/Model/Variant(camera.cpp:99-112)，ORACLE唯一。单机身零镜头可解析：lensdatabase version缺省0在LF_MIN 0..LF_MAX 1内(database.cpp:203-222)；camera Check=Maker/Model/Mount/CropFactor>0(camera.cpp:71)，示例四件见mil-canon.xml；DTD：data/db无.dtd/.xsd（cmake 200-201 glob空），以解析器源码为准，单camera合法。实现义务（非设计错）：marker须写全maker/model/mount/cropfactor四件+version="1"，设计简写“ORACLE/ISOLATION PROBE”未禁此，实现批照示例写，否则Check失败致整文件LF_WRONG_FORMAT被LoadDirectory忽略（database.cpp:81注释）而恒FAIL。
+- M7 已关闭：版本锁改查LF_VERSION正确。确定义：lensfun.h.in:57 #define LF_VERSION((MAJOR<<24)|(MINOR<<16)|(MICRO<<8)|BUGFIX)，分量49/51/53/55；生成头OUT_DIR include/lensfun/lensfun.h:57同行同值，0.3.4值0x30400。同形：上游git show 0217b5f1d5:src/iop/lens.cc:60为#if LF_VERSION >= ((0 << 24) | (3 << 16) | (95 << 8) | 0)，61 #define LF_0395，62 #error；设计“复刻上游guard表达式查LF_VERSION（#if LF_VERSION >= 0.3.95 #error）”中“0.3.95”为ROUND2同款简写（“<0.3.95断言”），operative为“复刻上游guard表达式”即逐字拷60行shift-or，非字面0.3.95（字面#if浮点非法，实现批须拷shift-or形）；LF_0395 external/lensfun全仓grep零命中已验，报告“lens.cc自定、头零命中、不能查它”对。必触发：阈值0x35F00=220672，0.3.4值197120<阈值不触发走Initialize旧臂（1012-1057/2161-2185），0.3.95+值≥阈值触发#error停建，防静默错臂Enable*。成立。

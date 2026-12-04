@@ -1,0 +1,70 @@
+PASS / 0 error + 2 minor
+# B8-3 独立只读自审（lens 对照架批）
+
+- 基线：HEAD `723381cc`；改动面 = 15 tracked（`git diff HEAD`）+ untracked（`csrc/lens_tu.cpp` 659 行、`tests/lens_oracle.rs` 1001 行、25 `.inc`）。
+- 上游：仅经 `Lightamer-rust-spike/refs/dt-master` 的 `git show 0217b5f1d5:<path>` / `rev-parse` 只读取证；未碰 `darktable` / `darktamer`、用户 lensfun 目录、`/tmp` b83*、lane 日志/prompt、任何图片；未跑构建/测试。
+- 设计评审日志 `B83-design-review.log`（首轮 NO-GO/14 → ROUND2 NO-GO/2 → ROUND3 GO/0）已读，作为交叉核对，不作证据。
+
+## 逐项结论
+
+### 1. 片段逐字性 — PASS
+- `rev-parse 0217b5f1d5:src/iop/lens.cc` = `74a50f1006ae…`，`wc -l` = 5209；与 `extract.sh` lens case 的 blob/行号一致。
+- 逐字节 diff（`git show | sed -n` vs `.inc`）**14 段全 MATCH**（超 ≥6 抽查要求）：`lens_modifier` 1012-1057、`lens_autoscale` 1059-1102、`lens_grid` 1104-1392、`lens_process` 1394-1643、`lens_modroi` 2012-2118、`lens_commit_lf` 2120-2237、`lens_defaults` 3813-3931、`lens_hypot` math.h:184-207、`lens_strlcpy` utility.c:359-363、`interpolation_compute_sample` interpolation.c:502-574、`lens_helpers` 330-380+405-428、`lens_types` 51-52+67-284、`lens_vignette` 2240-2305、`lens_commit` 3602-3670、`lens_dispatch` 3504-3598、`lens_process_dispatch` 3355-3401、`lens_distort` 1848-1887、`lens_sanitize` 3782-3811、`lens_pipe` 3672-3694（实抽 19 段）。
+- 起止行配对：抽查段首均为函数签名/注释/`#define`，段尾均为 `}`（各段尾 4 行已核）；`lens_modroi_vg` 3345-3352 尾含一空行（3351 `}` + 3352 空行），与上游一致，非配对错。
+- `lens_defaults.inc` 中段截断 + TU 补 `}` 配对自洽：上游 3813 `{` 开函数，3931 `}` 收内层 `if`（深度回 1，函数仍开，3950 才闭）；TU 在 `#include "lens_defaults.inc"` 后补一 `}`（`lens_tu.cpp:160-163`）闭合函数。GUI 尾 3933-3949 仅触 `g`（combobox/corrections_done/label），零触 `d`，等同 `g==NULL` 路成立。`.inc` 自身括号不平衡（首个中段截断先例），报告已注记。
+- `interpolation` 纯追加一行：`extract.sh:262` 在 mirror 行（484-500）后、`pixel4c` 行（576-680）前插入 `502-574|interpolation_compute_sample.inc`，旧行零动；tracked `upstream/` diff 仅 `MANIFEST.md`（+39/-0）；`finalscale_tu.c` diff 仅 `_Thread_local` 三处，无 compute_sample include（`grep compute_sample` 零命中，`lens_tu.cpp:44` 单 owner）。
+
+### 2. 翻译单元 — PASS
+- 7 md 桩签名与上游定义行一致（`lens_tu.cpp:72-125` vs lens.cc:2879/2945/2971/3017/3047/3090/3255，逐签比对，仅换行折叠差异）：含 lf/md distort 签名差异（lf 1848 `float *const __restrict` + `size_t` vs md 2971 `float *` + `const size_t`），桩照 md 行抄写正确；`_distort_mask_md` 的 `const float *const in, float *const out` 与上游 3049-3050 一致。
+- 默认搜索：`grep -rn "\.Load(\|LoadDirectory" csrc stubs` 全仓仅 2 命中——`lens_tu.cpp:284`（`db_load` 显式目录）与 `:324`（`default_db_stats` 隔离子进程），与报告 §9 贴证一致；其余入口只收 `db` 指针。
+- `extern "C"` 边界：`dt_shim.h` 包在 `extern "C"` 内（`lens_tu.cpp:9-11`），`<lensfun/lensfun.h>` 在外（C++）；verbatim 片段无 `G_BEGIN_DECLS`（lens `.inc` 零命中）得 C++ 连接、TU 内自洽；12 `oracle_lens_*` 入口在 `extern "C"` 块内（`:275-659`）。与 boxmean 包法一致。
+- `LF_VERSION` 版本锁：`lens_tu.cpp:26-28` 为上游 lens.cc:60-62 guard 表达式逐字形（`((0<<24)|(3<<16)|(95<<8)|0)`，阈值 0x35F00）；`LF_VERSION` 定义于 `external/lensfun/include/lensfun/lensfun.h.in:57`，版本 0.3.4.0（CMakeLists:22-25）值 0x30400 < 阈值，走 `Initialize` 旧臂；`LF_0395` 在 lensfun 头零命中（lens.cc 自定宏），查 `LF_VERSION` 正确。
+- C++17 指派初始化：autoscale 1078-1090 字段序（modify_flags→lens→inverse→scale→crop→focal→aperture→distance→target_geom→custom_tca）与 `data_t` 声明序（lens.cc:243-259）一致（跳 method/do_nan/tca_override 合法）；嵌套 `.custom_tca = { .Model = … }` 首字段与 `lfLensCalibTCA` 首字段 `Model`（lensfun.h.in:572-575）一致；`build.rs:404` C++17 + `:408` `-w`（GNU 扩展告警压制），与 M2 处置一致。
+- `dt_interpolation_new` 跨 TU：`lens_tu.cpp:49` `extern "C"` 声明，签名与 `interpolation.h:108`（`G_BEGIN_DECLS` 内，C 连接）一致；唯一定义在 finalscale TU（`finalscale_tu.c:37` include `interpolation_new.inc`，C11）；lens 侧仅声明 + 两处调用（`:522`、`:654` 探针），无重定义。
+
+### 3. 并发与 locale — PASS
+- 真锁语义：`dt_pthread_mutex_t` 为 release 形单 `pthread_mutex_t`（`dt_shim.h:810-821`，对照上游 dtpthread.h:383-386）；lock/unlock 为 pthread 直调 inline（`:822-831`，对照上游 :413-443 非 MUTEX_REPORTING 臂）；`darktable` 初值补 `{ PTHREAD_MUTEX_INITIALIZER }`（`stubs.c:202`，字段序与 struct 一致）。抽段内逐字锁对（1068/1099、1425/1431、1948/1954、2141-2155、2222/2231、3857-3880）原样串行 Find/modifier。
+- `NailDb` 非 `Sync` + 装载串行：`NailDb`（`lib.rs:4317`）`unsafe impl Send`（`:4324`）且无 Sync impl；每测一库独占转移，`Send` 声论成立；`LOAD_LOCK`（`:4339`）串行 `load_dir` 与 `lens_default_db_stats`（`:434-436`、`:528-530`）；`lf_free` 配对逐字（含空指针直调，`free(NULL)` 安全）。
+- 入口状态全栈上/线程局部：新入口 `lens_stage_t` + params 全 automatic（`lens_tu.cpp:182-217` `memset` 初始化）；committed data（`calloc`）、grids、行缓冲在堆、per-entry 生命周期（cleanup 释放）；零 function-static（旧入口 static 壳已改 `_Thread_local`，见 §5）；无 OpenMP（`DT_OMP_FOR`/`DT_OMP_PRAGMA` 空，`dt_shim.h:51-62`），`dt_get_num_threads()` 恒 1，perthread 缓冲单线程确定。
+- locale 无关：非 GUI 范围零 `lf_mlstr_get`（上游全命中在 4131+ GUI 区，抽段零命中；lens 侧 `grep lf_mlstr_get|MLSTR|setlocale` 零命中）；`setlocale(LC_NUMERIC)` 仅存于 lensfun 解析路（database.cpp:741/831/1077、lens.cpp:251/340），modifier.cpp/camera.cpp（find/apply 路）零命中；在零 `lf_mlstr_get` 下 `MLSTR_LOCK` 不触发。论证成立。
+
+### 4. Rust 边界 — 条件 PASS（M1）
+- 形状检查：`area_of`（u64 乘 + usize 转换，溢出拒）+ 缓冲长（`run_lens` ×4、`mask` ×1）+ ROI（正维 + 非负原点 + i64 防溢界内，`check_roi`）+ 全幅正维（`check_full`）+ NUL 扫描（`CString::new`）+ 奇点数（`is_multiple_of(2)`）+ 短缓冲拒，覆盖报告所称；`lens_rejects_bad_input` 测到空/短/零维/越界/负原点/坏 full/NUL/奇数/mask 同拒/坏目录。**缺口见 M1**（`lens_defaults` 未调 `check_full`）。
+- `params_hash` 确定性：DJB2 逐字节（`highlights_hash.inc:3-13`，`DT_INITHASH` 5381）；`lens_fill_params` 先 `memset` 消填充不定（`lens_tu.cpp:229`）；`dt_iop_lens_params_t` 全 4 字节场无对齐洞；浮点按位哈希（同入同出）；`lens_commit_probes` 钉 `hash=a33c35939b0286aa` + 双跑稳定。
+- `Send` 非 `Sync` 声论：`!Sync` 使 `&NailDb` 不可跨线程共享；`Send` 靠 per-test 独占转移；`Drop` 精确一次 unload；与产品侧 `LensfunDb(Send+Sync)` 显名区分（注释写明）。
+- 探针守卫：`lens_probe_mods` bypass 条件（`lens_tu.cpp:347`）与上游 `_process_lf:1407` 逐字同（`!d->lens || !d->lens->Maker || d->crop <= 0.0f`），失配镜头不调 `_get_modifier`（D9，上游永不调，调则崩）；`miss`/`r1`/`unset` 腿钉 `mods=0` + `grid=-1/-1` + 逐字节 bypass。
+
+### 5. §3.7 static 修正 — PASS
+- 5 文件 diff 全为 `static` → `static _Thread_local` qualifier（cacorrect 3 处、cacorrectrgb 2、dither 1、finalscale 3、overexposed 1；numstat +N/-N 对等：6/6、4/4、2/2、5/5、2/2，无他 hunk）。单线程语义零变化（同线程同地址复用）；多线程下消数据竞态，为本批必需的卫生修复。`finalscale` 另有预存 `compute_pixel4c` 调用一行（`:156`，非 include），与本批无关。
+
+### 6. 红线 — PASS
+- 产品 crate 零 diff：`crates/lightamer-lensfun`、`external/lensfun`、`lightamer-iop-geom`（含 `external/lightamer-iop-geom` 路径）`status`/`diff` 全空；全改动名录仅 oracle crate + `NOTICE` + `docs/`（15 tracked + oracle 内 untracked）。
+- 冻结六件未动：`Scripts/oracle.lock`、`Scripts/oracle.sh`、`Scripts/oracle-baseline.lock`、`.work/gsd/phases/rust-core/VERIFY.md`、`.../waves/VERIFY.md`、`.../PLAN-AMENDMENTS.md`、`crates/lightamer-registry/fixtures/dt-order-679d594f5d.json` 全 CLEAN。
+- 零新增 Cargo 依赖：`Cargo.toml`/`Cargo.lock`/`crates/lightamer-oracle/Cargo.toml` 零 diff。
+- 文档/许可纯追加：`NOTICE` +17/-0、`README.md` +47/-0、`MANIFEST.md` +39/-0、`LICENSE-AUDIT.md` +8/-0（§32）、`ORACLE-BASELINE.md` +2/-0；B8-3 登记与 pin `0217b5f1d5` 一致。
+
+### 7. 测试 — PASS
+- 16 常跑 + 1 ignored：`#[test]` 16 个（stats/sanitize/5 机身表/单色+内嵌/一体机/commit/未设+单色+覆盖/三校正/变体/鱼眼+一体机/暗角/几何/失配/确定性/边角/隔离）+ `#[ignore] user_snapshot_differs`，与报告"16 测"一致。
+- 覆盖如报告所称：sanitize 9 串、五机身十结果（含 GFX/X-T5 crop 库值覆盖、scale≠1）、commit 探针 14 件 + hash、`run_leg` 像素哈希 + mods/autoscale/grid/filter 四探针、vig-only s∈{0,.25,.5,1}（s=0 恒等）、lf+vig、ROI 全幅/子框外扩值、tiling 三组、distort 正反全值、mask、失配逐字节、双跑逐位、边角拒绝。
+- 隔离 marker 阳性对照：父写 `T/lensfun/oracle-marker.xml`（单机身零镜头）→ 子 `XDG_DATA_HOME=T` 裸 `Load()` → 断言子机身 = 钉子 +1 且镜头/卡口相等、R5/RM5 双命中、X2D 双 miss、probe 仅子命中（`lens_oracle.rs:948-981`）。`Load() = timestamp 胜者 + LoadDirectory(HomeDataDir)`（database.cpp:94-127）、`HomeDataDir = g_get_user_data_dir()/lensfun`（`:23-25`）、main 无条件安装钉子同源（cmake:195-198）、marker 缺席/XDG 泄漏恒 FAIL（无空转）。`--exact` 裸名正确（integration test 根函数，全路径即裸名；`spawn_self_stats` 传 `["--exact", test, "--nocapture"]`，`:906`）。
+- `user_snapshot_differs`（`:985-987`）`#[ignore]` + "never run in-lane" + 无 XDG 覆盖 + 仅 `eprintln` 上报，本 lane 只写不跑声明成立（自审亦未跑）。
+
+### 8. 报告 §9 已知红 — PASS（证据链自洽，无反证）
+- 上游 `ppg.c:85` 裸声明：`git show 0217b5f1d5:src/iop/demosaicing/ppg.c:85` 为 `dt_aligned_pixel_t color;`（无初值），对照架 `demosaic_ppg.inc:66` 同款逐字镜像。
+- `color[2]` 未写：主循环 c==0/2 臂仅写 `color[c]`（:90）、`color[1]`（:116/122/126）、`color[3]`（:128），c==0 时 `color[2]` 永不写，却经 `:130-131` 全通道 `fmaxf` 存回。
+- filters=0 全 c==0：`FC = filters >> (…) & 3`（imageop_math.h:162-165），filters=0 → 恒 0。
+- second loop 传播：`:138-222` 从 `buf`（含下行未处理邻居 `nb/nbl/nbr`）读回垃圾蓝参与猜值；边框行列（j==0 等）不重算、原样存回，垃圾蓝滞留边框带；与"1526 失配 lane 全蓝通道、全边框带、RCD 区零失配"一致。
+- 栈布局触发：`dt_image_t` 扩展 64+64+128+16+4=276→对齐 280B，与报告"+280B 栈帧"吻合；未初始化栈读随布局翻转红绿（benign↔malignant），round-4 单绿复跑 10/10 红判抖动合理。
+- 处置正确：属红线外文件（demosaic 片段/入口），本批未修、挂独立 lane，无反证。
+
+## Issues
+
+### M1 [minor] `lens_defaults` 缺 `check_full`，全幅正维检查不一致
+- 位置：`crates/lightamer-oracle/src/lib.rs:4560`（`lens_defaults`，无 `check_full` 调用）vs `:4990` `lens_commit`、`:5082` `run_lens`、`:5162` `lens_roi_in`、`:5219` `lens_tiling`、`:5260` `lens_distort`、`:5309` `lens_distort_mask`（六处首行 `check_full(facts)?`）。
+- 证据：`lens_defaults` 经 `facts.full_w/full_h` → `lens_stage_init` → verbatim `reload_defaults` → `_get_autoscale_lf`（`lens_defaults.inc:105`）→ `new lfModifier(iwd, iht…)` + `GetAutoScale`（`lens_autoscale.inc`，iwd/iht 取自 `p_width/p_height`）；0/负维直达 lensfun（零维可除零），上游恒正维故无此路。测试恒传正维，零触发。
+- 建议处置：B8-4 顺手在 `lens_defaults` 首行加 `check_full`（按 `LensExifFacts` 的 full_w/full_h 构造 `LensFacts` 或放宽 `check_full` 签名），+1 边角用例；不 blocking 本批（有效输入行为正确）。
+
+### M2 [minor] C 入口防御性空指针检查不一致（out 指针多处未检）
+- 位置：`crates/lightamer-oracle/csrc/lens_tu.cpp`：`oracle_lens_commit`（`:438` 仅检 5 输入指针，15 out 指针未检）、`oracle_lens_run`（`:493` 未检 5 out 探针）、`oracle_lens_roi_in`（`:538` 未检 4 out）、`oracle_lens_distort`（`:607` 未检 `out_ran`）、`oracle_lens_distort_mask`（`:639` 未检 `out_filter_id`）；对照同文件 `oracle_lens_defaults`（`:382-385` 全检 14 指针）、`oracle_lens_db_stats`（`:303` 全检）、`oracle_lens_tiling`（`:571` 含 `out5`）。
+- 证据：Rust 侧恒传有效指针，不可达；纯防御层风格不一致，不影响声论。
+- 建议处置：B8-4 顺手补齐五处 out 指针 `|| !out_…`（与 defaults/db_stats 同形）；或留档"Rust 保证非空、C 侧仅检输入"。不 blocking。

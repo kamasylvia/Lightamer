@@ -1382,3 +1382,11 @@ lensfun 不是 cargo crate（`Cargo.lock` 无新外部包：只增工作区成�
 - 对照架：`extract.sh` 增 `exposure` 模块 15 行（清单 257→272，`--pincheck` 照过）；测试专用桩（mipmap 缓存/两判定/GUI 不可达桩）与 `exposure_tu.c`（A-28 测试专用，不进产品）。
 - 依赖：零新增外部 crate。`Cargo.lock` 只允许工作区内部边调整（以收口核对为准）。
 - 验证：手动 8 工况 + 栅格 1 工况（像素/线性记录/processed_maximum 逐位）+ 合成去闪烁 3 百分位 + 裁剪矩形映射 + 双关闭腿 + DNG/61MP ARW 整幅 65536 桶逐桶 + 默认值 4 一致面（逐位）与 3 接受偏差面（钉住）+ 流式对整幅逐位（真模块经管线两入口）；详见 `.work/gsd/phases/rust-core/waves/B82-REPORT.md`。
+
+## §32 B8-3 lens 对照架（Lensfun 路径 + 手动暗角，无产品转写）（2026-12-04，lane B8-3，append-only）
+
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01），GPL-3.0-or-later，与本项目同变体。
+- 转写：无（本批不对照架之外写任何产品代码；`lens` 桩不动，供 B8-4 逐位对照转写）。
+- 对照架：`extract.sh` 增 `lens` 模块 24 行 + `interpolation` 追加 1 行（清单 272→297，`--pincheck` 照过）：`src/iop/lens.cc` 的类型/辅助函数 22 段（Lensfun 路径 + 手动暗角三段 + 派发五段 + 生命四件 + sanitize + 非 GUI 默认值；内嵌元数据路径/OpenCL/`legacy_params`/GUI 不抽，TU 内 7 个只中止桩）+ `src/common/interpolation.c:502-574`（`dt_interpolation_compute_sample`）+ `src/common/math.h:184-207`（`hypotf_refined`）+ `src/common/utility.c:359-363`（`dt_strlcpy_to_fixed`）；`csrc/lens_tu.cpp`（C++17，链自建 lensfun 静态库与钉子数据；A-28 测试专用，不进产品）+ 测试专用桩（8 EXIF 字段/`global_data`/真 `plugin_threadsafe` 锁/`GtkBox`/显示掩码类型/`dt_get_debug_wtime` 零桩）。
+- 依赖：零新增外部 crate。`Cargo.lock` 只允许工作区内部边调整（以收口核对为准）。
+- 验证：钉子库形态（948 机身/1304 镜头/49 卡口 + R5/7RM5 命中、X2D 缺席）+ sanitize 9 串 + CC0 五机身默认值表（逐字 `reload_defaults` 十结果钉住）+ 单色/内嵌分支腿 + 一体机重查腿 + 提交探针（方法/去 TCA 旗/hash/三暗角/命中/光学五件/NaN/TCA 覆盖/mods/autoscale）+ 未设置腿 + 三校正各开各关/inverse/scale/几何目标/TCA 覆盖像素哈希与探针 + 鱼眼/一体机运行 + 仅暗角三档 + Lensfun+暗角 + 几何（ROI/分块/正反点集/蒙版）+ 失配旁路逐字节 + 双跑逐位 + 边角拒绝 + XDG 隔离（marker 阳性对照）；详见 `.work/gsd/phases/rust-core/waves/B83-REPORT.md`。

@@ -119,6 +119,12 @@ observed in this oracle's runs:
 | `dt_ioppr_compensate_middle_grey`, `dt_Lab_2_LCH` (TU-local) | RGB/Lab histogram workers | `abort()` | gates pass `IOP_CS_RAW` only; linked because the verbatim switch takes every worker's address |
 | exposure gui-data shape (TU-local) | full GTK struct | the three touched fields | `gui_data` is NULL, so the layout is never observed |
 
+| `dt_get_debug_wtime` | monotonic wall time (gated by `unmuted`) | constant 0.0 | only feeds the silent lens perf log (`unmuted` is 0 here) |
+| `dt_pthread_mutex_lock/unlock` + `darktable.plugin_threadsafe` | release-build pthread calls | same pthread calls (inline in the shim) on a statically initialized mutex | identical semantics; the verbatim lens pairs serialize lensfun access like upstream |
+| md path callees (7, TU-local) | embedded-metadata correction | `abort()` | no oracle run selects the md method; linked because the verbatim dispatch takes every address |
+| lens `reload_defaults` GUI tail | combobox + message reset behind `if(g)` | dropped (mid-function cut at lens.cc:3931) | `gui_data` is NULL, so the tail is dead on both sides |
+| `lfDatabase` lifecycle | `init_global` loads at startup, `cleanup_global` frees | entries receive a caller-owned handle | each entry wires `global_data.db` per call, like one chain stage |
+
 ## Adding another module
 
 1. Append its manifest lines to `tools/extract.sh` (`repo|rev|path|blob|
@@ -356,3 +362,44 @@ GPL-3.0-or-later.
   (all thread-local, set per call), the `iop`/`linear`/EXIF image
   fields, `DT_MIPMAP_BLOCKING`, and the two GUI `abort()` stubs (see
   the table above).
+
+## B8-3 additions (lens, the Lensfun path)
+
+- `csrc/lens_tu.cpp` compiles the verbatim lens.cc fragments (types/helpers,
+  modifier/autoscale, the 8px grid family, the CPU process, distort x2, mask,
+  modroi, commit, the manual-vignette triple, commit/tiling/modroi for the
+  vignette leg, process/tiling/distort/mask/modroi dispatch, method+commit,
+  the pipe pair, sanitize, and the non-GUI defaults) plus `hypotf_refined`
+  and `dt_strlcpy_to_fixed`; reused shared fragments are `highlights_simd`,
+  `alloc_align_float`, `highlights_hash/thread`, `mixf`, `pipe_type_enum`,
+  `pipe_predicates`, `temperature_preview_pred`, and the interpolation
+  types/border/mirror/kernels plus the new `interpolation_compute_sample`
+  (compiled in the lens TU so the finalscale TU stays untouched).
+  `extract.sh` gains the `lens` module (24 lines) and one interpolation
+  line, manifest 272 -> 297.
+- The direct entries live in the TU (dither precedent): `oracle_lens_db_load`
+  /`unload` (explicit-dir database handles), `oracle_lens_db_stats` /
+  `oracle_lens_default_db_stats` (counts + known queries; the latter is the
+  isolation child's bare `Load()`), `oracle_lens_sanitize`,
+  `oracle_lens_defaults`, `oracle_lens_commit` (params + defaults + the
+  modifier/autoscale probes), `oracle_lens_run` (pixels + probes),
+  `oracle_lens_roi_in`, `oracle_lens_tiling`, `oracle_lens_distort` (both
+  directions), and `oracle_lens_distort_mask`. `src/lib.rs` gains `NailDb`
+  (RAII, `Send` but not `Sync`), the `Lens*` param/result types, the
+  `LENS_*`/`LF_MODIFY_*` constants, and the matching safe wrappers.
+- Glue, not verbatim: the seven unreachable md stubs, the TU-local tiling
+  struct, the `extern "C"` `dt_interpolation_new` declaration, the
+  `LF_VERSION` pre-0.3.95 lock, the defaults' closing brace (mid-function
+  cut: the fragment ends at lens.cc:3931, the GUI tail stays out), the
+  autoscale/modifier probes (behind the upstream bypass guard on mismatch),
+  and the entry storage (automatic shells; committed data, grids, and row
+  buffers on the heap like upstream).
+- New stub surface: the eight EXIF image fields, `global_data`, the real
+  `plugin_threadsafe` lock, `GtkBox`, the display-mask typedef, and the
+  `dt_get_debug_wtime` zero stub (see the table above). The older entries'
+  function-`static` shells are now `_Thread_local` (cacorrect,
+  cacorrectrgb, dither, finalscale, overexposed; qualifier-only diff).
+- Link note: the seat's `rustc-link-lib` lines do not propagate to this
+  crate's targets (only `-L` arrives), so `build.rs` re-emits the static
+  lensfun + glib lines itself, deriving the lib dir from the include dir
+  the seat reports.

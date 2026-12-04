@@ -525,6 +525,334 @@ unsafe extern "C" {
         comp_bias: *mut c_int,
         comp_hilite: *mut c_int,
     );
+    fn oracle_lens_db_load(dir: *const c_char) -> *mut c_void;
+    fn oracle_lens_db_unload(db: *mut c_void);
+    fn oracle_lens_db_stats(
+        db: *const c_void,
+        ncam: *mut c_int,
+        nlens: *mut c_int,
+        nmount: *mut c_int,
+        r5: *mut c_int,
+        rm5: *mut c_int,
+        x2d: *mut c_int,
+        probe: *mut c_int,
+    ) -> c_int;
+    fn oracle_lens_default_db_stats(
+        ncam: *mut c_int,
+        nlens: *mut c_int,
+        nmount: *mut c_int,
+        r5: *mut c_int,
+        rm5: *mut c_int,
+        x2d: *mut c_int,
+        probe: *mut c_int,
+    ) -> c_int;
+    fn oracle_lens_sanitize(input: *const c_char, out: *mut c_char, out_len: c_int) -> c_int;
+    fn oracle_lens_defaults(
+        db: *const c_void,
+        maker: *const c_char,
+        model: *const c_char,
+        lens: *const c_char,
+        focal: f32,
+        aperture: f32,
+        focus_distance: f32,
+        crop: f32,
+        monochrome: c_int,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        out_lens: *mut c_char,
+        out_camera: *mut c_char,
+        out_crop: *mut f32,
+        out_aperture: *mut f32,
+        out_focal: *mut f32,
+        out_scale: *mut f32,
+        out_modify_flags: *mut c_int,
+        out_distance: *mut f32,
+        out_target_geom: *mut c_int,
+        out_method: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_lens_commit(
+        db: *const c_void,
+        method: c_int,
+        modify_flags: c_int,
+        inverse: c_int,
+        scale: f32,
+        crop: f32,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        target_geom: c_int,
+        camera: *const c_char,
+        lens: *const c_char,
+        tca_override: c_int,
+        tca_r: f32,
+        tca_b: f32,
+        cor_dist_ft: f32,
+        cor_vig_ft: f32,
+        cor_ca_r_ft: f32,
+        cor_ca_b_ft: f32,
+        scale_md_v1: f32,
+        md_version: c_int,
+        scale_md: f32,
+        has_been_set: c_int,
+        v_strength: f32,
+        v_radius: f32,
+        v_steepness: f32,
+        d_method: c_int,
+        d_modify_flags: c_int,
+        d_inverse: c_int,
+        d_scale: f32,
+        d_crop: f32,
+        d_focal: f32,
+        d_aperture: f32,
+        d_distance: f32,
+        d_target_geom: c_int,
+        d_camera: *const c_char,
+        d_lens: *const c_char,
+        d_tca_override: c_int,
+        d_tca_r: f32,
+        d_tca_b: f32,
+        d_cor_dist_ft: f32,
+        d_cor_vig_ft: f32,
+        d_cor_ca_r_ft: f32,
+        d_cor_ca_b_ft: f32,
+        d_scale_md_v1: f32,
+        d_md_version: c_int,
+        d_scale_md: f32,
+        d_has_been_set: c_int,
+        d_v_strength: f32,
+        d_v_radius: f32,
+        d_v_steepness: f32,
+        img_flags: i32,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        out_method: *mut c_int,
+        out_modify_flags: *mut c_int,
+        out_hash: *mut u64,
+        out_v3: *mut f32,
+        out_lens_found: *mut c_int,
+        out_cam_found: *mut c_int,
+        out_crop: *mut f32,
+        out_focal: *mut f32,
+        out_aperture: *mut f32,
+        out_distance: *mut f32,
+        out_target_geom: *mut c_int,
+        out_do_nan: *mut c_int,
+        out_tca_override: *mut c_int,
+        out_mods_done: *mut c_int,
+        out_autoscale: *mut f32,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_lens_run(
+        db: *const c_void,
+        method: c_int,
+        modify_flags: c_int,
+        inverse: c_int,
+        scale: f32,
+        crop: f32,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        target_geom: c_int,
+        camera: *const c_char,
+        lens: *const c_char,
+        tca_override: c_int,
+        tca_r: f32,
+        tca_b: f32,
+        cor_dist_ft: f32,
+        cor_vig_ft: f32,
+        cor_ca_r_ft: f32,
+        cor_ca_b_ft: f32,
+        scale_md_v1: f32,
+        md_version: c_int,
+        scale_md: f32,
+        has_been_set: c_int,
+        v_strength: f32,
+        v_radius: f32,
+        v_steepness: f32,
+        img_flags: i32,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        rin_x: c_int,
+        rin_y: c_int,
+        rin_w: c_int,
+        rin_h: c_int,
+        rin_scale: f32,
+        rout_x: c_int,
+        rout_y: c_int,
+        rout_w: c_int,
+        rout_h: c_int,
+        rout_scale: f32,
+        input: *const f32,
+        out: *mut f32,
+        out_mods_done: *mut c_int,
+        out_autoscale: *mut f32,
+        out_grid_coords: *mut c_int,
+        out_grid_vig: *mut c_int,
+        out_filter_id: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_lens_roi_in(
+        db: *const c_void,
+        method: c_int,
+        modify_flags: c_int,
+        inverse: c_int,
+        scale: f32,
+        crop: f32,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        target_geom: c_int,
+        camera: *const c_char,
+        lens: *const c_char,
+        tca_override: c_int,
+        tca_r: f32,
+        tca_b: f32,
+        cor_dist_ft: f32,
+        cor_vig_ft: f32,
+        cor_ca_r_ft: f32,
+        cor_ca_b_ft: f32,
+        scale_md_v1: f32,
+        md_version: c_int,
+        scale_md: f32,
+        has_been_set: c_int,
+        v_strength: f32,
+        v_radius: f32,
+        v_steepness: f32,
+        img_flags: i32,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        rout_x: c_int,
+        rout_y: c_int,
+        rout_w: c_int,
+        rout_h: c_int,
+        rout_scale: f32,
+        out_x: *mut c_int,
+        out_y: *mut c_int,
+        out_w: *mut c_int,
+        out_h: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_lens_tiling(
+        db: *const c_void,
+        method: c_int,
+        modify_flags: c_int,
+        inverse: c_int,
+        scale: f32,
+        crop: f32,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        target_geom: c_int,
+        camera: *const c_char,
+        lens: *const c_char,
+        tca_override: c_int,
+        tca_r: f32,
+        tca_b: f32,
+        cor_dist_ft: f32,
+        cor_vig_ft: f32,
+        cor_ca_r_ft: f32,
+        cor_ca_b_ft: f32,
+        scale_md_v1: f32,
+        md_version: c_int,
+        scale_md: f32,
+        has_been_set: c_int,
+        v_strength: f32,
+        v_radius: f32,
+        v_steepness: f32,
+        img_flags: i32,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        out5: *mut f32,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_lens_distort(
+        db: *const c_void,
+        method: c_int,
+        modify_flags: c_int,
+        inverse: c_int,
+        scale: f32,
+        crop: f32,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        target_geom: c_int,
+        camera: *const c_char,
+        lens: *const c_char,
+        tca_override: c_int,
+        tca_r: f32,
+        tca_b: f32,
+        cor_dist_ft: f32,
+        cor_vig_ft: f32,
+        cor_ca_r_ft: f32,
+        cor_ca_b_ft: f32,
+        scale_md_v1: f32,
+        md_version: c_int,
+        scale_md: f32,
+        has_been_set: c_int,
+        v_strength: f32,
+        v_radius: f32,
+        v_steepness: f32,
+        img_flags: i32,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        back: c_int,
+        pts: *mut f32,
+        n: c_int,
+        out_ran: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_lens_distort_mask(
+        db: *const c_void,
+        method: c_int,
+        modify_flags: c_int,
+        inverse: c_int,
+        scale: f32,
+        crop: f32,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        target_geom: c_int,
+        camera: *const c_char,
+        lens: *const c_char,
+        tca_override: c_int,
+        tca_r: f32,
+        tca_b: f32,
+        cor_dist_ft: f32,
+        cor_vig_ft: f32,
+        cor_ca_r_ft: f32,
+        cor_ca_b_ft: f32,
+        scale_md_v1: f32,
+        md_version: c_int,
+        scale_md: f32,
+        has_been_set: c_int,
+        v_strength: f32,
+        v_radius: f32,
+        v_steepness: f32,
+        img_flags: i32,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        rin_x: c_int,
+        rin_y: c_int,
+        rin_w: c_int,
+        rin_h: c_int,
+        rin_scale: f32,
+        rout_x: c_int,
+        rout_y: c_int,
+        rout_w: c_int,
+        rout_h: c_int,
+        rout_scale: f32,
+        input: *const f32,
+        out: *mut f32,
+        out_filter_id: *mut c_int,
+    ) -> c_int;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -3931,6 +4259,1112 @@ pub fn exposure_defaults(
         comp_bias: comp_bias != 0,
         comp_hilite: comp_hilite != 0,
     }
+}
+
+/// Lensfun correction method codes (`dt_iop_lens_method_t`).
+pub const LENS_METHOD_EMBEDDED_METADATA: i32 = 0;
+/// Lensfun database method (the upstream default).
+pub const LENS_METHOD_LENSFUN: i32 = 1;
+/// Manual vignette only.
+pub const LENS_METHOD_ONLYVIGNETTE: i32 = 2;
+
+/// Lensfun correction selector bits (`dt_iop_lens_modify_flag_t`).
+pub const LENS_MODIFY_TCA: i32 = 1;
+/// Vignetting selector bit.
+pub const LENS_MODIFY_VIGNETTING: i32 = 2;
+/// Distortion selector bit.
+pub const LENS_MODIFY_DISTORTION: i32 = 4;
+/// All three corrections (`DT_IOP_LENS_MODFLAG_ALL`).
+pub const LENS_MODFLAG_ALL: i32 = 7;
+/// Distortion + TCA.
+pub const LENS_MODFLAG_DIST_TCA: i32 = 5;
+/// Distortion + vignetting.
+pub const LENS_MODFLAG_DIST_VIGN: i32 = 6;
+/// TCA + vignetting.
+pub const LENS_MODFLAG_TCA_VIGN: i32 = 3;
+
+/// Correct mode (`DT_IOP_LENS_MODE_CORRECT`).
+pub const LENS_MODE_CORRECT: i32 = 0;
+/// Distort (reverse) mode.
+pub const LENS_MODE_DISTORT: i32 = 1;
+
+/// Target geometry codes (`dt_iop_lens_lenstype_t`, same values as `lfLensType`).
+pub const LENS_GEOM_RECTILINEAR: i32 = 1;
+/// Fisheye target geometry.
+pub const LENS_GEOM_FISHEYE: i32 = 2;
+
+/// lensfun modifier legs reported by `_get_modifier` (`LF_MODIFY_*`).
+pub const LF_MODIFY_TCA: i32 = 0x0000_0001;
+/// Vignetting leg bit.
+pub const LF_MODIFY_VIGNETTING: i32 = 0x0000_0002;
+/// Distortion leg bit.
+pub const LF_MODIFY_DISTORTION: i32 = 0x0000_0008;
+/// Projection-transform leg bit.
+pub const LF_MODIFY_GEOMETRY: i32 = 0x0000_0010;
+/// Extra-resize leg bit.
+pub const LF_MODIFY_SCALE: i32 = 0x0000_0020;
+
+// Resampling filter ids live with the resample boundary (`INTERP_BICUBIC`
+// etc.); the lens entries report them through `filter_id`.
+/// Fixed camera/lens name capacity (`char[128]` on both sides).
+pub const LENS_NAME_CAP: usize = 128;
+
+/// One lensfun database, loaded from an explicit directory (the nail data).
+/// RAII: drop unloads it. `Send` but not `Sync`: the C plugin lock only
+/// serializes the verbatim find/modifier pairs, it does not make the handle
+/// safe to share across threads (unlike the product-side `LensfunDb`, which
+/// carries its own mutex and stays `Send + Sync`).
+pub struct NailDb {
+    ptr: *mut c_void,
+}
+
+// Send: the handle is transferred whole between threads, never aliased.
+// No Sync impl by design (see the type docs).
+#[expect(unsafe_code)]
+unsafe impl Send for NailDb {}
+#[expect(unsafe_code)]
+impl Drop for NailDb {
+    fn drop(&mut self) {
+        // SAFETY: the pointer came from `oracle_lens_db_load` (non-NULL by
+        // construction) and is unloaded exactly once here; no other user
+        // exists because the handle is `!Sync` and every entry borrows it.
+        unsafe {
+            oracle_lens_db_unload(self.ptr);
+        }
+    }
+}
+
+/// Serializes database loads: lensfun parsing briefly switches `LC_NUMERIC`
+/// process-wide, so two threads must not load at once (finds do not parse).
+static LOAD_LOCK: Mutex<()> = Mutex::new(());
+
+impl NailDb {
+    /// Loads every `*.xml` in `dir`.
+    ///
+    /// # Errors
+    ///
+    /// [`OracleError::BadInput`] when the path holds a NUL byte;
+    /// [`OracleError::Chain`] when nothing loads.
+    #[expect(unsafe_code)]
+    // Fixed shapes: the path is the only input; the handle is the output.
+    pub fn load_dir(dir: &std::path::Path) -> Result<Self, OracleError> {
+        use std::os::unix::ffi::OsStrExt as _;
+        let bytes = dir.as_os_str().as_bytes();
+        let c_dir = CString::new(bytes).map_err(|_| OracleError::BadInput("nail dir holds NUL"))?;
+        let _guard = LOAD_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // SAFETY: `c_dir` outlives the call; the lock serializes us against
+        // every other load; NULL (nothing loaded) never escapes.
+        let ptr = unsafe { oracle_lens_db_load(c_dir.as_ptr()) };
+        if ptr.is_null() {
+            return Err(OracleError::Chain(1));
+        }
+        Ok(Self { ptr })
+    }
+
+    /// Handle for the entries below.
+    fn as_ptr(&self) -> *const c_void {
+        self.ptr.cast_const()
+    }
+}
+
+/// Database stats over a [`NailDb`] handle or the default search.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+// Four independent query hits, mirroring four C ints 1:1; no bit-packing.
+#[expect(clippy::struct_excessive_bools)]
+pub struct LensDbStats {
+    /// Camera entries loaded.
+    pub cameras: i32,
+    /// Lens entries loaded.
+    pub lenses: i32,
+    /// Mount entries loaded.
+    pub mounts: i32,
+    /// `FindCamerasExt("Canon", "Canon EOS R5")` hits.
+    pub r5: bool,
+    /// `FindCamerasExt("Sony", "ILCE-7RM5")` hits.
+    pub rm5: bool,
+    /// `FindCamerasExt("Hasselblad", "X2D 100C")` hits (absent from the nail data).
+    pub x2d: bool,
+    /// `FindCamerasExt("ORACLE", "ISOLATION PROBE")` hits (the isolation marker).
+    pub probe: bool,
+}
+
+/// Stats over a caller-owned database handle.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the C side reports failure (unreachable with
+/// a live handle; the guard is defensive).
+#[must_use = "the oracle ran for its stats"]
+#[expect(unsafe_code)]
+// Fixed shapes: seven scalar outputs; the call cannot observe anything else.
+pub fn lens_db_stats(db: &NailDb) -> Result<LensDbStats, OracleError> {
+    let mut ncam = 0 as c_int;
+    let mut nlens = 0 as c_int;
+    let mut nmount = 0 as c_int;
+    let mut r5 = 0 as c_int;
+    let mut rm5 = 0 as c_int;
+    let mut x2d = 0 as c_int;
+    let mut probe = 0 as c_int;
+    // SAFETY: `db` is live (borrowed); every out-pointer is a valid local.
+    let rc = unsafe {
+        oracle_lens_db_stats(
+            db.as_ptr(),
+            &raw mut ncam,
+            &raw mut nlens,
+            &raw mut nmount,
+            &raw mut r5,
+            &raw mut rm5,
+            &raw mut x2d,
+            &raw mut probe,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(LensDbStats {
+        cameras: ncam,
+        lenses: nlens,
+        mounts: nmount,
+        r5: r5 != 0,
+        rm5: rm5 != 0,
+        x2d: x2d != 0,
+        probe: probe != 0,
+    })
+}
+
+/// Default-search stats for the isolation child ONLY: a bare `lfDatabase::Load()`
+/// under the child's `XDG_DATA_HOME`. Returns `Ok(None)` when no data loads
+/// anywhere (the parent skips, it does not fail).
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] on misuse (unreachable: all outputs are locals).
+#[must_use = "the oracle ran for its stats"]
+#[expect(unsafe_code)]
+// Fixed shapes: seven scalar outputs; the call cannot observe anything else.
+pub fn lens_default_db_stats() -> Result<Option<LensDbStats>, OracleError> {
+    let _guard = LOAD_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut ncam = 0 as c_int;
+    let mut nlens = 0 as c_int;
+    let mut nmount = 0 as c_int;
+    let mut r5 = 0 as c_int;
+    let mut rm5 = 0 as c_int;
+    let mut x2d = 0 as c_int;
+    let mut probe = 0 as c_int;
+    // SAFETY: every out-pointer is a valid local; the lock serializes the
+    // parse against concurrent loads in this process.
+    let rc = unsafe {
+        oracle_lens_default_db_stats(
+            &raw mut ncam,
+            &raw mut nlens,
+            &raw mut nmount,
+            &raw mut r5,
+            &raw mut rm5,
+            &raw mut x2d,
+            &raw mut probe,
+        )
+    };
+    if rc != 0 {
+        return Ok(None);
+    }
+    Ok(Some(LensDbStats {
+        cameras: ncam,
+        lenses: nlens,
+        mounts: nmount,
+        r5: r5 != 0,
+        rm5: rm5 != 0,
+        x2d: x2d != 0,
+        probe: probe != 0,
+    }))
+}
+
+/// Lens EXIF facts for [`lens_defaults`]: the cached-image fields the
+/// verbatim `reload_defaults` reads.
+#[derive(Debug, Clone)]
+pub struct LensExifFacts {
+    /// EXIF maker string.
+    pub maker: String,
+    /// EXIF model string.
+    pub model: String,
+    /// EXIF lens string (pre-sanitize; the verbatim `_lens_sanitize` runs inside).
+    pub lens: String,
+    /// Focal length in mm.
+    pub focal: f32,
+    /// Aperture f-number.
+    pub aperture: f32,
+    /// Focus distance in meters (0 = unknown).
+    pub focus_distance: f32,
+    /// EXIF crop factor.
+    pub crop: f32,
+    /// Monochrome image flag.
+    pub monochrome: bool,
+    /// `exif_correction_type` (0 = none; nonzero flips the embedded method arm).
+    pub correction: i32,
+    /// Full frame width/height (the autoscale probe reads them).
+    pub full_w: i32,
+    /// Full frame height.
+    pub full_h: i32,
+}
+
+/// Lens defaults reported by [`lens_defaults`]: the ten fields verbatim
+/// `reload_defaults` writes back.
+#[derive(Debug, Clone)]
+pub struct LensDefaults {
+    /// Sanitized lens name (up to 127 bytes).
+    pub lens: String,
+    /// Camera name.
+    pub camera: String,
+    /// Crop factor (database value when the camera matches).
+    pub crop: f32,
+    /// Aperture f-number.
+    pub aperture: f32,
+    /// Focal length in mm.
+    pub focal: f32,
+    /// Autoscale for the matched lens (1.0 without a match).
+    pub scale: f32,
+    /// Correction selector after the monochrome strip.
+    pub modify_flags: i32,
+    /// Focus distance (1000.0 when EXIF reports 0).
+    pub distance: f32,
+    /// Target geometry code.
+    pub target_geom: i32,
+    /// Correction method code.
+    pub method: i32,
+}
+
+/// Reads a NUL-terminated C string out (lossy: EXIF bytes are not guaranteed
+/// UTF-8, and the nail data is ASCII in practice).
+fn c_chars_to_string(buf: &[c_char]) -> String {
+    let end = buf.iter().position(|c| *c == 0).unwrap_or(buf.len());
+    let mut bytes = Vec::with_capacity(end);
+    for c in buf.iter().take(end) {
+        bytes.push(c.cast_unsigned());
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
+}
+
+/// Runs verbatim lens `reload_defaults` at explicit EXIF facts and frame
+/// size, reporting the ten fields back.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a string holds a NUL byte;
+/// [`OracleError::Chain`] when the C side reports failure.
+#[must_use = "the oracle ran for its defaults"]
+#[expect(unsafe_code)]
+// Fixed shapes: the facts borrow the caller, every output is owned.
+pub fn lens_defaults(db: &NailDb, facts: &LensExifFacts) -> Result<LensDefaults, OracleError> {
+    check_full_dims(facts.full_w, facts.full_h)?;
+    let maker =
+        CString::new(facts.maker.as_str()).map_err(|_| OracleError::BadInput("maker holds NUL"))?;
+    let model =
+        CString::new(facts.model.as_str()).map_err(|_| OracleError::BadInput("model holds NUL"))?;
+    let lens =
+        CString::new(facts.lens.as_str()).map_err(|_| OracleError::BadInput("lens holds NUL"))?;
+    let mut out_lens = [0 as c_char; LENS_NAME_CAP];
+    let mut out_camera = [0 as c_char; LENS_NAME_CAP];
+    let mut crop = 0.0f32;
+    let mut aperture = 0.0f32;
+    let mut focal = 0.0f32;
+    let mut scale = 0.0f32;
+    let mut modify_flags = 0 as c_int;
+    let mut distance = 0.0f32;
+    let mut target_geom = 0 as c_int;
+    let mut method = 0 as c_int;
+    // SAFETY: `db` is live; strings outlive the call; every out-pointer is
+    // a valid local; the two name buffers are exactly the 128 bytes the C
+    // side fills with `memcpy`.
+    let rc = unsafe {
+        oracle_lens_defaults(
+            db.as_ptr(),
+            maker.as_ptr(),
+            model.as_ptr(),
+            lens.as_ptr(),
+            facts.focal,
+            facts.aperture,
+            facts.focus_distance,
+            facts.crop,
+            c_int::from(facts.monochrome),
+            facts.correction,
+            facts.full_w,
+            facts.full_h,
+            out_lens.as_mut_ptr(),
+            out_camera.as_mut_ptr(),
+            &raw mut crop,
+            &raw mut aperture,
+            &raw mut focal,
+            &raw mut scale,
+            &raw mut modify_flags,
+            &raw mut distance,
+            &raw mut target_geom,
+            &raw mut method,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(LensDefaults {
+        lens: c_chars_to_string(&out_lens),
+        camera: c_chars_to_string(&out_camera),
+        crop,
+        aperture,
+        focal,
+        scale,
+        modify_flags,
+        distance,
+        target_geom,
+        method,
+    })
+}
+
+/// Verbatim `_lens_sanitize` over one string (truncates at the first ` or `
+/// or ` (`, position 0 keeps the whole string).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the input holds a NUL byte or is too long;
+/// [`OracleError::Chain`] when the C side reports failure.
+#[must_use = "the oracle ran for its string"]
+#[expect(unsafe_code)]
+// Fixed shapes: the input borrows the caller; the output is owned.
+pub fn lens_sanitize(input: &str) -> Result<String, OracleError> {
+    let c_in =
+        CString::new(input).map_err(|_| OracleError::BadInput("sanitize input holds NUL"))?;
+    let mut out = vec![0 as c_char; input.len() + 1];
+    let out_len =
+        c_int::try_from(out.len()).map_err(|_| OracleError::BadInput("input too long"))?;
+    // SAFETY: `c_in` outlives the call; `out` fits any truncation of the
+    // input (the sanitizer only shortens); the C side NUL-terminates.
+    let rc = unsafe { oracle_lens_sanitize(c_in.as_ptr(), out.as_mut_ptr(), out_len) };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(c_chars_to_string(&out))
+}
+
+/// Lens params for the lens entries: mirrors `dt_iop_lens_params_t` field by
+/// field, so Rust never mirrors the C struct layout (the reserved pair stays
+/// zeroed). Over-long names truncate at 127 bytes via the verbatim
+/// `dt_strlcpy_to_fixed`, exactly like upstream.
+#[derive(Debug, Clone)]
+pub struct LensParams {
+    /// Correction method code.
+    pub method: i32,
+    /// Correction selector.
+    pub modify_flags: i32,
+    /// Correct/distort mode.
+    pub inverse: i32,
+    /// Extra scale factor.
+    pub scale: f32,
+    /// Crop factor.
+    pub crop: f32,
+    /// Focal length in mm.
+    pub focal: f32,
+    /// Aperture f-number.
+    pub aperture: f32,
+    /// Focus distance in meters.
+    pub distance: f32,
+    /// Target geometry code.
+    pub target_geom: i32,
+    /// Camera name.
+    pub camera: String,
+    /// Lens name.
+    pub lens: String,
+    /// Manual TCA override switch.
+    pub tca_override: bool,
+    /// Manual TCA red factor.
+    pub tca_r: f32,
+    /// Manual TCA blue factor.
+    pub tca_b: f32,
+    /// Embedded-metadata distortion fine-tune (hashed, unread on this path).
+    pub cor_dist_ft: f32,
+    /// Embedded-metadata vignetting fine-tune.
+    pub cor_vig_ft: f32,
+    /// Embedded-metadata TCA-red fine-tune.
+    pub cor_ca_r_ft: f32,
+    /// Embedded-metadata TCA-blue fine-tune.
+    pub cor_ca_b_ft: f32,
+    /// Embedded-metadata v1 image scale (kept for compatibility).
+    pub scale_md_v1: f32,
+    /// Embedded-metadata algorithm version.
+    pub md_version: i32,
+    /// Embedded-metadata image scale.
+    pub scale_md: f32,
+    /// Whether the params were user-set (FALSE takes the defaults leg).
+    pub has_been_set: bool,
+    /// Manual vignette strength.
+    pub v_strength: f32,
+    /// Manual vignette radius.
+    pub v_radius: f32,
+    /// Manual vignette steepness.
+    pub v_steepness: f32,
+}
+
+impl Default for LensParams {
+    /// Neutral params: Lensfun method, all corrections, correct mode,
+    /// unit scales, rectilinear target, no TCA override, manual vignette
+    /// off, params marked set.
+    fn default() -> Self {
+        Self {
+            method: LENS_METHOD_LENSFUN,
+            modify_flags: LENS_MODFLAG_ALL,
+            inverse: LENS_MODE_CORRECT,
+            scale: 1.0,
+            crop: 1.0,
+            focal: 0.0,
+            aperture: 0.0,
+            distance: 0.0,
+            target_geom: LENS_GEOM_RECTILINEAR,
+            camera: String::new(),
+            lens: String::new(),
+            tca_override: false,
+            tca_r: 1.0,
+            tca_b: 1.0,
+            cor_dist_ft: 1.0,
+            cor_vig_ft: 1.0,
+            cor_ca_r_ft: 1.0,
+            cor_ca_b_ft: 1.0,
+            scale_md_v1: 1.0,
+            md_version: 0,
+            scale_md: 1.0,
+            has_been_set: true,
+            v_strength: 0.0,
+            v_radius: 0.5,
+            v_steepness: 0.5,
+        }
+    }
+}
+
+/// Frame facts for the lens work entries.
+#[derive(Debug, Clone, Copy)]
+pub struct LensFacts {
+    /// `DT_IMAGE_*` flag bits.
+    pub flags: i32,
+    /// `exif_correction_type` (0 = none).
+    pub correction: i32,
+    /// Full frame width/height.
+    pub full_w: i32,
+    /// Full frame height.
+    pub full_h: i32,
+}
+
+/// Region of interest for the lens entries.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LensRoi {
+    /// Left offset in full-frame pixels.
+    pub x: i32,
+    /// Top offset in full-frame pixels.
+    pub y: i32,
+    /// Width in pixels (at least 1).
+    pub w: i32,
+    /// Height in pixels (at least 1).
+    pub h: i32,
+    /// Pipe scale.
+    pub scale: f32,
+}
+
+/// Output of [`lens_commit`]: the committed data with the modifier and
+/// autoscale probes.
+#[derive(Debug, Clone)]
+// Four independent commit flags, mirroring four C ints 1:1; no bit-packing.
+#[expect(clippy::struct_excessive_bools)]
+pub struct LensCommit {
+    /// Committed method code.
+    pub method: i32,
+    /// Committed selector (TCA stripped on monochrome).
+    pub modify_flags: i32,
+    /// Committed params hash.
+    pub hash: u64,
+    /// Committed manual vignette triple.
+    pub v: [f32; 3],
+    /// Whether a lens entry matched.
+    pub lens_found: bool,
+    /// Whether a camera entry matched.
+    pub cam_found: bool,
+    /// Committed crop factor.
+    pub crop: f32,
+    /// Committed focal length.
+    pub focal: f32,
+    /// Committed aperture.
+    pub aperture: f32,
+    /// Committed focus distance.
+    pub distance: f32,
+    /// Committed target geometry.
+    pub target_geom: i32,
+    /// Whether NaN guards are armed.
+    pub do_nan: bool,
+    /// Whether the manual TCA override is armed.
+    pub tca_override: bool,
+    /// lensfun legs actually armed (`LF_MODIFY_*` bits).
+    pub mods_done: i32,
+    /// Autoscale for the match (-1.0 without a camera match).
+    pub autoscale: f32,
+}
+
+/// Output of [`run_lens`]: the processed tile plus the run probes.
+#[derive(Debug, Clone)]
+pub struct LensRun {
+    /// Processed RGBA tile, `roi_out` sized.
+    pub pixels: Vec<f32>,
+    /// lensfun legs actually armed (`LF_MODIFY_*` bits).
+    pub mods_done: i32,
+    /// Autoscale for the match (-1.0 without a camera match).
+    pub autoscale: f32,
+    /// Coordinate grid step (-1 when never built or released).
+    pub grid_coords: i32,
+    /// Vignetting grid step (-1 when never built or released).
+    pub grid_vig: i32,
+    /// Resampling filter id actually used.
+    pub filter_id: i32,
+}
+
+/// Output of [`lens_distort_mask`]: the warped mask plus the filter probe.
+#[derive(Debug, Clone)]
+pub struct LensMaskRun {
+    /// Warped single-channel plane, `roi_out` sized.
+    pub pixels: Vec<f32>,
+    /// Resampling filter id actually used.
+    pub filter_id: i32,
+}
+
+// Emits one full lens entry call: the database, one `LensParams` spread
+// into its 24 scalars (in `dt_iop_lens_params_t` field order), the frame
+// facts, then the caller's trailing args. The two CStrings are built by the
+// caller and must outlive the FFI call.
+macro_rules! lens_call {
+    ($f:ident, $db:expr, $p:expr, $camera:expr, $lens:expr, $facts:expr, $($rest:expr),* $(,)?) => {
+        $f(
+            $db.as_ptr(),
+            $p.method,
+            $p.modify_flags,
+            $p.inverse,
+            $p.scale,
+            $p.crop,
+            $p.focal,
+            $p.aperture,
+            $p.distance,
+            $p.target_geom,
+            $camera.as_ptr(),
+            $lens.as_ptr(),
+            c_int::from($p.tca_override),
+            $p.tca_r,
+            $p.tca_b,
+            $p.cor_dist_ft,
+            $p.cor_vig_ft,
+            $p.cor_ca_r_ft,
+            $p.cor_ca_b_ft,
+            $p.scale_md_v1,
+            $p.md_version,
+            $p.scale_md,
+            c_int::from($p.has_been_set),
+            $p.v_strength,
+            $p.v_radius,
+            $p.v_steepness,
+            $facts.flags,
+            $facts.correction,
+            $facts.full_w,
+            $facts.full_h,
+            $($rest),*
+        )
+    };
+}
+
+// Same, with two param sets (the commit entry's params + defaults).
+macro_rules! lens_call2 {
+    (
+        $f:ident,
+        $db:expr,
+        $p:expr,
+        $camera:expr,
+        $lens:expr,
+        $p2:expr,
+        $camera2:expr,
+        $lens2:expr,
+        $facts:expr,
+        $($rest:expr),* $(,)?
+    ) => {
+        $f(
+            $db.as_ptr(),
+            $p.method,
+            $p.modify_flags,
+            $p.inverse,
+            $p.scale,
+            $p.crop,
+            $p.focal,
+            $p.aperture,
+            $p.distance,
+            $p.target_geom,
+            $camera.as_ptr(),
+            $lens.as_ptr(),
+            c_int::from($p.tca_override),
+            $p.tca_r,
+            $p.tca_b,
+            $p.cor_dist_ft,
+            $p.cor_vig_ft,
+            $p.cor_ca_r_ft,
+            $p.cor_ca_b_ft,
+            $p.scale_md_v1,
+            $p.md_version,
+            $p.scale_md,
+            c_int::from($p.has_been_set),
+            $p.v_strength,
+            $p.v_radius,
+            $p.v_steepness,
+            $p2.method,
+            $p2.modify_flags,
+            $p2.inverse,
+            $p2.scale,
+            $p2.crop,
+            $p2.focal,
+            $p2.aperture,
+            $p2.distance,
+            $p2.target_geom,
+            $camera2.as_ptr(),
+            $lens2.as_ptr(),
+            c_int::from($p2.tca_override),
+            $p2.tca_r,
+            $p2.tca_b,
+            $p2.cor_dist_ft,
+            $p2.cor_vig_ft,
+            $p2.cor_ca_r_ft,
+            $p2.cor_ca_b_ft,
+            $p2.scale_md_v1,
+            $p2.md_version,
+            $p2.scale_md,
+            c_int::from($p2.has_been_set),
+            $p2.v_strength,
+            $p2.v_radius,
+            $p2.v_steepness,
+            $facts.flags,
+            $facts.correction,
+            $facts.full_w,
+            $facts.full_h,
+            $($rest),*
+        )
+    };
+}
+
+/// NUL-scans one params name.
+fn lens_name(value: &str, what: &'static str) -> Result<CString, OracleError> {
+    CString::new(value).map_err(|_| OracleError::BadInput(what))
+}
+
+/// Rejects non-positive frame sizes.
+fn check_full_dims(full_w: i32, full_h: i32) -> Result<(), OracleError> {
+    if full_w < 1 || full_h < 1 {
+        return Err(OracleError::BadInput("full frame dims must be positive"));
+    }
+    Ok(())
+}
+
+/// Rejects non-positive frame sizes.
+fn check_full(facts: &LensFacts) -> Result<(), OracleError> {
+    check_full_dims(facts.full_w, facts.full_h)
+}
+
+/// Rejects empty or out-of-frame ROIs (overflow-safe).
+fn check_roi(roi: &LensRoi, facts: &LensFacts) -> Result<(), OracleError> {
+    if roi.w < 1 || roi.h < 1 {
+        return Err(OracleError::BadInput("roi dims must be positive"));
+    }
+    if roi.x < 0 || roi.y < 0 {
+        return Err(OracleError::BadInput("roi origin must be non-negative"));
+    }
+    let x1 = i64::from(roi.x) + i64::from(roi.w);
+    let y1 = i64::from(roi.y) + i64::from(roi.h);
+    if x1 > i64::from(facts.full_w) || y1 > i64::from(facts.full_h) {
+        return Err(OracleError::BadInput("roi out of frame"));
+    }
+    Ok(())
+}
+
+/// Commits one explicit param set (plus the defaults set the unset leg falls
+/// back to) and reports the committed data with the modifier/autoscale probes.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a string holds a NUL byte or the frame
+/// dims are not positive; [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its commit"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)]
+// Fixed shapes: params and facts borrow the caller, every output is owned.
+pub fn lens_commit(
+    db: &NailDb,
+    params: &LensParams,
+    defaults: &LensParams,
+    facts: &LensFacts,
+) -> Result<LensCommit, OracleError> {
+    check_full(facts)?;
+    let camera = lens_name(&params.camera, "camera holds NUL")?;
+    let lens = lens_name(&params.lens, "lens holds NUL")?;
+    let d_camera = lens_name(&defaults.camera, "default camera holds NUL")?;
+    let d_lens = lens_name(&defaults.lens, "default lens holds NUL")?;
+    let mut method = 0 as c_int;
+    let mut modify_flags = 0 as c_int;
+    let mut hash = 0u64;
+    let mut v = [0.0f32; 3];
+    let mut lens_found = 0 as c_int;
+    let mut cam_found = 0 as c_int;
+    let mut crop = 0.0f32;
+    let mut focal = 0.0f32;
+    let mut aperture = 0.0f32;
+    let mut distance = 0.0f32;
+    let mut target_geom = 0 as c_int;
+    let mut do_nan = 0 as c_int;
+    let mut tca_override = 0 as c_int;
+    let mut mods_done = 0 as c_int;
+    let mut autoscale = 0.0f32;
+    // SAFETY: `db` is live; strings outlive the call; every out-pointer is
+    // a valid local; `out_v3` is exactly three floats.
+    let rc = unsafe {
+        lens_call2!(
+            oracle_lens_commit,
+            db,
+            params,
+            camera,
+            lens,
+            defaults,
+            d_camera,
+            d_lens,
+            facts,
+            &raw mut method,
+            &raw mut modify_flags,
+            &raw mut hash,
+            v.as_mut_ptr(),
+            &raw mut lens_found,
+            &raw mut cam_found,
+            &raw mut crop,
+            &raw mut focal,
+            &raw mut aperture,
+            &raw mut distance,
+            &raw mut target_geom,
+            &raw mut do_nan,
+            &raw mut tca_override,
+            &raw mut mods_done,
+            &raw mut autoscale,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(LensCommit {
+        method,
+        modify_flags,
+        hash,
+        v,
+        lens_found: lens_found != 0,
+        cam_found: cam_found != 0,
+        crop,
+        focal,
+        aperture,
+        distance,
+        target_geom,
+        do_nan: do_nan != 0,
+        tca_override: tca_override != 0,
+        mods_done,
+        autoscale,
+    })
+}
+
+/// Runs verbatim lens init/commit/process over one RGBA float tile with
+/// separate input/output ROIs. `params` doubles as `default_params` (see the
+/// TU note); pin the distinct-defaults unset leg through [`lens_commit`].
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a string holds a NUL byte, a region is
+/// malformed or out of frame, or the input is short;
+/// [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its pixels"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)]
+// Fixed shapes: params, facts, and the input borrow the caller; the output
+// is exactly its region.
+pub fn run_lens(
+    db: &NailDb,
+    params: &LensParams,
+    facts: &LensFacts,
+    roi_in: &LensRoi,
+    roi_out: &LensRoi,
+    input: &[f32],
+) -> Result<LensRun, OracleError> {
+    check_full(facts)?;
+    check_roi(roi_in, facts)?;
+    check_roi(roi_out, facts)?;
+    let camera = lens_name(&params.camera, "camera holds NUL")?;
+    let lens = lens_name(&params.lens, "lens holds NUL")?;
+    let need_in = area_of(roi_in.w, roi_in.h)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    if input.len() < need_in {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let need_out = area_of(roi_out.w, roi_out.h)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("output area overflows"))?;
+    let mut output = vec![0.0f32; need_out];
+    let mut mods_done = 0 as c_int;
+    let mut autoscale = 0.0f32;
+    let mut grid_coords = 0 as c_int;
+    let mut grid_vig = 0 as c_int;
+    let mut filter_id = 0 as c_int;
+    // SAFETY: `db` is live; strings outlive the call; `input` covers its
+    // region (checked above); `output` covers its region; out-pointers are
+    // valid locals.
+    let rc = unsafe {
+        lens_call!(
+            oracle_lens_run,
+            db,
+            params,
+            camera,
+            lens,
+            facts,
+            roi_in.x,
+            roi_in.y,
+            roi_in.w,
+            roi_in.h,
+            roi_in.scale,
+            roi_out.x,
+            roi_out.y,
+            roi_out.w,
+            roi_out.h,
+            roi_out.scale,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            &raw mut mods_done,
+            &raw mut autoscale,
+            &raw mut grid_coords,
+            &raw mut grid_vig,
+            &raw mut filter_id,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(LensRun {
+        pixels: output,
+        mods_done,
+        autoscale,
+        grid_coords,
+        grid_vig,
+        filter_id,
+    })
+}
+
+/// Runs verbatim lens `modify_roi_in` for one output ROI at committed params.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a string holds a NUL byte or a region is
+/// malformed or out of frame; [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Fixed shapes: params and facts borrow the caller; the output is one ROI.
+pub fn lens_roi_in(
+    db: &NailDb,
+    params: &LensParams,
+    facts: &LensFacts,
+    roi_out: &LensRoi,
+) -> Result<LensRoi, OracleError> {
+    check_full(facts)?;
+    check_roi(roi_out, facts)?;
+    let camera = lens_name(&params.camera, "camera holds NUL")?;
+    let lens = lens_name(&params.lens, "lens holds NUL")?;
+    let mut x = 0 as c_int;
+    let mut y = 0 as c_int;
+    let mut w = 0 as c_int;
+    let mut h = 0 as c_int;
+    // SAFETY: `db` is live; strings outlive the call; out-pointers are
+    // valid locals.
+    let rc = unsafe {
+        lens_call!(
+            oracle_lens_roi_in,
+            db,
+            params,
+            camera,
+            lens,
+            facts,
+            roi_out.x,
+            roi_out.y,
+            roi_out.w,
+            roi_out.h,
+            roi_out.scale,
+            &raw mut x,
+            &raw mut y,
+            &raw mut w,
+            &raw mut h,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(LensRoi {
+        x,
+        y,
+        w,
+        h,
+        scale: roi_out.scale,
+    })
+}
+
+/// Runs verbatim lens `tiling_callback`, answering the five written fields
+/// (factor, maxbuf, overhead, overlap, align).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a string holds a NUL byte or the frame
+/// dims are not positive; [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its tiling"]
+#[expect(unsafe_code)]
+// Fixed shapes: params and facts borrow the caller; the output is owned.
+pub fn lens_tiling(
+    db: &NailDb,
+    params: &LensParams,
+    facts: &LensFacts,
+) -> Result<[f32; 5], OracleError> {
+    check_full(facts)?;
+    let camera = lens_name(&params.camera, "camera holds NUL")?;
+    let lens = lens_name(&params.lens, "lens holds NUL")?;
+    let mut out5 = [0.0f32; 5];
+    // SAFETY: `db` is live; strings outlive the call; `out5` is exactly
+    // five floats.
+    let rc = unsafe {
+        lens_call!(
+            oracle_lens_tiling,
+            db,
+            params,
+            camera,
+            lens,
+            facts,
+            out5.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(out5)
+}
+
+/// Runs verbatim lens `distort_transform` (`back` false) or
+/// `distort_backtransform` over `pts` (xy pairs, transformed in place),
+/// reporting whether the transform ran.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a string holds a NUL byte, the frame dims
+/// are not positive, or the point count is odd or too large;
+/// [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its points"]
+#[expect(unsafe_code)]
+// Fixed shapes: params and facts borrow the caller; the points borrow
+// mutably and come back transformed.
+pub fn lens_distort(
+    db: &NailDb,
+    params: &LensParams,
+    facts: &LensFacts,
+    back: bool,
+    pts: &mut [f32],
+) -> Result<bool, OracleError> {
+    check_full(facts)?;
+    if !pts.len().is_multiple_of(2) {
+        return Err(OracleError::BadInput("odd point count"));
+    }
+    let camera = lens_name(&params.camera, "camera holds NUL")?;
+    let lens = lens_name(&params.lens, "lens holds NUL")?;
+    let n = c_int::try_from(pts.len() / 2).map_err(|_| OracleError::BadInput("too many points"))?;
+    let mut ran = 0 as c_int;
+    // SAFETY: `db` is live; strings outlive the call; `pts` covers exactly
+    // `n` pairs.
+    let rc = unsafe {
+        lens_call!(
+            oracle_lens_distort,
+            db,
+            params,
+            camera,
+            lens,
+            facts,
+            c_int::from(back),
+            pts.as_mut_ptr(),
+            n,
+            &raw mut ran,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(ran != 0)
+}
+
+/// Runs verbatim lens `distort_mask` over single-channel planes with the
+/// resampling filter probe.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a string holds a NUL byte, a region is
+/// malformed or out of frame, or the input is short;
+/// [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its mask"]
+#[expect(unsafe_code)]
+// Fixed shapes: params, facts, and the input borrow the caller; the output
+// is exactly its region.
+pub fn lens_distort_mask(
+    db: &NailDb,
+    params: &LensParams,
+    facts: &LensFacts,
+    roi_in: &LensRoi,
+    roi_out: &LensRoi,
+    input: &[f32],
+) -> Result<LensMaskRun, OracleError> {
+    check_full(facts)?;
+    check_roi(roi_in, facts)?;
+    check_roi(roi_out, facts)?;
+    let camera = lens_name(&params.camera, "camera holds NUL")?;
+    let lens = lens_name(&params.lens, "lens holds NUL")?;
+    let need_in = area_of(roi_in.w, roi_in.h)?;
+    if input.len() < need_in {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let need_out = area_of(roi_out.w, roi_out.h)?;
+    let mut output = vec![0.0f32; need_out];
+    let mut filter_id = 0 as c_int;
+    // SAFETY: `db` is live; strings outlive the call; `input` covers its
+    // region (checked above); `output` covers its region; the out-pointer
+    // is a valid local.
+    let rc = unsafe {
+        lens_call!(
+            oracle_lens_distort_mask,
+            db,
+            params,
+            camera,
+            lens,
+            facts,
+            roi_in.x,
+            roi_in.y,
+            roi_in.w,
+            roi_in.h,
+            roi_in.scale,
+            roi_out.x,
+            roi_out.y,
+            roi_out.w,
+            roi_out.h,
+            roi_out.scale,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            &raw mut filter_id,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(LensMaskRun {
+        pixels: output,
+        filter_id,
+    })
 }
 
 /// Runs verbatim finalscale `modify_roi_in` for one output roi: `buf_in`
