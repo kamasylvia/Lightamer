@@ -397,6 +397,21 @@ dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|184-207
 dt|0217b5f1d5|src/common/utility.c|9cb7dc544c87a94ff4e4f36630cdabed32a53626|359-363|lens_strlcpy.inc
 EOF
       ;;
+    tiling)
+      cat <<'EOF'
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|36-36|tiling_reserve.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|59-72|tiling_align.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|81-84|tiling_maximum.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|105-504|tiling_nm.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|507-531|tiling_nm_fit.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|538-578|tiling_fit.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|582-833|tiling_ptp.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|839-1170|tiling_roi.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|1179-1193|tiling_dispatch.inc
+dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|1914-1932|tiling_callback.inc
+dt|0217b5f1d5|src/develop/format.c|4e4880eea05363e18074bece0b6b927a338cfa81|22-40|tiling_bpp.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -417,7 +432,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "296" ]; then echo "extract.sh: manifest has $n lines, want 296" >&2; exit 1; fi
+  if [ "$n" != "307" ]; then echo "extract.sh: manifest has $n lines, want 307" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

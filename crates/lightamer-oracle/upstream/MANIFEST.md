@@ -530,3 +530,23 @@ support reuses the already carried `highlights_hash`/`alloc_align_float`/
 `highlights_thread`/`highlights_simd`/`mixf`/`pipe_type_enum`/
 `pipe_predicates`/`temperature_preview_pred`/`interpolation_{types,border,
 mirror,kernels}` fragments (no new lines).
+
+## tiling
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `tiling_reserve.inc` | `src/develop/tiling.c` | `f726c487` | 36-36 (`RESERVE`) |
+| `tiling_align.inc` | `src/develop/tiling.c` | `f726c487` | 59-72 (`_align_up`/`_align_down`/`_align_close`) |
+| `tiling_maximum.inc` | `src/develop/tiling.c` | `f726c487` | 81-84 (`_maximum_number_tiles`) |
+| `tiling_nm.inc` | `src/develop/tiling.c` | `f726c487` | 105-504 (`_nm_fitness`, Hutt notice, coefficients, `_simplex`) |
+| `tiling_nm_fit.inc` | `src/develop/tiling.c` | `f726c487` | 507-531 (`_nm_fit_output_to_input_roi`) |
+| `tiling_fit.inc` | `src/develop/tiling.c` | `f726c487` | 538-578 (`_fit_output_to_input_roi`) |
+| `tiling_ptp.inc` | `src/develop/tiling.c` | `f726c487` | 582-833 (`_default_process_tiling_ptp`) |
+| `tiling_roi.inc` | `src/develop/tiling.c` | `f726c487` | 839-1170 (`_default_process_tiling_roi`) |
+| `tiling_dispatch.inc` | `src/develop/tiling.c` | `f726c487` | 1179-1193 (`default_process_tiling`) |
+| `tiling_callback.inc` | `src/develop/tiling.c` | `f726c487` | 1914-1932 (`default_tiling_callback`) |
+| `tiling_bpp.inc` | `src/develop/format.c` | `4e4880ee` | 22-40 (`dt_iop_buffer_dsc_to_bpp`) |
+
+Not extracted: `_print_roi` (:97-102, debug-only; the TU supplies a
+same-signature recorder), `dt_tiling_piece_fits_host_memory` (:1934-1945,
+the caller-side fit check), the OpenCL paths, and the module metadata.

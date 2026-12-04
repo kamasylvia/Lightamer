@@ -200,7 +200,7 @@ gboolean dt_image_altered(const dt_imgid_t imgid)
 // and finalscale's gui-fullpipe gate dereferences it there.
 // `plugin_threadsafe` starts statically initialized: the verbatim lens
 // fragments lock it around every lensfun database access.
-dt_darktable_t darktable = { NULL, NULL, 0, NULL, { PTHREAD_MUTEX_INITIALIZER } };
+dt_darktable_t darktable = { NULL, NULL, 0, NULL, { PTHREAD_MUTEX_INITIALIZER }, { 0 } };
 
 // Upstream dt_unreachable_codepath: log-and-trap marker. Oracle: abort
 // (the box-mean dispatcher only calls it for unsupported channel counts,
@@ -656,6 +656,9 @@ void *dt_alloc_aligned(const size_t size)
   const size_t aligned_size = dt_round_size(size, alignment);
   void *ptr = NULL;
   if(posix_memalign(&ptr, alignment, aligned_size)) return NULL;
+  // A zero-byte request may legally return NULL from posix_memalign; do not
+  // memset a null pointer.
+  if(ptr == NULL) return NULL;
   memset(ptr, 0, aligned_size);
   return ptr;
 }

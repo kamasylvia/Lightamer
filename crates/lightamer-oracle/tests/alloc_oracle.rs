@@ -40,5 +40,12 @@ fn stub_allocator_zeroes_aligns_and_rounds() {
         assert_eq!(dt_round_size(64, 64), 64);
         assert_eq!(dt_round_size(65, 64), 128);
         assert_eq!(dt_round_size(1000, 128), 1024);
+
+        // A zero-byte request must not crash; posix_memalign may return NULL
+        // or a block, and the stub only zeroes when non-null.
+        let zero = dt_alloc_aligned(0);
+        if !zero.is_null() {
+            free(zero);
+        }
     }
 }

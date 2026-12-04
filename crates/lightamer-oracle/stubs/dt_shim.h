@@ -350,6 +350,7 @@ typedef enum
 // src/develop/imageop.h iop_flags (only the flags extracted `flags()`
 // callbacks return).
 #define IOP_FLAGS_ALLOW_TILING (1 << 2)
+#define IOP_FLAGS_TILING_FULL_ROI (1 << 6) // tiling.c/default callback only; old ALLOW value left untouched
 #define IOP_FLAGS_ONE_INSTANCE (1 << 5)
 #define IOP_FLAGS_HIDDEN (1 << 4)
 #define IOP_FLAGS_FENCE (1 << 11)
@@ -658,6 +659,7 @@ typedef struct dt_dev_pixelpipe_iop_t
   struct dt_iop_module_t *module;
   gboolean enabled;
   float iscale;
+  int iwidth, iheight; // pipe input buffer size (`piece->iwidth/iheight`)
   int colors;
   dt_iop_roi_t buf_in;
   gboolean process_tiling_ready;
@@ -718,6 +720,8 @@ typedef struct dt_develop_t
   } overexposed;
 } dt_develop_t;
 
+struct dt_develop_tiling_t;
+
 typedef struct dt_iop_module_t
 {
   struct dt_develop_t *dev;
@@ -738,6 +742,19 @@ typedef struct dt_iop_module_t
                           struct dt_dev_pixelpipe_iop_t *);
   int (*default_colorspace)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_t *,
                            struct dt_dev_pixelpipe_iop_t *);
+  // Tiling entry points (`src/iop/iop_api.h`: process, modify_roi_in,
+  // tiling_callback, output_format, flags). Only the tiling TU wires them.
+  void (*process)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
+                  const void *const, void *const, const dt_iop_roi_t *const,
+                  const dt_iop_roi_t *const);
+  void (*modify_roi_in)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
+                        const dt_iop_roi_t *const, dt_iop_roi_t *);
+  void (*tiling_callback)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
+                          const dt_iop_roi_t *, const dt_iop_roi_t *,
+                          struct dt_develop_tiling_t *);
+  void (*output_format)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_t *,
+                        struct dt_dev_pixelpipe_iop_t *, dt_iop_buffer_dsc_t *);
+  int (*flags)(void);
 } dt_iop_module_t;
 
 // --- verbatim-logic functions, defined in their own translation units ---
@@ -827,6 +844,13 @@ static inline void dt_pthread_mutex_unlock(dt_pthread_mutex_t *mutex)
 {
   pthread_mutex_unlock(&mutex->mutex);
 }
+// `dt_sys_resources_t` (`src/common/darktable.h:408-416`): only `level` is
+// read, by `_maximum_number_tiles`; the rest of the struct has no reader.
+typedef struct dt_sys_resources_t
+{
+  int level;
+} dt_sys_resources_t;
+
 typedef struct
 {
   dt_develop_t *develop;
@@ -834,6 +858,7 @@ typedef struct
   int32_t unmuted;
   struct dt_colorspaces_t *color_profiles; // colorin's registry lookup
   dt_pthread_mutex_t plugin_threadsafe; // real lock (see above)
+  dt_sys_resources_t dtresources; // tiling_callback entry reads `level`
 } dt_darktable_t;
 extern dt_darktable_t darktable;
 // PFM dump (`src/common/darktable.h:582-587`): dead behind the NULL switch.
@@ -845,6 +870,10 @@ void dt_dump_pfm(const char *filename, const void *data, const int width, const 
 // memory reads as zero"). The C++ box-mean TU calls through this
 // declaration (with C linkage there).
 void *dt_alloc_aligned(const size_t size);
+// Tiling memory probes (`src/develop/pixelpipe_hb.c:359`,
+// `src/common/darktable.c:3081`): the tiling TU injects both per call.
+size_t dt_get_available_pipe_mem(const dt_dev_pixelpipe_t *pipe);
+size_t dt_get_singlebuffer_mem(void);
 // Size rounding (`src/common/darktable.c:2995`): provided by the stubs
 // (`stubs.c`); every other TU calls through this declaration.
 size_t dt_round_size(const size_t size, const size_t alignment);

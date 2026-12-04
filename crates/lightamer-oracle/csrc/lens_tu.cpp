@@ -9,6 +9,7 @@
 extern "C" {
 #include "dt_shim.h"
 }
+#include "oracle_abi.h"
 
 #include <cctype>
 #include <cfloat>
@@ -660,6 +661,71 @@ int oracle_lens_distort_mask(const void *db, int method, int modify_flags, int i
       (int)dt_interpolation_new(DT_INTERPOLATION_USERPREF_WARP)->id;
   lens_cleanup_pipe(&s.self, &s.pipe, &s.piece);
   return 0;
+}
+
+// B8-4b: verbatim `default_process_tiling` over the lens callbacks. The
+// tiling TU owns the function; this entry only builds the module/piece and
+// hands them over.
+static int lens_tiling_flags(void)
+{
+  return (1 << 4) | (1 << 6); // IOP_FLAGS_ALLOW_TILING | TILING_FULL_ROI
+}
+
+static void lens_tiling_output_format(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                                      dt_dev_pixelpipe_iop_t *piece,
+                                      dt_iop_buffer_dsc_t *dsc)
+{
+  (void)self;
+  (void)pipe;
+  (void)piece;
+  dsc->channels = 4;
+  dsc->datatype = TYPE_FLOAT;
+}
+
+int oracle_lens_tiling_run(const void *db, int method, int modify_flags, int inverse,
+                           float scale, float crop, float focal, float aperture, float distance,
+                           int target_geom, const char *camera, const char *lens,
+                           int tca_override, float tca_r, float tca_b, float cor_dist_ft,
+                           float cor_vig_ft, float cor_ca_r_ft, float cor_ca_b_ft,
+                           float scale_md_v1, int md_version, float scale_md, int has_been_set,
+                           float v_strength, float v_radius, float v_steepness, int32_t img_flags,
+                           int correction, int32_t full_w, int32_t full_h, int rin_x, int rin_y,
+                           int rin_w, int rin_h, float rin_scale, int rout_x, int rout_y,
+                           int rout_w, int rout_h, float rout_scale, const float *in, float *out,
+                           size_t available, size_t singlebuffer, oracle_tile *tiles,
+                           int tiles_cap, int *tiles_n, float *processed_maximum, int *nm_iters,
+                           int *fell_back)
+{
+  if(!db || !camera || !lens || !in || !out || !tiles_n || !processed_maximum || !nm_iters
+     || !fell_back)
+    return 1;
+  lens_stage_t s;
+  lens_stage_init(&s, (void *)db, full_w, full_h, img_flags, correction);
+  dt_iop_lens_params_t p;
+  lens_fill_params(&p, method, modify_flags, inverse, scale, crop, focal, aperture, distance,
+                   target_geom, camera, lens, tca_override, tca_r, tca_b, cor_dist_ft, cor_vig_ft,
+                   cor_ca_r_ft, cor_ca_b_ft, scale_md_v1, md_version, scale_md, has_been_set,
+                   v_strength, v_radius, v_steepness);
+  s.self.default_params = &p;
+  lens_init_pipe(&s.self, &s.pipe, &s.piece);
+  lens_commit_params(&s.self, (dt_iop_params_t *)&p, &s.pipe, &s.piece);
+  s.self.process = lens_process;
+  s.self.modify_roi_in = lens_modify_roi_in;
+  s.self.tiling_callback = lens_tiling_callback;
+  s.self.output_format = lens_tiling_output_format;
+  s.self.input_colorspace = oracle_tiling_rgb_colorspace;
+  s.self.default_colorspace = oracle_tiling_rgb_colorspace;
+  s.self.flags = lens_tiling_flags;
+  s.piece.iwidth = full_w;
+  s.piece.iheight = full_h;
+  for(int k = 0; k < 4; k++) s.pipe.dsc.processed_maximum[k] = 1.0f;
+  const oracle_roi ri = { rin_x, rin_y, rin_w, rin_h, rin_scale };
+  const oracle_roi ro = { rout_x, rout_y, rout_w, rout_h, rout_scale };
+  const int rc = oracle_tiling_execute(&s.self, &s.piece, in, out, &ri, &ro, 16, available,
+                                       singlebuffer, tiles, tiles_cap, tiles_n,
+                                       processed_maximum, nm_iters, fell_back);
+  lens_cleanup_pipe(&s.self, &s.pipe, &s.piece);
+  return rc;
 }
 
 } // extern "C"

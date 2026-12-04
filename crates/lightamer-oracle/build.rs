@@ -41,6 +41,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/cacorrect_tu.c",
     "csrc/cacorrectrgb_tu.c",
     "csrc/exposure_tu.c",
+    "csrc/tiling_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -331,6 +332,17 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/lens_defaults.inc",
     "upstream/lens_hypot.inc",
     "upstream/lens_strlcpy.inc",
+    "upstream/tiling_reserve.inc",
+    "upstream/tiling_align.inc",
+    "upstream/tiling_maximum.inc",
+    "upstream/tiling_nm.inc",
+    "upstream/tiling_nm_fit.inc",
+    "upstream/tiling_fit.inc",
+    "upstream/tiling_ptp.inc",
+    "upstream/tiling_roi.inc",
+    "upstream/tiling_dispatch.inc",
+    "upstream/tiling_callback.inc",
+    "upstream/tiling_bpp.inc",
 ];
 
 fn main() {

@@ -43,6 +43,7 @@ struct CFacts {
 
 // Mirrors `oracle_roi`.
 #[repr(C)]
+#[derive(Clone, Copy)]
 struct CRoi {
     x: i32,
     y: i32,
@@ -50,6 +51,18 @@ struct CRoi {
     height: i32,
     scale: f32,
 }
+
+// Mirrors `oracle_tile` (four rois).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CTile {
+    iroi_good: CRoi,
+    oroi_good: CRoi,
+    iroi_full: CRoi,
+    oroi_full: CRoi,
+}
+
+const _: () = assert!(size_of::<CTile>() == 80);
 
 // Mirrors `oracle_state_out`.
 #[repr(C)]
@@ -852,6 +865,92 @@ unsafe extern "C" {
         input: *const f32,
         out: *mut f32,
         out_filter_id: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_tiling_fake_run(
+        rin: *const CRoi,
+        rout: *const CRoi,
+        input: *const f32,
+        output: *mut f32,
+        available: usize,
+        singlebuffer: usize,
+        flags: c_int,
+        tiling_mode: c_int,
+        factor: f32,
+        maxbuf: f32,
+        overhead: u32,
+        overlap: u32,
+        align: u32,
+        roi_mode: c_int,
+        full_w: i32,
+        full_h: i32,
+        tiles: *mut CTile,
+        tiles_cap: c_int,
+        tiles_n: *mut c_int,
+        processed_maximum: *mut f32,
+        nm_iters: *mut c_int,
+        fell_back: *mut c_int,
+    ) -> c_int;
+    fn oracle_tiling_default_callback(
+        flags: c_int,
+        in_w: i32,
+        in_h: i32,
+        out_w: i32,
+        out_h: i32,
+        out5: *mut f32,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_lens_tiling_run(
+        db: *const c_void,
+        method: c_int,
+        modify_flags: c_int,
+        inverse: c_int,
+        scale: f32,
+        crop: f32,
+        focal: f32,
+        aperture: f32,
+        distance: f32,
+        target_geom: c_int,
+        camera: *const c_char,
+        lens: *const c_char,
+        tca_override: c_int,
+        tca_r: f32,
+        tca_b: f32,
+        cor_dist_ft: f32,
+        cor_vig_ft: f32,
+        cor_ca_r_ft: f32,
+        cor_ca_b_ft: f32,
+        scale_md_v1: f32,
+        md_version: c_int,
+        scale_md: f32,
+        has_been_set: c_int,
+        v_strength: f32,
+        v_radius: f32,
+        v_steepness: f32,
+        img_flags: i32,
+        correction: c_int,
+        full_w: i32,
+        full_h: i32,
+        rin_x: c_int,
+        rin_y: c_int,
+        rin_w: c_int,
+        rin_h: c_int,
+        rin_scale: f32,
+        rout_x: c_int,
+        rout_y: c_int,
+        rout_w: c_int,
+        rout_h: c_int,
+        rout_scale: f32,
+        input: *const f32,
+        out: *mut f32,
+        available: usize,
+        singlebuffer: usize,
+        tiles: *mut CTile,
+        tiles_cap: c_int,
+        tiles_n: *mut c_int,
+        processed_maximum: *mut f32,
+        nm_iters: *mut c_int,
+        fell_back: *mut c_int,
     ) -> c_int;
 }
 
@@ -5364,6 +5463,304 @@ pub fn lens_distort_mask(
     Ok(LensMaskRun {
         pixels: output,
         filter_id,
+    })
+}
+
+const ZERO_ROI: CRoi = CRoi {
+    x: 0,
+    y: 0,
+    width: 0,
+    height: 0,
+    scale: 0.0,
+};
+
+const MAX_TILING_TILES: usize = 10_000;
+
+/// One tile `_default_process_tiling_roi` produced: the four rois the
+/// verbatim function computes for it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TilingTile {
+    /// Good input (`iroi_good`).
+    pub iroi_good: Roi,
+    /// Good output (`oroi_good`).
+    pub oroi_good: Roi,
+    /// Full input passed to `process` (`iroi_full`).
+    pub iroi_full: Roi,
+    /// Full output passed to `process` (`oroi_full`).
+    pub oroi_full: Roi,
+}
+
+/// One tiled run: pixels, recorded tile plan, evolved maxima, and the two
+/// probe fields the gates read.
+#[derive(Debug, Clone)]
+pub struct TilingRun {
+    /// Full output plane (`roi_out` at 4-channel float).
+    pub pixels: Vec<f32>,
+    /// Recorded tile plan; empty when the run fell back to whole-frame
+    /// processing before finishing any tile.
+    pub tiles: Vec<TilingTile>,
+    /// `pipe->dsc.processed_maximum` after the run.
+    pub processed_maximum: [f32; 4],
+    /// Last `_simplex: N` iteration count (-1 when no Nelder-Mead ran).
+    pub nm_iters: i32,
+    /// Whether the verbatim function logged the whole-frame fallback.
+    pub fell_back: bool,
+}
+
+fn tiles_from_c(c_tiles: &[CTile], count: usize) -> Vec<TilingTile> {
+    c_tiles
+        .iter()
+        .take(count)
+        .map(|tile| TilingTile {
+            iroi_good: Roi::from_abi(&tile.iroi_good),
+            oroi_good: Roi::from_abi(&tile.oroi_good),
+            iroi_full: Roi::from_abi(&tile.iroi_full),
+            oroi_full: Roi::from_abi(&tile.oroi_full),
+        })
+        .collect()
+}
+
+/// Fake-module request for [`tiling_fake_run`].
+#[derive(Debug, Clone, Copy)]
+pub struct TilingRequest {
+    /// Input roi.
+    pub rin: Roi,
+    /// Output roi.
+    pub rout: Roi,
+    /// Injected `dt_get_available_pipe_mem` value.
+    pub available: u64,
+    /// Injected `dt_get_singlebuffer_mem` value.
+    pub singlebuffer: u64,
+    /// Upstream `IOP_FLAGS_*` bits.
+    pub flags: u32,
+    /// 0 = default tiling callback, 1 = custom factor/maxbuf/overhead/
+    /// overlap/align.
+    pub tiling_mode: i32,
+    /// Custom memory factor.
+    pub factor: f32,
+    /// Custom max temp buffer.
+    pub maxbuf: f32,
+    /// Custom flat overhead.
+    pub overhead: u32,
+    /// Custom overlap.
+    pub overlap: u32,
+    /// Custom alignment.
+    pub align: u32,
+    /// 0 = identity `modify_roi_in`, 1 = quadratic, 2 = noisy.
+    pub roi_mode: i32,
+    /// Full frame width.
+    pub full_w: i32,
+    /// Full frame height.
+    pub full_h: i32,
+}
+
+/// Runs the verbatim tiling path with the fake module over `input` (a full
+/// `rin` plane, 4 lanes per pixel).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] for a malformed/negative roi or a short input;
+/// [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)]
+// Fixed shapes: rois and input borrow the caller, output and tiles are owned.
+pub fn tiling_fake_run(request: &TilingRequest, input: &[f32]) -> Result<TilingRun, OracleError> {
+    let need_in = area_of(request.rin.width, request.rin.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    if input.len() < need_in {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let need_out = area_of(request.rout.width, request.rout.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("output area overflows"))?;
+    let mut output = vec![0.0f32; need_out];
+    let mut c_tiles = vec![
+        CTile {
+            iroi_good: ZERO_ROI,
+            oroi_good: ZERO_ROI,
+            iroi_full: ZERO_ROI,
+            oroi_full: ZERO_ROI,
+        };
+        MAX_TILING_TILES
+    ];
+    let mut tiles_n = 0 as c_int;
+    let mut processed_maximum = [0.0f32; 4];
+    let mut nm_iters = -1 as c_int;
+    let mut fell_back = 0 as c_int;
+    let rin = request.rin.abi();
+    let rout = request.rout.abi();
+    let available = usize::try_from(request.available)
+        .map_err(|_| OracleError::BadInput("available overflows"))?;
+    let singlebuffer = usize::try_from(request.singlebuffer)
+        .map_err(|_| OracleError::BadInput("singlebuffer overflows"))?;
+    let flags =
+        c_int::try_from(request.flags).map_err(|_| OracleError::BadInput("flags overflow"))?;
+    // SAFETY: every pointer below names a live local or the caller's checked
+    // input slice; the C entry writes only the declared outputs.
+    let rc = unsafe {
+        oracle_tiling_fake_run(
+            &raw const rin,
+            &raw const rout,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            available,
+            singlebuffer,
+            flags,
+            request.tiling_mode,
+            request.factor,
+            request.maxbuf,
+            request.overhead,
+            request.overlap,
+            request.align,
+            request.roi_mode,
+            request.full_w,
+            request.full_h,
+            c_tiles.as_mut_ptr(),
+            c_int::try_from(MAX_TILING_TILES).unwrap_or(0),
+            &raw mut tiles_n,
+            processed_maximum.as_mut_ptr(),
+            &raw mut nm_iters,
+            &raw mut fell_back,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(TilingRun {
+        pixels: output,
+        tiles: tiles_from_c(&c_tiles, usize::try_from(tiles_n).unwrap_or(0)),
+        processed_maximum,
+        nm_iters,
+        fell_back: fell_back != 0,
+    })
+}
+
+/// Runs the verbatim `default_tiling_callback` for explicit flags and rois;
+/// returns `[factor, maxbuf, overhead, overlap, align]`.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the C side refuses.
+#[must_use = "the oracle ran for its callback"]
+#[expect(unsafe_code)]
+// Fixed shapes: two rois in, five floats out.
+pub fn tiling_default_callback(flags: u32, rin: Roi, rout: Roi) -> Result<[f32; 5], OracleError> {
+    let mut out5 = [0.0f32; 5];
+    let flags = c_int::try_from(flags).map_err(|_| OracleError::BadInput("flags overflow"))?;
+    // SAFETY: `out5` is a live five-float array and all inputs are scalars.
+    let rc = unsafe {
+        oracle_tiling_default_callback(
+            flags,
+            rin.width,
+            rin.height,
+            rout.width,
+            rout.height,
+            out5.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(out5)
+}
+
+/// Runs verbatim lens init/commit plus `default_process_tiling` over one full
+/// frame. `params` doubles as `default_params` (same convention as
+/// [`run_lens`]).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] for a NUL in a name, a malformed/out-of-frame
+/// roi, or a short input; [`OracleError::Chain`] when C refuses.
+#[must_use = "the oracle ran for its pixels"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)]
+// Fixed shapes: params/facts/input borrow the caller, output and tiles owned.
+pub fn lens_tiling_run(
+    db: &NailDb,
+    params: &LensParams,
+    facts: &LensFacts,
+    roi_in: &LensRoi,
+    roi_out: &LensRoi,
+    input: &[f32],
+    available: u64,
+    singlebuffer: u64,
+) -> Result<TilingRun, OracleError> {
+    check_full(facts)?;
+    check_roi(roi_in, facts)?;
+    check_roi(roi_out, facts)?;
+    let camera = lens_name(&params.camera, "camera holds NUL")?;
+    let lens = lens_name(&params.lens, "lens holds NUL")?;
+    let need_in = area_of(roi_in.w, roi_in.h)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    if input.len() < need_in {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let need_out = area_of(roi_out.w, roi_out.h)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("output area overflows"))?;
+    let mut output = vec![0.0f32; need_out];
+    let mut c_tiles = vec![
+        CTile {
+            iroi_good: ZERO_ROI,
+            oroi_good: ZERO_ROI,
+            iroi_full: ZERO_ROI,
+            oroi_full: ZERO_ROI,
+        };
+        MAX_TILING_TILES
+    ];
+    let mut tiles_n = 0 as c_int;
+    let mut processed_maximum = [0.0f32; 4];
+    let mut nm_iters = -1 as c_int;
+    let mut fell_back = 0 as c_int;
+    let available =
+        usize::try_from(available).map_err(|_| OracleError::BadInput("available overflows"))?;
+    let singlebuffer = usize::try_from(singlebuffer)
+        .map_err(|_| OracleError::BadInput("singlebuffer overflows"))?;
+    // SAFETY: db is live; strings outlive the call; input/output cover their
+    // rois (checked above); every out-pointer is a live local.
+    let rc = unsafe {
+        lens_call!(
+            oracle_lens_tiling_run,
+            db,
+            params,
+            camera,
+            lens,
+            facts,
+            roi_in.x,
+            roi_in.y,
+            roi_in.w,
+            roi_in.h,
+            roi_in.scale,
+            roi_out.x,
+            roi_out.y,
+            roi_out.w,
+            roi_out.h,
+            roi_out.scale,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            available,
+            singlebuffer,
+            c_tiles.as_mut_ptr(),
+            c_int::try_from(MAX_TILING_TILES).unwrap_or(0),
+            &raw mut tiles_n,
+            processed_maximum.as_mut_ptr(),
+            &raw mut nm_iters,
+            &raw mut fell_back,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(TilingRun {
+        pixels: output,
+        tiles: tiles_from_c(&c_tiles, usize::try_from(tiles_n).unwrap_or(0)),
+        processed_maximum,
+        nm_iters,
+        fell_back: fell_back != 0,
     })
 }
 

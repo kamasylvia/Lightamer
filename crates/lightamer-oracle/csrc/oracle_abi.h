@@ -6,6 +6,10 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 // Image facts the caller fills (subset of dt_image_t the chain transcribes).
 typedef struct oracle_facts
 {
@@ -231,3 +235,62 @@ int oracle_cacorrectrgb_run(int guide, float radius, float strength, int mode, i
 void oracle_cacorrectrgb_tiling(int guide, float radius, float strength, int mode, int refine,
                                 float iscale, const oracle_roi *rin, const oracle_roi *rout,
                                 float *out5);
+
+// --- tiling roi direct entries (B8-4b) ---
+// One produced tile: the four rois `_default_process_tiling_roi` computes
+// for it. `iroi_good`/`oroi_good` are the good part, `iroi_full`/`oroi_full`
+// the regions passed to `process`.
+typedef struct oracle_tile
+{
+  oracle_roi iroi_good;
+  oracle_roi oroi_good;
+  oracle_roi iroi_full;
+  oracle_roi oroi_full;
+} oracle_tile;
+
+struct dt_iop_module_t;
+struct dt_dev_pixelpipe_iop_t;
+struct dt_dev_pixelpipe_t;
+struct dt_iop_buffer_dsc_t;
+
+// Runs the verbatim `default_process_tiling` with an already wired module
+// and piece. `available`/`singlebuffer` are the injected pipe-memory probes;
+// `nm_iters` is the last `_simplex: N` log line (-1 when absent);
+// `fell_back` reports the standard-processing fallback. Returns 0.
+int oracle_tiling_execute(struct dt_iop_module_t *self,
+                          struct dt_dev_pixelpipe_iop_t *piece, const void *ivoid,
+                          void *ovoid, const oracle_roi *rin, const oracle_roi *rout,
+                          int in_bpp, size_t available, size_t singlebuffer,
+                          oracle_tile *tiles, int tiles_cap, int *tiles_n,
+                          float *processed_maximum, int *nm_iters, int *fell_back);
+
+// 4-channel float output descriptor for the fake/lens entries.
+void oracle_tiling_output_format(struct dt_iop_module_t *self,
+                                 struct dt_dev_pixelpipe_t *pipe,
+                                 struct dt_dev_pixelpipe_iop_t *piece,
+                                 struct dt_iop_buffer_dsc_t *dsc);
+
+// Non-RAW colorspace answer for `dt_dev_prepare_piece_cfa` (the tiling
+// entries are RGB-only; a NULL pointer here would crash that helper).
+int oracle_tiling_rgb_colorspace(struct dt_iop_module_t *self,
+                                 struct dt_dev_pixelpipe_t *pipe,
+                                 struct dt_dev_pixelpipe_iop_t *piece);
+
+// Fake-module entry: identity/quadratic/noisy `modify_roi_in` + position
+// pixels. `tiling_mode` 0 = default callback, 1 = custom factor/maxbuf/
+// overhead/overlap/align; `roi_mode` 0 identity, 1 quadratic, 2 noisy.
+int oracle_tiling_fake_run(const oracle_roi *rin, const oracle_roi *rout,
+                           const float *input, float *output, size_t available,
+                           size_t singlebuffer, int flags, int tiling_mode, float factor,
+                           float maxbuf, unsigned overhead, unsigned overlap, unsigned align,
+                           int roi_mode, int32_t full_w, int32_t full_h, oracle_tile *tiles,
+                           int tiles_cap, int *tiles_n, float *processed_maximum,
+                           int *nm_iters, int *fell_back);
+
+// Verbatim `default_tiling_callback` for explicit flags and rois.
+int oracle_tiling_default_callback(int flags, int32_t in_w, int32_t in_h, int32_t out_w,
+                                   int32_t out_h, float *out5);
+
+#ifdef __cplusplus
+}
+#endif

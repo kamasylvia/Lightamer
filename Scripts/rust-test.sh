@@ -19,8 +19,12 @@ echo "rust-test: clippy OK"
 
 OUT="$(mktemp -t rust-test.XXXXXX)"
 trap 'rm -f "$OUT"' EXIT
+set +e
 (cd "$ROOT" && cargo test --workspace --locked -j6 --no-fail-fast 2>&1 | tee "$OUT")
-TOTAL_PASSED=$(grep -oE '[0-9]+ passed' "$OUT" | awk '{s+=$1} END {print s+0}')
-TOTAL_FAILED=$(grep -oE '[0-9]+ failed' "$OUT" | awk '{s+=$1} END {print s+0}')
-TOTAL_IGNORED=$(grep -oE '[0-9]+ ignored' "$OUT" | awk '{s+=$1} END {print s+0}')
+TEST_STATUS=$?
+set -e
+TOTAL_PASSED=$(grep -oE '[0-9]+ passed' "$OUT" | awk '{s+=$1} END {print s+0}' || true)
+TOTAL_FAILED=$(grep -oE '[0-9]+ failed' "$OUT" | awk '{s+=$1} END {print s+0}' || true)
+TOTAL_IGNORED=$(grep -oE '[0-9]+ ignored' "$OUT" | awk '{s+=$1} END {print s+0}' || true)
 echo "rust-test: tests total passed=$TOTAL_PASSED failed=$TOTAL_FAILED ignored=$TOTAL_IGNORED"
+exit "$TEST_STATUS"

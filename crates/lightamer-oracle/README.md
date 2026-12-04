@@ -448,3 +448,34 @@ zero-initialize by construction.
   cacheline-aligned, upstream rounding); `lens_oracle.rs`
   `spawn_self_stats` passes `--include-ignored` so the ignored
   `user_snapshot_differs` child no longer filters itself out.
+
+## B8-4b additions (roi tiling)
+
+- `csrc/tiling_tu.c` compiles the verbatim `src/develop/tiling.c` fragments
+  (RESERVE, alignment/MAX_TILES helpers, `_nm_fitness` + Hutt simplex,
+  `_nm_fit`/`_fit`, ptp/roi tiling, the `default_process_tiling` dispatch,
+  and `default_tiling_callback`) plus `dt_iop_buffer_dsc_to_bpp` from
+  `src/develop/format.c`; `extract.sh` gains the `tiling` module (11 lines),
+  manifest 296 -> 307. `_print_roi` is debug-only and replaced by a
+  same-signature recorder that captures the four rois per tile.
+- The tiling TU owns `oracle_tiling_execute` (wires a caller-built module and
+  piece into the verbatim dispatcher; records `oracle_tile[]`, the last
+  `_simplex: N` iteration count, the fallback marker, and
+  `processed_maximum`) and `oracle_tiling_default_callback`. The fake entry
+  (`oracle_tiling_fake_run`) drives identity/quadratic/noisy
+  `modify_roi_in` with position-written pixels.
+- `csrc/lens_tu.cpp` appends `oracle_lens_tiling_run`: init/commit the lens
+  module, point process/modify_roi_in/tiling_callback at the verbatim lens
+  functions, use glue `flags`/`output_format`/colorspace callbacks, then run
+  the verbatim tiling dispatcher over the full frame.
+- Shim additions are append-only: `dt_iop_module_t` gains the five tiling
+  function pointers, the piece gains `iwidth/iheight`, `dt_darktable_t` gains
+  a minimal `dt_sys_resources_t { level }`, `IOP_FLAGS_TILING_FULL_ROI` is
+  added (the legacy `IOP_FLAGS_ALLOW_TILING` value is untouched), and the
+  tiling TU defines thread-local `dt_get_available_pipe_mem`/
+  `dt_get_singlebuffer_mem`. `oracle_abi.h` gains an `extern "C"` guard and
+  the shared `oracle_tile`/entry declarations.
+- The two hygiene fixes from B8-3b's review: `dt_alloc_aligned` checks the
+  `posix_memalign` result before `memset` (a zero-byte request cannot crash),
+  and `tests/alloc_oracle.rs` pins the zero-byte request. `Scripts/rust-test.sh`
+  now prints its summary line on a failing run and exits with the test status.
