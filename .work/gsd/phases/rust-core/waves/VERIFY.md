@@ -1074,5 +1074,39 @@
 - **挂账**：引擎消费按图默认值（待用户裁决）；`Proxy` 腿随首个消费者落地；`levels` / `rgbcurve` 复用 `histogram_raw`；`legacy_params` 归 B12；对照架旧入口 `static` 竞态 → B8-3；`target/` 17.3 GB（门 20 GB，每条 lane 约涨 0.7 GB）。
 - **状态**：**B8-2 通过；下一条 B8-3（`lens` 对照架）。**
 
+## B8-3 收口：`lens` 对照架 + 修复批 B8-3b（2026-12-04，lane B83 提交 `c0fcc53b` / `63b55ee7`；lane B83b 提交 `4500ab17`）
+
+- **结论**：B8-3 交付面通过；带回的一条红测试由 B8-3b 修掉，套件回到全绿（**1218 / 0 / 23**）。B8-3 用时 2 小时 46 分（16:20–19:06），两个提交——`c0fcc53b`（旧入口函数内 `static` → `_Thread_local`，五个翻译单元十处）与 `63b55ee7`（对照架主体，40 文件 +5776），`refs #32`。B8-3b 用时 43 分钟（19:41–20:24），一个提交 `4500ab17`（17 文件 +295 / −52），`refs #32`。
+- **做了什么**：
+  - 清单：`lens` 24 行（22 行 `lens.cc` + `math.h` 的 `hypotf_refined` + `utility.c` 的 `dt_strlcpy_to_fixed`）+ `interpolation` 追加 `dt_interpolation_compute_sample` 一行，272 → 297。范围 = 类型、辅助、`_get_modifier`、`_get_autoscale_lf`、网格族、`_process_lf`、tiling / distort / mask / modroi、`_commit_params_lf`、暗角三段与 commit_vig / tiling_vg / modroi_vg、`process`、派发五段、`_get_method` + `commit_params`、pipe 对、`_lens_sanitize`、`reload_defaults` 中段（首个「中段截断」先例：界面尾不抽，翻译单元补一个右大括号，行为等同 `g == NULL`）。不抽：`legacy_params`（B12）、OpenCL 全部、内嵌元数据 11 段（A-36）、`init_global` / `cleanup_global`（胶水代管数据库）、界面段。
+  - 翻译单元 `csrc/lens_tu.cpp`（C++17，约 660 行）：22 个逐字片段 + 7 个只中止的内嵌元数据桩 + 12 个 `extern "C"` 入口；`LF_VERSION >= 0.3.95` 即 `#error` 的版本锁（查的是头文件真有的 `LF_VERSION`——`LF_0395` 是 `lens.cc` 自己的宏）；`compute_sample` 编进 lens 翻译单元（依赖全是 static，旧翻译单元零触碰）。每个入口 `init_pipe→commit→work→cleanup_pipe` 走完整一轮，状态在栈上。
+  - 桩（只增）：`dt_image_t` 加 8 个 EXIF 字段、`dt_iop_module_t` 加 `global_data`、`darktable` 加真 pthread 锁（`plugin_threadsafe`，锁 / 解锁是垫片内的 static inline）、`GtkBox`、显示掩码类型、`dt_get_debug_wtime`（恒 0.0）。warp 重采样偏好桩零改动——回空串，经逐字回落同样得 bicubic。
+  - Rust 边界：`NailDb`（RAII，`Send` 非 `Sync`，装载串行化——解析期切 `LC_NUMERIC` + 进程级互斥）+ 四类入口（默认值 / 提交 / 像素 / 几何）+ `lens_sanitize` 与库计数探针；形状检查 = 面积 + 缓冲长 + ROI 界 + 全幅正维 + NUL 扫描；`OracleError` 复用。
+  - 测试 16 常跑 + 1 条塔台专用：钉子库形态 948 机身 / 1304 镜头 / 49 卡口；`_lens_sanitize` 九串；五机身默认值表（先打印后钉）；三校正各开各关 / `inverse` / `scale` / `target_geom` / 手动 TCA 覆盖；鱼眼与定焦一体机；仅暗角四档；Lensfun + 暗角预处理；几何（ROI、分块字段、五点正反变换、蒙版）；失配旁路逐字节等于输入；双跑逐位；边角拒绝；XDG 隔离 marker 阳性对照。
+- **设计评审**：三轮收敛（`NO-GO / 14` → `NO-GO / 2` → `GO / 0`）。要害——库的生命周期与并发（每测一库、装载串行、`lf_free` 配对照逐字）；warp 偏好桩保持返回空串（零改动即得 bicubic）；隔离测试两轮重写（空 XDG 方案在「库自带数据恒在」的机器上会空转；拷钉子方案会因双份去重而恒等）→ 终案 marker 阳性对照（失败恒 FAIL，不空转）；版本锁查 `LF_VERSION`；共享片段定文件定序。
+- **lane 自审**：`PASS / 0 error + 2 minor`（默认值入口缺全幅尺寸检查；五个 C 入口的出参空指针防御），当批处置。
+- **塔台独立重跑**（19:12–19:40，HEAD `63b55ee7`）：build 过；`Scripts/rust-test.sh` exit 101——`demosaic_oracle::patternless_rcd_runs_on_zero_filters` 红（整二进制跑 3/3 红，单跑绿）；`cargo doc -D warnings` exit 0；layers / order-sync / no-names / deny 全过；17 模块 `--check` + `--pincheck` 全 OK；lensfun 测试（含 `--ignored`）全绿；lens_oracle 16/16 ×3；7 演示与 Apple 边界全绿；预算 overall PASS（advisory；`target/` 17.1 GB）。61 MP 门未跑（swap 8.95 GB ≥ 8.5 GB；本批产品零 diff）。
+- **红测试的根因（塔台实读逐字片段）**：上游读未初始化内存，两处。
+  1. 栈：`upstream/demosaic_ppg.inc:65-66` `dt_aligned_pixel_t color;` 未初始化。`filters == 0` 时 `FC` 恒为 0，只写 `color[0]`、`color[1]`、`color[3]`——`color[2]` 从不写，却四通道全存回（`:111-112`）；第二趟读邻居的蓝再算，把垃圾传开。拜耳图上这一格会被第二趟覆盖所以看不出来，`filters == 0` 时全像素都是 c == 0，全部显形。`rcd_demosaic` 第一步就是对整幅先跑 PPG（`demosaic_rcd.inc:83`），所以名叫 rcd 的用例也中。lane 的插桩证实失配全在蓝通道、全在 PPG 边框带（RCD 写回区零失配）。B8-3 给桩 `dt_image_t` 加字段（+280 字节）改变栈布局，把它从「碰巧良性」变成显形。
+  2. 堆（现在没红，同一性质）：`filters == 0` 时 `rcd_demosaic` 的第 3、4.2、4.3 步起列都是偶数（`demosaic_rcd.inc:193`、`:250`、`:282`），`rgb[1]` / `rgb[2]` 只在偶数列偏移被写，却读奇数列偏移的邻居（`:259-268`、`:301-314`）——上游自己在 `:125` 留着 TODO。平面来自 `dt_alloc_align_float` → `posix_memalign`，内容未定义；没红只是分配器碰巧给了零页。
+  - 产品两处都零初始化（`crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:169` `let mut color = [0.0f32; 4];`，`:321-326` 各平面 `vec![0.0; …]`），所以新进程里对照架与产品逐位相等。
+- **塔台裁决（B8-3b 落地；待用户过目，可翻）**：**对照架里未初始化的内存一律读作零。** 理由：参考值的第一要求是确定；上游读未初始化内存的路径本就没有「上游的答案」可对，零是唯一同时满足「新进程实测行为」与「产品零初始化」的取值；对定义良好的路径零影响。做法 = 栈：三处 `cc::Build` 加 `-ftrivial-auto-var-init=zero`（Apple clang 21 接受）；堆：`dt_alloc_aligned` / `dt_round_size` 改由 `stubs/stubs.c` 提供（对齐与取整语义照旧，成功时先清零），对应的逐字片段 `highlights_aligned.inc`（`darktable.c:2971-2999`）从清单移除，297 → 296。**这是对 A-28「不改写片段」的一条有意偏离**：不改任何片段的字节，而是把一个基础设施函数（分配器）划归桩；README 新开一节写明规则与两处已知上游读点。
+- **B8-3b 做了什么**（上面裁决的落地 + 四件顺手项）：新回归测试 `tests/alloc_oracle.rs`（对齐、清零、五个取整值）；`Scripts/rust-test.sh` 加 `--no-fail-fast` 与汇总行 `rust-test: tests total passed=N failed=M ignored=K`（此前一套件红即中止，只跑到 77 个二进制 / 799 条就退，看不到总数）；探针 `user_snapshot_differs` 的自我派生补 `--include-ignored`；红测试上加五行注释说明上游读点；`docs/ORACLE-BASELINE.md` §8 追加一次性核对的数。lane 自审 `PASS / 0 error + 2 minor`（对齐断言钉 64 而本机缓存行 128——128 蕴含 64，不改；失败跑不打印汇总行——`set -e` 在汇总行前退出，当批不动，归 B8-4b 小修）。
+- **塔台重跑**（20:27–20:54，HEAD `4500ab17`）：build 过；`Scripts/rust-test.sh` exit 0，**1218 / 0 / 23**（147 个测试二进制，塔台按日志逐个加总同数）；原先红的 `demosaic_oracle` 整二进制 **12/12 ×5** + 单线程 ×1 + 单测 ×1 全绿；lens_oracle 16/16 ×3 + 单线程；`cargo doc -D warnings` exit 0；layers 31 / order-sync 97 / no-names 97 / deny 全过；17 模块 `--check` + `--pincheck` 全 OK（296）；lensfun 测试全绿；7 演示与 Apple 边界全绿；预算 overall PASS（ui rebuild 161 s、check 6 s，机器不安静，advisory；`target/` 17.2 GB，门 20 GB）。61 MP 门未跑（空闲 68%、swap 9082 MB ≥ 8.5 GB；本批产品零 diff）。
+- **塔台一次性核对（不隔离的裸 `Load()`，2026-12-04 19:4x）**：读到 **1059 机身 / 1580 镜头 / 52 卡口，Hasselblad X2D 100C 查得到**；钉子是 948 / 1304 / 49，隔离下 X2D 查不到。坐实 A-36 第 1 条——不隔离时对照二进制读的是 glib 用户数据目录下的更新快照，与钉子不是同一份数据。探针 `user_snapshot_differs` 原有个小缺陷：它是 `#[ignore]`，自我派生时没带 `--ignored`，子进程把用例过滤掉，正常入口空跑（「no stats line」）；上面的数是塔台用子进程模式手跑得的。B8-3b 把派生参数修成 `--include-ignored`，修后塔台经正常入口复跑（20:54）读数一致：`cameras=1059 lenses=1580 mounts=52 r5=true rm5=true x2d=true probe=false`，用例通过。
+- **隔离验证改在库层做（偏离塔台自己先前的裁决，B8-3 开工前已定）**：原计划用「只在用户更新快照里、不在钉子里」的镜头做对照二进制的输出比对；实读发现 `lens.cc` 没有自动应用预设，对照二进制的默认链上没有 `lens`，要上链得手写 XMP 历史，代价大。改成库层等价：隔离子进程（`XDG_DATA_HOME=<空临时目录>` + 一份 marker XML）的裸 `Load()` 结果 = 钉子 + marker（机身 949、镜头与卡口数相等、已知机身命中情况一致），marker 充当阳性对照。「对照二进制 + `lens` 上链」的门挪到 B8-4 的收尾批。
+- **lane 纠正 / 补充的塔台预检**（如实登记）：
+  1. `dt_conf_get_string_const` 的 warp 键：桩返回空串即经逐字回落得 bicubic，任务书建议的「恒返 bicubic」等价而多余，零改动。
+  2. `_interpolate_linear_spline` 只有内嵌元数据路径用（12 处，任务书说「核一下」、评审把 11 处纠成 12 处），不抽。
+  3. `NailDb` 不复用座位 crate 的 `LensfunDb`（后者没有裸指针出口，且是产品 crate，零 diff 红线）。
+  4. 失配的镜头上直接调 `_get_modifier` 会崩（上游永不这么调），探针加了旁路守卫。
+  5. 五机身默认值全部命中——包括钉子数据 XML 里没有字面的 Z8、以及钉子库里没有那支镜头的 A7R5 / 5D3（模糊匹配所致；`scale` 恒不为 1）。GFX100S 与 X-T5 的裁剪系数被库值覆盖（0.79 / 1.534，EXIF 是 0.8 / 1.5）。
+  6. 座位 crate 的 `rustc-link-lib` 不向对照架传播（只到了 `-L`，首次链接 lens 的 C++ 符号全悬空），对照架的 `build.rs` 自己补发 lensfun 与 glib 两行。产品二进制是否同样不通，B8-4a 验证。
+  7. `run` 系入口里参数兼任默认参数，`default_params` 与参数不同的那条腿只在 `commit` 入口钉住。
+  8. B8-3b 的任务书把全套数估成 1217——漏算了红测试本身回流到 passed，实得 1218（1216 + 红转绿 1 + 新测 1）。
+- **边界审计**：B8-3——禁动文件零 diff；`Cargo.lock` 零 diff；差异只在 `crates/lightamer-oracle/**`、`docs/*`、`NOTICE`、对照架报告与日志；产品 crate、`external/`、`.gitmodules` 零 diff；两个子模块在钉点；暂存区与工作树干净；`refs/dt-master` 干净；差异无凭据。B8-3b（`4500ab17` 对 `63b55ee7`）同口径全过：禁动文件与 `Cargo.lock` / `Cargo.toml` / `.gitmodules` 零 diff；差异只在 `crates/lightamer-oracle/**`（12 个文件）、`crates/lightamer-iop-raw/tests/demosaic_oracle.rs`（纯注释 5 行）、`Scripts/rust-test.sh`、`docs/ORACLE-BASELINE.md` 与两份 lane 产物；oracle 之外零 C / C++。收割时清掉两处游离的 `.mimosa/` 钩子状态目录（对照架 `upstream/` 下一个、B7 证据目录下一个，都只是扫描器的 JSON 记录）。
+- **挂账**：`lens` 模块转写 + 逐位门（B8-4a）；管线 `TILING_FULL_ROI` 分支 + 对照架逐字分块探针（B8-4b）；`distort_transform` / `distort_backtransform` 钩子（B8-4a，最先舍；欠则归 B8-4c）；对照二进制 + `lens` 上链的门与广角演示（B8-4c，必须 `XDG_DATA_HOME` 隔离 + 偏好前后比对）；`distort_mask` 不做（设计表第 51 行「否」）；内嵌元数据路径（A-36 缺口）；`legacy_params` 归 B12；引擎消费按图默认值（`image_defaults` 至今没有引擎读者，`lens` 是第一个真需要它的模块——本波让模块的 `commit` 自己回退到按图默认值，引擎级「原片默认态」仍无归属波，待用户裁决）；上游 `ppg.c` 与 `rcd.c` 读未初始化内存——可向 darktable / darktamer 上报（塔台建议，由用户定）；61 MP 门在 B8-3 与 B8-3b 两棵树上都没跑（swap 贴线，两批产品零 diff）；`target/` 17.2 GB（门 20 GB）。
+- **状态**：**B8-3 通过；下一条 B8-4a（`lens` 模块转写）。B8-4 拆三条：4a 模块 → 4b 分块分支 → 4c 整链门与演示。**
+
 
 
