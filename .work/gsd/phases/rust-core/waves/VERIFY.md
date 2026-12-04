@@ -1018,8 +1018,11 @@
   5. **`.gitmodules` 分支名**。lensfun 条目写 `branch = master`，但钉点在 `origin/release_0.3.x` 上（master 已分叉），更正。
   以上 2、3、5 与第 1 条的前置检查由短 lane **B8-0b** 落地。
 - **lane 证伪的塔台预检（如实登记）**：「Homebrew 数据库比 0.3.4 源码新」——错，逐字节相同，Z8 / A7R5 本来就在 `v0.3.4` 里；「`lens.cc` 直接用 C API」——错，它用 C++ 类；候选用户目录两个——都错，实际是 `~/.local/share/lensfun/updates/version_1`；配方行数与收据位置两处小偏差。
-- **挂账**：B16 分发——数据库嵌入二进制（约 4.2 MB）还是目录分发、随包附 LGPLv3 文本与数据许可说明、运行时版权屏；纯 Rust 候选 `lensfun` 0.7.0 在 B8 收口后复评；产品用哪份数据快照（B16，用户裁决）。
-- **状态**：**B8-0 通过；补遗 B8-0b 待派，之后按拆分 B8-1（地基）→ B8-2（`exposure`）→ B8-3（`lens` 对照架）→ B8-4（`lens` 模块），B8 整波收口后停等用户。**
+- **补遗 B8-0b 收口**（2026-12-04，lane B80b，提交 `6a8d5c0b`，用时 38 分钟）：浮点旗标改编译器默认，自建库对 Homebrew dylib **四面 0 差**（几何 3×8704 / TCA 3×26112 / 暗角 3×65536 字节 / 匹配 8 组 + 鱼眼 8×8），几何容差断言删成逐位；`lfMount` / `lfCamera` / `lfLens` 按头文件做 `#[repr(C)]` 只读镜像（库对象与修正器仍不透明，校准数组只占位；无写方法），取值方法集合按 `lens.cc` 非 GUI 路径实读登记——机身 `maker` / `model` / `mount` / `crop_factor`，镜头 `maker` / `model` / `lens_type` / `min_focal` / `min_aperture` / `has_tca_calibration`，字符串经 `lf_mlstr_get`（其函数内静态语言缓存用进程级锁串行）；两道常跑守卫（表头成员顺序 + `size_of` 16/40/120 + 全字段偏移；已知值——塔台在 en_US / zh_CN / C / fr_FR 四个 locale 下复跑均过）；`.gitmodules` 分支名改 `release_0.3.x` 加祖先断言；对照数据前置检查 `homebrew_baked_database_matches_pin` 常跑；文档四处（crate README / NOTICE 旗标句 / §29 补遗只增不删 / `docs/ORACLE-BASELINE.md` §8）。lane 自审 `PASS / 0 error + 4 minor`（均为措辞与注释），已处置。
+- **塔台重跑（B8-0b）**（10:37–10:52，HEAD `6a8d5c0b`）：build 过；`Scripts/rust-test.sh` exit 0，**passed = 1145**；doc / layers（31）/ order-sync / no-names / deny 全过；15 模块 `--check` + `--pincheck` 过；lensfun 全矩阵 `--ignored` 过；7 演示与 Apple 边界全绿；预算脚本三态与完整跑（ui rebuild 89 s、check 1 s，均 advisory）overall PASS。边界审计：禁动文件 / 两个桩 / 四个核心 crate / 解码 crate / 对照架源码 / 两个子模块零 diff；零新增 C/C++；`Cargo.lock` 未变；差异无凭据。
+- **lane 纠正塔台一处**：`lens.cc` 非 GUI 路径对 `Model` 是裸字节读（取多语言串的默认段，`reload_defaults` :3901 / :3909），`lf_mlstr_get` 只在 GUI 段。`lf_mlstr_get` 取的是显示名（`ILCE-7RM5` 返回 "Alpha 7R V"），与 EXIF 检索名不同——B8-4 转写默认镜头选择时须另取默认段。
+- **挂账**：B16 分发——数据库嵌入二进制（约 4.2 MB）还是目录分发、随包附 LGPLv3 文本与数据许可说明、运行时版权屏；纯 Rust 候选 `lensfun` 0.7.0 在 B8 收口后复评；产品用哪份数据快照（B16，用户裁决）；`XDG_DATA_HOME` 隔离的行为验证归 B8-3。
+- **状态**：**B8-0 与补遗 B8-0b 均通过；下一条 B8-1（地基），之后 B8-2（`exposure`）→ B8-3（`lens` 对照架）→ B8-4（`lens` 模块），B8 整波收口后停等用户。**
 
 
 
