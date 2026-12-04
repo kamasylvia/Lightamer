@@ -994,5 +994,32 @@
 - **B5 / B6 遗留仍在**：`ImageInfo` 无嵌入 ICC 字节通道；测量相机矩阵表为空；DNG 未独立解析 `ColorMatrix2`；无 v1..v8 参数迁移（归 B12）；`colorout` 软打样 / 色域警告 / HDR 输出按卡片延后；A-33 安静机器 RCD 计时基线待补量；B6 的范围档案自有词汇 / 离开输出腿对齐 `work_profile` / lcms2 与 CLUT 对照门。
 - **状态**：**阶段 B 按每波停等规则在 B7 整波收口处暂停，等待用户裁决 300 ms 计时门并确认下一波（按计划序 = B8 曝光与镜头：`exposure` / `lens`；`lens` 要新接外部库 lensfun，开工前需先过依赖表）**。
 
+## B8-0 收口：lensfun 依赖门——钉版、库座位、采用记录、预算脚本计时口径（2026-12-04，lane B80，提交 `243a6ebe` / `11132626` / `2d8ec1ac`）
+
+用户裁决（2026-12-04，修订 A-36）后 B8 开工的首条 lane。lensfun 以外部库接入并钉版，为 B8-3 / B8-4 的 `lens` 模块准备库座位。
+
+- **结论**：lensfun `v0.3.4` 以子模块 + 自建静态库接入，依赖表登记完成；自建库对对照二进制所链的 Homebrew 库，编译器默认旗标重编四面逐位相同。lane 交付的构建带 `-ffp-contract=off`，几何面有差——塔台裁决改编译器默认旗标，由补遗 lane B8-0b 落地（见「塔台裁决」）。lensfun 采用记录**待用户过目**。
+- **做了什么**：
+  - 钉点：`external/lensfun` = `101c745e847a5de4a1e569a94368ce2027198598`（`v0.3.4`，2023-07-12）；`.gitmodules` 用 SSH URL。数据钉同一提交自带的 `data/db`（56 文件 / 4249590 字节），逐文件 sha256 清单钉在 `crates/lightamer-lensfun/tests/pins.rs`。
+  - 库座位：新 crate `crates/lightamer-lensfun`（L1，工作区 30 → 31 个包）。`build.rs` 走 lensfun 自带 CMake 只建库本体（Release / arm64；lane 报冷构建 24 s、热增量约 1 s），产物全在 `OUT_DIR`；Rust 侧是 C API 最小安全封装——`LensfunDb`（装载取 `&mut`、查找取 `&self`）与 `Modifier`（三校正），库对象不透明指针，`unsafe` 限本 crate。零手写 C/C++；`Cargo.lock` 无新外部包。
+  - 对照架接线：`lightamer-oracle` 依赖该座位（同一静态库 + `DEP_LENSFUN_INCLUDE`），给 B8-3 的 `lens.cc` 片段留 `#include` 通道；`extract.sh` 与既有 15 模块片段未动。
+  - 许可：`docs/LICENSE-AUDIT.md` §29（append-only）+ `NOTICE` 条目。代码 **LGPL-3.0-only**（钉子 README 写「version 3」，`libs/lensfun/*.cpp` 无 or-later 授权）；数据 **CC-BY-SA-3.0**（钉子 README 原文；Homebrew 元数据写 CC-BY-3.0，不取）；合规路径 = LGPLv3 §4 Combined Works。纯 Rust 候选评估：唯一像样的是 crates.io 上的 `lensfun` 0.7.0（2026-04 首发，单人单版本，自报与 C 版最大差 4.9e-4 像素），结论本波保留 C 库。
+  - 预算脚本（`11132626`，A-36 落地）：`ui rebuild` 与 `check lightamer-iop-color` 两个计时门在测量前采样机器状态，不安静（swap 已用 > 2048 MB 或 1 分钟负载 > 2，阈值可用 `RUST_BUDGET_TIMING_*` 覆盖）时照常测量、行尾标 `UNRELIABLE (advisory)`、不计入退出码；`--timing strict|advisory` 显式覆盖，`--timing-status` 零构建只报采样与模式；体积门与「构建失败恒判失败」不变。
+- **对照架**：本批不新增模块片段。A/B 探针（`tests/probe.rs`）：自建静态库对 `/opt/homebrew/opt/lensfun/lib/liblensfun.1.dylib`，同一份钉子数据，Canon RF 50mm F1.8 STM + EOS R5，3 组焦距 / 光圈 / 距离 ×（64×64 网格 + 角块）× 三面 + 8 组匹配计数 + 鱼眼 8×8 块。
+- **塔台重跑**（2026-12-04 09:34–09:54，HEAD `2d8ec1ac`）：`cargo build --workspace --all-targets` 过；`Scripts/rust-test.sh` exit 0，**passed = 1142**（B7 基线 1136 + lensfun 包 6 个；脚本只汇总 passed，failed / ignored 未汇总，按包内实测推得 0 / 20）；`cargo doc -D warnings` 过；`cargo xtask layers` = 31 crates 无违规；`check-order-sync` OK（97 模块）；`check-no-iop-names` OK；`cargo deny check` 四项 ok；15 模块 `extract.sh --check` 全 OK + `--pincheck` OK；`cargo test -p lightamer-lensfun -- --ignored` 全矩阵过，常跑 2 过 1 忽略；7 个 `rust-*-demo.sh` 全 `demo: ALL GREEN`；`rust-apple-boundary.sh` ALL GREEN；`rust-budget.sh --timing-status` 三态（真采 advisory〔swap 5816 MB / 负载 2.13〕、伪安静 hard、`--timing strict` 强制 hard）符合预期，完整跑一次 ui rebuild 75 s、check 1 s 均 advisory，`target/` 15889 MB，overall PASS，exit 0。
+- **边界审计**：禁动文件（`oracle.lock` / `oracle.sh` / `oracle-baseline.lock` / 本文件 / 顺序夹具 / `PLAN-AMENDMENTS.md`）零 diff；两个模块桩与四个核心 crate 零 diff；差异里零 C / C++ 文件；两个子模块在钉点；暂存区空；`refs/dt-master` 干净；差异无凭据。
+- **lane 自审**（`waves/B80-review.log`，首判 `FAIL / 3 error + 8 minor`，lane 自报全修）：E1 `lfLensType` 全族差一（漏声明 `LF_UNKNOWN = 0`，几何路会静默错；两边探针同传字面量 0 把门掩盖了）→ 补全族并加鱼眼判别测试；E2 暂存区 gitlink 钉到了 master 而非 tag → 提交前重加，塔台核 `git ls-tree HEAD` = 钉点；E3 二次装载会释放重名旧条目、已借出的句柄悬垂 → 装载改 `&mut self`。8 条 minor（界检、SAFETY 注、报告截断等）已处置。
+- **塔台源码审查**（`build.rs` / `ffi.rs` / `db.rs` / `modifier.rs` 全读）：FFI 签名与钉子头文件一致；装载 `&mut` + 句柄借数据库的借用关系成立；`apply_color` 的 `x` / `y` 偏移经 `mod-color.cpp:123-141` 核实只进半径计算、不影响写入范围（现有界检充分，不是缺陷）。
+- **塔台裁决**（已写入 A-36 末节；**待用户过目，用户可翻**）：
+  1. **对照数据口径**。新查明：基线对照二进制 `dt-0217b5f1d5` 在本机**默认读的不是钉子那份数据**。`lens.cc` 的 `init_global` 在 macOS 上调 `lfDatabase::Load()`，它按 `timestamp.txt` 在「库自带 / 系统更新 / 用户更新」三处取最新；本机用户更新目录 `~/.local/share/lensfun/updates/version_1` 有 2026-07 的快照（塔台核：57 文件，与钉子比 41 个内容不同、多一个 `mil-hasselblad.xml`），比钉子（2022-01）新。现有对照启动方式（`apps/lightamer-cli/tests/develop_gate.rs`）只隔离了 config / cache / tmp，没隔离 glib 用户数据目录。**规则**：钉子不变（代码 + 自带数据，与 Homebrew 所装数据逐字节相同——塔台亲核 56 文件 sha256 全等）；凡启动基线对照二进制且链上含 `lens` 的门，一律设 `XDG_DATA_HOME=<空临时目录>` 让它回落到 Homebrew 自带数据；前置检查进常跑测试（B8-0b 落）；隔离是否生效的行为验证随 B8-3 落。产品分发用哪一份数据快照留到分发波 B16，由用户裁决。官方包对照（5.6.2）用隔离 HOME 与包内自带数据，不受影响。
+  2. **浮点旗标改编译器默认**。对照二进制链的 Homebrew 库是默认旗标编的；lane 实测默认旗标重编四面逐位相同，`-ffp-contract=off` 在几何面差 108/8704 点（最大 2.403e-4 像素），会让镜头几何门永远带容差。任务书原定严格旗标是塔台的过度规定，也与 rawspeed 座位（不带浮点旗标）不一致。代价如实登记：数值可能随编译器版本的乘加融合选择而变（本仓库不做可复现构建）。
+  3. **结构体字段读取**。`lens.cc` 非 GUI 路径直读 `lfCamera.CropFactor`、`lfLens.Type` 等成员并经 `lf_mlstr_get` 取显示串，lensfun 的 C API 没有取值函数。裁决 = Rust 侧手写 `#[repr(C)]` 只读镜像（是 Rust 的 FFI 声明，不是 C 源码；不引 bindgen，零新依赖），带两道守卫：表头成员顺序比对测试、已知值数据测试。塔台已核钉子头文件：`lfMount` / `lfCamera` / `lfLens` 的 C++ 段只有成员函数声明，没有数据成员。
+  4. **P4 追认**。lane 为回答「对照二进制读的是哪份数据」读了用户更新目录里两个 `timestamp.txt` 的整数值，在任务书字面许可之外（任务书给的两个候选目录本身是错的）；内容是 lensfun 公共数据库的时间戳，无个人信息。追认，登记在案。
+  5. **`.gitmodules` 分支名**。lensfun 条目写 `branch = master`，但钉点在 `origin/release_0.3.x` 上（master 已分叉），更正。
+  以上 2、3、5 与第 1 条的前置检查由短 lane **B8-0b** 落地。
+- **lane 证伪的塔台预检（如实登记）**：「Homebrew 数据库比 0.3.4 源码新」——错，逐字节相同，Z8 / A7R5 本来就在 `v0.3.4` 里；「`lens.cc` 直接用 C API」——错，它用 C++ 类；候选用户目录两个——都错，实际是 `~/.local/share/lensfun/updates/version_1`；配方行数与收据位置两处小偏差。
+- **挂账**：B16 分发——数据库嵌入二进制（约 4.2 MB）还是目录分发、随包附 LGPLv3 文本与数据许可说明、运行时版权屏；纯 Rust 候选 `lensfun` 0.7.0 在 B8 收口后复评；产品用哪份数据快照（B16，用户裁决）。
+- **状态**：**B8-0 通过；补遗 B8-0b 待派，之后按拆分 B8-1（地基）→ B8-2（`exposure`）→ B8-3（`lens` 对照架）→ B8-4（`lens` 模块），B8 整波收口后停等用户。**
+
 
 

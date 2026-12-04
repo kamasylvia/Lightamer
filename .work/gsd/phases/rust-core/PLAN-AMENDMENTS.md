@@ -359,3 +359,30 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
   2. **UP2-b**（自建新钉二进制）：用 `0217b5f1d5` 源码（rawspeed 复用 UP2-a 已升好的 `external/rawspeed`）在隔离目录自建 `darktable-cli` 装到 `Lightamer-rust-spike/oracle/dt-0217b5f1d5/`，换 `Scripts/oracle-baseline.lock`，跑默认出图 + 确定性双跑冒烟，同步 `docs/ORACLE-BASELINE.md` 与 `docs/LICENSE-AUDIT.md`，验证无误后清理旧 `dt-679d594f5d` 目录防混淆。
 - **仍留到 B5-2 之前由用户或塔台定夺的三件小缺口**（来自 B5-1）：`filename`/`filename_work` 进描述表（设置模型缺 text 类型，B12 前必补）；嵌入 ICC 字节通道（`ImageInfo` 为 `Copy`）；DNG 路是否独立解析 EXIF `ColorMatrix2`。不阻塞 UP2。
 
+## A-36 B7 收口后的三项裁决：计时门暂挂、预算脚本计时口径、B8 开工（2026-12-04，用户裁决「裁决项按推荐，现在开始 B8」）
+
+- **B7 的 300 ms 计时门暂挂，不定门**：卡片「61MP 单模块 ≤ 300 ms」未达（`cacorrect` 61 MP 默认档两轮独立测量 487–498 ms；`cacorrectrgb` 默认档因 swap 越线未量，半幅外推约 890 ms 属估算），全部读数产生于 swap 已用 7–10 GB、负载 2–3.5 的机器状态，不可靠（`waves/VERIFY.md` B7-3 节）。**先在安静机器上复量两模块默认档（含 `cacorrectrgb` `radius` 50），复量后再由用户定门**（放宽 / 接受 / 立优化项）。复量前不立优化项、不改算法；`cacorrect` 单线程比上游慢约 29% 一并留给复量后判。
+- **预算脚本 `Scripts/rust-budget.sh` 的计时门改成「机器不安静时只报不拦」**：`ui rebuild ≤ 180 s` 与 `check lightamer-iop-color ≤ 40 s` 两门在测量前先判机器状态——不安静（沿用 B7-2 起写进任务书的判定：swap 已用 > 2 GB 或 1 分钟负载 > 2）时照常测量、打印并标 `UNRELIABLE (advisory)`，不计入整体退出码；安静时维持硬门；提供显式覆盖。体积门（`target/ ≤ 20 GB`）不变。依据 = 同一条门在 B7 三批代码上五次读数 94 / 140 / 157 / 188 / 457 s，B7-1 与 B7-3 收割时各误报一次。**由 B8-0 lane 落地**（塔台不写代码）。
+- **B8 曝光与镜头开工**：lensfun 作为**外部库**接入，**先过依赖表**——`docs/LICENSE-AUDIT.md` 追加采用记录（代码许可按钉子原文取证、数据许可单独登记、链接方式与义务、版本钉点、纯 Rust 替换评估结论），`NOTICE` 同步；对齐「C 的边界」裁决（产品功能代码纯 Rust，C/C++ 只以外部库与测试用对照架的形式存在）。B8 整波收口后照每波停等规则停下。
+- **钉点事实（塔台 2026-12-04 预检，lane 以实物复核为准）**：
+  - 上游在 `0217b5f1d5` **不自带 lensfun**（`cmake/modules/FindLensFun.cmake` 走系统库，无版本要求）；自建对照二进制 `dt-0217b5f1d5` 链的是 Homebrew lensfun **0.3.4**（`/opt/homebrew/opt/lensfun/lib/liblensfun.1.dylib`，formula 源 `…/archive/refs/tags/v0.3.4.tar.gz`），数据库在 `/opt/homebrew/opt/lensfun/share/lensfun/version_1/`（56 个文件，约 4.2 MB）。→ 代码钉 **`v0.3.4`**；数据要核清 Homebrew 那份的来源并与我方钉的快照比对；自建库与 Homebrew 那份是否逐位相同要实测。
+  - `LICENSE-AUDIT.md` §6 已预登记 lensfun（代码 LGPL-3.0〔按 only 口径执行〕、数据库 CC-BY-SA-3.0、无纯 Rust 替代候选；替换评估留待本波）。Homebrew 元数据写数据库是 CC-BY-3.0，与 §6 的 CC-BY-SA-3.0 不一致——以钉子原文为准，在新节更正，不改 §6 原文。
+- **B8 的范围更正（卡片对不上钉子，以源码为准）**：
+  1. lens 模块在钉子上是 **`src/iop/lens.cc`（C++，5209 行，参数版本 10）**，不是卡片写的 `lens.c`；标志位 `ALLOW_TILING | TILING_FULL_ROI | UNSAFE_COPY`。非界面逻辑约两千行，分两条 lane（对照架与库座位 → 模块转写、门、演示）。
+  2. 模块有三条路：Lensfun 数据库（默认）、内嵌元数据（v1 / v2）、仅手动暗角。**内嵌元数据这条路本波不做**：它的数据来自厂商注释里的校正数组（Sony `exif.cc:1743`、Fuji `:1767`）与 DNG opcode（`dng_opcode.c`），解码 crate（rawspeed）现在不提供，`ImageInfo` 也没有通道——登记为缺口，单独再议。
+  3. 卡片「曝光三模式」在钉子上是「手动 / 自动（去闪烁）」两种模式加黑电平、去闪烁百分位与目标、两个补偿开关，照源码转写。
+  4. 卡片写的 `release-5.7.0` 输入已被 A-35 取代，源码与对照架一律钉 `0217b5f1d5`。
+- **B8 要先补的两块地基（卡片没写，预检发现；设计先行，单独一条 lane）**：
+  1. **按图默认值与默认启用**：上游 `exposure` 的 `reload_defaults`（`exposure.c:346`）对 RAW 首个实例默认 `exposure = 0.7 + DNG 基线曝光`、`black = −0.000244`、补偿开关默认开；`init_presets`（`:310`）在场景 referred 工作流下自动应用「scene-referred default」预设（`FOR_RAW`）。`lens` 的默认参数取自照片的相机 / 镜头 / 焦距 / 光圈 / 对焦距离 / 裁剪系数（`lens.cc:3813`）。我们的框架**没有 `reload_defaults` 这类按图默认值钩子**（`CORE-DESIGN.md §1` 把它列为「可选」，一直没落），`develop.reset` 后实例数为 0、渲染走隐式链。
+  2. **图像光学事实进 `commit`**：`lens` 要读 `exif_maker` / `exif_model` / `exif_lens` / `exif_focal_length` / `exif_aperture` / `exif_focus_distance` / `exif_crop`；解码 crate 手里有这些（`lightamer-decode` 的 `make` / `model` / `lens_model` / `focal_length` / `aperture`），但 `commit` 看到的 `ImageInfo` 是 `Copy`、注释写明「字符串事实推迟到后续波」。
+  另：`lens` 带 `TILING_FULL_ROI`，管线的这一支自 B6-1 立位以来一直没有实现（B7-1 挂账），随 lens 模块那条 lane 落地。
+- **B8 拆分**：B8-0（lensfun 依赖门、钉版、库座位、与 Homebrew 那份逐位比对；顺带预算脚本口径）→ B8-1（地基：按图默认值与默认启用、光学事实）→ B8-2（`exposure`）→ B8-3（`lens` 对照架与 C++ 片段）→ B8-4（`lens` 模块、`TILING_FULL_ROI`、门、演示）。串行，一次只有一个重活。
+- **B8-0 收割复核后的塔台裁决（2026-12-04；提交 `243a6ebe` / `11132626` / `2d8ec1ac`；以下各项待用户过目，用户可翻）**：
+  1. **对照数据口径**：钉子不变——lensfun 代码 `101c745e`（`v0.3.4`）加它自带的 `data/db`（56 文件，与 Homebrew 所装数据逐字节相同，塔台复核）。新查明的事实：基线对照二进制 `dt-0217b5f1d5` 在本机默认读的**不是**这份数据，而是 glib 用户数据目录下的更新快照（2026-07，比钉子多一个文件、41 个文件内容不同）——`lfDatabase::Load()` 按 `timestamp.txt` 在「库自带 / 系统更新 / 用户更新」三处取最新，而现有对照启动方式（`develop_gate.rs`）只隔离了 config / cache / tmp，没隔离它。规则：凡启动基线对照二进制且链上含 `lens` 的门，一律设 `XDG_DATA_HOME=<空临时目录>`，让它回落到与钉子相同的 Homebrew 自带数据；前置检查进常跑测试（Homebrew 自带数据须与钉子清单逐文件相等，不等即红）。产品分发用哪一份数据快照（更新的快照覆盖更多镜头）留到分发波 B16，由用户裁决。官方包对照（5.6.2）用隔离 HOME 与包内自带数据，不受影响。
+  2. **浮点旗标**：自建 lensfun 改用编译器默认旗标。理由：对照二进制链的 Homebrew 库是默认旗标编的，B8-0 探针实测默认旗标重编四面逐位相同，而任务书原定的 `-ffp-contract=off` 在几何面有差（108/8704 点，最大 2.4e-4 像素），会让镜头几何门永远带容差。原定旗标是塔台的过度规定，也与 rawspeed 座位（不带浮点旗标）不一致。代价如实登记：数值可能随编译器版本的乘加融合选择而变（本仓库不做可复现构建）。
+  3. **结构体字段读取**：`lens.cc` 直读 `lfCamera.CropFactor`、`lfLens.Type` 等成员，而 lensfun 的 C API 没有取值函数。裁决 = Rust 侧手写 `#[repr(C)]` 只读镜像（是 Rust 的 FFI 声明，不是 C 源码；不引 bindgen，零新依赖），带两道守卫：表头成员顺序比对测试、已知值数据测试。头文件已核：三个公开结构在 C++ 段只有成员函数声明、无数据成员。
+  4. **P4 追认**：B8-0 lane 为回答「对照二进制读的是哪份数据」读了用户更新目录里两个 `timestamp.txt` 的整数值，在任务书字面许可之外（任务书给的两个候选目录本身是错的）；内容是 lensfun 公共数据库的时间戳，无个人信息。追认，登记在案。
+  5. **`.gitmodules` 的 lensfun 分支名**：写的是 `master`，但钉点在 `release_0.3.x` 上（master 已分叉），更正。
+  6. **落地方式**：以上 2、3、5 与第 1 条的前置检查由短 lane B8-0b 落地；之后按原拆分 B8-1 → B8-2 → B8-3 → B8-4。
+  7. **lensfun 采用记录待用户过目**：`docs/LICENSE-AUDIT.md` §29（代码 LGPL-3.0-only、数据 CC-BY-SA-3.0、LGPLv3 §4 Combined Works 合规路径、纯 Rust 候选评估结论 = 本波保留 C 库）；塔台在 issue #32 代记。
+
