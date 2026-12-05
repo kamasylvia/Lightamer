@@ -20,7 +20,7 @@
 
 use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorSpace, ImageInfo, PipeKind, PipeState, PixelFormat, Plane, PlaneMut,
-    RawFacts, Roi,
+    RawFacts, Roi, RoiCtx,
 };
 use lightamer_oracle as oracle;
 use serde_json::{Map, Value, json};
@@ -561,7 +561,8 @@ fn roi_pair_matches_oracle() {
         let data = module
             .commit(&params, &image, &mut state, PipeKind::Full)
             .expect("commit");
-        let ours = module.roi_in(&data, rout);
+        let buf_roi = Roi::new(0, 0, buf_w, buf_h, 1.0);
+        let ours = module.roi_in(&data, rout, RoiCtx::new(buf_roi, buf_roi));
         let theirs = oracle::cacorrect_roi_in(
             oracle::Roi {
                 x: rout.x,

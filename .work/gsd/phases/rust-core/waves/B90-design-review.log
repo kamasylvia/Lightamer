@@ -1,0 +1,64 @@
+GO / 11 issue
+取证基线：上游经 refs/dt-master `git show/grep 0217b5f1d5` 只读；本仓基线 HEAD 链（chain.rs 859 行 / render.rs 4243 行 / stream.rs 3567 行 / module.rs 610 行 / develop_probe.rs 682 行）。未读图、未触 darktable/darktamer 路径、未跑构建测试。
+
+1. [行号] 设计头上游引用多处偏移 1~2 行
+位置：B90-REPORT.md §1 实读行、Q1、Q3。
+问题：`(0,0,iwidth,iheight,1.0)` 在 `:4061` 非 `:4062`；`memcmp` 在 `:4082` 非 `:4081`；`get_dimensions` 体为 `:4053-4103`（设计 `:4053-4105`，4104-4105 为空行加下函数注释）；`_skip_piece_on_tags` 为 `:2300-2307`（设计 `:2300-2306`，漏闭合括号）；转写引用 `:4064-4098` 起止各差数行（初始化 `:4061-4065`、循环 `:4068-4099`）。
+证据：`git show 0217b5f1d5:src/develop/pixelpipe_hb.c | awk 'NR>=…'` 逐行核对。
+建议：对齐 5 处行号。核对通过项（不计 issue）：`modify_roi_out :4078`、`modify_roi_in :2575`、调用点 `:1010-1013`、递归 `:2340-2600`、本仓 `forward :206-226` / `backward_check :247-307` / `render_inner :448-679` / `check_footprints :839-867` / `admit :486-552` / `probe_growth :628-668` / trait `:64-273`（273 为闭合括号）、lens 三段（`:3581-3599` / `:2012-2118` / `:1848-1943` 均覆盖 buf 读点）。
+
+2. [must-fix 证据] Q3 memcmp/processed_roi 证据枚举不完整（结论成立，证据须补）
+位置：Q3“证据”段。
+问题：全文件 `memcmp` 共 6 处，设计只列 2 处（`:4082`、`:4263`），漏 `:172`（`dt_print_pipe` identical 谓词，纯调试）、`:2578`（roi_in 对称调试谓词）、`:2640`（`visualize_mask` 门，功能性）、`:2836`（`fast_tiling` 门，功能性）。`processed_roi` 除缓存键外还有掩膜失配门（`:4548-4549` RASTER SIZE MISMATCH、`:4820-4821` DETAIL SIZE MISMATCH）与 distort 取数（`:4467-4468`、`:4785-4786`）——“其余全是缓存键与 bookkeeping”失实。
+证据：`git grep -n memcmp/processed_roi/buf_in` 全文件；`buf_in/buf_out` 在 hb 内只写（`:4073/:4094`）不读，`pixelpipe_cache.c` / `tiling.c` / `develop.c` / `imageop.c` 零 buf 读点；缓存哈希只吃递归侧 roi（`:2378`、`4137/4150` 的 `processed_roi_out`）。
+建议：补 6 处 memcmp 处置表（调试×3：172/2578/4082；递归内功能×2：2640/2836；掩膜×1：4263）与 `processed_roi` 三用途（缓存键/失配门/distort 取数），“整个拿掉”结论保留。
+
+3. [must-fix 口径] Q2 六模块“读 commit 全帧尺寸 / 与 buf_in 相等”失实（动作安全，口径须改）
+位置：Q2 六真模块句。
+问题：(a) `demosaic` roi 钩子是纯函数（不读 commit，`demosaic/mod.rs:666/673` 用 `_data`），`rawprepare` 读 commit 裁剪量（`applies` + left/right/top/bottom，`:427-456`）而非全帧尺寸——括号只列 4 模块字段却断言 6 模块。(b)“全帧渲染下与 buf_in 相等”缺前提，反例：`rawprepare` applies（sensor 非归一）加非零 loader crop 即收缩（`roi_out` 减 dw/dh，`:423-440`），下游 lens/highlights/cacorrect/finalscale 的 `buf_in`（传播值）≠ commit 封存的 image 尺寸；上游四模块读 `piece->buf_in`（`finalscale.c:125-149`、`highlights.c:414-415`、`cacorrect.c:1709-1710`、`lens.cc:2023-2024`）而 Rust 读 commit（`finalscale:313`、`highlights:398-416`、`cacorrect:393-394`、`lens:1028` 均取 image）——已分叉。“行为零变化”成立（代码不动），但相等性仅在“上游尺寸恒等链”下成立；B9-1 flip/crop 入链后分叉扩大。
+证据：上游 buf 读点（`git grep`）、本仓 commit 封存点与 `rawprepare` 收缩臂（上列行号）。
+建议：改述为“四尺寸模块在上游恒等链下与 buf_in 相等（须点名 rawprepare-crop 前提）＋ rawprepare/demosaic 与 buf 无关故天然零变化”；忽略 ctx 的动作保留，另登记 B9-1 跟踪项（lens 等改读 ctx 或证序保证）。附：`roi_out` 不加 ctx 对 B9-1 已验真（flip `flip.c:299-313`、crop `crop.c:520-577` 的 `modify_roi_out` 零 buf 读点；flip `roi_in` 读 `buf_out :338-339`、distort 读 `buf_in :231/234/273/274`，crop 经 `_get_crop_offset :459` 与 `roi_in :587-588` 读 `buf_in`——ctx 双字段齐备）。
+
+4. [must-fix 清单] 删除清单漏 stream 生产调用点（不补则编译不过）
+位置：Q3 删除句、Q5 删除列。
+问题：`stream.rs:1355` 的 `render_stream_from` 无条件调 `backward_check`（无 `check_geometry` 门），设计 Q3 只列 chain.rs 测试点、Q5 只提 `render_inner` 参——漏此点，删函数则断编译。另 `render.rs:474` 未显式点名（虽被“删 check_geometry 参”间接覆盖），`lib.rs:34` 重导出与 `:6` 文档提及未列。
+证据：`grep backward_check`：`render.rs:49/474`、`stream.rs:39/1355`、`lib.rs:6/34`、chain.rs 定义＋9 测试点。
+建议：清单加 `stream.rs:1355`（删调用）与 lib.rs 重导出/文档；并补语义注记：流式同步失去 round-trip 拒收臂（与 Q3“有损腿今合法”同理，上游同）。
+
+5. [should-fix 清单] Q5 回收漏 lens_demo 与 PIPELINE.md
+位置：Q5。
+问题：`lens_demo.rs:29-30` 自 develop_probe 导入六项（chain/crop_frame/lens_shrunk_roi/render_chain/run1_nodes/run2_nodes），`:190/:202/:212` 调 `render_chain(checked/initial)`、`out1.end`、` :168` 文档均依赖待删物；“run/render_variant 改单链”未指明文件（ca_demo 的 `render_variant` 已单链无需改，需改的是 lens_demo 的；且 chain 若加 `with_lens` 参，`lens_demo` 的 `chain(image,true)` 须同步）。`docs/PIPELINE.md:109-110`（backward_check 步骤）与 `:645-646`（render_unchecked 收缩腿）未列入同步。已验 `last_state`（`render.rs:104/312/352-353/455/459/677`＋`develop_probe.rs:238`）与 `render_unchecked`（`render.rs:439`＋`develop_probe.rs:191/222`）本仓消费确只 develop_probe——此条仅补 lens_demo 与文档。
+证据：上列 grep 行号。
+建议：回收清单加 lens_demo.rs 5 处与 PIPELINE.md 2 节；点名“lens_demo::render_variant（ca_demo 不动）”。
+
+6. [行号＋语义] Q4 引用截断；∩ 语义需非负前提
+位置：Q4 底缓冲句。
+问题：(a)“:2438-2464”未含 memcpy/memset 落地循环（`:2464-2476`；行尾清零 `:2471-2472`、超行清零 `:2474-2475`）——所称“行尾/超行清零”证据恰在引用外。(b)“first ∩ 输入拷贝”为交集语义，上游负原点时为钳制源不偏置目标（`in_x/y=MAX(.,0)` 后目标恒从 0 起拷，`:2446-2470`）——负 first.x/y 下差偏移错位。在树 roi_in 均钳 x/y≥0（demosaic `max(0)`、lens CLAMP `:2112-2115`、crop CLAMP、highlights `max(0)`、cacorrect 置 0、rawprepare 保持 rout）故实际不可达，但须显式补前提。零拷对应（`pipe data: full :2424-2433`，含 `aligned_input` 子条件）与裁切语义（`in_x/y` 钳制、行尾/超行清零）主体核对通过；`aligned_input` 不移植理由成立（本仓 `Frame` 恒自有 `Vec<f32>`，raster/pipeline/traits 无 SIMD/对齐契约，已 grep 空）。
+建议：引用扩到 `:2438-2476`；补“首区原点非负（在树 roi_in 钳制保证）”前提或改从钳制语义。
+
+7. [论证] Q1 跳过论证只覆盖三条件之一
+位置：Q1 跳过句。
+问题：点名 `_skip_piece_on_tags` 三条件（未启用/iop_order 哨兵/基础管线跳过）只论证未启用（`sort_chain_for` 预滤 `render.rs:847-895` 已验，`PipeNode` 无 enabled 字段故进链即启用、两趟同链天然一致）。另两条在 Rust 无对应物（`PipeKind` 无 Basic 变体 `kind.rs:13-22`；`execution_order_for`/sort 无哨兵概念，未知模块走 SKIP_UNKNOWN_MODULE）——未写出。
+建议：加一句“后两者 Rust 无对应物（无 Basic 管线/无哨兵值），故一致性结构成立”。另：基准取输入帧 extent＋scale 1.0 对上游 `(0,0,iwidth,iheight,1.0)` 的推广自洽（帧坐标系带原点；B9-1 消费者只用 buf 宽高、与原点无关，已验 flip/lens/crop 读点均为宽高型）。
+
+8. [论证] Q6 前提冗余/失实＋门指标误述（结论成立，论证返工）
+位置：Q6。
+问题：(a)“恒等 roi_out 链”对默认链未证：在树唯一非恒等即 rawprepare（applies＋非零 crop 收缩；temperature/colorin/colorout/gamma/lens 均无 `roi_out` 重载＝恒等，已验），设计未证门样张 crop 为零。(b) 该前提对结论非必要：承重链应为 forward 逐位不变（roi_in 全忽略 ctx）＋当前已绿 ⇒ 首区恒等 ⇒ 零拷等价；dimensions 行恒等与否不影响像素（B9-0 无消费点，引擎 B9-2 才消费）。(c)“develop_gate（最大差 1 LSB）”误述——门为 `mean_lsb<1.0`（均值）＋`in_tol>0.9999`＋通道均值差`<1/255`（`develop_gate.rs:185-225`），无最大差断言。
+建议：删恒等前提改走 forward-不变链；门指标更正为均值口径。
+
+9. [措辞] Q5 过渡判据主语错位（方向充分，改述即可）
+位置：Q5 过渡证明句。
+问题：“mean_lsb 差 < 1.0”歧义（应为 `mean_lsb(A_png,B_png)<1.0`，cmp 同口径）；“交叉比仍居中”实为 B 自身 cross discriminant `ratio∈[0.1,10]`（`lens_gate.rs:351-364`），非 |A-B| 属性——主语错位。四门（`assert_four_gates`：位深/尺寸/通道＋mean/in_tol＋通道均值＋复核）与判据方向（B 过四门＋A/B 同口径<1.0；非逐字节等价系 tiling 决策差异下浮点求和序可漂，<1.0 为诚实线）充分。
+建议：改述为“mean_lsb(A,B)<1.0（cmp 同口径）且 B 的 cross ratio 仍∈[0.1,10]”。
+
+10. [声明] Q4 scale 拒绝臂的行为变更须显式声明范围
+位置：Q4 ①、Q6 逐位不变。
+问题：当前 `check_input` 只比 extent（`FrameExtent` 无 scale，`frame.rs:14-27`），首区 scale≠1 但 extent 相等时静默放行；B9-0 改为 `InputMismatch` 响亮拒绝——对产品链不可达（首区 scale 恒 1.0：temperature 无 roi_in 重载＝保持，demosaic/highlights 置 1.0，finalscale `compute_roi_in` 置 1.0，已验；`render.rs` 单测无非 1.0 scale 用例），但对非产品链（手造 scale≠1）是“静默渲染→响亮拒绝”变更。设计“拒绝臂今不可达”仅产品链成立；`clip&zoom` 不移植（重采样＋gamma 两臂＋CL 变体 `:2480-2563`）与缺口登记方向对。
+建议：显式声明变更＋范围（产品链）；实现时确认 pipeline tests/ 无依赖（render.rs 单测已确认无）。
+
+11. [spec 缺口] 流式 ctx 透传的 plumbing 形态未定
+位置：Q2 流式句。
+问题：`plan_stream:417` 调 `admit(chain,geos,frame)`——透传“各节点真 ctx”需 dimensions 切片进 plan_stream→admit→probe_growth，参数形态（加参/重算/预绑）未定。方向对：`decide_roi` 取泛型闭包（`tiling.rs:401-418`），tiling.rs 零改可行；`check_overlap_covers` 唯一生产调用即 `admit:541`（`stats.rs:99` 定义，内调 `roi_in` 故须加 ctx——设计“加 ctx 透传”对）；`render.rs:603` 与 tiling_roi_oracle 两闭包（`:753/:905`，`:428/:453` 为恒等闭包无需改）枚举精确；流式不裁切（`fetch_region` 逐片）＋收缩腿 `contains` 拒收（`GeometryChange`）确为现有行为（`stream.rs:358` trait、`admit` 三拒收、`probe_growth` 三拒收已验）。
+建议：实现前补 plumbing 形态（推荐随 geos 同入参的 dims 切片）；`render_stream_from` 跑尺寸行后 `admit` 的 dims 来源须与本条同解。
+
+总体结论：设计形状成立。尺寸行转写、RoiCtx 签名、回环移除、底缓冲裁切、单链回收、默认链不变六问的方向与关键事实（modify 单调用点、两趟无比较、flip/crop 读点、零拷/裁切语义、缓存键无底缓冲输入、fakes/doubles/闭包枚举、回收主体、门与判据）均经逐条取证成立；Q4 预算 charged 点（节点 0 need 加裁切面，经 `alloc_room`→`OutOfBudget` 类型化）覆盖充分（以裁切面随节点 0 消费后即 drop 为前提，实现时须落实该 lifetime）。11 条 issue 无一要求改形状，均为证据补全、口径收窄、清单补漏与前提显式化；其中 #4（stream 调用点，遗漏必断编译）与 #2/#3（证据/口径）须在实现前修，#3 含 B9-1 跟踪项（lens 等改读 ctx 或证序保证）。建议 GO，实现批次先落实 #2/#3/#4，余项随实现同批处置。

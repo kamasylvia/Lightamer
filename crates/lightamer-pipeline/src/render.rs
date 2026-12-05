@@ -38,7 +38,7 @@ use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     ColorSpace, ImageInfo, ModuleFlags, PipeError, PipeState, PixelFormat as WireFormat, Plane,
-    PlaneMut, RenderNotice, StatsNeeds, WorkProfile,
+    PlaneMut, RenderNotice, RoiCtx as WireCtx, StatsNeeds, WorkProfile,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use lightamer_sysmem::Budget;
@@ -46,7 +46,7 @@ use lightamer_sysmem::Budget;
 use super::budgeted::{BudgetedError, SharedFrame, alloc_shared};
 use super::cache::{PlaneCache, chain_keys_with_image};
 use super::chain::{
-    ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, backward_check, build_chain,
+    ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, build_chain, dimensions,
     format_from_wire, format_to_wire, forward, to_wire,
 };
 use super::kinds::{PipeKind, quota, quota_for, singlebuffer_floor, system_physical_memory};
@@ -99,9 +99,6 @@ pub struct Pipe {
     floor: u64,
     cache: PlaneCache,
     last_trace: Vec<NodeReport>,
-    /// Chain state the latest render left ([`None`] before the first render
-    /// or after a failed/cancelled/empty one): split chains carry it across.
-    last_state: Option<PipeState>,
 }
 
 /// What one render needs. The caller defines `input_id` (any change to the
@@ -170,7 +167,7 @@ impl OutputFrame {
 #[derive(Debug)]
 pub enum RenderError {
     /// Chain building or geometry failed (unknown module, refused commit,
-    /// bad region, round-trip mismatch).
+    /// bad region).
     Chain(ChainError),
     /// The format plan needs a conversion this wave cannot run (B5).
     ColorGap {
@@ -309,7 +306,6 @@ impl Pipe {
             floor,
             cache: PlaneCache::new(quota(kind).cache_slots, memory_budget / 2),
             last_trace: Vec::new(),
-            last_state: None,
         }
     }
 
@@ -346,13 +342,6 @@ impl Pipe {
         &self.last_trace
     }
 
-    /// Chain state the latest render left ([`None`] before the first render
-    /// or after a failed/cancelled/empty one): split chains carry it across runs.
-    #[must_use]
-    pub fn last_state(&self) -> Option<&PipeState> {
-        self.last_state.as_ref()
-    }
-
     /// Allocates one streaming scratch or sink plane of `format`, evicting
     /// unhit cache entries oldest-first until it fits. The protected set
     /// stays empty: streaming never peeks the cache, so no entry is a live
@@ -384,9 +373,8 @@ impl Pipe {
     ///
     /// One node holds its input and output together (two frames); the
     /// `2 × floor` reserve margins a tiled node's scratch pair at the
-    /// smallest tile this pipe cuts. [`Pipe::render`] enforces the sharper
-    /// per-node form (node 0 needs its output, later nodes input + output,
-    /// each plus the reserve) and refuses the run as
+    /// per-node form (node 0 needs its output plus the base crop, later
+    /// nodes input + output, each plus the reserve) and refuses the run as
     /// [`RenderError::FrameTooLarge`] before allocating anything. A tiled
     /// node whose tiles exceed the reserve can still refuse mid-run
     /// ([`RenderError::OutOfBudget`]); both errors return every transient
@@ -401,15 +389,16 @@ impl Pipe {
 
     /// Runs `req` into an output plane.
     ///
-    /// Order: commit → forward geometry → backward check → footprint check
-    /// ([`RenderError::FrameTooLarge`] before anything allocates) → format
-    /// plan (any conversion step is [`RenderError::ColorGap`]) → per node:
-    /// cache peek (hit: reuse, no `process`, no realloc), else whole-input
-    /// statistics prep for `WholeImage` nodes, tiling decision, make room,
-    /// and one `process` run whole-frame or per tile,
-    /// inserted at once. Cancel is consulted before every node and every
-    /// tile; cancel or any error drops the run's transients (budget back)
-    /// and keeps every completed plane cached — never a partial one.
+    /// Order: commit → dimensions row → forward geometry → base buffer →
+    /// footprint check ([`RenderError::FrameTooLarge`] before anything
+    /// allocates) → format plan (any conversion step is
+    /// [`RenderError::ColorGap`]) → per node: cache peek (hit: reuse, no
+    /// `process`, no realloc), else whole-input statistics prep for
+    /// `WholeImage` nodes, tiling decision, make room, and one `process` run
+    /// whole-frame or per tile, inserted at once. Cancel is consulted before
+    /// every node and every tile; cancel or any error drops the run's
+    /// transients (budget back) and keeps every completed plane cached —
+    /// never a partial one.
     ///
     /// # Errors
     ///
@@ -418,61 +407,58 @@ impl Pipe {
         &mut self,
         req: &RenderRequest<'_, L>,
     ) -> Result<OutputFrame, RenderError> {
-        self.render_inner(req, true, None)
-    }
-
-    /// Runs one render without the geometry round-trip check, from an
-    /// explicit initial chain state.
-    ///
-    /// Developer tooling only (oracle gates, demos): the check requires
-    /// `roi_out(roi_in(x)) == x`, which shrinking legs (lens undistort:
-    /// less input than output, oracle-pinned) cannot satisfy — upstream
-    /// runs no such check. Geometry here is trusted from the modules'
-    /// oracle gates; a wrong roi still fails loudly downstream (pixels
-    /// mismatch or typed roi errors), just without the early diagnosis.
-    /// Product paths keep [`Pipe::render`]. `initial` carries the previous
-    /// split run's end state ([`None`] starts pristine).
-    ///
-    /// # Errors
-    ///
-    /// [`RenderError`] for every failure above; see its variants.
-    pub fn render_unchecked<L: ModuleLookup>(
-        &mut self,
-        req: &RenderRequest<'_, L>,
-        initial: Option<PipeState>,
-    ) -> Result<OutputFrame, RenderError> {
-        self.render_inner(req, false, initial)
+        self.render_inner(req)
     }
 
     #[expect(clippy::too_many_lines)] // one render pass (commit, geometry, footprints, per-node loop); splitting would scatter the cache/budget state
     fn render_inner<L: ModuleLookup>(
         &mut self,
         req: &RenderRequest<'_, L>,
-        check_geometry: bool,
-        initial: Option<PipeState>,
     ) -> Result<OutputFrame, RenderError> {
         if (req.cancel)() {
-            self.last_state = None;
             return Err(RenderError::Cancelled);
         }
         self.last_trace.clear();
-        self.last_state = None;
-        let mut state = initial.unwrap_or_else(|| PipeState::from_image(req.image));
+        let mut state = PipeState::from_image(req.image);
         let chain = build_chain(req.lookup, req.nodes, req.image, &mut state, self.kind)
             .map_err(RenderError::Chain)?;
         if chain.is_empty() {
             return self.render_empty(req);
         }
-        let geos = forward(&chain, &req.final_out).map_err(RenderError::Chain)?;
+        let input_wire = format_to_wire(req.input.format());
+        let base = base_roi(req.input.extent())?;
+        let dims = dimensions(&chain, &base).map_err(RenderError::Chain)?;
+        let geos = forward(&chain, &req.final_out, &dims).map_err(RenderError::Chain)?;
         let first = geos
             .first()
             .ok_or(RenderError::Chain(ChainError::LengthMismatch {
                 chain: chain.len(),
                 geos: 0,
             }))?;
-        if check_geometry {
-            backward_check(&chain, &geos, &first.input).map_err(RenderError::Chain)?;
+        // Base buffer (upstream's recursion base case, `pixelpipe_hb.c:2418-2476`):
+        // the head node's input region is data, not an assertion — the run
+        // crops the caller's frame down to it (zero-filling what the frame
+        // does not cover) instead of demanding an exact fit.
+        if first.input.scale.to_bits() != 1.0f32.to_bits() {
+            let head = chain.first().ok_or_else(|| RenderError::Frame {
+                detail: "internal: a non-empty chain rendered no head node".to_owned(),
+            })?;
+            return Err(RenderError::InputMismatch {
+                detail: format!(
+                    "node '{}' needs its input at scale {}, the pipe input is scale 1.0 (clip&zoom is not ported)",
+                    head.id, first.input.scale,
+                ),
+            });
         }
+        let want_base = geo_extent(&first.input)?;
+        let base_bytes = if req.input.extent() == want_base {
+            None
+        } else {
+            Some(extent_bytes(
+                &want_base,
+                format_from_wire(input_wire).bytes_per_pixel(),
+            )?)
+        };
         // One converter for the whole run, built from the working profile
         // the commits published (never per tile).
         let converter = work_converter(&state.work_profile);
@@ -489,21 +475,45 @@ impl Pipe {
 
         // Footprints before work: a frame no budget this size can host
         // refuses here, typed, with nothing allocated and nothing cached.
-        let input_wire = format_to_wire(req.input.format());
-        check_footprints(self.budget.cap(), self.floor, &chain, &geos, input_wire)?;
+        check_footprints(
+            self.budget.cap(),
+            self.floor,
+            &chain,
+            &geos,
+            input_wire,
+            base_bytes,
+        )?;
         // The roi fit's Nelder-Mead normalizer is the pipe input buffer size
         // (`piece->iwidth/iheight`, `pipe->iwidth/iheight` upstream), not the
         // decoded image or the node's own region.
         let pipe_input_w = i32::try_from(req.input.extent().width).ok();
         let pipe_input_h = i32::try_from(req.input.extent().height).ok();
+        // Base crop, now that the footprints cleared it: budgeted, dropped
+        // right after node 0 consumes it (never cached).
+        let mut base_plane = if base_bytes.is_some() {
+            Some(crop_base(
+                &self.budget,
+                &mut self.cache,
+                req.input,
+                &want_base,
+                format_from_wire(input_wire),
+            )?)
+        } else {
+            None
+        };
 
         let mut prev: Option<Arc<SharedFrame>> = None;
         let mut protected: HashSet<u64> = HashSet::new();
-        // Running input format: node 0 reads the caller's frame, later nodes
-        // read the previous node's output. Advanced on hits and misses alike.
+        // Running input format: node 0 reads the caller's frame (or the base
+        // crop when the head region is a sub-frame), later nodes read the
+        // previous node's output. Advanced on hits and misses alike.
         let mut in_wire = input_wire;
-        for (index, ((node, geo), key)) in
-            chain.iter().zip(geos.iter()).zip(keys.iter()).enumerate()
+        for (index, (((node, geo), dim), key)) in chain
+            .iter()
+            .zip(geos.iter())
+            .zip(dims.iter())
+            .zip(keys.iter())
+            .enumerate()
         {
             if (req.cancel)() {
                 return Err(RenderError::Cancelled);
@@ -525,12 +535,15 @@ impl Pipe {
                     state = hit.state.clone();
                     prev = Some(hit.plane);
                     in_wire = out_wire;
+                    if index == 0 {
+                        base_plane = None;
+                    }
                     continue;
                 }
             }
             let input: &Frame = match prev.as_ref() {
                 Some(upstream) => &upstream.frame,
-                None => req.input,
+                None => base_plane.as_ref().map_or(req.input, |plane| &plane.frame),
             };
             // The node reads the descriptor of the buffer it is given, like
             // `output_format` feeding `pipe->dsc` (`pixelpipe_hb.c:2006`).
@@ -590,18 +603,21 @@ impl Pipe {
                 TilingDecision::NoTiling
             } else if use_roi {
                 match (pipe_input_w, pipe_input_h) {
-                    (Some(w), Some(h)) => decide_roi(
-                        &treq,
-                        &geo.input,
-                        &geo.output,
-                        input_bytes,
-                        frame_bytes,
-                        self.budget.cap(),
-                        self.floor,
-                        w,
-                        h,
-                        |rout| node.module.roi_in(&node.data, rout),
-                    ),
+                    (Some(w), Some(h)) => {
+                        let ctx = WireCtx::new(to_wire(&dim.buf_in), to_wire(&dim.buf_out));
+                        decide_roi(
+                            &treq,
+                            &geo.input,
+                            &geo.output,
+                            input_bytes,
+                            frame_bytes,
+                            self.budget.cap(),
+                            self.floor,
+                            w,
+                            h,
+                            |rout| node.module.roi_in(&node.data, rout, ctx),
+                        )
+                    }
                     _ => TilingDecision::NoTiling,
                 }
             } else {
@@ -662,6 +678,9 @@ impl Pipe {
             let _ = self.cache.insert(*key, Arc::clone(&plane), state.clone());
             prev = Some(plane);
             in_wire = out_wire;
+            if index == 0 {
+                base_plane = None;
+            }
         }
         // Upstream entries land most-recently-used (B1-b rule): a downstream
         // edit reuses them while the reverse never holds. Keys refused or
@@ -674,7 +693,6 @@ impl Pipe {
                 detail: "internal: a non-empty chain rendered no plane".to_owned(),
             });
         };
-        self.last_state = Some(state.clone());
         Ok(OutputFrame { inner: last })
     }
 
@@ -724,6 +742,106 @@ pub(crate) fn geo_extent(roi: &GeomRoi) -> Result<FrameExtent, RenderError> {
     })?;
     Ok(FrameExtent::new(roi.x, roi.y, width, height))
 }
+
+/// Input extent to dimensions-row base: the whole frame at scale 1.0
+/// (upstream's `(0, 0, iwidth, iheight, 1.0f)` in the frame's own origin).
+fn base_roi(extent: FrameExtent) -> Result<GeomRoi, RenderError> {
+    let width = i32::try_from(extent.width).map_err(|_| RenderError::Frame {
+        detail: format!(
+            "input width {} does not fit the pipe's regions",
+            extent.width
+        ),
+    })?;
+    let height = i32::try_from(extent.height).map_err(|_| RenderError::Frame {
+        detail: format!(
+            "input height {} does not fit the pipe's regions",
+            extent.height
+        ),
+    })?;
+    GeomRoi::new(extent.x, extent.y, width, height, 1.0).map_err(|err| RenderError::Frame {
+        detail: format!("input extent is not a region: {err}"),
+    })
+}
+
+/// Crops the caller's frame down to `want`: upstream's `1:1 copy` base case
+/// (`pixelpipe_hb.c:2438-2476`) — the intersection copies over, everything
+/// else stays zero (the allocation arrives zeroed). Budgeted through
+/// `alloc_room`, so an unaffordable crop refuses typed.
+fn crop_base(
+    budget: &Arc<Budget>,
+    cache: &mut PlaneCache,
+    input: &Frame,
+    want: &FrameExtent,
+    format: PixelFormat,
+) -> Result<SharedFrame, RenderError> {
+    let mut out = alloc_room(budget, cache, &HashSet::new(), *want, format, "base buffer")?;
+    let have = input.extent();
+    let fail = |detail: String| RenderError::Frame { detail };
+    let x0 = i64::from(want.x).max(i64::from(have.x));
+    let y0 = i64::from(want.y).max(i64::from(have.y));
+    let x1 = i64::from(want.x)
+        .saturating_add(i64::from(want.width))
+        .min(i64::from(have.x).saturating_add(i64::from(have.width)));
+    let y1 = i64::from(want.y)
+        .saturating_add(i64::from(want.height))
+        .min(i64::from(have.y).saturating_add(i64::from(have.height)));
+    if x1 <= x0 || y1 <= y0 {
+        return Ok(out);
+    }
+    let channels = usize::try_from(format.channel_count())
+        .map_err(|_| fail("base crop channels".to_owned()))?;
+    let rows = u32::try_from(y1 - y0).map_err(|_| fail("base crop rows".to_owned()))?;
+    let src_x =
+        usize::try_from(x0 - i64::from(have.x)).map_err(|_| fail("base crop x".to_owned()))?;
+    let dst_x =
+        usize::try_from(x0 - i64::from(want.x)).map_err(|_| fail("base crop x".to_owned()))?;
+    let take = usize::try_from(x1 - x0).map_err(|_| fail("base crop width".to_owned()))?;
+    let src_y =
+        u32::try_from(y0 - i64::from(have.y)).map_err(|_| fail("base crop y".to_owned()))?;
+    let dst_y =
+        u32::try_from(y0 - i64::from(want.y)).map_err(|_| fail("base crop y".to_owned()))?;
+    for row in 0..rows {
+        let src = input
+            .row(
+                src_y
+                    .checked_add(row)
+                    .ok_or_else(|| fail("base crop row".to_owned()))?,
+            )
+            .map_err(|err| fail(format!("base crop source unreadable: {err}")))?;
+        let dst = out
+            .frame
+            .row_mut(
+                dst_y
+                    .checked_add(row)
+                    .ok_or_else(|| fail("base crop row".to_owned()))?,
+            )
+            .map_err(|err| fail(format!("base crop row unwritable: {err}")))?;
+        let src_off = src_x
+            .checked_mul(channels)
+            .ok_or_else(|| fail("base crop offset".to_owned()))?;
+        let dst_off = dst_x
+            .checked_mul(channels)
+            .ok_or_else(|| fail("base crop offset".to_owned()))?;
+        let len = take
+            .checked_mul(channels)
+            .ok_or_else(|| fail("base crop span".to_owned()))?;
+        let src_end = src_off
+            .checked_add(len)
+            .ok_or_else(|| fail("base crop span".to_owned()))?;
+        let dst_end = dst_off
+            .checked_add(len)
+            .ok_or_else(|| fail("base crop span".to_owned()))?;
+        let Some(src_seg) = src.get(src_off..src_end) else {
+            return Err(fail("base crop span leaves its row".to_owned()));
+        };
+        let Some(dst_seg) = dst.get_mut(dst_off..dst_end) else {
+            return Err(fail("base crop span leaves its row".to_owned()));
+        };
+        dst_seg.copy_from_slice(src_seg);
+    }
+    Ok(out)
+}
+
 /// Borrows a whole input frame as one [`Plane`]: the full-chain-input view
 /// `prepare_full_stats` reads. Callers skip empty frames first.
 pub(crate) fn whole_plane<'a>(
@@ -831,17 +949,19 @@ fn map_budgeted(id: &str, err: BudgetedError) -> RenderError {
 }
 
 /// Refuses runs whose frames no budget this size can host: node 0 charges
-/// its output (its input is the caller's uncharged plane), later nodes
-/// charge input + output, and every node margins `2 × floor` for a tiled
-/// scratch pair. Each plane counts at its own format's byte size, threaded
-/// from `input` through the nodes' `output_format`. Runs before any
-/// allocation, so a refusal leaves the budget and the cache exactly as found.
+/// its output plus the base crop (its input is the caller's uncharged plane,
+/// or the crop when the head region is a sub-frame), later nodes charge
+/// input + output, and every node margins `2 × floor` for a tiled scratch
+/// pair. Each plane counts at its own format's byte size, threaded from
+/// `input` through the nodes' `output_format`. Runs before any allocation,
+/// so a refusal leaves the budget and the cache exactly as found.
 fn check_footprints(
     cap: u64,
     floor: u64,
     chain: &[CommittedNode],
     geos: &[NodeGeometry],
     input: WireFormat,
+    base_bytes: Option<u64>,
 ) -> Result<(), RenderError> {
     let reserve = floor.saturating_mul(2);
     let mut in_wire = input;
@@ -849,7 +969,7 @@ fn check_footprints(
         let out_wire = node.module.output_format(in_wire);
         let out = plane_bytes(&geo.output, format_from_wire(out_wire).bytes_per_pixel())?;
         let upstream = if index == 0 {
-            0
+            base_bytes.unwrap_or(0)
         } else {
             plane_bytes(&geo.input, format_from_wire(in_wire).bytes_per_pixel())?
         };
@@ -1421,7 +1541,7 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::{Pipe, RenderError, RenderRequest};
-    use crate::chain::{PipeNode, forward};
+    use crate::chain::{BufGeometry, PipeNode, dimensions, forward};
     use crate::fakes::{
         FakeBackendFail, FakeBadRoi, FakeCopy, FakeFail, FakeGain, FakeMem, FakePosition,
         FakeScale, FakeScaleCopy, FakeSource, FakeStateReader, FakeStateWriter, Probe, no_params,
@@ -1458,6 +1578,12 @@ mod tests {
 
     fn geom(x: i32, y: i32, w: i32, h: i32) -> GeomRoi {
         GeomRoi::new(x, y, w, h, 1.0).unwrap()
+    }
+
+    /// The dimensions row direct [`forward`] calls walk against: the fakes
+    /// ignore their context, so one shared base keeps the call shape honest.
+    fn test_dims(chain: &[crate::chain::CommittedNode]) -> Vec<BufGeometry> {
+        dimensions(chain, &geom(0, 0, 64, 64)).unwrap()
     }
 
     fn node(id: &str) -> PipeNode {
@@ -1612,7 +1738,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 64, 64)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 64, 64), &dims).unwrap();
         assert_eq!(geos[0].input, geom(0, 0, 64, 64));
         assert_eq!(geos[0].output, geom(0, 0, 128, 128));
         assert_eq!(geos[1].input, geom(0, 0, 128, 128));
@@ -1757,7 +1884,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         let before = pipe.cache.peek(keys[0]).unwrap().plane;
         let nodes = vec![node("mod_a"), gain_node("mod_b", 3.0)];
@@ -1772,7 +1900,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         let after = pipe.cache.peek(keys[0]).unwrap().plane;
         assert!(Arc::ptr_eq(&before, &after));
@@ -2160,7 +2289,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         assert_eq!(pipe.cache_len(), 1);
         assert_eq!(
@@ -2300,31 +2430,49 @@ mod tests {
     }
 
     #[test]
-    fn error_roundtrip_is_typed_and_restores_budget() {
-        // 3/2 scaling loses pixels both ways: the backward check disagrees.
-        let lookup = table(vec![Arc::new(FakeScale::new("mod_mid", 3, 2))]);
+    fn lossy_geometry_renders_without_a_round_trip_gate() {
+        // 3/2 scaling loses pixels both ways (100 in, 66 needed): no gate
+        // refuses it anymore — the run crops the base and processes.
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeScaleCopy::new(
+            "mod_mid",
+            Arc::clone(&probe),
+            3,
+            2,
+        ))]);
         let image = image();
-        let input = filled_frame(0, 0, 150, 100, 0.0);
+        let input = filled_frame(0, 0, 150, 100, 0.5);
         let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
-        let no_cancel = || false;
-        let req = RenderRequest {
-            nodes: &[node("mod_mid")],
-            lookup: &lookup,
-            image: &image,
-            input: &input,
-            input_id: 7,
-            process: 1,
-            final_out: geom(0, 0, 100, 100),
-            cancel: &no_cancel,
-        };
-        let err = pipe.render(&req).unwrap_err();
-        assert!(matches!(
-            err,
-            RenderError::Chain(crate::chain::ChainError::Roundtrip { .. })
-        ));
-        assert!(err.to_string().contains("round-trip"));
-        assert_eq!(pipe.budget().used(), 0);
-        assert_eq!(pipe.cache_len(), 0);
+        let out = render_ok(
+            &mut pipe,
+            &[node("mod_mid")],
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 100, 100),
+        );
+        assert_eq!(out.frame().extent(), extent(0, 0, 100, 100));
+        assert!(
+            out.frame()
+                .as_slice()
+                .iter()
+                .all(|v| v.to_bits() == 1.0f32.to_bits())
+        );
+        assert_eq!(probe.calls(), 1);
+        let regions = probe.regions();
+        assert_eq!(regions.len(), 1);
+        assert_eq!(
+            (
+                regions[0].0.x,
+                regions[0].0.y,
+                regions[0].0.width,
+                regions[0].0.height
+            ),
+            (0, 0, 66, 66)
+        );
+        // The base crop dropped after node 0: only the output stays cached.
+        assert_eq!(pipe.cache_len(), 1);
+        assert_eq!(pipe.budget().used(), 100 * 100 * 16);
     }
 
     #[test]
@@ -2599,10 +2747,11 @@ mod tests {
     }
 
     #[test]
-    fn error_input_mismatch_is_typed_and_restores_budget() {
+    fn error_scale_mismatch_is_typed_and_restores_budget() {
         let lookup = table(vec![Arc::new(IdentityModule::new())]);
         let image = image();
-        // Identity chain wanting 16x16, handed an 8x8 plane.
+        // Identity chain wanting 8x8 at scale 0.5: the head region keeps the
+        // scale, and only scale-1.0 bases render (clip&zoom is not ported).
         let input = pattern_frame(8, 8);
         let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
         let no_cancel = || false;
@@ -2613,14 +2762,160 @@ mod tests {
             input: &input,
             input_id: 7,
             process: 1,
-            final_out: geom(0, 0, 16, 16),
+            final_out: GeomRoi::new(0, 0, 8, 8, 0.5).unwrap(),
             cancel: &no_cancel,
         };
         let err = pipe.render(&req).unwrap_err();
         assert!(matches!(err, RenderError::InputMismatch { .. }));
-        assert!(err.to_string().contains("needs input"));
+        assert!(err.to_string().contains("scale"));
         assert_eq!(pipe.budget().used(), 0);
         assert_eq!(pipe.cache_len(), 0);
+    }
+
+    #[test]
+    fn base_crop_feeds_a_shrunk_head_from_the_subframe() {
+        // ScaleCopy 2/1 wanting 8x8 needs 4x4 in: the run crops the 8x8
+        // input down and the node processes from the crop.
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeScaleCopy::new(
+            "mod_shrink",
+            Arc::clone(&probe),
+            2,
+            1,
+        ))]);
+        let image = image();
+        let input = pattern_frame(8, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let out = render_ok(
+            &mut pipe,
+            &[node("mod_shrink")],
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 8, 8),
+        );
+        assert_eq!(out.frame().extent(), extent(0, 0, 8, 8));
+        assert_eq!(probe.calls(), 1);
+        let regions = probe.regions();
+        assert_eq!(regions.len(), 1);
+        assert_eq!(
+            (
+                regions[0].0.x,
+                regions[0].0.y,
+                regions[0].0.width,
+                regions[0].0.height
+            ),
+            (0, 0, 4, 4)
+        );
+    }
+
+    #[test]
+    fn base_crop_feeds_a_shifted_head_the_matching_pixels() {
+        // Identity wanting (2,1,4,4) of an 8x8 input: the cropped pixels
+        // equal the input's sub-region, lane for lane.
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeCopy::new("mod_c", Arc::clone(&probe)))]);
+        let image = image();
+        let input = pattern_frame(8, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let out = render_ok(
+            &mut pipe,
+            &[node("mod_c")],
+            &lookup,
+            &image,
+            &input,
+            geom(2, 1, 4, 4),
+        );
+        assert_eq!(out.frame().extent(), extent(2, 1, 4, 4));
+        let src = input.as_slice();
+        let dst = out.frame().as_slice();
+        assert_eq!(dst.len(), 4 * 4 * 4);
+        for y in 0..4 {
+            for x in 0..4 {
+                for c in 0..4 {
+                    let want = src[((y + 1) * 8 + (x + 2)) * 4 + c];
+                    assert_eq!(
+                        dst[(y * 4 + x) * 4 + c].to_bits(),
+                        want.to_bits(),
+                        "pixel ({x},{y}) lane {c}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn base_crop_zero_fills_what_the_frame_does_not_cover() {
+        // Identity wanting 16x16 of an 8x8 input: covered pixels copy over,
+        // everything else renders zero.
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeCopy::new("mod_c", Arc::clone(&probe)))]);
+        let image = image();
+        let input = pattern_frame(8, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let out = render_ok(
+            &mut pipe,
+            &[node("mod_c")],
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 16, 16),
+        );
+        assert_eq!(out.frame().extent(), extent(0, 0, 16, 16));
+        let src = input.as_slice();
+        let dst = out.frame().as_slice();
+        assert_eq!(dst.len(), 16 * 16 * 4);
+        for y in 0..16 {
+            for x in 0..16 {
+                for c in 0..4 {
+                    let got = dst[(y * 16 + x) * 4 + c];
+                    if x < 8 && y < 8 {
+                        let want = src[(y * 8 + x) * 4 + c];
+                        assert_eq!(got.to_bits(), want.to_bits(), "pixel ({x},{y}) lane {c}");
+                    } else {
+                        assert_eq!(got.to_bits(), 0.0f32.to_bits(), "pixel ({x},{y}) lane {c}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn sink_head_renders_without_reading_the_input() {
+        // A source needs no input: the head region is empty, the base crop
+        // is empty, and the output still lands on the row's final frame.
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeSource::new(
+            "mod_src",
+            Arc::clone(&probe),
+            8,
+            8,
+        ))]);
+        let image = image();
+        let input = pattern_frame(4, 4);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let nodes = [node("mod_src")];
+        let out = render_ok(&mut pipe, &nodes, &lookup, &image, &input, geom(0, 0, 8, 8));
+        assert_eq!(out.frame().extent(), extent(0, 0, 8, 8));
+        assert!(
+            out.frame()
+                .as_slice()
+                .iter()
+                .all(|v| v.to_bits() == 3.0f32.to_bits())
+        );
+        assert_eq!(probe.calls(), 1);
+        // The row's final record agrees with the landed frame.
+        let chain = crate::chain::build_chain(
+            &lookup,
+            &nodes,
+            &image,
+            &mut PipeState::from_image(&image),
+            PipeKind::Full,
+        )
+        .unwrap();
+        let dims = dimensions(&chain, &geom(0, 0, 4, 4)).unwrap();
+        assert_eq!(dims.len(), 1);
+        assert_eq!(dims[0].buf_out, geom(0, 0, 8, 8));
     }
 
     #[test]
@@ -2985,7 +3280,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         assert_eq!(
             pipe.cache.peek(keys[0]).unwrap().plane.frame.as_slice(),
@@ -3156,7 +3452,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         assert_eq!(pipe.cache_len(), 3);
         for key in keys.iter().take(3) {
@@ -3226,7 +3523,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(
             PipeKind::Full,
             7,
@@ -3256,7 +3554,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let fixed_keys =
             crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes_fixed, &geos);
         assert_eq!(fixed_keys[0], keys[0]);
@@ -3304,7 +3603,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys_a =
             crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes_a, &geos);
         assert_eq!(pipe.cache_len(), 2);
@@ -3327,7 +3627,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys_b =
             crate::cache::chain_keys_with_image(PipeKind::Full, 9, 1, &image, &nodes_b, &geos);
         // Oldest first: A's node 1 entry (oldest after the success-touch
@@ -3371,7 +3672,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys_a =
             crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         assert_eq!(pipe.cache_len(), 1);
@@ -3428,7 +3730,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys_a =
             crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes_a, &geos);
         let held_a0 = pipe.cache.peek(keys_a[0]).unwrap().plane;
@@ -3441,7 +3744,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &GeomRoi::new(0, 0, 24, 24, 1.0).unwrap()).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &GeomRoi::new(0, 0, 24, 24, 1.0).unwrap(), &dims).unwrap();
         let keys_b =
             crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes_b, &geos);
         // Same photo, same node 0 prefix: the hit key never moved.
@@ -3647,7 +3951,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys_a =
             crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         for key in &keys_a {
@@ -4066,7 +4371,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 8, 8)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 8, 8), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         let poison =
             crate::budgeted::alloc_shared(pipe.budget(), extent(0, 0, 8, 8), PixelFormat::MonoF32)
@@ -4183,7 +4489,8 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, &geom(0, 0, 64, 64)).unwrap();
+        let dims = test_dims(&chain);
+        let geos = forward(&chain, &geom(0, 0, 64, 64), &dims).unwrap();
         let keys = crate::cache::chain_keys_with_image(PipeKind::Full, 7, 1, &image, &nodes, &geos);
         assert_eq!(
             pipe.cache.peek(keys[0]).unwrap().state.processed_maximum,

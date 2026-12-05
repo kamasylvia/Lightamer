@@ -21,7 +21,7 @@ use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
     ParamsDesc, PipeError, PipeKind, PipeState, PixelFormat, Plane, PlaneMut, RenderNotice, Roi,
-    SharedModule, TilingReq, get_bool, get_float, get_int,
+    RoiCtx, SharedModule, TilingReq, get_bool, get_float, get_int,
 };
 use rayon::prelude::*;
 use serde_json::{Map, Value};
@@ -659,7 +659,7 @@ impl IopModule for DemosaicModule {
     /// Identity geometry: unlike upstream's `modify_roi_out` (`:612-620`),
     /// the output origin is NOT zeroed. Upstream zeroes because each piece
     /// owns a fresh buffer; this pipe chains regions through pieces
-    /// (`forward`/`backward_check`/stream all thread origins), so zeroing
+    /// (`forward`/stream all thread origins), so zeroing
     /// would break chained sub-region rendering while changing no pixel
     /// (`process` ignores the output origin; CFA phase rides the input
     /// origin). Shapes and scales match upstream exactly.
@@ -670,7 +670,7 @@ impl IopModule for DemosaicModule {
     /// Input region, verbatim `modify_roi_in` (`:622-633`): origin scales
     /// down (truncating, like the C float-to-int assignment), extents grow
     /// to 8, scale resets to 1.
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(
             scale_down(rout.x, rout.scale).max(0),
             scale_down(rout.y, rout.scale).max(0),
@@ -871,7 +871,7 @@ mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
         Arm, CfaColor, CfaPattern, ColorSpace, DemosaicCommit, ImageInfo, ModuleGroup, PipeError,
-        PipeKind, PipeState, PixelFormat, Plane, PlaneMut, RenderNotice, Roi, create,
+        PipeKind, PipeState, PixelFormat, Plane, PlaneMut, RenderNotice, Roi, RoiCtx, create,
     };
     use lightamer_iop_traits::RawFacts;
     use serde_json::{Map, Value, json};
@@ -1134,9 +1134,9 @@ mod tests {
         let data = commit_with(&[], &image, PipeKind::Full).expect("commit");
         let rin = Roi::new(4, 6, 64, 64, 1.0);
         assert_eq!(module.roi_out(&data, rin), rin);
-        let back = module.roi_in(&data, Roi::new(4, 6, 64, 64, 1.0));
+        let back = module.roi_in(&data, Roi::new(4, 6, 64, 64, 1.0), RoiCtx::new(rin, rin));
         assert_eq!((back.x, back.y, back.width, back.height, back.scale), (4, 6, 64, 64, 1.0));
-        let tiny = module.roi_in(&data, Roi::new(0, 0, 4, 4, 1.0));
+        let tiny = module.roi_in(&data, Roi::new(0, 0, 4, 4, 1.0), RoiCtx::new(rin, rin));
         assert_eq!((tiny.width, tiny.height, tiny.scale), (8, 8, 1.0));
     }
 

@@ -18,7 +18,7 @@
 
 use std::fmt;
 
-use super::{CommitData, IopModule, Roi};
+use super::{CommitData, IopModule, Roi, RoiCtx};
 
 /// What whole-image statistics a module needs before it renders.
 ///
@@ -87,7 +87,8 @@ impl std::error::Error for OverlapError {}
 /// Checks one module's `overlap` against its own `roi_in` at `rout`.
 ///
 /// Calls `roi_in` for the growth and `tiling` for the claimed overlap, then
-/// requires the claim to cover the growth on all four sides. An empty
+/// requires the claim to cover the growth on all four sides. `ctx` is the
+/// dimensions row's record for this node, passed through to `roi_in`. An empty
 /// `roi_in` (the module needs no input) always passes: there is no support
 /// region to contradict. Scale-changing modules fail as
 /// [`OverlapError::ScaleChange`]; geometry itself is the caller's check, not
@@ -100,8 +101,9 @@ pub fn check_overlap_covers(
     module: &dyn IopModule,
     data: &CommitData,
     rout: &Roi,
+    ctx: RoiCtx,
 ) -> Result<(), OverlapError> {
-    let rin = module.roi_in(data, *rout);
+    let rin = module.roi_in(data, *rout, ctx);
     if rin.width <= 0 || rin.height <= 0 {
         return Ok(());
     }
@@ -139,7 +141,7 @@ mod tests {
     use super::{OverlapError, check_overlap_covers};
     use crate::{
         CommitData, ImageInfo, IopModule, ModuleDesc, OrderKey, PipeError, PipeState, Plane,
-        PlaneMut, Roi, TilingReq,
+        PlaneMut, Roi, RoiCtx, TilingReq,
     };
 
     /// A module whose `roi_in` grows by `grow` pixels per side and whose
@@ -179,7 +181,7 @@ mod tests {
             Ok(Arc::new(()))
         }
 
-        fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+        fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
             Roi::new(
                 rout.x - self.grow,
                 rout.y - self.grow,
@@ -220,12 +222,19 @@ mod tests {
             .unwrap()
     }
 
+    fn ctx_of(rout: &Roi) -> RoiCtx {
+        RoiCtx::new(*rout, *rout)
+    }
+
     #[test]
     fn identity_module_with_zero_overlap_is_consistent() {
         let module = Grower::new(0, 0);
         let data = data_of(&module);
         let rout = Roi::new(100, 100, 64, 64, 1.0);
-        assert_eq!(check_overlap_covers(&module, &data, &rout), Ok(()));
+        assert_eq!(
+            check_overlap_covers(&module, &data, &rout, ctx_of(&rout)),
+            Ok(())
+        );
     }
 
     #[test]
@@ -233,7 +242,10 @@ mod tests {
         let module = Grower::new(4, 8);
         let data = data_of(&module);
         let rout = Roi::new(100, 100, 64, 64, 1.0);
-        assert_eq!(check_overlap_covers(&module, &data, &rout), Ok(()));
+        assert_eq!(
+            check_overlap_covers(&module, &data, &rout, ctx_of(&rout)),
+            Ok(())
+        );
     }
 
     #[test]
@@ -242,7 +254,7 @@ mod tests {
         let data = data_of(&module);
         let rout = Roi::new(100, 100, 64, 64, 1.0);
         assert_eq!(
-            check_overlap_covers(&module, &data, &rout),
+            check_overlap_covers(&module, &data, &rout, ctx_of(&rout)),
             Err(OverlapError::Uncovered {
                 overlap: 0,
                 growth: [8, 8, 8, 8],

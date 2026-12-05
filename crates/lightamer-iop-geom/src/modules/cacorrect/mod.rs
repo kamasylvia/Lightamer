@@ -54,7 +54,7 @@ use rayon::prelude::*;
 use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo, IopModule,
     ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc,
-    PipeError, PipeKind, PipeState, Plane, PlaneMut, Roi, SharedModule,
+    PipeError, PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx, SharedModule,
 };
 use lightamer_raster::gaussian::{GaussianBlur, GaussianOrder};
 use serde_json::{Map, Value};
@@ -553,7 +553,7 @@ impl IopModule for CacorrectModule {
         Roi::new(rin.x.max(0), rin.y.max(0), rin.width, rin.height, rin.scale)
     }
 
-    fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         // Whole frame at the origin at scale 1 (`modify_roi_in`, `:1701-1712`).
         let Some(commit) = data.downcast_ref::<CacorrectCommit>() else {
             return rout;

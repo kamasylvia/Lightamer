@@ -53,7 +53,8 @@ use rayon::prelude::*;
 use lightamer_iop_traits::{
     ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults, ImageInfo, IopModule,
     ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc,
-    PipeError, PipeKind, PipeState, Plane, PlaneMut, RenderNotice, Roi, SharedModule, TilingReq,
+    PipeError, PipeKind, PipeState, Plane, PlaneMut, RenderNotice, Roi, RoiCtx, SharedModule,
+    TilingReq,
 };
 use lightamer_lensfun::ffi::{
     LF_MODIFY_ALL, LF_MODIFY_DISTORTION, LF_MODIFY_GEOMETRY, LF_MODIFY_SCALE, LF_MODIFY_TCA,
@@ -272,7 +273,10 @@ pub struct LensCommit {
     pub v_radius: f32,
     /// Manual vignette steepness.
     pub v_steepness: f32,
-    /// Full-frame width/height (the `orig_*` base).
+    /// Full-frame width/height (the `orig_*` base): the decoded size, sealed
+    /// at commit. Upstream reads `piece->buf_in` instead (`lens.cc:2023-2024`
+    /// etc.); the sealed size agrees on dimension-identity chains, and the
+    /// `roi_in`/distort hooks keep it (ignoring their `RoiCtx`) until B9-1.
     pub full_w: u32,
     /// Full-frame height.
     pub full_h: u32,
@@ -1169,7 +1173,7 @@ impl IopModule for LensModule {
         }
     }
 
-    fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         let Ok(commit) = commit_of(data) else {
             return rout;
         };
@@ -1180,7 +1184,7 @@ impl IopModule for LensModule {
         }
     }
 
-    fn distort_transform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+    fn distort_transform(&self, data: &CommitData, pts: &mut [f32], _ctx: RoiCtx) -> bool {
         let Ok(commit) = commit_of(data) else {
             return false;
         };
@@ -1190,7 +1194,7 @@ impl IopModule for LensModule {
         distort_lf(commit, pts, commit.inverse == 0)
     }
 
-    fn distort_backtransform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+    fn distort_backtransform(&self, data: &CommitData, pts: &mut [f32], _ctx: RoiCtx) -> bool {
         let Ok(commit) = commit_of(data) else {
             return false;
         };

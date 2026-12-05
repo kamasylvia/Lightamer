@@ -48,7 +48,7 @@ use std::sync::Arc;
 use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
-    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, Roi, SharedModule, TilingReq,
+    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx, SharedModule, TilingReq,
     get_float, get_int,
 };
 use rayon::prelude::*;
@@ -550,7 +550,7 @@ impl IopModule for HighlightsModule {
         Roi::new(rin.x.max(0), rin.y.max(0), rin.width, rin.height, rin.scale)
     }
 
-    fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         // Identity except opposed and segments, which want the whole image
         // at scale 1 (`modify_roi_in`, `:385-417`); the linear-RAW branch
         // there is dead here (commit refuses non-mosaic input).
@@ -1015,7 +1015,7 @@ mod tests {
     };
     use lightamer_iop_traits::{
         CfaColor, CfaPattern, ColorSpace, ImageInfo, ModuleGroup, PipeError, PipeKind, PipeState,
-        Plane, PlaneMut, RawFacts, Roi,
+        Plane, PlaneMut, RawFacts, Roi, RoiCtx,
     };
     use serde_json::{Map, Value, json};
 
@@ -1352,8 +1352,9 @@ mod tests {
             .expect("commit");
         // Identity roi, base tiling (no overlap arm upstream).
         let tile = Roi::new(8, 8, 16, 16, 1.0);
+        let ctx = RoiCtx::new(tile, tile);
         assert_eq!(module.roi_out(&data, tile), tile);
-        assert_eq!(module.roi_in(&data, tile), tile);
+        assert_eq!(module.roi_in(&data, tile, ctx), tile);
         let req = module.tiling(&data, &tile, &tile);
         assert_eq!((req.factor, req.maxbuf, req.overlap, req.align), (2.0, 1.0, 0, 1));
         assert_eq!(req.overhead, 0);
@@ -1379,6 +1380,7 @@ mod tests {
         let module = create();
         let image = raw_image();
         let tile = Roi::new(8, 8, 16, 16, 1.0);
+        let ctx = RoiCtx::new(Roi::new(0, 0, 64, 64, 1.0), Roi::new(0, 0, 64, 64, 1.0));
         let mut params = Map::new();
         params.insert("mode".to_owned(), int_cell(MODE_CLIP.into()));
         let mut state = PipeState::from_image(&image);
@@ -1386,14 +1388,14 @@ mod tests {
             .commit(&params, &image, &mut state, PipeKind::Full)
             .expect("clip commit");
         assert_eq!(module.roi_out(&clip, tile), tile);
-        assert_eq!(module.roi_in(&clip, tile), tile);
+        assert_eq!(module.roi_in(&clip, tile, ctx), tile);
         params.insert("mode".to_owned(), int_cell(MODE_OPPOSED.into()));
         let opposed = module
             .commit(&params, &image, &mut state, PipeKind::Full)
             .expect("opposed commit");
         assert_eq!(module.roi_out(&opposed, tile), tile);
         assert_eq!(
-            module.roi_in(&opposed, tile),
+            module.roi_in(&opposed, tile, ctx),
             Roi::new(0, 0, 64, 64, 1.0)
         );
         params.insert("mode".to_owned(), int_cell(MODE_SEGMENTS.into()));
@@ -1402,7 +1404,7 @@ mod tests {
             .expect("segments commit");
         assert_eq!(module.roi_out(&segments, tile), tile);
         assert_eq!(
-            module.roi_in(&segments, tile),
+            module.roi_in(&segments, tile, ctx),
             Roi::new(0, 0, 64, 64, 1.0)
         );
     }

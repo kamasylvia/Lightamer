@@ -41,7 +41,7 @@ use std::sync::Arc;
 use lightamer_iop_traits::{
     ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo, IopModule, ModuleDesc,
     ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc, PipeError,
-    PipeKind, PipeState, Plane, PlaneMut, Roi, SharedModule, TilingReq, get_int,
+    PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx, SharedModule, TilingReq, get_int,
 };
 use lightamer_raster::interpolation::{InterpolatorKind, resample, resample_roi};
 use serde_json::{Map, Value};
@@ -317,7 +317,7 @@ impl IopModule for FinalscaleModule {
         }))
     }
 
-    fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         match data.downcast_ref::<FinalscaleCommit>() {
             Some(commit) => compute_roi_in(commit.buf_in, rout),
             // A foreign commit cannot size the input; echoing keeps the

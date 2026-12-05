@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex, atomic::AtomicUsize};
 
 use lightamer_iop_traits::{
     ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, ModuleFlags, OrderKey, PipeError,
-    PipeKind, PipeState, Plane, PlaneMut, Roi, TilingReq, WorkProfile, get_float,
+    PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx, TilingReq, WorkProfile, get_float,
 };
 use serde_json::{Map, Value};
 
@@ -112,7 +112,7 @@ impl IopModule for FakeScale {
         )
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(
             self.scale_in(rout.x),
             self.scale_in(rout.y),
@@ -179,7 +179,7 @@ impl IopModule for FakeShift {
         )
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(
             rout.x.saturating_add(self.dx),
             rout.y.saturating_add(self.dy),
@@ -251,7 +251,7 @@ impl IopModule for FakeCrop {
         )
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(
             rout.x.saturating_add(self.dx),
             rout.y.saturating_add(self.dy),
@@ -302,7 +302,7 @@ impl IopModule for FakeSink {
         Ok(Arc::new(FakeCommit))
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(0, 0, 0, 0, rout.scale)
     }
 
@@ -347,7 +347,7 @@ impl IopModule for FakeBadRoi {
         Ok(Arc::new(FakeCommit))
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(rout.x, rout.y, -4, rout.height, rout.scale)
     }
 
@@ -850,7 +850,7 @@ impl IopModule for FakeScaleCopy {
         )
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(
             self.scale_in(rout.x),
             self.scale_in(rout.y),
@@ -941,7 +941,7 @@ impl IopModule for FakeSource {
         Roi::new(0, 0, self.width, self.height, rin.scale)
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(0, 0, 0, 0, rout.scale)
     }
 
@@ -1133,7 +1133,7 @@ impl IopModule for FakeBlur {
 
 /// Transposes regions about the origin and shifts them one pixel: a
 /// geometry-changing module streaming must refuse. `roi_out` inverts
-/// `roi_in`, so the round-trip check passes and admission is what refuses.
+/// `roi_in`, so geometry round-trips and admission is what refuses.
 pub struct FakeSpin {
     desc: ModuleDesc,
     probe: Arc<Probe>,
@@ -1174,7 +1174,7 @@ impl IopModule for FakeSpin {
         )
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         Roi::new(
             rout.y.saturating_add(1),
             rout.x,
@@ -1312,7 +1312,7 @@ impl IopModule for FakeProxy {
 }
 
 /// Grows its input region by `grow` pixels per side (shrinking back in
-/// `roi_out`, so the round-trip check passes) while claiming `overlap`.
+/// `roi_out`) while claiming `overlap`.
 /// A halo expressed through regions instead of the tiling request: admission
 /// takes it when the claim covers the growth and refuses it otherwise.
 pub struct FakeGrow {
@@ -1360,7 +1360,7 @@ impl IopModule for FakeGrow {
         )
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         let grow = i32::try_from(self.grow).unwrap_or(0);
         Roi::new(
             rout.x.saturating_sub(grow),

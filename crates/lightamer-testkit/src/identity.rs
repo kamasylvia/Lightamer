@@ -124,7 +124,7 @@ impl IopModule for IdentityModule {
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{IdentityCommit, IdentityModule};
-    use lightamer_iop_traits::{ColorSpace, IopModule, PipeKind, PipeState};
+    use lightamer_iop_traits::{ColorSpace, IopModule, PipeKind, PipeState, RoiCtx};
     use std::sync::Arc;
 
     #[test]
@@ -141,7 +141,7 @@ mod tests {
 
         let roi = lightamer_iop_traits::Roi::new(0, 0, 4, 2, 1.0);
         assert_eq!(module.roi_out(&data, roi), roi);
-        assert_eq!(module.roi_in(&data, roi), roi);
+        assert_eq!(module.roi_in(&data, roi, RoiCtx::new(roi, roi)), roi);
 
         let backing: Vec<f32> = (0i16..32).map(f32::from).collect();
         let input = lightamer_iop_traits::Plane::from_slice(&backing, 4, 2, 16).unwrap();

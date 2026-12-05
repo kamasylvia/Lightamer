@@ -3,7 +3,8 @@
 //!
 //! The caller supplies nodes in execution order (from the registry's default
 //! chain) plus a [`ModuleLookup`]; this module commits each node, walks the
-//! geometry both ways, and reports per-node regions. No module id is named
+//! dimensions row down the list ([`dimensions`]) and the wanted regions back
+//! up it ([`forward`]), and reports per-node regions. No module id is named
 //! here: tests use `mod_a`-style fakes.
 use std::collections::HashMap;
 use std::fmt;
@@ -12,7 +13,7 @@ use std::sync::Arc;
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     CommitData, ImageInfo, IopModule, PipeError, PipeKind, PipeState, PixelFormat as WireFormat,
-    Roi as WireRoi,
+    Roi as WireRoi, RoiCtx as WireCtx,
 };
 use lightamer_raster::PixelFormat as RasterFormat;
 use serde_json::{Map, Value};
@@ -84,6 +85,18 @@ pub struct NodeGeometry {
     pub output: GeomRoi,
 }
 
+/// One node's dimensions-row record: the full-frame anchors
+/// (`piece->buf_in` / `piece->buf_out`) [`dimensions`] walks down the list.
+/// The last record's `buf_out` is the chain's final frame; an empty chain
+/// leaves the row empty (the final frame is the base then).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BufGeometry {
+    /// This node's full-frame input anchor.
+    pub buf_in: GeomRoi,
+    /// This node's full-frame output anchor.
+    pub buf_out: GeomRoi,
+}
+
 /// Why chain building or geometry failed.
 #[derive(Debug)]
 pub enum ChainError {
@@ -103,15 +116,6 @@ pub enum ChainError {
         /// What was wrong.
         detail: String,
     },
-    /// The backward pass disagrees with the forward pass here.
-    Roundtrip {
-        /// Module id.
-        id: String,
-        /// What the forward pass recorded.
-        expected: String,
-        /// What the backward pass recomputed.
-        got: String,
-    },
     /// Geometry and chain lengths differ.
     LengthMismatch {
         /// Chain length.
@@ -129,10 +133,6 @@ impl fmt::Display for ChainError {
             ChainError::BadRoi { id, detail } => {
                 write!(f, "module '{id}' returned a bad roi: {detail}")
             }
-            ChainError::Roundtrip { id, expected, got } => write!(
-                f,
-                "module '{id}' geometry does not round-trip: forward {expected}, backward {got}"
-            ),
             ChainError::LengthMismatch { chain, geos } => {
                 write!(f, "chain holds {chain} nodes but geometry holds {geos}")
             }
@@ -189,28 +189,72 @@ pub fn build_chain<L: ModuleLookup>(
     Ok(out)
 }
 
+/// Dimensions row: from the whole input frame, down execution order, each
+/// node's full-frame anchors — the shape of `dt_dev_pixelpipe_get_dimensions`
+/// calling `modify_roi_out` down the list
+/// (`src/develop/pixelpipe_hb.c:4061-4099`).
+///
+/// `base` is the whole input frame (its extent, at scale 1.0); each record's
+/// `buf_in` is the row value the node saw and `buf_out` what its `roi_out`
+/// made of it. The row is data, not an assertion: lossy legs record whatever
+/// they compute, and nothing here compares against [`forward`]. Returns
+/// per-node records in execution order.
+///
+/// # Errors
+///
+/// [`ChainError::BadRoi`] when a module returns a malformed region (the
+/// wire shape is validated at the geometry boundary, blaming the module).
+pub fn dimensions(chain: &[CommittedNode], base: &GeomRoi) -> Result<Vec<BufGeometry>, ChainError> {
+    let mut row = Vec::with_capacity(chain.len());
+    let mut have_in = *base;
+    for node in chain {
+        let wire_out = node.module.roi_out(&node.data, to_wire(&have_in));
+        let buf_out = from_wire(&wire_out).map_err(|detail| ChainError::BadRoi {
+            id: node.id.clone(),
+            detail,
+        })?;
+        row.push(BufGeometry {
+            buf_in: have_in,
+            buf_out,
+        });
+        have_in = buf_out;
+    }
+    Ok(row)
+}
+
 /// Forward pass: from the wanted final output region, backward through
 /// execution order, each node's needed input becomes the previous node's
 /// wanted output — the shape of `_dev_pixelpipe_process_rec` calling
 /// `modify_roi_in` from the end of the list
 /// (`src/develop/pixelpipe_hb.c:2575`).
 ///
-/// Returns per-node geometry in execution order. Adjacent entries chain:
+/// `dims` is the [`dimensions`] row for this chain (same length, same order):
+/// each node's `roi_in` reads its own record's anchors. Returns per-node
+/// geometry in execution order. Adjacent entries chain:
 /// `geos[i].output == geos[i + 1].input`, with the last output equal to
 /// `final_out`.
 ///
 /// # Errors
 ///
+/// [`ChainError::LengthMismatch`] for a misaligned `dims` slice;
 /// [`ChainError::BadRoi`] when a module returns a malformed region (the
 /// wire shape is validated at the geometry boundary, blaming the module).
 pub fn forward(
     chain: &[CommittedNode],
     final_out: &GeomRoi,
+    dims: &[BufGeometry],
 ) -> Result<Vec<NodeGeometry>, ChainError> {
+    if chain.len() != dims.len() {
+        return Err(ChainError::LengthMismatch {
+            chain: chain.len(),
+            geos: dims.len(),
+        });
+    }
     let mut rev: Vec<NodeGeometry> = Vec::with_capacity(chain.len());
     let mut want_out = *final_out;
-    for node in chain.iter().rev() {
-        let wire_in = node.module.roi_in(&node.data, to_wire(&want_out));
+    for (node, dim) in chain.iter().zip(dims.iter()).rev() {
+        let ctx = WireCtx::new(to_wire(&dim.buf_in), to_wire(&dim.buf_out));
+        let wire_in = node.module.roi_in(&node.data, to_wire(&want_out), ctx);
         let input = from_wire(&wire_in).map_err(|detail| ChainError::BadRoi {
             id: node.id.clone(),
             detail,
@@ -223,87 +267,6 @@ pub fn forward(
     }
     rev.reverse();
     Ok(rev)
-}
-
-/// Backward check: from the first input region, forward through execution
-/// order, each node's recomputed output must equal what [`forward`] recorded
-/// — the shape of `dt_dev_pixelpipe_get_dimensions` calling
-/// `modify_roi_out` down the list (`src/develop/pixelpipe_hb.c:4026`).
-///
-/// Scale-changing nodes (whose recorded input and output scales differ)
-/// take a narrower branch: `roi_out` cannot restore a consumed scale
-/// (`finalscale` has no `modify_roi_out`, and its `roi_in` resets the scale
-/// to 1.0), so the check instead requires `roi_out` to pass the geometry
-/// through undistorted (equal `x`/`y`/`width`/`height`) and `roi_in` to
-/// re-derive the recorded input from the recorded output, then advances to
-/// the recorded output. Same-scale nodes keep the strict equality.
-///
-/// # Errors
-///
-/// [`ChainError::LengthMismatch`] for a misaligned `geos` slice;
-/// [`ChainError::BadRoi`] for a malformed recomputed region;
-/// [`ChainError::Roundtrip`] on the first node whose backward output differs
-/// from the recorded one.
-pub fn backward_check(
-    chain: &[CommittedNode],
-    geos: &[NodeGeometry],
-    first_in: &GeomRoi,
-) -> Result<(), ChainError> {
-    if chain.len() != geos.len() {
-        return Err(ChainError::LengthMismatch {
-            chain: chain.len(),
-            geos: geos.len(),
-        });
-    }
-    let mut have_in = *first_in;
-    for (node, geo) in chain.iter().zip(geos.iter()) {
-        if geo.input.scale.to_bits() != geo.output.scale.to_bits() {
-            let wire_out = node.module.roi_out(&node.data, to_wire(&have_in));
-            let output = from_wire(&wire_out).map_err(|detail| ChainError::BadRoi {
-                id: node.id.clone(),
-                detail,
-            })?;
-            let undistorted = output.x == have_in.x
-                && output.y == have_in.y
-                && output.width == have_in.width
-                && output.height == have_in.height;
-            if !undistorted {
-                return Err(ChainError::Roundtrip {
-                    id: node.id.clone(),
-                    expected: format!("{have_in:?}"),
-                    got: format!("{output:?}"),
-                });
-            }
-            let wire_in = node.module.roi_in(&node.data, to_wire(&geo.output));
-            let input = from_wire(&wire_in).map_err(|detail| ChainError::BadRoi {
-                id: node.id.clone(),
-                detail,
-            })?;
-            if input != geo.input {
-                return Err(ChainError::Roundtrip {
-                    id: node.id.clone(),
-                    expected: format!("{geo:?}"),
-                    got: format!("{input:?}"),
-                });
-            }
-            have_in = geo.output;
-            continue;
-        }
-        let wire_out = node.module.roi_out(&node.data, to_wire(&have_in));
-        let output = from_wire(&wire_out).map_err(|detail| ChainError::BadRoi {
-            id: node.id.clone(),
-            detail,
-        })?;
-        if output != geo.output {
-            return Err(ChainError::Roundtrip {
-                id: node.id.clone(),
-                expected: format!("{geo:?}"),
-                got: format!("{output:?}"),
-            });
-        }
-        have_in = output;
-    }
-    Ok(())
 }
 
 /// Geometry to the wire shape modules speak.
@@ -346,7 +309,9 @@ mod tests {
     use lightamer_geom::Roi as GeomRoi;
     use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeKind, PipeState};
 
-    use super::{ChainError, NodeGeometry, PipeNode, backward_check, build_chain, forward};
+    use super::{
+        BufGeometry, ChainError, NodeGeometry, PipeNode, build_chain, dimensions, forward,
+    };
     use crate::fakes::{
         FakeBadRoi, FakeCrop, FakeFail, FakeScale, FakeShift, FakeSink, no_params, table,
     };
@@ -365,6 +330,17 @@ mod tests {
 
     fn geom(x: i32, y: i32, w: i32, h: i32) -> GeomRoi {
         GeomRoi::new(x, y, w, h, 1.0).unwrap()
+    }
+
+    fn frame() -> GeomRoi {
+        geom(0, 0, 400, 400)
+    }
+
+    /// The dimensions row every [`forward`] call below walks against: the
+    /// fakes ignore their context, so one shared base keeps the call shape
+    /// honest without perturbing the hand walks.
+    fn dims_of(chain: &[super::CommittedNode]) -> Vec<BufGeometry> {
+        dimensions(chain, &frame()).unwrap()
     }
 
     /// Every node holds what it deserves: the caller hand-walks, per node,
@@ -440,11 +416,10 @@ mod tests {
         .unwrap();
         assert_eq!(chain.len(), 2);
         let final_out = geom(10, 20, 100, 60);
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims_of(&chain)).unwrap();
         assert_eq!(geos.len(), 2);
         // Hand walk: both nodes are 1:1, so every input is the final itself.
         assert_chained(&geos, &[final_out, final_out], &final_out);
-        backward_check(&chain, &geos, &geos[0].input).unwrap();
     }
 
     #[test]
@@ -459,10 +434,9 @@ mod tests {
         )
         .unwrap();
         let final_out = geom(0, 0, 100, 100);
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims_of(&chain)).unwrap();
         // Forward asks: what input yields 100x100 out? Half: 50x50.
         assert_chained(&geos, &[geom(0, 0, 50, 50)], &final_out);
-        backward_check(&chain, &geos, &geos[0].input).unwrap();
     }
 
     #[test]
@@ -477,14 +451,13 @@ mod tests {
         )
         .unwrap();
         let final_out = geom(0, 0, 100, 100);
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims_of(&chain)).unwrap();
         // Forward asks: what input yields 100x100 out? Double: 200x200.
         assert_chained(&geos, &[geom(0, 0, 200, 200)], &final_out);
-        backward_check(&chain, &geos, &geos[0].input).unwrap();
     }
 
     #[test]
-    fn crop_up_down_round_trips_to_the_original() {
+    fn crop_up_down_chains_to_the_original() {
         let lookup = table(vec![
             Arc::new(FakeCrop::new("mod_crop", 10, 6, 20, 12)),
             Arc::new(FakeScale::new("mod_up", 2, 1)),
@@ -500,7 +473,7 @@ mod tests {
         )
         .unwrap();
         let final_out = geom(0, 0, 100, 100);
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims_of(&chain)).unwrap();
         // Hand walk, back to front: down needs 200x200 in; up needs 100x100
         // in; the crop needs +20/+12 at +10/+6. Execution order below.
         assert_chained(
@@ -512,11 +485,10 @@ mod tests {
             ],
             &final_out,
         );
-        backward_check(&chain, &geos, &geos[0].input).unwrap();
     }
 
     #[test]
-    fn non_integer_scale_rounds_as_stated_and_breaks_round_trip() {
+    fn non_integer_scale_rounds_as_stated_and_records_lossy_row() {
         let lookup = table(vec![Arc::new(FakeScale::new("mod_mid", 3, 2))]);
         let chain = build_chain(
             &lookup,
@@ -532,15 +504,18 @@ mod tests {
             lightamer_iop_traits::Roi::new(0, 0, 100, 100, 1.0),
         );
         assert_eq!((out.width, out.height), (150, 150));
+        // The row records the same 150: data, not an assertion.
+        let base = geom(0, 0, 100, 100);
+        let dims = dimensions(&chain, &base).unwrap();
+        assert_eq!(dims.len(), 1);
+        assert_eq!(dims[0].buf_in, base);
+        assert_eq!(dims[0].buf_out, geom(0, 0, 150, 150));
         // In leg truncates: 100 * 2/3 = 66.
         let final_out = geom(0, 0, 100, 100);
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims).unwrap();
         assert_chained(&geos, &[geom(0, 0, 66, 66)], &final_out);
-        // 66 back out is 99, not 100: lossy scales do not round-trip, and
-        // the checker says so instead of silently passing.
-        let err = backward_check(&chain, &geos, &geos[0].input).unwrap_err();
-        assert!(matches!(err, ChainError::Roundtrip { .. }));
-        assert!(err.to_string().contains("mod_mid"));
+        // 66 back out would be 99, not 100: lossy scales stay legal, and the
+        // row keeps the lossy record instead of refusing it.
     }
 
     #[test]
@@ -559,11 +534,12 @@ mod tests {
         )
         .unwrap();
         let empty = geom(0, 0, 0, 0);
-        let geos = forward(&id_chain, &empty).unwrap();
+        let geos = forward(&id_chain, &empty, &dims_of(&id_chain)).unwrap();
         assert!(geos[0].input.is_empty());
         // Empty deserved input: pinned by equality, never by containment.
         assert_chained(&geos, &[geom(0, 0, 0, 0)], &empty);
-        // A sink reports it needs nothing, whatever is wanted.
+        // A sink reports it needs nothing, whatever is wanted; its row still
+        // echoes the base (identity `roi_out`).
         let sink_chain = build_chain(
             &lookup,
             &[node("mod_sink")],
@@ -573,13 +549,15 @@ mod tests {
         )
         .unwrap();
         let final_out = geom(0, 0, 100, 60);
-        let geos = forward(&sink_chain, &final_out).unwrap();
+        let sink_dims = dims_of(&sink_chain);
+        assert_eq!(sink_dims.len(), 1);
+        assert_eq!(sink_dims[0].buf_in, frame());
+        assert_eq!(sink_dims[0].buf_out, frame());
+        let geos = forward(&sink_chain, &final_out, &sink_dims).unwrap();
         assert!(geos[0].input.is_empty());
         assert_eq!(geos[0].output, final_out);
         // A sink deserves nothing: same empty-only pinning as above.
         assert_chained(&geos, &[geom(0, 0, 0, 0)], &final_out);
-        // Backward cannot hold: roi_out of nothing is nothing, not the final.
-        assert!(backward_check(&sink_chain, &geos, &geos[0].input).is_err());
     }
 
     #[test]
@@ -601,7 +579,7 @@ mod tests {
         .unwrap();
         assert_eq!(chain.len(), 64);
         let final_out = geom(8, 4, 256, 256);
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims_of(&chain)).unwrap();
         // 32 exact up/down pairs: even nodes (up) are fed the final itself,
         // odd nodes (down) are fed its doubling. All sizes stay even, so
         // both legs divide exactly and error cannot accumulate.
@@ -609,11 +587,10 @@ mod tests {
             .flat_map(|_| [final_out, geom(16, 8, 512, 512)])
             .collect();
         assert_chained(&geos, &expected, &final_out);
-        backward_check(&chain, &geos, &geos[0].input).unwrap();
     }
 
     #[test]
-    fn forward_and_backward_agree_on_a_mixed_chain() {
+    fn forward_chains_a_mixed_chain() {
         let lookup = table(vec![
             Arc::new(FakeShift::new("mod_shift_a", 6, 8)),
             Arc::new(FakeScale::new("mod_up", 2, 1)),
@@ -629,7 +606,7 @@ mod tests {
         )
         .unwrap();
         let final_out = geom(0, 0, 100, 100);
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims_of(&chain)).unwrap();
         // Back to front: shift_b needs (4,2,100,100); up halves to
         // (2,1,50,50); shift_a needs (8,9,50,50). Even offsets keep the
         // halving exact. Execution order below.
@@ -638,7 +615,6 @@ mod tests {
             &[geom(8, 9, 50, 50), geom(2, 1, 50, 50), geom(4, 2, 100, 100)],
             &final_out,
         );
-        backward_check(&chain, &geos, &geos[0].input).unwrap();
     }
 
     #[test]
@@ -677,11 +653,15 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let err = forward(&chain, &geom(0, 0, 64, 64)).unwrap_err();
+        let dims = [BufGeometry {
+            buf_in: frame(),
+            buf_out: frame(),
+        }];
+        let err = forward(&chain, &geom(0, 0, 64, 64), &dims).unwrap_err();
         assert!(matches!(err, ChainError::BadRoi { .. }));
         assert!(err.to_string().contains("mod_bad"));
 
-        let err = backward_check(&chain, &[], &geom(0, 0, 64, 64)).unwrap_err();
+        let err = forward(&chain, &geom(0, 0, 64, 64), &[]).unwrap_err();
         assert!(matches!(err, ChainError::LengthMismatch { .. }));
     }
 
@@ -771,6 +751,7 @@ mod tests {
             &self,
             _data: &lightamer_iop_traits::CommitData,
             rout: lightamer_iop_traits::Roi,
+            _ctx: lightamer_iop_traits::RoiCtx,
         ) -> lightamer_iop_traits::Roi {
             lightamer_iop_traits::Roi::new(
                 (rout.x as f32 / rout.scale) as i32,
@@ -796,7 +777,7 @@ mod tests {
     }
 
     #[test]
-    fn scale_consuming_node_passes_backward_check() {
+    fn scale_consuming_node_records_identity_row() {
         let lookup = table(vec![
             Arc::new(lightamer_testkit::IdentityModule::new()),
             Arc::new(FakeFinal::new(0)),
@@ -809,20 +790,26 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
+        // Shift 0: the row echoes the base at both nodes.
+        let dims = dims_of(&chain);
+        assert_eq!(dims.len(), 2);
+        for dim in &dims {
+            assert_eq!(dim.buf_in, frame());
+            assert_eq!(dim.buf_out, frame());
+        }
         for scale in [0.5, 1.5] {
             let final_out = GeomRoi::new(0, 0, 64, 48, scale).unwrap();
-            let geos = forward(&chain, &final_out).unwrap();
+            let geos = forward(&chain, &final_out, &dims).unwrap();
             assert_eq!(geos[1].output.scale.to_bits(), scale.to_bits());
             assert_eq!(geos[1].input.scale.to_bits(), 1.0f32.to_bits());
             assert_eq!(geos[0].input, geos[0].output);
-            backward_check(&chain, &geos, &geos[0].input).unwrap();
         }
     }
 
     #[test]
-    fn scale_node_with_distorting_roi_out_still_fails() {
-        // A scale change plus a shifting `roi_out` is a real distortion:
-        // the narrow branch must refuse it, not wave it through.
+    fn shifted_roi_out_propagates_through_dimensions_row() {
+        // A scale change plus a shifting `roi_out`: the row records the
+        // shift's propagation (data, not an assertion) instead of refusing.
         let lookup = table(vec![Arc::new(FakeFinal::new(4))]);
         let chain = build_chain(
             &lookup,
@@ -832,14 +819,96 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
+        let base = geom(0, 0, 64, 64);
+        let dims = dimensions(&chain, &base).unwrap();
+        assert_eq!(dims.len(), 1);
+        assert_eq!(dims[0].buf_in, base);
+        assert_eq!(dims[0].buf_out, GeomRoi::new(4, 0, 64, 64, 1.0).unwrap());
         let final_out = GeomRoi::new(0, 0, 64, 64, 0.5).unwrap();
-        let geos = forward(&chain, &final_out).unwrap();
+        let geos = forward(&chain, &final_out, &dims).unwrap();
         assert_ne!(
             geos[0].input.scale.to_bits(),
             geos[0].output.scale.to_bits()
         );
-        let err = backward_check(&chain, &geos, &geos[0].input).unwrap_err();
-        assert!(matches!(err, ChainError::Roundtrip { .. }));
+    }
+
+    #[test]
+    fn dimensions_row_echoes_identity_chains() {
+        let lookup = table(vec![
+            Arc::new(lightamer_testkit::IdentityModule::new()),
+            Arc::new(FakeScale::new("mod_b", 1, 1)),
+        ]);
+        let chain = build_chain(
+            &lookup,
+            &[node("test_identity"), node("mod_b")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap();
+        let base = geom(0, 0, 400, 400);
+        let dims = dimensions(&chain, &base).unwrap();
+        assert_eq!(dims.len(), 2);
+        for dim in &dims {
+            assert_eq!(dim.buf_in, base);
+            assert_eq!(dim.buf_out, base);
+        }
+    }
+
+    #[test]
+    fn dimensions_row_scales_down_the_list() {
+        let lookup = table(vec![Arc::new(FakeScale::new("mod_up", 2, 1))]);
+        let chain = build_chain(
+            &lookup,
+            &[node("mod_up")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap();
+        let base = geom(0, 0, 100, 100);
+        let dims = dimensions(&chain, &base).unwrap();
+        assert_eq!(dims.len(), 1);
+        assert_eq!(dims[0].buf_in, base);
+        assert_eq!(dims[0].buf_out, geom(0, 0, 200, 200));
+    }
+
+    #[test]
+    fn dimensions_row_records_crop_margins() {
+        let lookup = table(vec![Arc::new(FakeCrop::new("mod_crop", 10, 6, 20, 12))]);
+        let chain = build_chain(
+            &lookup,
+            &[node("mod_crop")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap();
+        // `roi_out` undoes the offset and the margins: (0,0,400,400) reads
+        // (-10,-6,380,388) back. Negative origins are legal records.
+        let base = geom(0, 0, 400, 400);
+        let dims = dimensions(&chain, &base).unwrap();
+        assert_eq!(dims.len(), 1);
+        assert_eq!(dims[0].buf_in, base);
+        assert_eq!(
+            dims[0].buf_out,
+            GeomRoi::new(-10, -6, 380, 388, 1.0).unwrap()
+        );
+    }
+
+    #[test]
+    fn dimensions_row_of_an_empty_chain_is_empty() {
+        let lookup = table(vec![]);
+        let chain = build_chain(
+            &lookup,
+            &[],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap();
+        let dims = dimensions(&chain, &frame()).unwrap();
+        assert_eq!(dims, [] as [BufGeometry; 0]);
     }
 
     #[test]

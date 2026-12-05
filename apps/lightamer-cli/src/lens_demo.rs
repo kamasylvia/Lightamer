@@ -19,16 +19,14 @@ use std::path::{Path, PathBuf};
 use lightamer_decode::decode_file;
 use lightamer_iop_traits::{
     ColorSpace, EXPOSURE_BIAS_UNSET, ExifFacts, ExifStr, ImageInfo, PipeKind, PipeState, Plane,
-    PlaneMut, Roi,
+    PlaneMut, Roi, RoiCtx,
 };
 use lightamer_raster::Frame;
 use serde_json::{Map, Value};
 
 use crate::ca_demo::{crop_of, write_rgb8_png};
 use crate::cmp;
-use crate::develop_probe::{
-    chain, crop_frame, lens_shrunk_roi, render_chain, run1_nodes, run2_nodes,
-};
+use crate::develop_probe::{chain, render_chain};
 use crate::util::{self, Error};
 
 /// One `lens-demo` request.
@@ -164,10 +162,8 @@ fn xt5_facts(w: u32, h: u32) -> ImageInfo {
     })
 }
 
-/// Renders one chain variant through the export pipe. The `lens` run splits
-/// like the baseline runs it (see `develop_probe::run`): run 1 covers
-/// rawprepare through highlights full-frame, then an exact crop feeds run 2
-/// (demosaic through gamma, unchecked for the shrinker). Refuses when any
+/// Renders one chain variant through the export pipe: one chain, one render
+/// (the `lens` leg rides `render()` like every other node). Refuses when any
 /// node reports notices on the `lens` run (a bypassed lens would ship an
 /// identical "after").
 fn render_variant(
@@ -186,47 +182,24 @@ fn render_variant(
         1.0,
     )
     .map_err(|err| Error(format!("lens-demo: bad output region: {err}")))?;
-    if !with_lens {
-        let out = render_chain(
-            image,
-            input,
-            &chain(image, true),
-            final_out,
-            true,
-            None,
-            "lens-demo",
-        )?;
-        return Ok(out.frame);
-    }
-    let run1 = run1_nodes(image);
-    let out1 = render_chain(image, input, &run1, final_out, true, None, "lens-demo")?;
-    let shrunk = lens_shrunk_roi(image, final_out)?;
-    let sub = lightamer_raster::FrameExtent::new(
-        shrunk.x,
-        shrunk.y,
-        u32::try_from(shrunk.width).map_err(|_| overflow("roi width"))?,
-        u32::try_from(shrunk.height).map_err(|_| overflow("roi height"))?,
-    );
-    let input2 = crop_frame(&out1.frame, sub)?;
-    let run2 = run2_nodes(true);
-    let out2 = render_chain(
+    let out = render_chain(
         image,
-        &input2,
-        &run2,
+        input,
+        &chain(image, with_lens, true),
         final_out,
-        false,
-        out1.end,
         "lens-demo",
     )?;
-    for node in &out2.trace {
-        if !node.notices.is_empty() {
-            return Err(Error(format!(
-                "lens-demo: node {} bypassed ({:?}); refusing identical evidence",
-                node.id, node.notices
-            )));
+    if with_lens {
+        for node in &out.trace {
+            if !node.notices.is_empty() {
+                return Err(Error(format!(
+                    "lens-demo: node {} bypassed ({:?}); refusing identical evidence",
+                    node.id, node.notices
+                )));
+            }
         }
     }
-    Ok(out2.frame)
+    Ok(out.frame)
 }
 
 /// Black grid on white: 2 px lines every 128 px (distortion reads best on
@@ -297,7 +270,10 @@ fn displacements(w: u32, h: u32) -> Result<Vec<(f32, f32)>, Error> {
     let fh = h.saturating_sub(1) as f32;
     let mut pts = vec![0.0, 0.0, fw, 0.0, 0.0, fh, fw, fh, fw / 2.0, fh / 2.0];
     let before = pts.clone();
-    if !module.distort_transform(&data, &mut pts) {
+    let iw = i32::try_from(w).map_err(|_| Error("lens-demo: width overflows".into()))?;
+    let ih = i32::try_from(h).map_err(|_| Error("lens-demo: height overflows".into()))?;
+    let ctx = RoiCtx::new(Roi::new(0, 0, iw, ih, 1.0), Roi::new(0, 0, iw, ih, 1.0));
+    if !module.distort_transform(&data, &mut pts, ctx) {
         return Err(Error("lens-demo: displace transform refused".into()));
     }
     Ok(pts

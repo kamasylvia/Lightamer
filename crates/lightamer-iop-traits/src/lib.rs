@@ -52,7 +52,7 @@ pub use notice::RenderNotice;
 pub use parallel::par_map_rows;
 pub use params::{get_bool, get_float, get_floats, get_int, get_text};
 pub use plane::{Plane, PlaneMut};
-pub use roi::Roi;
+pub use roi::{Roi, RoiCtx};
 pub use state::{
     BufferDataType, LinearPass, OutputChannels, OutputLevels, OutputPrecision, PipeState,
     SensorLevels, TemperatureState, WorkProfile,

@@ -20,7 +20,8 @@ use std::sync::Arc;
 use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
-    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SensorLevels,
+    ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, RoiCtx,
+    SensorLevels,
     SharedModule, get_bool, get_int, par_map_rows,
 };
 use serde_json::{Map, Value};
@@ -438,7 +439,7 @@ impl IopModule for RawprepareModule {
         }
     }
 
-    fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         let Some(commit) = data.downcast_ref::<RawprepareCommit>() else {
             return rout;
         };
@@ -620,7 +621,7 @@ mod tests {
     use super::{RawprepareCommit, RawprepareModule, create, is_normalized, shift_bayer};
     use lightamer_iop_traits::{
         BufferDataType, CfaColor, CfaPattern, ColorSpace, ImageInfo, IopModule, PipeKind, PipeState,
-        Plane, PlaneMut, RawFacts, Roi,
+        Plane, PlaneMut, RawFacts, Roi, RoiCtx,
     };
     use serde_json::{Map, Value, json};
 
@@ -764,7 +765,7 @@ mod tests {
         let rin = Roi::new(0, 0, 64, 64, 1.0);
         let rout = module.roi_out(&data, rin);
         assert_eq!((rout.x, rout.y, rout.width, rout.height), (0, 0, 56, 52));
-        let back = module.roi_in(&data, rout);
+        let back = module.roi_in(&data, rout, RoiCtx::new(rin, rin));
         assert_eq!((back.width, back.height), (64, 64));
     }
 

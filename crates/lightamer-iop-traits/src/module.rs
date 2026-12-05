@@ -8,7 +8,7 @@ use serde_json::{Map, Value};
 
 use super::{
     ColorSpace, ImageInfo, ModuleDesc, ModuleFlags, PipeError, PipeKind, PipeState, PixelFormat,
-    Plane, PlaneMut, RenderNotice, Roi, TilingReq,
+    Plane, PlaneMut, RenderNotice, Roi, RoiCtx, TilingReq,
 };
 
 /// Opaque per-instance commit product: `commit` seals it, only the module
@@ -162,9 +162,14 @@ pub trait IopModule: Send + Sync {
     }
 
     /// Input region this module needs to produce output region `rout`.
-    /// Identity by default.
-    fn roi_in(&self, data: &CommitData, rout: Roi) -> Roi {
+    /// Identity by default. `ctx` is the dimensions row's record for this
+    /// node (`piece->buf_in` / `piece->buf_out`): modules whose input needs
+    /// depend on the full frame (upstream's `flip`/`crop`/`lens` read the
+    /// buffers here) take their anchors from it instead of the render's
+    /// own regions.
+    fn roi_in(&self, data: &CommitData, rout: Roi, ctx: RoiCtx) -> Roi {
         let _ = data;
+        let _ = ctx;
         rout
     }
 
@@ -178,12 +183,16 @@ pub trait IopModule: Send + Sync {
     /// Forward distortion of point pairs, in place.
     ///
     /// `pts` holds xy pairs in full-frame pixels (upstream's `distort_transform`).
+    /// `ctx` is the dimensions row's record for this node: the transform
+    /// reads its frame anchors from `ctx.buf_in` (upstream's `flip`
+    /// and `lens` do exactly that) instead of the render's own regions.
     /// Returns whether the transform ran; the default never distorts. An odd
     /// point count refuses (`false`): there is no typed channel here, and a
     /// silent misalignment would be worse than a no-op.
-    fn distort_transform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+    fn distort_transform(&self, data: &CommitData, pts: &mut [f32], ctx: RoiCtx) -> bool {
         let _ = data;
         let _ = pts;
+        let _ = ctx;
         false
     }
 
@@ -191,9 +200,10 @@ pub trait IopModule: Send + Sync {
     ///
     /// Same contract as [`Self::distort_transform`] for the inverse direction
     /// (upstream's `distort_backtransform`).
-    fn distort_backtransform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+    fn distort_backtransform(&self, data: &CommitData, pts: &mut [f32], ctx: RoiCtx) -> bool {
         let _ = data;
         let _ = pts;
+        let _ = ctx;
         false
     }
 
@@ -282,7 +292,7 @@ mod tests {
     use super::{CommitData, IopModule};
     use crate::{
         ColorSpace, ImageInfo, ModuleDesc, OrderKey, PipeError, PipeKind, PipeState, Plane,
-        PlaneMut, Roi,
+        PlaneMut, Roi, RoiCtx,
     };
 
     /// Minimal local module: multiplies every pixel by a gain.
@@ -430,10 +440,11 @@ mod tests {
             .collect();
 
         let rin = Roi::new(0, 0, 4, 2, 1.0);
+        let ctx = RoiCtx::new(rin, rin);
         for (module, data) in table.iter().zip(&commits) {
             // Default roi pair and tiling: identity and dt's default factor.
             assert_eq!(module.roi_out(data, rin), rin);
-            assert_eq!(module.roi_in(data, rin), rin);
+            assert_eq!(module.roi_in(data, rin, ctx), rin);
             assert_eq!(module.tiling(data, &rin, &rin).factor, 2.0);
         }
 

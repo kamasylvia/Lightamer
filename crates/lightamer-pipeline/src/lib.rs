@@ -2,10 +2,11 @@
 //! Pipeline: chains, geometry, tiling, negotiation, execution, pipe kinds.
 //!
 //! The caller passes committed-ready nodes in execution order (registry
-//! order); this crate commits them ([`chain`]), walks regions forward and
-//! back ([`chain::forward`], [`chain::backward_check`]), decides whole-frame
-//! vs tiled ([`tiling`]), plans colorspace conversions ([`negotiate::negotiate`]),
-//! and pairs frames with budget grants ([`budgeted`]).
+//! order); this crate commits them ([`chain`]), walks the dimensions row down
+//! the list and the wanted regions back up it ([`chain::dimensions`],
+//! [`chain::forward`]), decides whole-frame vs tiled ([`tiling`]), plans
+//! colorspace conversions ([`negotiate::negotiate`]), and pairs frames with
+//! budget grants ([`budgeted`]).
 //! Execution (rendering, caching, tiling runs) lives in [`render`].
 #![deny(
     clippy::indexing_slicing,
@@ -31,8 +32,8 @@ mod fakes;
 
 pub use budgeted::{BudgetedError, BudgetedFrame, SharedFrame, alloc_frame, alloc_shared};
 pub use chain::{
-    ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, SharedModule, backward_check,
-    build_chain, forward,
+    BufGeometry, ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, SharedModule,
+    build_chain, dimensions, forward,
 };
 pub use kinds::{
     PipeKind, PipeQuota, quota, quota_for, singlebuffer_floor, system_physical_memory,

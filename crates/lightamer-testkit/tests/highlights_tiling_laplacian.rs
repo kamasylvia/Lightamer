@@ -21,7 +21,7 @@ use lightamer_iop_traits::{
 use lightamer_oracle as oracle;
 use lightamer_pipeline::{
     Pipe, PipeNode, RenderRequest, STREAM_BYTES_PER_PIXEL, StreamPiece, TilingDecision,
-    build_chain, decide, forward, plan_stream,
+    build_chain, decide, dimensions, forward, plan_stream,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use lightamer_testkit::{IN_TOLERANCE_GATE, MEAN_ABS_GATE, compare_planes};
@@ -389,9 +389,10 @@ fn laplacian_stream_matches_whole_frame_or_matches_upstream_seams() {
     let mut commit_state = PipeState::from_image(&image);
     let chain = build_chain(&lookup, &nodes, &image, &mut commit_state, TraitsKind::Full)
         .expect("chain builds");
-    let geos = forward(&chain, &frame).expect("geometry threads");
-    let plan =
-        plan_stream(&chain, &geos, BUDGET, &frame, STREAM_BYTES_PER_PIXEL).expect("plan lays out");
+    let dims = dimensions(&chain, &frame).expect("row walks");
+    let geos = forward(&chain, &frame, &dims).expect("geometry threads");
+    let plan = plan_stream(&chain, &geos, &dims, BUDGET, &frame, STREAM_BYTES_PER_PIXEL)
+        .expect("plan lays out");
     assert_eq!(
         plan.piece_count(),
         u64::from(summary.pieces),

@@ -27,6 +27,7 @@
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 #![allow(unsafe_code)] // Single env pin below; see the SAFETY comment.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -383,4 +384,133 @@ fn stderr_tail(stderr: &str) -> &str {
 #[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 GFX100S sample, and minutes of 100 MP rendering"]
 fn lens_gate_gfx100s() {
     gate_one_sample(&GFX100S, "gfx100s");
+}
+
+/// Small-frame proof that a geometric `lens` leg rides one `Pipe::render`:
+/// explicit GF45 pair on a 64x48 pattern (nail DB hit required, notices must
+/// stay empty). A sub-box output grows its head input outward, so the render
+/// must crop its base; the output lands on the sub-box, moved.
+/// Explicit GF45 pair + GFX100S facts on the 64x48 gate frame (the nail DB
+/// calibrates this pair end to end).
+fn gf45_frame() -> lightamer_iop_traits::ImageInfo {
+    use lightamer_iop_traits::{ColorSpace, EXPOSURE_BIAS_UNSET, ExifFacts, ExifStr, ImageInfo};
+    ImageInfo::new(64, 48, ColorSpace::Rgb).with_exif(ExifFacts {
+        maker: ExifStr::new("FUJIFILM"),
+        model: ExifStr::new("GFX100S"),
+        lens: ExifStr::new("GF45mmF2.8 R WR"),
+        focal_length: 45.0,
+        aperture: 4.0,
+        focus_distance: 0.0,
+        crop: 0.79,
+        baseline_exposure: 0.0,
+        exposure_bias: EXPOSURE_BIAS_UNSET,
+        highlight_preservation: 0.0,
+    })
+}
+
+/// The `lens_demo` GF45 explicit set, verbatim values.
+fn gf45_params() -> serde_json::Map<String, serde_json::Value> {
+    let cell = |ty: &str, value: serde_json::Value| serde_json::json!({"type": ty, "value": value});
+    serde_json::Map::from_iter([
+        ("method".to_owned(), cell("int", 1.into())),
+        ("modify_flags".to_owned(), cell("int", 7.into())),
+        ("inverse".to_owned(), cell("int", 0.into())),
+        ("scale".to_owned(), cell("float", 1.0.into())),
+        ("crop".to_owned(), cell("float", 0.79.into())),
+        ("focal".to_owned(), cell("float", 45.0.into())),
+        ("aperture".to_owned(), cell("float", 4.0.into())),
+        ("distance".to_owned(), cell("float", 10.0.into())),
+        ("target_geom".to_owned(), cell("int", 1.into())),
+        ("camera".to_owned(), cell("text", "GFX100S".into())),
+        ("lens".to_owned(), cell("text", "GF45mmF2.8 R WR".into())),
+        ("tca_override".to_owned(), cell("bool", false.into())),
+        ("tca_r".to_owned(), cell("float", 1.0.into())),
+        ("tca_b".to_owned(), cell("float", 1.0.into())),
+        ("has_been_set".to_owned(), cell("bool", true.into())),
+        ("v_strength".to_owned(), cell("float", 0.0.into())),
+        ("v_radius".to_owned(), cell("float", 0.5.into())),
+        ("v_steepness".to_owned(), cell("float", 0.5.into())),
+    ])
+}
+
+#[test]
+fn lens_geometric_leg_renders_single_chain_through_render() {
+    use lightamer_geom::Roi as GeomRoi;
+    use lightamer_iop_traits::{PipeKind, PipeState};
+    use lightamer_pipeline::{Pipe, PipeNode, RenderRequest};
+    use lightamer_raster::{Frame, FrameExtent, PixelFormat};
+
+    pin_lensfun_db();
+    let module = lightamer_iop_geom::lookup_implemented("lens").expect("implemented");
+    let image = gf45_frame();
+    let params = gf45_params();
+    let nodes = vec![PipeNode {
+        id: "lens".to_owned(),
+        multi: 0,
+        params,
+    }];
+    let lookup = HashMap::from([("lens".to_owned(), module)]);
+    // The head input for a sub-box output grows outward (the oracle pins the
+    // same growth): the render below must crop its base, not demand a fit.
+    let mut commit_state = PipeState::from_image(&image);
+    let chain =
+        lightamer_pipeline::build_chain(&lookup, &nodes, &image, &mut commit_state, PipeKind::Full)
+            .expect("chain builds");
+    let full = GeomRoi::new(0, 0, 64, 48, 1.0).unwrap();
+    let dims = lightamer_pipeline::dimensions(&chain, &full).expect("row walks");
+    let sub = GeomRoi::new(16, 12, 32, 24, 1.0).unwrap();
+    let geos = lightamer_pipeline::forward(&chain, &sub, &dims).expect("geometry threads");
+    assert_eq!(geos.len(), 1);
+    let head = geos[0].input;
+    // Hand-pinned growth for the GF45 explicit pair (the RF50 oracle gate
+    // pins the same code path against C at this size).
+    assert_eq!(
+        (head.x, head.y, head.width, head.height),
+        (13, 9, 36, 28),
+        "sub-box head growth"
+    );
+    // One render over a pattern frame: sub-box out, pixels moved, no
+    // bypass notices (a missed calibration would compare identities).
+    #[expect(clippy::cast_precision_loss)] // 0..12288 lanes; the conversion is exact
+    let buf: Vec<f32> = (0..64 * 48 * 4).map(|i| i as f32 * 0.125 - 3.0).collect();
+    let input = Frame::from_parts(
+        buf,
+        FrameExtent::new(0, 0, 64, 48),
+        PixelFormat::RgbaF32Premul,
+    )
+    .expect("frame");
+    let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 64 * 1024);
+    let no_cancel = || false;
+    let request = RenderRequest {
+        nodes: &nodes,
+        lookup: &lookup,
+        image: &image,
+        input: &input,
+        input_id: 7,
+        process: 1,
+        final_out: sub,
+        cancel: &no_cancel,
+    };
+    let out = pipe.render(&request).expect("single-chain lens render");
+    assert_eq!(out.frame().extent(), FrameExtent::new(16, 12, 32, 24));
+    for node in pipe.last_trace() {
+        assert!(
+            node.notices.is_empty(),
+            "node {} bypassed: {:?}",
+            node.id,
+            node.notices
+        );
+    }
+    let src = input.as_slice();
+    let mut moved = 0;
+    for y in 0..24 {
+        for x in 0..32 {
+            for c in 0..4 {
+                let a = out.frame().as_slice()[(y * 32 + x) * 4 + c];
+                let b = src[((y + 12) * 64 + (x + 16)) * 4 + c];
+                moved += usize::from(a.to_bits() != b.to_bits());
+            }
+        }
+    }
+    assert!(moved > 0, "lens moved no pixels");
 }

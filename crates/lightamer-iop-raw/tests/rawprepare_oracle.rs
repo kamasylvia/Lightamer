@@ -9,7 +9,7 @@
 
 use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorSpace, ImageInfo, PipeKind, PipeState, Plane, PlaneMut, RawFacts,
-    Roi, SharedModule,
+    Roi, RoiCtx, SharedModule,
 };
 use lightamer_oracle as oracle;
 use lightamer_raster::FrameExtent;
@@ -523,7 +523,7 @@ fn user_crop_shrinks_roi_both_sides() {
             PipeKind::Full,
         )
         .expect("commit");
-    let back = module.roi_in(&data, our_rout);
+    let back = module.roi_in(&data, our_rout, RoiCtx::new(rin, rin));
     let oracle_back =
         oracle::rawprepare_roi_in(&facts, &params.oracle(), their_rout).expect("oracle roi_in");
     assert_eq!((back.width, back.height), (32, 32));

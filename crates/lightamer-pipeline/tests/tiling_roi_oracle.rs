@@ -24,7 +24,7 @@ use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_geom::modules::lens::LensModule;
 use lightamer_iop_traits::{
     ColorSpace, CommitData, IopModule, ModuleDesc, ModuleFlags, OrderKey, ParamType, PipeError,
-    PipeKind, PipeState, Plane, PlaneMut, Roi, TilingReq,
+    PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx, TilingReq,
 };
 use lightamer_lensfun::LensfunDb;
 use lightamer_oracle as oracle;
@@ -608,7 +608,7 @@ impl IopModule for FakeTiling {
         }
     }
 
-    fn roi_in(&self, _data: &CommitData, rout: Roi) -> Roi {
+    fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
         if self.quadratic {
             fake_roi(rout, 1)
         } else {
@@ -750,7 +750,13 @@ fn lens_plan_and_pixels_match_oracle() {
         20_000,
         64,
         48,
-        |rout| module.roi_in(&data, rout),
+        |rout| {
+            module.roi_in(
+                &data,
+                rout,
+                RoiCtx::new(Roi::new(0, 0, 64, 48, 1.0), Roi::new(0, 0, 64, 48, 1.0)),
+            )
+        },
     );
     let TilingDecision::Tiled(grid) = decision else {
         panic!("lens plan fell back");
@@ -902,7 +908,13 @@ fn lens_subtile_process_matches_oracle() {
         20_000,
         64,
         48,
-        |rout| module.roi_in(&data, rout),
+        |rout| {
+            module.roi_in(
+                &data,
+                rout,
+                RoiCtx::new(Roi::new(0, 0, 64, 48, 1.0), Roi::new(0, 0, 64, 48, 1.0)),
+            )
+        },
     );
     let TilingDecision::Tiled(grid) = decision else {
         panic!("no plan");
@@ -966,5 +978,5 @@ fn lens_full_frame_roi_is_identity_under_the_gate_params() {
         )
         .expect("commit");
     let full = Roi::new(0, 0, 64, 48, 1.0);
-    assert_eq!(module.roi_in(&data, full), full);
+    assert_eq!(module.roi_in(&data, full, RoiCtx::new(full, full)), full);
 }

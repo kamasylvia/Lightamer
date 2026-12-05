@@ -15,7 +15,7 @@
 )]
 
 use lightamer_iop_traits::{
-    ColorSpace, ImageInfo, PipeKind, PipeState, Plane, PlaneMut, Roi, SharedModule,
+    ColorSpace, ImageInfo, PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx, SharedModule,
 };
 use lightamer_oracle as oracle;
 use lightamer_testkit::compare_planes;
@@ -121,6 +121,7 @@ fn roi_in_matches_oracle_field_exact() {
         .commit(&params("lanczos3"), &image, &mut state, PipeKind::Export)
         .expect("commit");
     // (rout, tiling): integer and fractional scales, origins, edges.
+    let full = Roi::new(0, 0, 128, 96, 1.0);
     for (rout, tiling) in [
         (Roi::new(0, 0, 64, 48, 0.5), false),
         (Roi::new(0, 0, 64, 48, 0.5), true),
@@ -131,7 +132,7 @@ fn roi_in_matches_oracle_field_exact() {
         (Roi::new(100, 80, 28, 16, 0.5), true),
         (Roi::new(0, 0, 128, 96, 1.0), false),
     ] {
-        let ours = module.roi_in(&data, rout);
+        let ours = module.roi_in(&data, rout, RoiCtx::new(full, full));
         let expected = oracle::finalscale_roi_in(
             oracle_roi(rout.x, rout.y, rout.width, rout.height, rout.scale),
             128,

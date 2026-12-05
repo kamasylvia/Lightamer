@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Real `Pipe::render` through `finalscale`: a downscale (0.5) and an upscale
-//! (1.5) request both clear `forward` + the scale branch of `backward_check`
-//! and land the expected output size with resampled (not copied) pixels.
+//! (1.5) request both clear the dimensions row + `forward` and land the
+//! expected output size with resampled (not copied) pixels.
 
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 // Test-side narrowing only: small exact extents.

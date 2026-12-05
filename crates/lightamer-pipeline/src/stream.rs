@@ -27,8 +27,8 @@
 use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
-    ImageInfo, PipeState, PixelFormat as WireFormat, Plane, PlaneMut, Roi as WireRoi, StatsNeeds,
-    check_overlap_covers,
+    ImageInfo, PipeState, PixelFormat as WireFormat, Plane, PlaneMut, Roi as WireRoi,
+    RoiCtx as WireCtx, StatsNeeds, check_overlap_covers,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use std::fmt;
@@ -36,8 +36,8 @@ use std::time::Instant;
 
 use super::budgeted::SharedFrame;
 use super::chain::{
-    ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, backward_check, build_chain,
-    format_from_wire, format_to_wire, forward, from_wire, to_wire,
+    BufGeometry, ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, build_chain,
+    dimensions, format_from_wire, format_to_wire, forward, from_wire, to_wire,
 };
 use super::negotiate::negotiate as negotiate_plan;
 use super::render::{
@@ -162,6 +162,8 @@ pub struct StreamPlan<'a> {
     pub margin: u64,
     /// The committed chain (for per-piece back-projection).
     chain: &'a [CommittedNode],
+    /// The dimensions row (the back-projection's contexts, same order).
+    dims: &'a [BufGeometry],
     /// The final output region.
     frame: GeomRoi,
     /// What grown inputs clamp to: the full head input, or the frame when the
@@ -242,7 +244,7 @@ impl StreamPlan<'_> {
         let head = if self.chain.is_empty() {
             output
         } else {
-            let geos = forward(self.chain, &output).map_err(RenderError::Chain)?;
+            let geos = forward(self.chain, &output, self.dims).map_err(RenderError::Chain)?;
             let Some(first) = geos.first() else {
                 return Err(RenderError::Chain(ChainError::LengthMismatch {
                     chain: self.chain.len(),
@@ -386,10 +388,13 @@ impl<L: ModuleLookup + ?Sized> fmt::Debug for StreamRequest<'_, L> {
 
 /// Plans whole-chain streaming for `chain` at `frame`.
 ///
-/// Admission first (stats declarations, geometry probes, overlap consistency),
-/// then the mode (zero total margin: strips; anything else: blocks), then the
-/// lazy piece list. Pure: touches neither the budget nor the cache, so every
-/// refusal returns with both exactly as found.
+/// `geos` is the [`super::chain::forward`] geometry and `dims` the
+/// [`super::chain::dimensions`] row (same length, same order):
+/// admission probes each node against its own row record. Admission first
+/// (stats declarations, geometry probes, overlap consistency), then the mode
+/// (zero total margin: strips; anything else: blocks), then the lazy piece
+/// list. Pure: touches neither the budget nor the cache, so every refusal
+/// returns with both exactly as found.
 ///
 /// # Errors
 ///
@@ -399,6 +404,7 @@ impl<L: ModuleLookup + ?Sized> fmt::Debug for StreamRequest<'_, L> {
 pub fn plan_stream<'a>(
     chain: &'a [CommittedNode],
     geos: &[NodeGeometry],
+    dims: &'a [BufGeometry],
     budget_bytes: u64,
     frame: &GeomRoi,
     bytes_per_pixel: u64,
@@ -409,12 +415,18 @@ pub fn plan_stream<'a>(
             geos: geos.len(),
         }));
     }
+    if chain.len() != dims.len() {
+        return Err(RenderError::Chain(ChainError::LengthMismatch {
+            chain: chain.len(),
+            geos: dims.len(),
+        }));
+    }
     if bytes_per_pixel == 0 {
         return Err(RenderError::Frame {
             detail: "streaming needs a positive bytes-per-pixel figure".to_owned(),
         });
     }
-    let overlaps = admit(chain, geos, frame)?;
+    let overlaps = admit(chain, geos, dims, frame)?;
     let mut margin: u64 = 0;
     for overlap in overlaps {
         margin = margin.saturating_add(u64::from(overlap));
@@ -446,6 +458,7 @@ pub fn plan_stream<'a>(
         mode,
         margin,
         chain,
+        dims,
         frame: *frame,
         clamp_box,
         layout,
@@ -486,10 +499,11 @@ fn block_side(budget_bytes: u64, margin: u64, bytes_per_pixel: u64) -> u64 {
 fn admit(
     chain: &[CommittedNode],
     geos: &[NodeGeometry],
+    dims: &[BufGeometry],
     frame: &GeomRoi,
 ) -> Result<Vec<u32>, RenderError> {
     let mut overlaps = Vec::with_capacity(chain.len());
-    for (node, geo) in chain.iter().zip(geos.iter()) {
+    for ((node, geo), dim) in chain.iter().zip(geos.iter()).zip(dims.iter()) {
         match node.module.stats() {
             StatsNeeds::Local | StatsNeeds::WholeImage => {}
             StatsNeeds::Proxy { max_long_edge } => {
@@ -506,8 +520,9 @@ fn admit(
         }
         let small = probe_roi(frame, 16)?;
         let big = probe_roi(frame, 32)?;
-        let growth_small = probe_growth(node, &small)?;
-        let growth_big = probe_growth(node, &big)?;
+        let ctx = WireCtx::new(to_wire(&dim.buf_in), to_wire(&dim.buf_out));
+        let growth_small = probe_growth(node, &small, ctx)?;
+        let growth_big = probe_growth(node, &big, ctx)?;
         // Halo growth is region-independent; scaling grows with the region.
         if growth_small != growth_big {
             return refused(
@@ -538,7 +553,9 @@ fn admit(
                 },
             );
         }
-        if let Err(err) = check_overlap_covers(node.module.as_ref(), &node.data, &to_wire(&small)) {
+        if let Err(err) =
+            check_overlap_covers(node.module.as_ref(), &node.data, &to_wire(&small), ctx)
+        {
             return refused(
                 node,
                 StreamRefusal::OverlapMismatch {
@@ -605,6 +622,27 @@ fn prepare_stream_stats<L: ModuleLookup + ?Sized>(
     Ok(())
 }
 
+/// Dimensions-row base for streaming: the decoded size at the origin at
+/// scale 1.0 (`StreamRequest` carries no input frame, so the image facts
+/// stand in for the whole input).
+fn stream_base(image: &ImageInfo) -> Result<GeomRoi, RenderError> {
+    let fail = |detail: String| RenderError::Frame { detail };
+    let width = i32::try_from(image.width).map_err(|_| {
+        fail(format!(
+            "image width {} does not fit the pipe's regions",
+            image.width
+        ))
+    })?;
+    let height = i32::try_from(image.height).map_err(|_| {
+        fail(format!(
+            "image height {} does not fit the pipe's regions",
+            image.height
+        ))
+    })?;
+    GeomRoi::new(0, 0, width, height, 1.0)
+        .map_err(|err| fail(format!("image extent is not a region: {err}")))
+}
+
 /// A centered `edge`-sided square probe inside `frame` (capped to the frame).
 fn probe_roi(frame: &GeomRoi, edge: i32) -> Result<GeomRoi, RenderError> {
     let fail = |detail: String| RenderError::Frame { detail };
@@ -624,10 +662,16 @@ fn probe_roi(frame: &GeomRoi, edge: i32) -> Result<GeomRoi, RenderError> {
 }
 
 /// Probes one node at `probe`: validates its regions, requires equal scales
-/// and 1:1-plus-halo containment, and returns the per-side growth.
-fn probe_growth(node: &CommittedNode, probe: &GeomRoi) -> Result<[i64; 4], RenderError> {
+/// and 1:1-plus-halo containment, and returns the per-side growth. `ctx` is
+/// the node's dimensions-row record, so the probe measures against the same
+/// anchors the render's own `roi_in` calls see.
+fn probe_growth(
+    node: &CommittedNode,
+    probe: &GeomRoi,
+    ctx: WireCtx,
+) -> Result<[i64; 4], RenderError> {
     let wire = to_wire(probe);
-    let rin = from_wire(&node.module.roi_in(&node.data, wire)).map_err(|detail| {
+    let rin = from_wire(&node.module.roi_in(&node.data, wire, ctx)).map_err(|detail| {
         RenderError::Chain(ChainError::BadRoi {
             id: node.id.clone(),
             detail,
@@ -1252,7 +1296,7 @@ impl Pipe {
     /// failures (a spill sink's disk errors) through [`RenderError`]. The
     /// sink plane is lent for the call: the sink copies out what it keeps.
     ///
-    /// Order: commit → forward geometry → backward check → format plan (any
+    /// Order: commit → dimensions row → forward geometry → format plan (any
     /// conversion step is [`RenderError::ColorGap`]) → admission and planning
     /// ([`plan_stream`], refusals before anything allocates) → per piece:
     /// cancel check, fetch the grown input, run the whole chain through one
@@ -1301,7 +1345,7 @@ impl Pipe {
     /// disk errors) through [`RenderError`]. The sink plane is lent for the
     /// call: the sink copies out what it keeps.
     ///
-    /// Order: commit → forward geometry → backward check → format plan (any
+    /// Order: commit → dimensions row → forward geometry → format plan (any
     /// conversion step is [`RenderError::ColorGap`]) → admission and planning
     /// ([`plan_stream`], refusals before anything allocates) → whole-input
     /// statistics prep for `WholeImage` nodes (one shared full-input fetch) →
@@ -1342,18 +1386,13 @@ impl Pipe {
         let kind = self.kind();
         let chain = build_chain(req.lookup, req.nodes, req.image, &mut commit_state, kind)
             .map_err(RenderError::Chain)?;
-        let full_geos = if chain.is_empty() {
-            Vec::new()
+        let (full_geos, full_dims) = if chain.is_empty() {
+            (Vec::new(), Vec::new())
         } else {
-            let geos = forward(&chain, &req.final_out).map_err(RenderError::Chain)?;
-            let first = geos
-                .first()
-                .ok_or(RenderError::Chain(ChainError::LengthMismatch {
-                    chain: chain.len(),
-                    geos: 0,
-                }))?;
-            backward_check(&chain, &geos, &first.input).map_err(RenderError::Chain)?;
-            geos
+            let base = stream_base(req.image)?;
+            let dims = dimensions(&chain, &base).map_err(RenderError::Chain)?;
+            let geos = forward(&chain, &req.final_out, &dims).map_err(RenderError::Chain)?;
+            (geos, dims)
         };
         // One converter for the whole run; conversions run on the piece
         // scratch, never on a shared plane.
@@ -1380,6 +1419,7 @@ impl Pipe {
         let plan = plan_stream(
             &chain,
             &full_geos,
+            &full_dims,
             self.budget().cap(),
             &req.final_out,
             planning_bpp,
@@ -1456,7 +1496,9 @@ mod tests {
         STREAM_BYTES_PER_PIXEL, StreamInput, StreamMode, StreamPiece, StreamRefusal, StreamRequest,
         plan_stream,
     };
-    use crate::chain::{CommittedNode, NodeGeometry, PipeNode, build_chain, forward};
+    use crate::chain::{
+        BufGeometry, CommittedNode, NodeGeometry, PipeNode, build_chain, dimensions, forward,
+    };
     use crate::fakes::{
         FakeBackendFail, FakeBlur, FakeCopy, FakeGain, FakeGrow, FakePosition, FakeProxy,
         FakeScale, FakeSource, FakeSpin, FakeStateReader, FakeStateWriter, FakeWhole, Probe,
@@ -1510,7 +1552,7 @@ mod tests {
         lookup: &impl crate::chain::ModuleLookup,
         nodes: &[PipeNode],
         final_out: &GeomRoi,
-    ) -> (Vec<CommittedNode>, Vec<NodeGeometry>) {
+    ) -> (Vec<CommittedNode>, Vec<NodeGeometry>, Vec<BufGeometry>) {
         let chain = build_chain(
             lookup,
             nodes,
@@ -1519,8 +1561,9 @@ mod tests {
             PipeKind::Full,
         )
         .unwrap();
-        let geos = forward(&chain, final_out).unwrap();
-        (chain, geos)
+        let dims = dimensions(&chain, final_out).unwrap();
+        let geos = forward(&chain, final_out, &dims).unwrap();
+        (chain, geos, dims)
     }
 
     /// Streams `req` on `pipe`, assembling pieces into one frame.
@@ -1604,8 +1647,8 @@ mod tests {
         let lookup = table(vec![Arc::new(FakeCopy::new("mod_a", Arc::clone(&probe)))]);
         let nodes = vec![node("mod_a")];
         let frame = geom(0, 0, 100, 150);
-        let (chain, geos) = committed(&lookup, &nodes, &frame);
-        let plan = plan_stream(&chain, &geos, GIB, &frame, STREAM_BYTES_PER_PIXEL).unwrap();
+        let (chain, geos, dims) = committed(&lookup, &nodes, &frame);
+        let plan = plan_stream(&chain, &geos, &dims, GIB, &frame, STREAM_BYTES_PER_PIXEL).unwrap();
         assert_eq!(plan.mode, StreamMode::Strip);
         assert_eq!(plan.margin, 0);
         assert_eq!(plan.piece_count(), 3);
@@ -1629,11 +1672,18 @@ mod tests {
         ]);
         let nodes = vec![node("mod_a"), node("mod_blur")];
         let frame = geom(0, 0, 8000, 7000);
-        let (chain, geos) = committed(&lookup, &nodes, &frame);
+        let (chain, geos, dims) = committed(&lookup, &nodes, &frame);
         // sqrt(5_184_000_000 / 4 / 150) = sqrt(8640000) = 2939
         // (2939^2 = 8637721); minus 2*8 = 2923, so 3x3 blocks.
-        let plan =
-            plan_stream(&chain, &geos, 5_184_000_000, &frame, STREAM_BYTES_PER_PIXEL).unwrap();
+        let plan = plan_stream(
+            &chain,
+            &geos,
+            &dims,
+            5_184_000_000,
+            &frame,
+            STREAM_BYTES_PER_PIXEL,
+        )
+        .unwrap();
         assert_eq!(plan.mode, StreamMode::Block);
         assert_eq!(plan.margin, 8);
         assert_eq!(plan.piece_count(), 9);
@@ -1663,7 +1713,7 @@ mod tests {
         ))]);
         let nodes = vec![node("mod_blur")];
         let frame = geom(0, 0, 20000, 20000);
-        let (chain, geos) = committed(&lookup, &nodes, &frame);
+        let (chain, geos, dims) = committed(&lookup, &nodes, &frame);
         // Bottom clamp: a huge margin drives the formula negative.
         let lookup_big = table(vec![Arc::new(FakeBlur::new(
             "mod_big",
@@ -1672,10 +1722,11 @@ mod tests {
             1_000_000,
         ))]);
         let nodes_big = vec![node("mod_big")];
-        let (chain_big, geos_big) = committed(&lookup_big, &nodes_big, &frame);
+        let (chain_big, geos_big, dims_big) = committed(&lookup_big, &nodes_big, &frame);
         let giant_margin = plan_stream(
             &chain_big,
             &geos_big,
+            &dims_big,
             2_748_779_069,
             &frame,
             STREAM_BYTES_PER_PIXEL,
@@ -1693,12 +1744,20 @@ mod tests {
         // the whole frame.
         assert_eq!(first[0].input, frame);
         // Top clamp: an enormous budget still stops at 8192.
-        let rich = plan_stream(&chain, &geos, u64::MAX, &frame, STREAM_BYTES_PER_PIXEL).unwrap();
+        let rich = plan_stream(
+            &chain,
+            &geos,
+            &dims,
+            u64::MAX,
+            &frame,
+            STREAM_BYTES_PER_PIXEL,
+        )
+        .unwrap();
         let first: Vec<_> = rich.pieces().take(1).collect::<Result<_, _>>().unwrap();
         assert_eq!(first[0].output, geom(0, 0, 8192, 8192));
         // A zero bytes-per-pixel figure is a typed error, not a division.
         assert!(matches!(
-            plan_stream(&chain, &geos, GIB, &frame, 0),
+            plan_stream(&chain, &geos, &dims, GIB, &frame, 0),
             Err(RenderError::Frame { .. })
         ));
     }
@@ -1888,8 +1947,9 @@ mod tests {
             0,
         ))]);
         let nodes = vec![node("mod_grow")];
-        let (chain, geos) = committed(&lookup, &nodes, &frame);
-        let err = plan_stream(&chain, &geos, GIB, &frame, STREAM_BYTES_PER_PIXEL).unwrap_err();
+        let (chain, geos, dims) = committed(&lookup, &nodes, &frame);
+        let err =
+            plan_stream(&chain, &geos, &dims, GIB, &frame, STREAM_BYTES_PER_PIXEL).unwrap_err();
         assert!(matches!(
             err,
             RenderError::StreamRefused {
@@ -2662,10 +2722,11 @@ mod tests {
         let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
         let (summary, _) = stream_from_assembled(&mut pipe, &from, &source);
         assert_eq!(summary.pieces, 3);
-        let (chain, geos) = committed(&lookup, &nodes, &final_out);
+        let (chain, geos, dims) = committed(&lookup, &nodes, &final_out);
         let plan = plan_stream(
             &chain,
             &geos,
+            &dims,
             64 * 1024 * 1024,
             &final_out,
             STREAM_BYTES_PER_PIXEL,
@@ -3194,8 +3255,16 @@ mod tests {
         ]);
         let nodes = vec![node("mod_mblur"), node("mod_expand"), node("mod_blur")];
         let frame = geom(0, 0, 2000, 2000);
-        let (chain, geos) = committed(&lookup, &nodes, &frame);
-        let plan = plan_stream(&chain, &geos, 605_000_000, &frame, STREAM_BYTES_PER_PIXEL).unwrap();
+        let (chain, geos, dims) = committed(&lookup, &nodes, &frame);
+        let plan = plan_stream(
+            &chain,
+            &geos,
+            &dims,
+            605_000_000,
+            &frame,
+            STREAM_BYTES_PER_PIXEL,
+        )
+        .unwrap();
         assert_eq!(plan.mode, StreamMode::Block);
         assert_eq!(plan.margin, 2);
         assert_eq!(plan.piece_count(), 4);

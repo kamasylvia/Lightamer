@@ -25,8 +25,8 @@ darktable 源码引用皆指 `refs/dt-master @ 0217b5f1d5`（只读上游；UP2-
 
 默认 roi 对（恒等）照 `src/develop/imageop.c:108-125`；
 前推的形状照 `_dev_pixelpipe_process_rec` 从链尾调 `modify_roi_in`
-（`src/develop/pixelpipe_hb.c:2575`），反推的形状照
-`dt_dev_pixelpipe_get_dimensions` 顺调 `modify_roi_out`（同文件 `:4026`）。
+（`src/develop/pixelpipe_hb.c:2575`），尺寸行的形状照
+`dt_dev_pixelpipe_get_dimensions` 顺调 `modify_roi_out`（同文件 `:4061-4099`）。
 
 ## 画面（Frame）与预算（Budget）
 
@@ -103,11 +103,14 @@ B8-1 起 `commit` 还能看到 EXIF 拍摄事实（`ExifFacts`：机身三串 + 
    `UnknownModule`，提交拒绝是 `Commit`（带模块标识和源错误）。
    管线把自己的渲染种类（`PipeKind`，即上游 `pipe->type`）传给每个
    `commit`，供渲染种类相关的提交行为读取（`hotpixels` 的 `markfixed`）。
-2. **前推**（`forward`）：从最后想要的输出区域出发，逆执行顺序，
+2. **尺寸行**（`dimensions`）：从整块输入帧出发，顺执行顺序，
+   逐节点调 `roi_out`，记下每节点的 `buf_in`/`buf_out`
+   （即上游每片的 `piece->buf_in`/`buf_out`）。行是数据不是断言：
+   有损腿如实记录，不与前推比较（上游两趟之间也没有比较）。
+3. **前推**（`forward`）：从最后想要的输出区域出发，逆执行顺序，
    每个节点的输入变成上一个节点的输出，一直推到需要解码的那块。
    相邻两项恒有 `geos[i].output == geos[i+1].input`。
-3. **反推**（`backward_check`）：从最前面的输入顺推回去，
-   逐节点核对与前推记录一致；第一个对不上的报 `Roundtrip`。
+   每个节点的 `roi_in` 读自己那行尺寸记录（`RoiCtx`）。
 
 模块返回的线形在 `from_wire` 处校验（`lightamer-geom` 的构造器），
 坏区域报 `BadRoi` 并点名模块。核心里没有写死的模块标识，
@@ -267,8 +270,11 @@ B1-b2 删掉了：块大小已经由活预算定死（`可用 / factor` 再夹�
 输入、取消，加 B1-b2 的超上限，加 B1d-a 流式的两种：拒绝与落盘）。
 
 次序照 `_dev_pixelpipe_process_rec`（`pixelpipe_hb.c:2323-2480` 的缓存优先
-加 `:2575-2600` 的推区域/递归/执行），去掉没有的步骤（无解码腿、无色彩
-变换、无 OpenCL/混合/蒙版/直方图）：建图并提交 → 前推几何（反推核对）→
+加 `:2575-2600` 的推区域/递归/执行）叠 `dt_dev_pixelpipe_get_dimensions`
+（`:4061-4099` 的尺寸行），去掉没有的步骤（无解码腿、无色彩
+变换、无 OpenCL/混合/蒙版/直方图）：建图并提交 → 尺寸行 → 前推几何 →
+底缓冲（首节点输入区与调用方画面不等时裁切，界外清零；首区缩放非 1
+是分类型的 `InputMismatch`，`clip&zoom` 未移植）→
 足迹检查（见「上限」，超了在分配之前就拒）→
 格式协商（有变换步骤即报 `ColorGap`，点名起止空间；变换本身在 B5）→
 逐节点：查缓存（命中复用，不调 `process`、不重分配，即时 touch）→
@@ -295,8 +301,9 @@ B1-b2 删掉了：块大小已经由活预算定死（`可用 / factor` 再夹�
 所以每种实例有一个能处理的最大帧。公式（`Pipe::max_frame_bytes`）：
 最大帧字节数 =（预算 − 2 × 单块下限）÷ 2。依据：两帧同在是硬约束；
 `2 × 单块下限` 是分块暂存对在最小块下的余量。执行时用的是更精的
-逐节点形：节点 0 需 输出 + 2 × 下限 ≤ 预算（它的输入是调用方的画面，
-不占预算），其余节点需 输入 + 输出 + 2 × 下限 ≤ 预算；任一节点超了，
+逐节点形：节点 0 需 输出 + 底缓冲裁切面 + 2 × 下限 ≤ 预算（调用方的画面
+本身不占预算；整帧吻合时裁切面为零），其余节点需 输入 + 输出 + 2 × 下限
+≤ 预算；任一节点超了，
 `FrameTooLarge` 点名节点下标、要多少字节、预算多少字节，在跑之前就拒，
 预算和缓存原样。两句诚实话：块大于下限时暂存对超余量，分块节点仍可能
 中途报预算不够（分了类型，不崩）；保证只对闲管成立——调用方手里还攥着
@@ -442,10 +449,12 @@ B1-b2 删掉了：块大小已经由活预算定死（`可用 / factor` 再夹�
 把块切小。余量再大也不拒绝：放大饱和后钳到帧，只是整帧都读；不设「影响范围
 不超过多少」的门槛。
 
-规划器（`plan_stream`）是纯函数：输入几何链、各模块的影响范围、预算、帧尺寸、
-每像素字节数；输出模式、带或方块的列表、每一块要读的输入区。每一带、每一块
-要读的输入区 = 输出区沿几何链反推（`forward` 现成）→ 与输出区取并 → 按余量
-向外放大 → 钳到帧内。
+规划器（`plan_stream`）是纯函数：输入几何链、尺寸行、各模块的影响范围、
+预算、帧尺寸、每像素字节数；输出模式、带或方块的列表、每一块要读的输入区。
+每一带、每一块要读的输入区 = 输出区沿几何链前推（`forward` 现成）→ 与输出区
+取并 → 按余量向外放大 → 钳到帧内。准入探针（`probe_growth`）与重叠一致性
+（`check_overlap_covers`）读各节点的尺寸记录；收缩腿（如真校正 `lens`）被
+`contains` 包含检查以 `GeometryChange` 分类型拒收，不进流式。
 
 执行逐带或逐块：查取消 → 取输入区（整帧输入画面里裁；链头说「我不需要输入」
 时不取，第一节点拿空平面）→ 跑完整条链（B4-0 起：每个像素格式段一对复用的
@@ -642,8 +651,8 @@ sRGB → output 转换（无窗口设备，device 端钉 sRGB）。仅 Full 管�
 `has_been_set` 为假走按图默认值（unset 腿自动识别）。`colorspaces = RGB → RGB`，
 flags 带 `TILING | TILING_FULL_ROI | DISTORT`；`distort_transform`/`distort_backtransform`
 点变换钩子（`IopModule` 默认实现恒返 false，其余模块零变化）。整链位置 raw 13.0/14
-（demosaic 与 colorin 之间）；`roi_in` 在真标定下可收缩，`backward_check` 的严格 round-trip
-尚不支持收缩腿——整链门与演示经 `Pipe::render_unchecked` 跑真几何（与基线同形的收缩链；
-几何信任模块级 oracle 门），链语义欠后续波次。
+（demosaic 与 colorin 之间）；`roi_in` 在真标定下可收缩，管线走上游同形语义：
+尺寸行记锚、前推取数、底缓冲按首区裁切——整链门与演示经 `Pipe::render()` 跑
+单链真几何（B9-0 起；收缩链与基线同形，几何信任模块级 oracle 门）。
 `crates/lightamer-iop-geom/tests/lens_oracle.rs` 对上游逐位比对（B8-4a 17 门 + B8-4c distort 3 门）；
 整链门见 `apps/lightamer-cli/tests/lens_gate.rs`（B8-4c）。

@@ -21,7 +21,7 @@ use std::sync::{Arc, LazyLock, Mutex};
 use lightamer_iop_geom::modules::lens::{LensCommit, LensModule, WARP_INTERP};
 use lightamer_iop_traits::{
     CfaPattern, ColorSpace, EXPOSURE_BIAS_UNSET, ExifFacts, ExifStr, ImageInfo, PipeKind,
-    PipeState, Plane, PlaneMut, RawFacts, RenderNotice, Roi,
+    PipeState, Plane, PlaneMut, RawFacts, RenderNotice, Roi, RoiCtx,
 };
 use lightamer_lensfun::LensfunDb;
 use lightamer_oracle as oracle;
@@ -1097,9 +1097,10 @@ fn roi_and_tiling_match() {
         .commit(&ours_params, &image, &mut state, PipeKind::Full)
         .expect("commit");
     // Full frame survives unexpanded; the sub-box expands outward.
+    let full = Roi::new(0, 0, 64, 48, 1.0);
     for (x, y, w, h) in [(0, 0, 64, 48), (16, 12, 32, 24), (17, 13, 30, 22)] {
         let rout = Roi::new(x, y, w, h, 1.0);
-        let ours = module.roi_in(&data, rout);
+        let ours = module.roi_in(&data, rout, RoiCtx::new(full, full));
         let oracle_roi = LensRoi {
             x,
             y,
@@ -1156,7 +1157,7 @@ fn roi_and_tiling_match() {
             .expect("commit");
         let sub = Roi::new(16, 12, 32, 24, 1.0);
         assert_eq!(
-            module.roi_in(&data, sub),
+            module.roi_in(&data, sub, RoiCtx::new(full, full)),
             sub,
             "method {method}: roi identity"
         );
@@ -1216,6 +1217,13 @@ fn distort_points() -> Vec<f32> {
     vec![0.0, 0.0, 63.0, 0.0, 0.0, 47.0, 63.0, 47.0, 31.5, 23.5]
 }
 
+/// The 64x48 gate frame as a dimensions-row context (the module ignores it;
+/// the value keeps the call shape honest).
+fn distort_ctx() -> RoiCtx {
+    let full = Roi::new(0, 0, 64, 48, 1.0);
+    RoiCtx::new(full, full)
+}
+
 #[test]
 fn distort_forward_and_back_match_oracle() {
     let (product, oracle_db) = test_dbs();
@@ -1231,9 +1239,9 @@ fn distort_forward_and_back_match_oracle() {
         let mut ours = distort_points();
         let mut theirs = distort_points();
         let ran_ours = if back {
-            module.distort_backtransform(&data, &mut ours)
+            module.distort_backtransform(&data, &mut ours, distort_ctx())
         } else {
-            module.distort_transform(&data, &mut ours)
+            module.distort_transform(&data, &mut ours, distort_ctx())
         };
         let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
             .expect("oracle distort");
@@ -1245,7 +1253,7 @@ fn distort_forward_and_back_match_oracle() {
         "distort rf50 hash={:016x}",
         hash_pixels(&{
             let mut pts = distort_points();
-            module.distort_transform(&data, &mut pts);
+            module.distort_transform(&data, &mut pts, distort_ctx());
             pts
         })
     );
@@ -1274,9 +1282,9 @@ fn distort_refuses_bypass_out_of_range_and_odd() {
             let mut ours = distort_points();
             let mut theirs = distort_points();
             let ran_ours = if back {
-                module.distort_backtransform(&data, &mut ours)
+                module.distort_backtransform(&data, &mut ours, distort_ctx())
             } else {
-                module.distort_transform(&data, &mut ours)
+                module.distort_transform(&data, &mut ours, distort_ctx())
             };
             let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
                 .expect("oracle distort");
@@ -1296,8 +1304,8 @@ fn distort_refuses_bypass_out_of_range_and_odd() {
         )
         .expect("commit");
     let mut odd = vec![1.0, 2.0, 3.0];
-    assert!(!module.distort_transform(&data, &mut odd));
-    assert!(!module.distort_backtransform(&data, &mut odd));
+    assert!(!module.distort_transform(&data, &mut odd, distort_ctx()));
+    assert!(!module.distort_backtransform(&data, &mut odd, distort_ctx()));
     assert_eq!(odd, vec![1.0, 2.0, 3.0], "odd slice untouched");
 }
 
@@ -1320,9 +1328,9 @@ fn distort_mono_matches_oracle() {
         let mut ours = distort_points();
         let mut theirs = distort_points();
         let ran_ours = if back {
-            module.distort_backtransform(&data, &mut ours)
+            module.distort_backtransform(&data, &mut ours, distort_ctx())
         } else {
-            module.distort_transform(&data, &mut ours)
+            module.distort_transform(&data, &mut ours, distort_ctx())
         };
         let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
             .expect("oracle distort");
@@ -1350,9 +1358,9 @@ fn distort_crop_zero_with_lens_hit_refuses() {
         let mut ours = distort_points();
         let mut theirs = distort_points();
         let ran_ours = if back {
-            module.distort_backtransform(&data, &mut ours)
+            module.distort_backtransform(&data, &mut ours, distort_ctx())
         } else {
-            module.distort_transform(&data, &mut ours)
+            module.distort_transform(&data, &mut ours, distort_ctx())
         };
         let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
             .expect("oracle distort");
@@ -1381,9 +1389,9 @@ fn distort_unarmed_legs_run_without_moving_points() {
         let mut ours = distort_points();
         let mut theirs = distort_points();
         let ran_ours = if back {
-            module.distort_backtransform(&data, &mut ours)
+            module.distort_backtransform(&data, &mut ours, distort_ctx())
         } else {
-            module.distort_transform(&data, &mut ours)
+            module.distort_transform(&data, &mut ours, distort_ctx())
         };
         let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
             .expect("oracle distort");
