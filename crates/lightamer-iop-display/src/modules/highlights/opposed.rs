@@ -308,8 +308,11 @@ fn accumulate_chroma(
 }
 
 /// Renders the opposed leg (`_process_opposed`, `:238-461`, `keep = FALSE`):
-/// per-channel clip masks, dilation, chrominance from near-clipped sensels,
-/// then per-sensel `max(input, refavg + chrominance)`.
+/// per-channel clip masks, dilation, chrominance from near-clipped sensels
+/// (all on the whole input, `:307-382`), then per-sensel
+/// `max(input, refavg + chrominance)` written to the output window only
+/// (`:432-459`): `irow = row + win_y`, `icol = col + win_x`, out-of-input
+/// pixels read `0.0`. Colors and reference averages use input coordinates.
 ///
 /// # Errors
 ///
@@ -321,8 +324,12 @@ pub(super) fn run(
     dst: &mut [f32],
     rows: usize,
     width: usize,
+    out_rows: usize,
+    out_width: usize,
     src_stride: usize,
     dst_stride: usize,
+    win_x: usize,
+    win_y: usize,
     cfa: ShiftedCfa,
     state: &mut PipeState,
 ) -> Result<(), PipeError> {
@@ -397,20 +404,30 @@ pub(super) fn run(
         );
     }
     dst.par_chunks_exact_mut(dst_stride)
-        .take(rows)
+        .take(out_rows)
         .enumerate()
         .for_each(|(r, d_row)| {
-            for (c, slot) in d_row.iter_mut().take(width).enumerate() {
-                let inval = src.get(r * src_stride + c).copied().unwrap_or(0.0);
-                let color = cfa.color_at(r, c);
-                let cut = clips.get(color).copied().unwrap_or(0.0);
-                *slot = if inval >= cut {
-                    let refr = calc_refavg(src, src_stride, rows, width, r, c, cfa, correction, true);
-                    let cand = refr + chrominance.get(color).copied().unwrap_or(0.0);
-                    // glib `MAX`: the taken arm decides NaN.
-                    if inval > cand { inval } else { cand }
+            // Saturating add: the bounds gate below turns any overflowed
+            // coordinate into the upstream out-of-range `0.0`, like the C
+            // `size_t` wrap failing the `< iwidth/iheight` compare.
+            let irow = r.saturating_add(win_y);
+            let in_row = irow < rows;
+            for (c, slot) in d_row.iter_mut().take(out_width).enumerate() {
+                let icol = c.saturating_add(win_x);
+                *slot = if in_row && icol < width {
+                    let inval = src.get(irow * src_stride + icol).copied().unwrap_or(0.0);
+                    let color = cfa.color_at(irow, icol);
+                    let cut = clips.get(color).copied().unwrap_or(0.0);
+                    if inval >= cut {
+                        let refr = calc_refavg(src, src_stride, rows, width, irow, icol, cfa, correction, true);
+                        let cand = refr + chrominance.get(color).copied().unwrap_or(0.0);
+                        // glib `MAX`: the taken arm decides NaN.
+                        if inval > cand { inval } else { cand }
+                    } else {
+                        inval
+                    }
                 } else {
-                    inval
+                    0.0
                 };
             }
         });
@@ -444,6 +461,6 @@ pub(super) fn run_keep(
     kept.try_reserve_exact(cells)
         .map_err(|_| PipeError::Backend("highlights opposed kept buffer over budget".to_owned()))?;
     kept.resize(cells, 0.0);
-    run(clip, src, &mut kept, rows, width, src_stride, width, cfa, state)?;
+    run(clip, src, &mut kept, rows, width, rows, width, src_stride, width, 0, 0, cfa, state)?;
     Ok(kept)
 }

@@ -1048,15 +1048,39 @@ fn fast_blur_1ch(
     });
 }
 
-/// Copies the kept buffer to the output tile (`:716-764` with `do_masking`
-/// false: the copy at `:729` reads `tmpout[idx]`, the mask arms stay out):
-/// whole-frame origins make the mapping one to one.
-fn write_output(dst: &mut [f32], dst_stride: usize, kept: &[f32], rows: usize, width: usize) {
-    for (d_row, s_row) in dst.chunks_mut(dst_stride.max(1)).take(rows).zip(kept.chunks_exact(width.max(1))) {
-        if let Some(out) = d_row.get_mut(..width.min(d_row.len()))
-            && let Some(src) = s_row.get(..out.len())
-        {
-            out.copy_from_slice(src);
+/// Copies the kept buffer's window to the output tile (`:716-764` with
+/// `do_masking` false: the copy at `:729` reads `tmpout[idx]`, the mask arms
+/// stay out): `inrow = row + win_y`, `incol = col + win_x`, out-of-input
+/// pixels read `0.0` (`:762`). A whole-frame window copies one to one.
+#[allow(clippy::too_many_arguments)]
+// One windowed copy with its kept/output geometry; a struct for nine scalars
+// would scatter the two call sites.
+fn write_output(
+    dst: &mut [f32],
+    dst_stride: usize,
+    kept: &[f32],
+    kept_rows: usize,
+    kept_width: usize,
+    out_rows: usize,
+    out_width: usize,
+    win_x: usize,
+    win_y: usize,
+) {
+    if out_rows == 0 || out_width == 0 {
+        return; // empty loops upstream
+    }
+    for (r, d_row) in dst.chunks_mut(dst_stride.max(1)).take(out_rows).enumerate() {
+        // Saturating add plus an explicit gate: overflowed coordinates fail
+        // the compare and read `0.0`, like the C out-of-range arm.
+        let irow = r.saturating_add(win_y);
+        let in_row = irow < kept_rows;
+        for (c, slot) in d_row.iter_mut().take(out_width).enumerate() {
+            let icol = c.saturating_add(win_x);
+            *slot = if in_row && icol < kept_width {
+                kept.get(irow * kept_width + icol).copied().unwrap_or(0.0)
+            } else {
+                0.0
+            };
         }
     }
 }
@@ -1532,7 +1556,8 @@ fn alloc_planes(p_size: usize) -> Result<[Vec<f32>; 8], PipeError> {
 
 /// Segmentation-based reconstruction (`_process_segmentation`, `:449-757`):
 /// the opposed pre-pass, per-lane segmentation with candidate inpainting,
-/// then the optional all-clipped gradient rebuild.
+/// then the optional all-clipped gradient rebuild. Everything runs on the
+/// whole input; only the final copy writes the output window (`:715-764`).
 ///
 /// # Errors
 ///
@@ -1551,8 +1576,12 @@ pub(super) fn run(
     dst: &mut [f32],
     rows: usize,
     width: usize,
+    out_rows: usize,
+    out_width: usize,
     src_stride: usize,
     dst_stride: usize,
+    win_x: usize,
+    win_y: usize,
     cfa: ShiftedCfa,
     is_xtrans: bool,
     tile_scale: f32,
@@ -1600,7 +1629,7 @@ pub(super) fn run(
     if anyclipped < 20 {
         // Nothing to rebuild (`:581-582`, `vmode` is always off here): the
         // output keeps the pre-pass, like upstream's pre-pass output loop.
-        write_output(dst, dst_stride, &tmpout, rows, width);
+        write_output(dst, dst_stride, &tmpout, rows, width, out_rows, out_width, win_x, win_y);
         return Ok(());
     }
     masks_extend_border(&mut red, pwidth, pheight, HL_BORDER);
@@ -1663,6 +1692,6 @@ pub(super) fn run(
             pheight,
         )?;
     }
-    write_output(dst, dst_stride, &tmpout, rows, width);
+    write_output(dst, dst_stride, &tmpout, rows, width, out_rows, out_width, win_x, win_y);
     Ok(())
 }

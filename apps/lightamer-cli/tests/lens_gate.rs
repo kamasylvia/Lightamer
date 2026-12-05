@@ -514,3 +514,151 @@ fn lens_geometric_leg_renders_single_chain_through_render() {
     }
     assert!(moved > 0, "lens moved no pixels");
 }
+
+/// 64x48 mosaic frame with GF45 EXIF: raw facts for highlights/demosaic,
+/// EXIF for the lens leg.
+fn mosaic_gf45_frame() -> lightamer_iop_traits::ImageInfo {
+    use lightamer_iop_traits::{CfaColor, CfaPattern, ColorSpace, ImageInfo, RawFacts};
+    ImageInfo::new(64, 48, ColorSpace::Raw)
+        .with_raw(RawFacts {
+            black: [0, 0, 0, 0],
+            white: 65535,
+            wb: [2.5273, 1.0, 1.7344, 0.0],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([
+                CfaColor::Red,
+                CfaColor::Green,
+                CfaColor::Green,
+                CfaColor::Blue,
+            ]),
+            crop_x: 0,
+            crop_y: 0,
+            p_width: 64,
+            p_height: 48,
+            linear_response_limit: 1.0,
+            iso: 0.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        })
+        .with_exif(lightamer_iop_traits::ExifFacts {
+            maker: lightamer_iop_traits::ExifStr::new("FUJIFILM"),
+            model: lightamer_iop_traits::ExifStr::new("GFX100S"),
+            lens: lightamer_iop_traits::ExifStr::new("GF45mmF2.8 R WR"),
+            focal_length: 45.0,
+            aperture: 4.0,
+            focus_distance: 0.0,
+            crop: 0.79,
+            baseline_exposure: 0.0,
+            exposure_bias: lightamer_iop_traits::EXPOSURE_BIAS_UNSET,
+            highlight_preservation: 0.0,
+        })
+}
+/// Windowed `highlights` inside one `Pipe::render`: highlights -> demosaic ->
+/// lens over a 64x48 mosaic, sub-box out. The lens head growth pinned above
+/// ((16,12,32,24) -> (13,9,36,28)) threads back through the identity demosaic,
+/// so highlights renders full-frame-in/window-out on the product path (the
+/// 100 MP `lens_gate` runs this same shape at full size).
+#[test]
+fn highlights_window_rides_single_chain_through_render() {
+    use lightamer_geom::Roi as GeomRoi;
+    use lightamer_iop_traits::{PipeKind, PipeState};
+    use lightamer_pipeline::{Pipe, PipeNode, RenderRequest};
+    use lightamer_raster::{Frame, FrameExtent, PixelFormat};
+    let image = mosaic_gf45_frame();
+
+    pin_lensfun_db();
+    let highlights = lightamer_iop_display::lookup_implemented("highlights").expect("implemented");
+    let demosaic = lightamer_iop_raw::lookup_implemented("demosaic").expect("implemented");
+    let lens = lightamer_iop_geom::lookup_implemented("lens").expect("implemented");
+    let nodes = vec![
+        PipeNode {
+            id: "highlights".to_owned(),
+            multi: 0,
+            params: serde_json::Map::new(),
+        },
+        PipeNode {
+            id: "demosaic".to_owned(),
+            multi: 0,
+            params: serde_json::Map::new(),
+        },
+        PipeNode {
+            id: "lens".to_owned(),
+            multi: 0,
+            params: gf45_params(),
+        },
+    ];
+    let lookup = HashMap::from([
+        ("highlights".to_owned(), highlights),
+        ("demosaic".to_owned(), demosaic),
+        ("lens".to_owned(), lens),
+    ]);
+    let mut commit_state = PipeState::from_image(&image);
+    let chain =
+        lightamer_pipeline::build_chain(&lookup, &nodes, &image, &mut commit_state, PipeKind::Full)
+            .expect("chain builds");
+    let full = GeomRoi::new(0, 0, 64, 48, 1.0).unwrap();
+    let dims = lightamer_pipeline::dimensions(&chain, &full).expect("row walks");
+    let sub = GeomRoi::new(16, 12, 32, 24, 1.0).unwrap();
+    let geos = lightamer_pipeline::forward(&chain, &sub, &dims).expect("geometry threads");
+    assert_eq!(geos.len(), 3);
+    // highlights takes the whole frame and hands the lens-head window down.
+    let head_in = geos[0].input;
+    let head_out = geos[0].output;
+    assert_eq!(
+        (head_in.x, head_in.y, head_in.width, head_in.height),
+        (0, 0, 64, 48),
+        "highlights head input"
+    );
+    assert_eq!(
+        (head_out.x, head_out.y, head_out.width, head_out.height),
+        (13, 9, 36, 28),
+        "highlights window output"
+    );
+    // Mosaic pattern with one clipped block, so opposed engages.
+    let mut buf = vec![0.5f32; 64 * 48];
+    for (i, slot) in buf.iter_mut().enumerate() {
+        #[expect(clippy::cast_precision_loss)] // i < 2^24; the conversion is exact
+        let lane = (i % 13) as f32 * 0.01;
+        *slot += lane;
+    }
+    for r in 20..28 {
+        for c in 16..24 {
+            buf[r * 64 + c] = 5.0;
+        }
+    }
+    let input = Frame::from_parts(buf, FrameExtent::new(0, 0, 64, 48), PixelFormat::MonoF32)
+        .expect("frame");
+    let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 64 * 1024);
+    let no_cancel = || false;
+    let request = RenderRequest {
+        nodes: &nodes,
+        lookup: &lookup,
+        image: &image,
+        input: &input,
+        input_id: 7,
+        process: 1,
+        final_out: sub,
+        cancel: &no_cancel,
+    };
+    let out = pipe.render(&request).expect("windowed chain renders");
+    assert_eq!(out.frame().extent(), FrameExtent::new(16, 12, 32, 24));
+    for node in pipe.last_trace() {
+        assert!(
+            node.notices.is_empty(),
+            "node {} bypassed: {:?}",
+            node.id,
+            node.notices
+        );
+    }
+    let pixels = out.frame().as_slice();
+    assert!(pixels.iter().all(|v| v.is_finite()), "output finite");
+    let min = pixels.iter().fold(f32::INFINITY, |a, v| a.min(*v));
+    let max = pixels.iter().fold(f32::NEG_INFINITY, |a, v| a.max(*v));
+    assert!(max > min, "output varies");
+}

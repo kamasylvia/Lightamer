@@ -35,7 +35,10 @@
 //! `src/iop/hlreconstruct/inpaint.c` (see `inpaint.rs`), the opposed
 //! reference average from `src/iop/hlreconstruct/segbased.c:196-232`, and
 //! the segmentation driver from `src/iop/hlreconstruct/segbased.c` plus
-//! `segmentation.c` (see `segments.rs`/`segmentation.rs`).
+//! `segmentation.c` (see `segments.rs`/`segmentation.rs`). Opposed and
+//! segments take the whole frame in and write only the `roi_out` window
+//! (`opposed.c:432-459`, `segbased.c:715-764`); the other four legs are
+//! roi-identity.
 mod inpaint;
 mod laplacian;
 mod lch;
@@ -680,10 +683,14 @@ impl IopModule for HighlightsModule {
                 clipper,
                 input.as_slice(),
                 output.as_mut_slice(),
+                dims.in_rows,
+                dims.in_width,
                 dims.rows,
                 dims.width,
                 dims.src_stride,
                 dims.dst_stride,
+                dims.win_x,
+                dims.win_y,
                 cfa,
                 state,
             )?,
@@ -828,10 +835,14 @@ fn run_segments_leg(
         commit.recovery,
         input.as_slice(),
         output.as_mut_slice(),
+        dims.in_rows,
+        dims.in_width,
         dims.rows,
         dims.width,
         dims.src_stride,
         dims.dst_stride,
+        dims.win_x,
+        dims.win_y,
         cfa,
         commit.is_xtrans,
         tile_scale,
@@ -839,25 +850,34 @@ fn run_segments_leg(
     )
 }
 
-/// Checked process geometry: tile shape, strides, and CFA origin shift.
+/// Checked process geometry: input/output shapes, strides, CFA origin shift,
+/// and the output window's origin in input coordinates (zero unless opposed
+/// or segments renders a sub-window, like upstream's `roi_out->x/y`).
 struct ProcessDims {
     rows: usize,
     width: usize,
+    in_rows: usize,
+    in_width: usize,
     src_stride: usize,
     dst_stride: usize,
     ox: usize,
     oy: usize,
+    win_x: usize,
+    win_y: usize,
 }
 
 /// Checks the process call: single-channel mosaic planes, identity geometry
-/// for clip/LCH/inpaint (all three legs index the input with the output
-/// shape, like upstream), and the whole frame for opposed/segments (their
-/// `roi_in` legs promise it). Whole-row bounds before a lane spawns (same
-/// discipline as temperature: strided planes with a short tail refuse
-/// instead of leaving zeros there).
-#[allow(clippy::float_cmp)]
-// The scale gate checks exact 1.0 identity, like upstream's assignment
-// (`roi_in->scale = 1.0f`): any other scale mis-budgets the segments slots.
+/// for clip/LCH/laplacian/inpaint (all four legs index the input with the
+/// output shape, like upstream), and the whole frame in with a window out
+/// for opposed/segments (their `roi_in` legs promise the frame; upstream
+/// writes only the `roi_out` window, `opposed.c:432-459`/`segbased.c:715-764`).
+/// Whole-row bounds before a lane spawns (same discipline as temperature:
+/// strided planes with a short tail refuse instead of leaving zeros there).
+/// Each plane is checked against its own shape: the input must hold the full
+/// frame, the output the window.
+// The window bound arithmetic runs in i64: raw i32 edge sums can overflow.
+// (The exact-1.0 scale gate lives in `check_whole_frame_input` below with
+// its float-cmp allow.)
 fn process_dims(
     commit: &HighlightsCommit,
     input: &Plane<'_>,
@@ -872,50 +892,40 @@ fn process_dims(
         ));
     }
     if commit.mode == MODE_OPPOSED || commit.mode == MODE_SEGMENTS {
-        // Whole-frame gate (upstream's `process_tiling_ready = FALSE` for
-        // both (`commit_params` `:1039-1040`): a tiled call refuses here,
-        // typed, instead of computing per-tile chrominance/candidates and
-        // rendering seams. The origin must be zero too: upstream's output
-        // loops address the input with absolute `row + roi_out->y`
-        // coordinates (`opposed.c:386-388`, `segbased.c:708-709`), which
-        // only match tile-local reads at the origin (in-pipe the `roi_in`
-        // leg always yields exactly this frame). Scale must be 1: upstream
-        // pins `roi_in->scale = 1.0` (`:370`) and the segments slot budget
-        // reads `pipe->iscale` (`segbased.c:478`), so any other scale
-        // would silently mis-budget here.
-        if rin.x != 0
-            || rin.y != 0
-            || rin.width != commit.frame_width
-            || rin.height != commit.frame_height
-            || rin.scale != 1.0
-        {
+        // Whole-frame input plus an inside window out (both typed below).
+        check_whole_frame_input(commit, rin)?;
+        // Window gate: the output must sit inside the input, like upstream's
+        // output loops addressing `row + roi_out->y` against `roi_in`.
+        if !rout_inside_rin(rout, rin) {
             return Err(PipeError::RoiMismatch(format!(
-                "highlights method {} needs the whole frame {}x{} at the origin at scale 1, got ({},{}) {}x{} at scale {}",
+                "highlights method {} needs rout inside rin, got rout ({},{}) {}x{} outside rin ({},{}) {}x{}",
                 commit.mode,
-                commit.frame_width,
-                commit.frame_height,
+                rout.x,
+                rout.y,
+                rout.width,
+                rout.height,
                 rin.x,
                 rin.y,
                 rin.width,
-                rin.height,
-                rin.scale
+                rin.height
             )));
         }
-    }
-    // Shapes match or the caller miswired. Origins match too: the CFA legs
-    // map the tile origin onto the pattern, so a split origin would
-    // silently read the wrong phase.
-    if rin.width != rout.width || rin.height != rout.height {
-        return Err(PipeError::RoiMismatch(format!(
-            "highlights needs equal shapes, got {}x{} in and {}x{} out",
-            rin.width, rin.height, rout.width, rout.height
-        )));
-    }
-    if rin.x != rout.x || rin.y != rout.y {
-        return Err(PipeError::RoiMismatch(format!(
-            "highlights needs equal origins, got ({},{}) in and ({},{}) out",
-            rin.x, rin.y, rout.x, rout.y
-        )));
+    } else {
+        // Shapes match or the caller miswired. Origins match too: the CFA legs
+        // map the tile origin onto the pattern, so a split origin would
+        // silently read the wrong phase.
+        if rin.width != rout.width || rin.height != rout.height {
+            return Err(PipeError::RoiMismatch(format!(
+                "highlights needs equal shapes, got {}x{} in and {}x{} out",
+                rin.width, rin.height, rout.width, rout.height
+            )));
+        }
+        if rin.x != rout.x || rin.y != rout.y {
+            return Err(PipeError::RoiMismatch(format!(
+                "highlights needs equal origins, got ({},{}) in and ({},{}) out",
+                rin.x, rin.y, rout.x, rout.y
+            )));
+        }
     }
     if input.channels() != output.channels() {
         return Err(PipeError::RoiMismatch(format!(
@@ -936,14 +946,19 @@ fn process_dims(
     let width = usize::try_from(rout.width.max(0)).map_err(|_| {
         PipeError::RoiMismatch(format!("highlights width {} overflows", rout.width))
     })?;
-    let row_len = width;
+    let in_rows = usize::try_from(rin.height.max(0)).map_err(|_| {
+        PipeError::RoiMismatch(format!("highlights height {} overflows", rin.height))
+    })?;
+    let in_width = usize::try_from(rin.width.max(0)).map_err(|_| {
+        PipeError::RoiMismatch(format!("highlights width {} overflows", rin.width))
+    })?;
     let src_stride = input.stride();
     let dst_stride = output.stride();
-    let fits = |stride: usize, len: usize| -> bool {
-        row_len <= stride && rows.checked_mul(stride).is_some_and(|need| need <= len)
+    let fits = |stride: usize, row_len: usize, count: usize, len: usize| -> bool {
+        row_len <= stride && count.checked_mul(stride).is_some_and(|need| need <= len)
     };
-    if !fits(src_stride, input.as_slice().len())
-        || !fits(dst_stride, output.as_mut_slice().len())
+    if !fits(src_stride, in_width, in_rows, input.as_slice().len())
+        || !fits(dst_stride, width, rows, output.as_mut_slice().len())
     {
         return Err(PipeError::RoiMismatch(
             "highlights tile overruns its planes".to_owned(),
@@ -956,14 +971,71 @@ fn process_dims(
     };
     let ox = usize::try_from(rin.x.rem_euclid(period)).unwrap_or(0);
     let oy = usize::try_from(rin.y.rem_euclid(period)).unwrap_or(0);
+    // Window origin in input coordinates: non-negative by the gates above.
+    let win_x = usize::try_from(i64::from(rout.x) - i64::from(rin.x)).unwrap_or(0);
+    let win_y = usize::try_from(i64::from(rout.y) - i64::from(rin.y)).unwrap_or(0);
     Ok(ProcessDims {
         rows,
         width,
+        in_rows,
+        in_width,
         src_stride,
         dst_stride,
         ox,
         oy,
+        win_x,
+        win_y,
     })
+}
+
+/// Refuses anything but the whole frame at the origin at scale 1 (upstream's
+/// `process_tiling_ready = FALSE` for opposed/segments, `commit_params`
+/// `:1039-1040`): a tiled call refuses here, typed, instead of computing
+/// per-tile chrominance/candidates and rendering seams. The origin must be
+/// zero too: upstream's output loops address the input with absolute
+/// `row + roi_out->y` coordinates (`opposed.c:432-459`, `segbased.c:715-764`),
+/// which only match tile-local reads at the origin (in-pipe the `roi_in` leg
+/// always yields exactly this frame). Scale must be 1: upstream pins
+/// `roi_in->scale = 1.0` (`:370`) and the segments slot budget reads
+/// `pipe->iscale` (`segbased.c:478`), so any other scale would silently
+/// mis-budget here.
+#[allow(clippy::float_cmp)]
+// Exact 1.0 identity, like upstream's assignment (`roi_in->scale = 1.0f`):
+// any other scale mis-budgets the segments slots.
+fn check_whole_frame_input(commit: &HighlightsCommit, rin: Roi) -> Result<(), PipeError> {
+    if rin.x != 0
+        || rin.y != 0
+        || rin.width != commit.frame_width
+        || rin.height != commit.frame_height
+        || rin.scale != 1.0
+    {
+        return Err(PipeError::RoiMismatch(format!(
+            "highlights method {} needs the whole frame {}x{} at the origin at scale 1, got ({},{}) {}x{} at scale {}",
+            commit.mode,
+            commit.frame_width,
+            commit.frame_height,
+            rin.x,
+            rin.y,
+            rin.width,
+            rin.height,
+            rin.scale
+        )));
+    }
+    Ok(())
+}
+
+/// Whether `rout` sits inside `rin` (the opposed/segments window gate):
+/// non-negative size, origin at or below the input origin, far corner within
+/// bounds. Edge sums run in i64: raw i32 sums can overflow.
+fn rout_inside_rin(rout: Roi, rin: Roi) -> bool {
+    rout.width >= 0
+        && rout.height >= 0
+        && rout.x >= rin.x
+        && rout.y >= rin.y
+        && i64::from(rout.x) + i64::from(rout.width)
+            <= i64::from(rin.x) + i64::from(rin.width)
+        && i64::from(rout.y) + i64::from(rout.height)
+            <= i64::from(rin.y) + i64::from(rin.height)
 }
 
 /// Renders the clip leg row-parallel (rayon): per-sensel minimum against the
