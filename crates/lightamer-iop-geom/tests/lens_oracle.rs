@@ -1210,3 +1210,186 @@ fn order_sits_between_upstream_neighbors() {
     assert_eq!(pos("lens"), pos("scalepixels") + 1);
     assert_eq!(pos("cacorrectrgb"), pos("lens") + 1);
 }
+
+/// Five probe points (four corners + center) over the 64x48 gate frame.
+fn distort_points() -> Vec<f32> {
+    vec![0.0, 0.0, 63.0, 0.0, 0.0, 47.0, 63.0, 47.0, 31.5, 23.5]
+}
+
+#[test]
+fn distort_forward_and_back_match_oracle() {
+    let (product, oracle_db) = test_dbs();
+    let module = module_with_nail(&product);
+    let params = params_rf50();
+    let image = image_64x48();
+    let facts = facts_64x48();
+    let mut state = PipeState::from_image(&image);
+    let data = module
+        .commit(&ours_from(&params), &image, &mut state, PipeKind::Full)
+        .expect("commit");
+    for back in [false, true] {
+        let mut ours = distort_points();
+        let mut theirs = distort_points();
+        let ran_ours = if back {
+            module.distort_backtransform(&data, &mut ours)
+        } else {
+            module.distort_transform(&data, &mut ours)
+        };
+        let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
+            .expect("oracle distort");
+        assert_eq!(ran_ours, ran_theirs, "back={back}: ran flag");
+        assert!(ran_ours, "back={back}: expected the transform to run");
+        assert_gate(&format!("distort back={back}"), &ours, &theirs);
+    }
+    println!(
+        "distort rf50 hash={:016x}",
+        hash_pixels(&{
+            let mut pts = distort_points();
+            module.distort_transform(&data, &mut pts);
+            pts
+        })
+    );
+}
+
+#[test]
+fn distort_refuses_bypass_out_of_range_and_odd() {
+    let (product, oracle_db) = test_dbs();
+    let module = module_with_nail(&product);
+    let image = image_64x48();
+    let facts = facts_64x48();
+    // Bypass leg (no match) and out-of-range method: no modifier, `false`.
+    let mut miss = params_rf50();
+    miss.camera = "NoSuchMaker NoSuchModel".to_string();
+    miss.lens = "NoSuch Lens 000mm".to_string();
+    let oov = LensParams {
+        method: 99,
+        ..params_rf50()
+    };
+    for (label, params) in [("miss", miss), ("method-99", oov)] {
+        let mut state = PipeState::from_image(&image);
+        let data = module
+            .commit(&ours_from(&params), &image, &mut state, PipeKind::Full)
+            .expect("commit");
+        for back in [false, true] {
+            let mut ours = distort_points();
+            let mut theirs = distort_points();
+            let ran_ours = if back {
+                module.distort_backtransform(&data, &mut ours)
+            } else {
+                module.distort_transform(&data, &mut ours)
+            };
+            let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
+                .expect("oracle distort");
+            assert_eq!(ran_ours, ran_theirs, "{label} back={back}: ran flag");
+            assert!(!ran_ours, "{label} back={back}: must not run");
+            assert_gate(&format!("{label} back={back} untouched"), &ours, &theirs);
+        }
+    }
+    // Odd slice: typed refusal, documented; the oracle errors instead.
+    let mut state = PipeState::from_image(&image);
+    let data = module
+        .commit(
+            &ours_from(&params_rf50()),
+            &image,
+            &mut state,
+            PipeKind::Full,
+        )
+        .expect("commit");
+    let mut odd = vec![1.0, 2.0, 3.0];
+    assert!(!module.distort_transform(&data, &mut odd));
+    assert!(!module.distort_backtransform(&data, &mut odd));
+    assert_eq!(odd, vec![1.0, 2.0, 3.0], "odd slice untouched");
+}
+
+#[test]
+fn distort_mono_matches_oracle() {
+    // Monochrome strips TCA from the modifier mask on both sides.
+    let (product, oracle_db) = test_dbs();
+    let module = module_with_nail(&product);
+    let params = params_rf50();
+    let image = with_mono(&image_64x48());
+    let facts = LensFacts {
+        flags: 32768,
+        ..facts_64x48()
+    };
+    let mut state = PipeState::from_image(&image);
+    let data = module
+        .commit(&ours_from(&params), &image, &mut state, PipeKind::Full)
+        .expect("commit");
+    for back in [false, true] {
+        let mut ours = distort_points();
+        let mut theirs = distort_points();
+        let ran_ours = if back {
+            module.distort_backtransform(&data, &mut ours)
+        } else {
+            module.distort_transform(&data, &mut ours)
+        };
+        let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
+            .expect("oracle distort");
+        assert_eq!(ran_ours, ran_theirs, "mono back={back}: ran flag");
+        assert!(ran_ours, "mono back={back}: expected the transform to run");
+        assert_gate(&format!("distort mono back={back}"), &ours, &theirs);
+    }
+}
+
+#[test]
+fn distort_crop_zero_with_lens_hit_refuses() {
+    // Reachable (M3): camera miss zeroes the committed crop while the lens
+    // still matches without camera scope — the guard refuses like upstream.
+    let (product, oracle_db) = test_dbs();
+    let module = module_with_nail(&product);
+    let image = image_64x48();
+    let facts = facts_64x48();
+    let mut params = params_rf50();
+    params.camera = "NoSuchMaker NoSuchModel".to_string();
+    let mut state = PipeState::from_image(&image);
+    let data = module
+        .commit(&ours_from(&params), &image, &mut state, PipeKind::Full)
+        .expect("commit");
+    for back in [false, true] {
+        let mut ours = distort_points();
+        let mut theirs = distort_points();
+        let ran_ours = if back {
+            module.distort_backtransform(&data, &mut ours)
+        } else {
+            module.distort_transform(&data, &mut ours)
+        };
+        let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
+            .expect("oracle distort");
+        assert_eq!(ran_ours, ran_theirs, "crop-zero back={back}: ran flag");
+        assert!(!ran_ours, "crop-zero back={back}: must not run");
+        assert_gate(&format!("distort crop-zero back={back}"), &ours, &theirs);
+    }
+}
+
+#[test]
+fn distort_unarmed_legs_run_without_moving_points() {
+    // Armed-zero (M4): no leg arms (flags NONE, rectilinear target, unit
+    // scale), so the hooks report ran while leaving points untouched.
+    let (product, oracle_db) = test_dbs();
+    let module = module_with_nail(&product);
+    let image = image_64x48();
+    let facts = facts_64x48();
+    let mut params = params_rf50();
+    params.modify_flags = 0;
+    params.scale = 1.0;
+    let mut state = PipeState::from_image(&image);
+    let data = module
+        .commit(&ours_from(&params), &image, &mut state, PipeKind::Full)
+        .expect("commit");
+    for back in [false, true] {
+        let mut ours = distort_points();
+        let mut theirs = distort_points();
+        let ran_ours = if back {
+            module.distort_backtransform(&data, &mut ours)
+        } else {
+            module.distort_transform(&data, &mut ours)
+        };
+        let ran_theirs = oracle::lens_distort(&oracle_db, &params, &facts, back, &mut theirs)
+            .expect("oracle distort");
+        assert_eq!(ran_ours, ran_theirs, "unarmed back={back}: ran flag");
+        assert!(ran_ours, "unarmed back={back}: expected ran");
+        assert_gate(&format!("distort unarmed back={back}"), &ours, &theirs);
+        assert_eq!(ours, distort_points(), "unarmed back={back}: untouched");
+    }
+}

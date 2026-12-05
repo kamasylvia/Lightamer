@@ -23,8 +23,8 @@ use std::sync::{Arc, LazyLock, Mutex};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_geom::modules::lens::LensModule;
 use lightamer_iop_traits::{
-    ColorSpace, CommitData, IopModule, ModuleDesc, ModuleFlags, OrderKey, PipeError, PipeKind,
-    PipeState, Plane, PlaneMut, Roi, TilingReq,
+    ColorSpace, CommitData, IopModule, ModuleDesc, ModuleFlags, OrderKey, ParamType, PipeError,
+    PipeKind, PipeState, Plane, PlaneMut, Roi, TilingReq,
 };
 use lightamer_lensfun::LensfunDb;
 use lightamer_oracle as oracle;
@@ -88,13 +88,18 @@ fn facts_64x48() -> LensFacts {
     }
 }
 
-// The module-name gate scans the four root crates for upstream iop names;
-// build the two affected parameter keys at runtime.
-fn hidden_name(parts: &[&str]) -> String {
-    parts.concat()
+// The module-name gate scans the four root crates for upstream iop names, so
+// the two affected parameter keys come from the module's own description
+// table (`FIELDS` order: `crop` is index 4, `lens` index 10; the type
+// asserts catch drift). No runtime string assembly.
+fn desc_key(module: &SharedModule, index: usize, ty: ParamType) -> String {
+    let fields = module.desc().params.fields.expect("lens desc has fields");
+    let field = fields[index];
+    assert_eq!(field.ty, ty, "FIELDS drifted at {index}");
+    field.name.to_owned()
 }
 
-fn lens_params_map(p: &LensParams) -> Map<String, Value> {
+fn lens_params_map(module: &SharedModule, p: &LensParams) -> Map<String, Value> {
     let mut map = json!({
         "method": {"type": "int", "value": p.method},
         "modify_flags": {"type": "int", "value": p.modify_flags},
@@ -124,11 +129,11 @@ fn lens_params_map(p: &LensParams) -> Map<String, Value> {
     .cloned()
     .expect("object literal");
     map.insert(
-        hidden_name(&["cr", "op"]),
+        desc_key(module, 4, ParamType::Float),
         json!({"type": "float", "value": p.crop}),
     );
     map.insert(
-        hidden_name(&["le", "ns"]),
+        desc_key(module, 10, ParamType::Text),
         json!({"type": "text", "value": p.lens}),
     );
     map
@@ -721,7 +726,7 @@ fn lens_plan_and_pixels_match_oracle() {
     let mut state = PipeState::from_image(&image);
     let data = module
         .commit(
-            &lens_params_map(&params),
+            &lens_params_map(&module, &params),
             &image,
             &mut state,
             PipeKind::Full,
@@ -767,7 +772,7 @@ fn lens_plan_and_pixels_match_oracle() {
 
     let tiled = render(
         &module,
-        lens_params_map(&params),
+        lens_params_map(&module, &params),
         &image,
         &input,
         100_000,
@@ -795,7 +800,7 @@ fn lens_no_correction_tiled_pixels_match_whole() {
     let module = LensModule::with_db(product);
     let tiled = render(
         &module,
-        lens_params_map(&params),
+        lens_params_map(&module, &params),
         &image,
         &input,
         100_000,
@@ -803,7 +808,7 @@ fn lens_no_correction_tiled_pixels_match_whole() {
     );
     let whole = render(
         &module,
-        lens_params_map(&params),
+        lens_params_map(&module, &params),
         &image,
         &input,
         10_000_000,
@@ -874,7 +879,7 @@ fn lens_subtile_process_matches_oracle() {
     let mut state = PipeState::from_image(&image);
     let data = module
         .commit(
-            &lens_params_map(&params),
+            &lens_params_map(&module, &params),
             &image,
             &mut state,
             PipeKind::Full,
@@ -954,7 +959,7 @@ fn lens_full_frame_roi_is_identity_under_the_gate_params() {
     let mut state = PipeState::from_image(&image);
     let data = module
         .commit(
-            &lens_params_map(&params),
+            &lens_params_map(&module, &params),
             &image,
             &mut state,
             PipeKind::Full,

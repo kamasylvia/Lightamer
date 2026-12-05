@@ -7,7 +7,8 @@
 - `expected-g1-exposure.xmp`：曝光 +1EV 单条历史（逐字节拷自 spike 探针
   `decode-oracle-evidence/g1m-exposure.xmp`，5.6.2 实渲验证过）。
 - `expected-g2-exposure-flip.xmp`：曝光 +1EV + 水平翻转两条（同上拷自 `g2m`）。
-- 本说明：两模块的参数布局。`lightamer-cli` 的 `emit_xmp` 单元测试断言输出与上二者逐字节相同。
+- `expected-g3-lens.xmp`：lens unset 单条（`LensParams::auto_lensfun` 生成，B8-4c 整链门用）。
+- 本说明：三模块的参数布局。`lightamer-cli` 的 `emit_xmp` 单元测试断言输出与上三者逐字节相同。
 
 ## XMP 规则（spike 实证）
 
@@ -43,6 +44,40 @@
 | 偏移 | 字段 | C 类型 | 字节 | 夹具值 |
 |---|---|---|---:|---|
 | 0 | `orientation` | `dt_image_orientation_t`（enum = int32，定义在 `src/common/image.h`） | 4 | 2 = `ORIENTATION_FLIP_X`（水平翻转） |
+
+## lens：`dt_iop_lens_params_t`，modversion 10，356 字节 LE
+
+出自上游 `src/iop/lens.cc` @ 钉点 `0217b5f1d5`（只此一版，全 4 字节对齐无填充）；
+unset 夹具（`auto_lensfun`：method=1 其余零，基线走自动识别）：
+
+| 偏移 | 字段 | C 类型 | 字节 | 夹具值 |
+|---|---|---|---:|---|
+| 0 | `method` | `dt_iop_lens_method_t`（enum = int32） | 4 | 1 = `LENSFUN` |
+| 4 | `modify_flags` | `dt_iop_lens_modflag_t`（enum = int32） | 4 | 0（unset 腿整体替换） |
+| 8 | `inverse` | `dt_iop_lens_mode_t`（enum = int32） | 4 | 0 |
+| 12 | `scale` | float | 4 | 0.0 |
+| 16 | `crop` | float | 4 | 0.0 |
+| 20 | `focal` | float | 4 | 0.0 |
+| 24 | `aperture` | float | 4 | 0.0 |
+| 28 | `distance` | float | 4 | 0.0 |
+| 32 | `target_geom` | `dt_iop_lens_lenstype_t`（enum = int32） | 4 | 0 |
+| 36 | `camera` | `char[128]` | 128 | 全零 |
+| 164 | `lens` | `char[128]` | 128 | 全零 |
+| 292 | `tca_override` | gboolean（int32） | 4 | 0 = FALSE |
+| 296 | `tca_r` | float | 4 | 0.0 |
+| 300 | `tca_b` | float | 4 | 0.0 |
+| 304 | `cor_dist_ft` | float | 4 | 0.0 |
+| 308 | `cor_vig_ft` | float | 4 | 0.0 |
+| 312 | `cor_ca_r_ft` | float | 4 | 0.0 |
+| 316 | `cor_ca_b_ft` | float | 4 | 0.0 |
+| 320 | `scale_md_v1` | float | 4 | 0.0 |
+| 324 | `md_version` | `dt_iop_lens_embedded_metadata_version`（enum = int32） | 4 | 0 |
+| 328 | `scale_md` | float | 4 | 0.0 |
+| 332 | `has_been_set` | gboolean（int32） | 4 | 0 = FALSE（unset） |
+| 336 | `v_strength` | float | 4 | 0.0 |
+| 340 | `v_radius` | float | 4 | 0.0 |
+| 344 | `v_steepness` | float | 4 | 0.0 |
+| 348 | `reserved[2]` | float[2] | 8 | 0.0 |
 
 ## 加新模块（以后每移植一波）
 

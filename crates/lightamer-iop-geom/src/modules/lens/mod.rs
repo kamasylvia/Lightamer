@@ -946,6 +946,62 @@ fn modroi_lf(commit: &LensCommit, rout: &Roi) -> Roi {
     Roi::new(x, y, w, h, rout.scale)
 }
 
+/// `_distort_transform_lf` / `_distort_backtransform_lf`: warps xy pairs in
+/// place (`false` = the transform did not run). `reverse` is upstream's
+/// `(force_inverse) ? !inverse : inverse`: the forward hook passes
+/// force=TRUE, the backward hook FALSE. Reachable guard: `crop <= 0` on a
+/// camera miss (or explicit zero crop) with a lens hit, like upstream.
+fn distort_lf(commit: &LensCommit, pts: &mut [f32], reverse: bool) -> bool {
+    if !pts.len().is_multiple_of(2) {
+        return false;
+    }
+    let Some(owned) = commit.owned.as_ref() else {
+        return false;
+    };
+    if commit.crop <= 0.0 {
+        return false;
+    }
+    let used_mask = if commit.monochrome {
+        LF_MODIFY_ALL & !LF_MODIFY_TCA
+    } else {
+        LF_MODIFY_ALL
+    };
+    let Some((modifier, armed)) = arm_modifier(
+        owned,
+        commit.crop,
+        commit.full_w,
+        commit.full_h,
+        commit.focal,
+        commit.aperture,
+        commit.distance,
+        commit.scale,
+        commit.target,
+        mods_for_flags(commit.modify_flags) & used_mask,
+        reverse,
+    ) else {
+        return false;
+    };
+    if armed & (LF_MODIFY_TCA | LF_MODIFY_DISTORTION | LF_MODIFY_GEOMETRY | LF_MODIFY_SCALE) == 0
+    {
+        return true;
+    }
+    // One aligned scratch, reused per point (same note as `modroi_lf`: the
+    // ARM64 lensfun build has no vector legs, so alignment never changes
+    // values on this platform).
+    let mut cell = grid::AlignedF32::new(6);
+    for pair in pts.as_chunks_mut::<2>().0 {
+        if modifier
+            .apply_subpixel_geometry(pair[0], pair[1], 1, 1, cell.as_mut_slice())
+            .is_err()
+        {
+            return false;
+        }
+        pair[0] = cell.as_mut_slice()[0];
+        pair[1] = cell.as_mut_slice()[3];
+    }
+    true
+}
+
 impl IopModule for LensModule {
     fn desc(&self) -> &ModuleDesc {
         &DESC
@@ -1122,6 +1178,26 @@ impl IopModule for LensModule {
         } else {
             rout
         }
+    }
+
+    fn distort_transform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+        let Ok(commit) = commit_of(data) else {
+            return false;
+        };
+        if commit.method != METHOD_LENSFUN {
+            return false;
+        }
+        distort_lf(commit, pts, commit.inverse == 0)
+    }
+
+    fn distort_backtransform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+        let Ok(commit) = commit_of(data) else {
+            return false;
+        };
+        if commit.method != METHOD_LENSFUN {
+            return false;
+        }
+        distort_lf(commit, pts, commit.inverse != 0)
     }
 
     fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {

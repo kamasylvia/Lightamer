@@ -99,6 +99,9 @@ pub struct Pipe {
     floor: u64,
     cache: PlaneCache,
     last_trace: Vec<NodeReport>,
+    /// Chain state the latest render left ([`None`] before the first render
+    /// or after a failed/cancelled/empty one): split chains carry it across.
+    last_state: Option<PipeState>,
 }
 
 /// What one render needs. The caller defines `input_id` (any change to the
@@ -306,6 +309,7 @@ impl Pipe {
             floor,
             cache: PlaneCache::new(quota(kind).cache_slots, memory_budget / 2),
             last_trace: Vec::new(),
+            last_state: None,
         }
     }
 
@@ -340,6 +344,13 @@ impl Pipe {
     #[must_use]
     pub fn last_trace(&self) -> &[NodeReport] {
         &self.last_trace
+    }
+
+    /// Chain state the latest render left ([`None`] before the first render
+    /// or after a failed/cancelled/empty one): split chains carry it across runs.
+    #[must_use]
+    pub fn last_state(&self) -> Option<&PipeState> {
+        self.last_state.as_ref()
     }
 
     /// Allocates one streaming scratch or sink plane of `format`, evicting
@@ -403,16 +414,50 @@ impl Pipe {
     /// # Errors
     ///
     /// [`RenderError`] for every failure above; see its variants.
-    #[expect(clippy::too_many_lines)] // one render pass (commit, geometry, footprints, per-node loop); splitting would scatter the cache/budget state
     pub fn render<L: ModuleLookup>(
         &mut self,
         req: &RenderRequest<'_, L>,
     ) -> Result<OutputFrame, RenderError> {
+        self.render_inner(req, true, None)
+    }
+
+    /// Runs one render without the geometry round-trip check, from an
+    /// explicit initial chain state.
+    ///
+    /// Developer tooling only (oracle gates, demos): the check requires
+    /// `roi_out(roi_in(x)) == x`, which shrinking legs (lens undistort:
+    /// less input than output, oracle-pinned) cannot satisfy — upstream
+    /// runs no such check. Geometry here is trusted from the modules'
+    /// oracle gates; a wrong roi still fails loudly downstream (pixels
+    /// mismatch or typed roi errors), just without the early diagnosis.
+    /// Product paths keep [`Pipe::render`]. `initial` carries the previous
+    /// split run's end state ([`None`] starts pristine).
+    ///
+    /// # Errors
+    ///
+    /// [`RenderError`] for every failure above; see its variants.
+    pub fn render_unchecked<L: ModuleLookup>(
+        &mut self,
+        req: &RenderRequest<'_, L>,
+        initial: Option<PipeState>,
+    ) -> Result<OutputFrame, RenderError> {
+        self.render_inner(req, false, initial)
+    }
+
+    #[expect(clippy::too_many_lines)] // one render pass (commit, geometry, footprints, per-node loop); splitting would scatter the cache/budget state
+    fn render_inner<L: ModuleLookup>(
+        &mut self,
+        req: &RenderRequest<'_, L>,
+        check_geometry: bool,
+        initial: Option<PipeState>,
+    ) -> Result<OutputFrame, RenderError> {
         if (req.cancel)() {
+            self.last_state = None;
             return Err(RenderError::Cancelled);
         }
         self.last_trace.clear();
-        let mut state = PipeState::from_image(req.image);
+        self.last_state = None;
+        let mut state = initial.unwrap_or_else(|| PipeState::from_image(req.image));
         let chain = build_chain(req.lookup, req.nodes, req.image, &mut state, self.kind)
             .map_err(RenderError::Chain)?;
         if chain.is_empty() {
@@ -425,7 +470,9 @@ impl Pipe {
                 chain: chain.len(),
                 geos: 0,
             }))?;
-        backward_check(&chain, &geos, &first.input).map_err(RenderError::Chain)?;
+        if check_geometry {
+            backward_check(&chain, &geos, &first.input).map_err(RenderError::Chain)?;
+        }
         // One converter for the whole run, built from the working profile
         // the commits published (never per tile).
         let converter = work_converter(&state.work_profile);
@@ -627,6 +674,7 @@ impl Pipe {
                 detail: "internal: a non-empty chain rendered no plane".to_owned(),
             });
         };
+        self.last_state = Some(state.clone());
         Ok(OutputFrame { inner: last })
     }
 

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `develop-probe`: the six-module export chain (rawprepare -> temperature
 //! -> highlights -> demosaic -> colorin -> RGB/Lab -> colorout, optionally
-//! `gamma`), rendered from a real RAW and written as a 16-bit RGB PNG.
+//! `gamma`, optionally `lens` between demosaic and colorin), rendered from
+//! a real RAW and written as a 16-bit RGB PNG.
 //!
 //! Developer tool for the oracle tolerance gate: the same decode the pipe
 //! gets, the same quantization upstream's imageio uses
@@ -13,10 +14,10 @@ use std::path::{Path, PathBuf};
 use std::time::Instant;
 
 use lightamer_decode::decode_file;
-use lightamer_iop_traits::{ImageInfo, PipeKind};
+use lightamer_iop_traits::{ImageInfo, PipeKind, PipeState, RenderNotice, Roi};
 use lightamer_pipeline::{Pipe, PipeNode, RenderRequest};
-use lightamer_raster::Frame;
-use serde_json::{Map, Value};
+use lightamer_raster::{Frame, FrameExtent};
+use serde_json::{Map, Value, json};
 
 use crate::util::{self, Error};
 
@@ -34,6 +35,9 @@ pub struct ProbeRequest {
     pub out: PathBuf,
     /// Append the `gamma` stage after `colorout`.
     pub with_gamma: bool,
+    /// Insert the `lens` stage between `demosaic` and `colorin`
+    /// (unset leg: Lensfun auto-resolve from the decoded EXIF).
+    pub with_lens: bool,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -47,11 +51,15 @@ pub struct ProbeReport {
     pub total_ms: f64,
     /// Per-node `(id, process_calls, millis)` in chain order.
     pub nodes: Vec<(String, u32, f64)>,
+    /// Per-node `(id, notices)` in chain order (empty when every node
+    /// rendered without substitutions).
+    pub notices: Vec<(String, Vec<RenderNotice>)>,
 }
 
-fn lookup(id: &str) -> Option<lightamer_iop_traits::SharedModule> {
+pub(crate) fn lookup(id: &str) -> Option<lightamer_iop_traits::SharedModule> {
     lightamer_iop_raw::lookup_implemented(id)
         .or_else(|| lightamer_iop_color::lookup_implemented(id))
+        .or_else(|| lightamer_iop_geom::lookup_implemented(id))
         .or_else(|| lightamer_iop_display::lookup_implemented(id))
 }
 
@@ -61,6 +69,35 @@ fn lookup(id: &str) -> Option<lightamer_iop_traits::SharedModule> {
 pub(crate) fn temperature_params(image: &ImageInfo) -> Map<String, Value> {
     let module = lightamer_iop_color::modules::temperature::create();
     lightamer_iop_traits::IopModule::image_defaults(module.as_ref(), image, true).params
+}
+
+/// Zero-crop `rawprepare` params: the decoder hands the pipe a mosaic
+/// already cropped to the active area, so the loader crop (which
+/// `resolve_crop` would otherwise reread from `crop_x`/`crop_y`) is
+/// already applied. Without this the plan asks for margin pixels outside
+/// the mosaic on every cropped capture (all RAFs). Levels still resolve
+/// from sensor facts; uncropped captures read the same zeros by default.
+pub(crate) fn rawprepare_params() -> Map<String, Value> {
+    Map::from_iter(
+        ["left", "top", "right", "bottom"]
+            .map(|side| (side.to_owned(), json!({"type": "int", "value": 0}))),
+    )
+}
+
+/// Export pipe sized for the frame: the 16%-of-RAM quota fits 61 MP but
+/// not 100 MP whole-frame nodes (demosaic in+out+scratch, lens in+out+tmp),
+/// so the budget grows to four RGBA f32 planes when the quota falls short.
+/// A cap, not an allocation; the gate's memory precheck still guards the run.
+pub(crate) fn export_pipe(width: u32, height: u32) -> Result<Pipe, Error> {
+    let total = lightamer_pipeline::kinds::system_physical_memory()
+        .map_err(|err| Error(format!("develop-probe: cannot read memory: {err}")))?;
+    let quota = lightamer_pipeline::kinds::quota_for(PipeKind::Export, total).memory_budget;
+    let frame = u64::from(width)
+        .saturating_mul(u64::from(height))
+        .saturating_mul(16);
+    let budget = quota.max(frame.saturating_mul(4));
+    let floor = lightamer_pipeline::kinds::singlebuffer_floor(PipeKind::Export, total);
+    Ok(Pipe::with_budget_and_floor(PipeKind::Export, budget, floor))
 }
 
 fn node(id: &str, params: Map<String, Value>) -> PipeNode {
@@ -75,12 +112,35 @@ fn node(id: &str, params: Map<String, Value>) -> PipeNode {
 /// colorin, colorout (+ gamma). Defaults carry upstream's chain defaults
 /// (highlights opposed, demosaic RCD, colorin enhanced matrix / linear
 /// Rec2020, colorout sRGB); temperature gets the as-shot coefficients.
-fn chain(image: &ImageInfo, with_gamma: bool) -> Vec<PipeNode> {
-    let mut nodes = vec![
-        node("rawprepare", Map::new()),
+/// The `lens` leg never rides this single chain (it splits; see [`run`]).
+pub(crate) fn chain(image: &ImageInfo, with_gamma: bool) -> Vec<PipeNode> {
+    let mut nodes = run1_nodes(image);
+    nodes.extend([
+        node("demosaic", Map::new()),
+        node("colorin", Map::new()),
+        node("colorout", Map::new()),
+    ]);
+    if with_gamma {
+        nodes.push(node("gamma", Map::new()));
+    }
+    nodes
+}
+
+/// Split run 1: rawprepare through highlights (mosaic in and out).
+pub(crate) fn run1_nodes(image: &ImageInfo) -> Vec<PipeNode> {
+    vec![
+        node("rawprepare", rawprepare_params()),
         node("temperature", temperature_params(image)),
         node("highlights", Map::new()),
+    ]
+}
+
+/// Split run 2: demosaic through colorout, with the unset `lens` leg between
+/// demosaic and colorin (plus `gamma` when asked).
+pub(crate) fn run2_nodes(with_gamma: bool) -> Vec<PipeNode> {
+    let mut nodes = vec![
         node("demosaic", Map::new()),
+        node("lens", lens_params()),
         node("colorin", Map::new()),
         node("colorout", Map::new()),
     ];
@@ -88,6 +148,150 @@ fn chain(image: &ImageInfo, with_gamma: bool) -> Vec<PipeNode> {
         nodes.push(node("gamma", Map::new()));
     }
     nodes
+}
+
+/// Unset-leg `lens` params: Lensfun auto-resolve. The commit's unset leg
+/// reads exactly these two cells; every other key falls back harmlessly.
+pub(crate) fn lens_params() -> Map<String, Value> {
+    Map::from_iter([
+        ("method".to_owned(), json!({"type": "int", "value": 1})),
+        (
+            "has_been_set".to_owned(),
+            json!({"type": "bool", "value": false}),
+        ),
+    ])
+}
+
+/// One rendered node's trace row (owned: the pipe drops with the run).
+#[derive(Debug, Clone)]
+pub(crate) struct ChainTrace {
+    /// Module id.
+    pub id: String,
+    /// Whole-frame process calls.
+    pub calls: u32,
+    /// Milliseconds in process.
+    pub millis: f64,
+    /// Typed remarks this commit rendered with.
+    pub notices: Vec<RenderNotice>,
+}
+
+/// One chain render: the frame plus the per-node trace.
+pub(crate) struct ChainOutput {
+    /// Rendered frame.
+    pub frame: Frame,
+    /// Per-node trace in chain order.
+    pub trace: Vec<ChainTrace>,
+    /// Chain state the render left (split chains carry it across).
+    pub end: Option<PipeState>,
+}
+
+/// Renders `nodes` over `input` into `final_out` through a frame-sized
+/// export pipe. `checked` keeps the geometry round-trip check (product
+/// behavior); unchecked skips it for shrinking legs (see
+/// [`Pipe::render_unchecked`]). `initial` carries the previous split run's
+/// end state on unchecked runs ([`None`] starts pristine); checked runs
+/// always start pristine.
+///
+/// # Errors
+///
+/// Pipe sizing, render, or (impossible here) cancel failures.
+pub(crate) fn render_chain(
+    image: &ImageInfo,
+    input: &Frame,
+    nodes: &[PipeNode],
+    final_out: lightamer_geom::Roi,
+    checked: bool,
+    initial: Option<PipeState>,
+    tag: &str,
+) -> Result<ChainOutput, Error> {
+    let mut pipe = export_pipe(image.width, image.height)?;
+    let cancel = || false;
+    let request = RenderRequest {
+        nodes,
+        lookup: &lookup,
+        image,
+        input,
+        input_id: 1,
+        process: 1,
+        final_out,
+        cancel: &cancel,
+    };
+    let rendered = if checked {
+        pipe.render(&request)
+    } else {
+        pipe.render_unchecked(&request, initial)
+    }
+    .map_err(|err| Error(format!("{tag}: render failed: {err}")))?;
+    let trace = pipe
+        .last_trace()
+        .iter()
+        .map(|node| ChainTrace {
+            id: node.id.clone(),
+            calls: node.process_calls,
+            millis: node.millis,
+            notices: node.notices.clone(),
+        })
+        .collect();
+    Ok(ChainOutput {
+        frame: rendered.frame().clone(),
+        trace,
+        end: pipe.last_state().cloned(),
+    })
+}
+
+/// Crops `src` to `rect` (exact subset, no resampling).
+///
+/// # Errors
+///
+/// The rect leaves the frame, or its arithmetic overflows.
+pub(crate) fn crop_frame(src: &Frame, rect: FrameExtent) -> Result<Frame, Error> {
+    let se = src.extent();
+    if !se.contains(rect) {
+        return Err(Error(format!("crop {rect:?} leaves frame {se:?}")));
+    }
+    let err = |what: &str| Error(format!("crop {what} overflows"));
+    let ch = usize::try_from(src.format().channel_count()).map_err(|_| err("channels"))?;
+    let sw = usize::try_from(se.width).map_err(|_| err("width"))?;
+    let w = usize::try_from(rect.width).map_err(|_| err("width"))?;
+    let h = usize::try_from(rect.height).map_err(|_| err("height"))?;
+    let ox = usize::try_from(rect.x - se.x).map_err(|_| err("x"))?;
+    let oy = usize::try_from(rect.y - se.y).map_err(|_| err("y"))?;
+    let row_floats = sw.checked_mul(ch).ok_or_else(|| err("row"))?;
+    let take_floats = w.checked_mul(ch).ok_or_else(|| err("take"))?;
+    let skip_floats = ox.checked_mul(ch).ok_or_else(|| err("skip"))?;
+    let mut buf = Vec::with_capacity(take_floats.checked_mul(h).ok_or_else(|| err("size"))?);
+    for row in src.as_slice().chunks_exact(row_floats).skip(oy).take(h) {
+        buf.extend(row.iter().skip(skip_floats).take(take_floats).copied());
+    }
+    Frame::from_parts(buf, rect, src.format())
+        .map_err(|err| Error(format!("crop frame failed: {err}")))
+}
+
+/// The shrunk input the real `lens` leg needs for `full` (unset params):
+/// commit the leg and map the frame through its `roi_in`.
+///
+/// # Errors
+///
+/// Undiscovered module, commit refusal, or a malformed region.
+pub(crate) fn lens_shrunk_roi(
+    image: &ImageInfo,
+    full: lightamer_geom::Roi,
+) -> Result<lightamer_geom::Roi, Error> {
+    let module = lookup("lens").ok_or_else(|| Error("no lens module".into()))?;
+    let mut state = PipeState::from_image(image);
+    let data = module
+        .commit(&lens_params(), image, &mut state, PipeKind::Export)
+        .map_err(|err| Error(format!("lens commit failed: {err}")))?;
+    let wire = Roi::new(full.x, full.y, full.width, full.height, full.scale);
+    let shrunk = module.roi_in(&data, wire);
+    lightamer_geom::Roi::new(
+        shrunk.x,
+        shrunk.y,
+        shrunk.width,
+        shrunk.height,
+        shrunk.scale,
+    )
+    .map_err(|err| Error(format!("bad shrunk roi: {err}")))
 }
 
 /// Upstream's 16-bit export quantization (`src/imageio/imageio.c:1446`):
@@ -141,10 +345,6 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
     let (input, image) = decoded
         .pipe_input(extent)
         .map_err(|err| Error(format!("develop-probe: pipe input failed: {err}")))?;
-    let nodes = chain(&image, req.with_gamma);
-    let mut pipe = Pipe::new(PipeKind::Export)
-        .map_err(|err| Error(format!("develop-probe: cannot size the export pipe: {err}")))?;
-    let cancel = || false;
     let final_out = lightamer_geom::Roi::new(
         0,
         0,
@@ -153,28 +353,69 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         1.0,
     )
     .map_err(|err| Error(format!("develop-probe: bad output region: {err}")))?;
-    let request = RenderRequest {
-        nodes: &nodes,
-        lookup: &lookup,
-        image: &image,
-        input: &input,
-        input_id: 1,
-        process: 1,
-        final_out,
-        cancel: &cancel,
+    // The lens leg splits the chain like the baseline runs it: run 1 covers
+    // rawprepare through highlights full-frame (checked), then an exact
+    // crop feeds run 2 (demosaic through colorout, unchecked for the
+    // shrinker). Run 1's end state carries across (temperature applies, so
+    // its published pair and scaled maxima ride along; cfa shift is
+    // identity under the zero crop; work profiles stay inside run 2).
+    let (frame, trace): (Frame, Vec<ChainTrace>) = if req.with_lens {
+        let run1 = run1_nodes(&image);
+        let out1 = render_chain(
+            &image,
+            &input,
+            &run1,
+            final_out,
+            true,
+            None,
+            "develop-probe",
+        )?;
+        let shrunk = lens_shrunk_roi(&image, final_out)?;
+        let sub = FrameExtent::new(
+            shrunk.x,
+            shrunk.y,
+            u32::try_from(shrunk.width).map_err(|_| Error("develop-probe: roi width".into()))?,
+            u32::try_from(shrunk.height).map_err(|_| Error("develop-probe: roi height".into()))?,
+        );
+        let input2 = crop_frame(&out1.frame, sub)?;
+        let run2 = run2_nodes(req.with_gamma);
+        let out2 = render_chain(
+            &image,
+            &input2,
+            &run2,
+            final_out,
+            false,
+            out1.end,
+            "develop-probe",
+        )?;
+        let mut trace = out1.trace;
+        trace.extend(out2.trace);
+        (out2.frame, trace)
+    } else {
+        let nodes = chain(&image, req.with_gamma);
+        let out = render_chain(
+            &image,
+            &input,
+            &nodes,
+            final_out,
+            true,
+            None,
+            "develop-probe",
+        )?;
+        (out.frame, out.trace)
     };
-    let rendered = pipe
-        .render(&request)
-        .map_err(|err| Error(format!("develop-probe: render failed: {err}")))?;
-    write_rgb16_png(&req.out, rendered.frame())?;
+    write_rgb16_png(&req.out, &frame)?;
     let report = ProbeReport {
-        width: rendered.frame().extent().width,
-        height: rendered.frame().extent().height,
+        width: frame.extent().width,
+        height: frame.extent().height,
         total_ms: started.elapsed().as_secs_f64() * 1000.0,
-        nodes: pipe
-            .last_trace()
+        nodes: trace
             .iter()
-            .map(|node| (node.id.clone(), node.process_calls, node.millis))
+            .map(|node| (node.id.clone(), node.calls, node.millis))
+            .collect(),
+        notices: trace
+            .iter()
+            .map(|node| (node.id.clone(), node.notices.clone()))
             .collect(),
     };
     println!(
@@ -186,6 +427,11 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
     for (id, calls, millis) in &report.nodes {
         println!("develop-probe: node {id}: {}x, {:.1} ms", calls, millis);
     }
+    for (id, notices) in &report.notices {
+        for notice in notices {
+            println!("develop-probe: node {id}: notice {notice:?}");
+        }
+    }
     println!("develop-probe: total {:.1} ms", report.total_ms);
     Ok(report)
 }
@@ -193,6 +439,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
+    #![allow(clippy::cast_possible_truncation, clippy::cast_precision_loss)]
     use super::{quantize, write_rgb16_png};
     use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 
@@ -307,5 +554,129 @@ mod tests {
         assert_eq!(super::temperature_params(&image), expected);
         let rgb = ImageInfo::new(8, 8, ColorSpace::Rgb);
         assert!(super::temperature_params(&rgb).is_empty());
+    }
+
+    fn ids(nodes: &[lightamer_pipeline::PipeNode]) -> Vec<&str> {
+        nodes.iter().map(|n| n.id.as_str()).collect()
+    }
+
+    #[test]
+    fn split_node_tables_carry_lens_between_demosaic_and_colorin() {
+        use lightamer_iop_traits::{ColorSpace, ImageInfo};
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw);
+        assert_eq!(
+            ids(&super::run1_nodes(&image)),
+            ["rawprepare", "temperature", "highlights"]
+        );
+        assert_eq!(
+            ids(&super::run2_nodes(false)),
+            ["demosaic", "lens", "colorin", "colorout"]
+        );
+        assert_eq!(
+            ids(&super::run2_nodes(true)),
+            ["demosaic", "lens", "colorin", "colorout", "gamma"]
+        );
+        assert_eq!(
+            ids(&super::chain(&image, true)),
+            [
+                "rawprepare",
+                "temperature",
+                "highlights",
+                "demosaic",
+                "colorin",
+                "colorout",
+                "gamma"
+            ]
+        );
+    }
+
+    #[test]
+    fn crop_frame_copies_exact_rect() {
+        let mut src =
+            Frame::alloc(FrameExtent::new(0, 0, 4, 4), PixelFormat::RgbaF32Premul).unwrap();
+        for (i, slot) in src.as_mut_slice().iter_mut().enumerate() {
+            *slot = i as f32;
+        }
+        let out = super::crop_frame(&src, FrameExtent::new(1, 1, 2, 2)).unwrap();
+        assert_eq!(out.extent(), FrameExtent::new(1, 1, 2, 2));
+        assert_eq!(out.format(), PixelFormat::RgbaF32Premul);
+        // Rows 1..3, cols 1..3 of the 4x4 RGBA pattern.
+        let mut want = Vec::new();
+        for r in 1..3 {
+            for c in 1..3 {
+                for k in 0..4 {
+                    want.push((r * 16 + c * 4 + k) as f32);
+                }
+            }
+        }
+        assert_eq!(out.as_slice(), want.as_slice());
+        assert!(super::crop_frame(&src, FrameExtent::new(3, 3, 2, 2)).is_err());
+    }
+
+    #[test]
+    fn split_matches_single_with_state_carry() {
+        use lightamer_iop_traits::{CfaColor, CfaPattern, ColorSpace, ImageInfo, RawFacts};
+        // Bayer capture with non-unity white balance: temperature applies
+        // and scales the maxima, so a dropped carry changes demosaic output.
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(RawFacts {
+            black: [512, 512, 512, 512],
+            white: 15360,
+            wb: [2.0, 1.0, 1.6, 1.0],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([
+                CfaColor::Red,
+                CfaColor::Green,
+                CfaColor::Green,
+                CfaColor::Blue,
+            ]),
+            crop_x: 0,
+            crop_y: 0,
+            p_width: 64,
+            p_height: 64,
+            linear_response_limit: 1.0,
+            iso: 100.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        });
+        let mut input = Frame::alloc(FrameExtent::new(0, 0, 64, 64), PixelFormat::MonoF32).unwrap();
+        for (i, slot) in input.as_mut_slice().iter_mut().enumerate() {
+            let r = i / 64;
+            let c = i % 64;
+            let stripe = if (r + c) % 8 < 4 { 0.2 } else { 0.8 };
+            *slot = stripe + (r as f32 / 64.0) * 0.1;
+        }
+        let full = lightamer_geom::Roi::new(0, 0, 64, 64, 1.0).unwrap();
+        let temp = super::node("temperature", super::temperature_params(&image));
+        let demo = super::node("demosaic", serde_json::Map::new());
+        let single = super::render_chain(
+            &image,
+            &input,
+            &[temp.clone(), demo.clone()],
+            full,
+            true,
+            None,
+            "test",
+        )
+        .unwrap();
+        let run1 = super::render_chain(&image, &input, &[temp], full, true, None, "test").unwrap();
+        let run2 = super::render_chain(&image, &run1.frame, &[demo], full, false, run1.end, "test")
+            .unwrap();
+        assert_eq!(single.frame.as_slice().len(), run2.frame.as_slice().len());
+        for (i, (a, b)) in single
+            .frame
+            .as_slice()
+            .iter()
+            .zip(run2.frame.as_slice().iter())
+            .enumerate()
+        {
+            assert_eq!(a.to_bits(), b.to_bits(), "lane {i}");
+        }
+        assert_eq!(single.end, run2.end);
     }
 }

@@ -146,3 +146,20 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 5. 隔离行为验证（B8-3，常跑 `lens_isolation_nail_equivalent`）：子进程置 `XDG_DATA_HOME=<空 tmp>` + 唯一 marker 机身（`T/lensfun/oracle-marker.xml`）后裸 `Load()`，机身数 = 钉子显式装载 +1（marker 阳性对照，证子进程用户目录确为 `T`）、镜头/卡口数相等、R5 与 7RM5 双边命中、X2D 双边未命中、marker 仅子命中。结论：隔离默认搜索 == 钉子字节（本机 main 系 OUT_DIR 同源安装恒供钉子数据，system 恒缺席）；`Load()` 无数据时测试 SKIP 标覆盖缺口。`user_snapshot_differs`（`#[ignore]`，不设 XDG，只报 X2D 命中）由塔台一次性核对“不隔离 ≠ 钉子”方向，本 lane 只写不跑。
 
 6. 塔台 2026-12-04 一次性核对：不隔离的裸 `Load()` 读到 1059 机身 / 1580 镜头 / 52 卡口、X2D 100C 查得到；隔离（`XDG_DATA_HOME=<空临时目录>`）下等于钉子（948 / 1304 / 49，X2D 查不到）。差值来自 glib 用户数据目录下的更新快照。
+
+## §9 lens 整链门与 XMP 给法（B8-4c）
+
+1. 门：`apps/lightamer-cli/tests/lens_gate.rs`（`#[ignore]`，release 跑）：产品 `develop-probe --with-lens`
+   对自建 `darktable-cli`（`Scripts/oracle-baseline.lock` 的 `binary=` 行），两边历史都带 `lens`（unset 腿自动识别）。
+   样张 GFX100S（Bayer；X-T5 的 X-Trans 在产品侧无 demosaic 臂，只能单色 passthrough，不适用）。
+   四条硬门沿 `develop_gate` 口径（16 位/RGB/同尺寸、`mean_lsb < 1.0`、`in_tol > 0.9999`、通道均值差 < 1/255），
+   另加无 lens 对照对与交叉判据（两边各自带/不带都动像素、量级比 ∈ [0.1, 10]）。
+2. XMP 给法：**显式 `XMP_FILE` 参数**（`darktable-cli INPUT XMP OUTPUT`），不靠 `<输入>.xmp` 旁车——免拷样张、
+   零写样张目录。XMP 由 `lightamer-cli` 的 `xmp::emit_xmp` + `LensParams::auto_lensfun` 生成
+   （`operation="lens"`、`modversion=10`、356 字节 v10 小端 blob，`method=1` 其余零；golden 见
+   `fixtures/oracle/expected-g3-lens.xmp`，布局表见 `fixtures/oracle/README.md`）。
+3. 基线启动隔离（每次必做）：`--configdir/--cachedir/--tmpdir` 指临时目录 + **`XDG_DATA_HOME=<空临时目录>`**
+   （§8 第 2 条：不隔离会读到用户更新快照，比的不是同一份数据）；前后 `defaults export org.darktable`
+   逐字节比对（一对覆盖门内两次基线启动；`lens_gate.rs` 头注释）；`--threads 1`、
+   `plugins/imageio/format/png/bpp=16`、`workflow=none`、`chromatic-adaptation=legacy`
+   照 `develop_gate.rs` 原样带。

@@ -634,3 +634,16 @@ sRGB → output 转换（无窗口设备，device 端钉 sRGB）。仅 Full 管�
 
 `cacorrectrgb` 是 RGB 域色差校正：降采样 → 双流形估计（引导通道上下均值 + 通道对数差）→ 6 通道流形上采样 → 加权几何均值校正 → 伪影回拉。`colorspaces = RGB → RGB`，flags 只带 `BLEND`（上游另有 `INCLUDE_IN_STYLES`，词汇表未收），不标 `TILING`；整幅门（块调用类型化拒绝）+ 四通道门（1/3 通道类型化拒绝）；`iscale` 读 1.0，`tiling_callback` 原样镜像但管线永不咨询。高斯与双线性复用 `lightamer-raster` 公共件。
 `crates/lightamer-iop-geom/tests/cacorrectrgb_oracle.rs` 对上游逐位比对（230 组合成 + 8 组七模块真瓦片链）。
+
+## lens（B8-4）
+
+`lens` 是 Lensfun 镜头校正（畸变 + TCA + 暗角三校正 + 手动暗角）：库句柄只经环境变量
+`LIGHTAMER_LENSFUN_DB` 注入（产品代码不探测隐式位置），无库/无命中时逐字节恒等 + 类型化提示；
+`has_been_set` 为假走按图默认值（unset 腿自动识别）。`colorspaces = RGB → RGB`，
+flags 带 `TILING | TILING_FULL_ROI | DISTORT`；`distort_transform`/`distort_backtransform`
+点变换钩子（`IopModule` 默认实现恒返 false，其余模块零变化）。整链位置 raw 13.0/14
+（demosaic 与 colorin 之间）；`roi_in` 在真标定下可收缩，`backward_check` 的严格 round-trip
+尚不支持收缩腿——整链门与演示经 `Pipe::render_unchecked` 跑真几何（与基线同形的收缩链；
+几何信任模块级 oracle 门），链语义欠后续波次。
+`crates/lightamer-iop-geom/tests/lens_oracle.rs` 对上游逐位比对（B8-4a 17 门 + B8-4c distort 3 门）；
+整链门见 `apps/lightamer-cli/tests/lens_gate.rs`（B8-4c）。

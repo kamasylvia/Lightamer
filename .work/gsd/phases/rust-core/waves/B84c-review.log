@@ -1,0 +1,58 @@
+FAIL / 1 error + 6 minor
+B8-4c 自审（只读）：lens 整链门 + distort 钩子 + 演示批。输入 = B84c-REPORT.md（D1–D10 版，§8 待补）+ `git diff HEAD`（HEAD=7a6d2b79，16 跟踪改动）+ 未跟踪 4 件（lens_gate.rs / lens_demo.rs / rust-b8-lens-demo.sh / expected-g3-lens.xmp）+ 上游 `git show 0217b5f1d5:<path>`。未跑构建/测试，未读图，未碰 darktable/darktamer/用户 lensfun/omp 日志。
+
+[E1] error | 切分链丢失 temperature 缩放的 processed_maximum，run2 demosaic 归一化错误 | apps/lightamer-cli/src/develop_probe.rs:330-368（注释 333-335 四断言）+ lens_demo.rs:224-245（同构切分）
+依据：
+- 切分点在 highlights 后 / demosaic 前。run1 = rawprepare→highlights（checked），run2 = demosaic→colorout（unchecked），run2 经 render_chain 新建 Pipe + 全新 PipeState::from_image（develop_probe.rs:182,255；render.rs 新 Pipe 无 state 入口）。
+- temperature 对 GFX100S 必 applies（matrix_supported = !monochrome，temperature/mod.rs:215-217；develop_probe 恒插 temperature 节点且 params 来自 image_defaults 非零 WB）。
+  temperature process 在 applies 时恒缩 maxima（temperature/mod.rs:1012-1016 `*slot *= coeff`，coeffs 如 [2.5,1.0,1.7] 非幺）。
+- highlights 默认 opposed 不碰 maxima（highlights/mod.rs:705-707 仅 clip/lch/inpaint 改），故 run1 终态 maxima = temperature 缩放值；run2 初态 maxima = [1,1,1,1]。
+- demosaic RCD 无条件读 maxima 作归一化（demosaic/mod.rs:533 `processed_maximum(state.processed_maximum)` → rcd.rs:392,656-658 复位/反归一；RCD 非线性，scaler 2.5 vs 1.0 输出显著不同）。
+- 后果：product+（切分，未缩放）vs baseline+（单链，已缩放）像素系统性偏，with/with 硬门（mean_lsb<1.0）不可达；交叉 ours_moved 混入 scaler 差（lens+scaler）vs dt_moved 纯 lens，比值失真。
+- 注释四断言两条不成立：“temperature 腿关”错（applies 真，仅 late_correction 假；colorin late 门虽关但 maxima 缩放仍发生）——temperature/mod.rs:965-966,1007-1016；“processed_maximum 恒定”错（同上）。
+  另两条成立：cfa 零裁剪恒等（rawprepare/mod.rs:553-556 + shift_bayer (0,0) 恒等）+ origin_shift 承裁剪相位（demosaic/mod.rs:430）；work_profile 自足于 run2（colorin 设，run1 无消费；render.rs:461）。
+- D9 二分覆盖的是 carrier 单链（state 完整，败因 roi 原点），未覆盖切分链 state；§8 未测，切分链尚无读数。
+建议：切分点必须留在 demosaic 前（与基线同形收缩 demosaic，D9 `-d pipe` 实证；后移回全帧 demosaic 即重蹈 carrier 46 LSB）。
+故须把 run1 终态的 PipeState（至少 processed_maximum + temperature 全量，cfa/work_profile 已证安全可同捎）递入 run2 初态：
+给 render_chain/Pipe 加初态入口（仅 dev 工具用），或在 run2 首节点前重放 temperature/highlights 的 state 发布；
+修后重跑 lens_gate（§8）+ 演示四角值重取；注释四断言按实修正（temperature applies 真/late 假/maxima 需递/cfa 恒等/work 自足）。
+
+[M1] minor | 偏好守卫为两跑共用一对前后快照，非每跑一对 | apps/lightamer-cli/tests/lens_gate.rs:276-279,339-342
+依据：prefs_before 在 product 3 跑 + baseline 2 跑之前一次性 export，prefs_after 在全部之后一次性 export，逐字节 assert_eq。
+两 run_baseline 皆经同一隔离函数（config/cache/tmp/XDG 空目录三件 + XDG_DATA_HOME 空临时目录，lens_gate.rs:127-162），隔离本身每次成立；
+但“每次启动都做前后比对”按字面应为每跑一对（首跑污染次跑恰复原的理论漏检；develop_gate 单跑单对先例不直接覆盖双跑）。
+建议：维持现状亦可（污染单调，复原概率 negligible），但需在注释/ORACLE-BASELINE §9 注明“一对覆盖两跑”口径；或改为每 run_baseline 前后各 export 一次（两次比对）。
+
+[M2] minor | 五点位移用显式 GF45 参数，链用 unset 自识别，两者未必同 EXIF 值 | apps/lightamer-cli/src/lens_demo.rs:119-140 vs 143-148,309-338
+依据：displacements() 经 gfx_lens_params（crop 0.79/focal 45/aperture 4/distance 10/scale 1.0/has_been_set 真）commit 后调 distort_transform 实算，
+确由产物算出非硬编码；grid/corner mean_lsb 经 png_mean_lsb→cmp::compare 实算（lens_demo.rs:371-381,425,456），自洽。
+但链内 lens 用 chain_lens_params（method 1 + has_been_set 假 → resolve_defaults 从样张 EXIF 取 focal/aperture/distance/crop/scale），
+若样张 EXIF 与显式值不同，位移数描述的是“同镜头对、不同对焦/光圈/距离”而非链内实际 warp；注释“numbers describe the shown evidence”过强。
+建议：报告 §5/注释注明位移来自显式 GF45 对（模块直算，不受切分影响——报告 D9 版已注前半句，补后半句“非链内 unset 解值”）；
+或改 displacements 用 unset params + 样张 ImageInfo commit（与链同解）。
+
+[M3] minor | crop≤0 “不可达”注不准且无测试，守卫本身正确 | crates/lightamer-iop-geom/src/modules/lens/mod.rs:distort_lf（guard 段）+ 注释“Unreachable guard”
+依据：owned 缺席已含 Maker 缺席（commit_lf 经 copy.has_maker() 过滤，mod.rs:lens_found 段；覆盖上游 `!d->lens->Maker`），guard 对应上游 `_distort_transform_lf:1851` 前两项成立；
+但 crop 0.0 发生在 camera miss（commit_lf `crop=cam.crop_factor()` 否则 0.0），而 lens 可无 camera 作用域命中（find_lenses_ext(cam0=None)），故 owned=Some+crop=0 可达；
+显式 params（has_been_set 真 + crop 0 + 有效镜头名）同样可达。lens_oracle 3 门未覆盖此臂。
+建议：改注释为“可达（camera miss 或显式零 crop），与上游同 guard”；补一用例（显式 crop 0 + 有效镜头 → false；与 bypass/method99 同表）。
+
+[M4] minor | armed 掩码零位跳过臂（返 true 不动点）无门覆盖 | crates/lightamer-iop-geom/src/modules/lens/mod.rs:distort_lf armed 门 + crates/lightamer-iop-geom/tests/lens_oracle.rs:distort 3 门
+依据：armed 门 `armed & (TCA|DISTORTION|GEOMETRY|SCALE)==0 → return true` 与上游 1868-1884（if 外 return TRUE）逐字对应，buf 位 [0],[3]、reverse（forward !inverse / backward inverse，对应 _get_modifier force 语义 1012-1057）、单色剥 TCA 掩码门皆对；
+现有门覆盖正/反逐位（assert_gate to_bits）、旁路/method99/奇长（false + untouched）、单色腿，齐全；唯 armed 零位（如 modify_flags NONE + 无投影差 + scale 1.0）返 true 不动点无用例。
+建议：补一用例（显式 method 1 + modify_flags 0 + rectilinear + scale 1.0 有命中镜头 → true 且点列逐位不动；oracle 同参对照）。
+
+[M5] minor | 切分链组合/state 无快单测，仅靠 ignored 整链门（§8 待补） | apps/lightamer-cli/src/develop_probe.rs:115-143,330-368；tests 401-519 仅量化/PNG/temperature_params
+依据：with_lens 链确含 lens 节点（run2 demosaic→lens→colorin→colorout，develop_probe.rs:351-356；lens_demo.rs:238-244 同构），notices 全节点 is_empty 断言覆盖旁路（lens_gate.rs:297-302；lens notices NoDatabase/NoMatch→Correction*，mod.rs:1232-1242），
+render_unchecked 仅 dev 工具经 render_chain(checked=false) 调用（grep 全仓唯一调用点 develop_probe.rs:197；lens_demo 经 wrapper），产品 render→render_inner(true) diff 仅绕 backward_check 一处（render.rs diff），零变化成立。
+但 chain()/lens_params() 组合、切分缝合（run1/run2 节点表）、state 递送（E1 修复后）无毫秒级单测；lens_gate 需基线二进制+样张+数分钟且 ignore，回归慢。
+建议：补纯组合单测（with_lens 真/假节点表断言：lens 位 demosaic↔colorin 之间；E1 修复后加 maxima/temperature 递送断言，用合成 ImageInfo 无渲染）。
+
+[M6] minor | 切分链门/演示读数待补（§8），本评审仅静态，E1 修复后须重审读数 | B84c-REPORT.md（§8 起待补）+ lens_gate.rs + rust-b8-lens-demo.sh
+依据：脚本卫生成立（双跑 TMP/run1,2 + grid mean≥1.0 门 + 逐字节 cmp + 无残留检查 + 证据 15 件入 b8-evidence 不 add，rust-b8-lens-demo.sh:40-75；样张只读 TestRAW，XMP/输出全 TMP，零写样张旁；基线 write_sidecar_files=never，main.c m_arg 段）。
+XMP 布局已静态核对：modversion 10 = DT_MODULE_INTROSPECTION(10)；356 字节序与 dt_iop_lens_params_t @0217b5f1d5 逐字段同（3×i32+5×f32+i32+128×2+i32+2×f32+4×f32+f32+i32+f32+i32+3×f32+2×f32，全 4 对齐无填充；has_been_set 332..336 零位测试钉死；712 hex golden 实测 731-19=712）；
+显式 XMP_FILE 给法有 main.c 依据（usage XMP_FILE + 位参解析 470-590 + 722-731 dt_exif_xmp_read 挂载；DELETE history 后插 XMP 条目，exif.cc 5119-5130；unset 腿走 default_params 故 modify 0 无害，commit_params 3629-3638 + reload_defaults modify=ALL）。
+tiling_roi_oracle hidden_name 已删净（grep 零命中），desc_key 下标 4/Float=crop、10/Text=lens 与 FIELDS 序（method0…crop4…camera9/lens10）吻合，类型断言防漂移，无拼串绕门；
+check-no-iop-names 四根仅 pipeline 有 diff，新增字面量两处（"lens desc has fields"/"FIELDS drifted…"）皆非 `"name"` 全包形，扫描（no_names.rs:103 `"name"` 含查）不命中，无新增违例。
+但以上皆静态；切分链 with/with 四门 + 对照对 + 交叉（各自≥1.0、比∈[0.1,10]）+ 演示四角终值均无实测（报告 §5 四角“终轮重跑值见 §8”）。
+建议：E1 修复后跑 lens_gate（release 单线程）与脚本，补 §8（四门读数/交叉比/四角终值/双跑哈希），届时复核交叉带 [0.1,10] 是否贴边（D9 载体版比 1.00002 为参考，风险 §7 已登记）。

@@ -1,0 +1,71 @@
+GO / 11 issue
+# B8-4c 设计评审（只读）：B84c-REPORT.md §1 Q1–Q5 vs 上游 @0217b5f1d5（经 Lightamer-rust-spike/refs/dt-master `git show`）与本仓源码
+基线 pin = oracle-baseline.lock `commit=0217b5f1d5`，与设计读点一致；`modversion=10`（lens.cc `DT_MODULE_INTROSPECTION(10,…)`）对基线二进制有效。
+
+## 已核对无误（抽样依据，不再开 issue）
+- Q1 blob：字段序/类型与 lens.cc `dt_iop_lens_params_t` 逐项一致，求和 356 字节（3×i32+5×f32+i32+256+ i32+2×f32+4×f32+f32+i32+f32+i32+3×f32+2×f32），全 4 字节对齐无填充；`has_been_set` @ byte 332..336；712 hex 字符 = 356×2。
+- Q1 给法：`main.c:722-731` 逐行属实（722 注释起，723 `if(xmp_filename)`，729 `dt_exif_xmp_read`，731 `can't open XMP file`）；三位置参数（input/xmp/output）形态属实；免拷 40MB 样张成立。
+- Q1 unset：`commit_params`（lens.cc:3629）`!has_been_set → p = default_params` 仅保留 `method`（经 `_get_method`，method=1 无回退）；`reload_defaults` 从 EXIF+lensfun 库填 crop/scale/target（:3813-3931）；其余零值被整体替换，无影响。
+- Q1 decode：`dt_exif_xmp_decode` 非 `gz` 前缀走纯 hex 腿（`strspn [0-9a-f]` + `TO_BINARY`），要求小写；本仓 `hex_lower`（xmp.rs:125-134）恰为小写；`emit_xmp`（xmp_version=4、auto_presets_applied=0、history_end=len、无注释）有 golden 逐字节先例。
+- Q2 座位不变量：demosaic 8.0 < lens < colorin 27/28 在 legacy/RAW/JPG 全表成立；product 强制链（develop_probe.rs:78-91）在 demosaic/colorin 间插 lens 与上游相对序一致。
+- Q2 双值：`effective_for` unset 臂（mod.rs:410-432）仅读 `raw.has_been_set`（分支）+ `raw.method`（normalize），余者走 `resolve_defaults`/零值；`read_params` 缺省 `has_been_set=true`（params.rs:273），unset 必须显式 false——设计给法正确。
+- Q2 EXIF 实填：`exif_from_optics`（pipe.rs:223-260）maker/model/lens/focal/aperture/distance/crop 全有；DSCF0021.RAF 真值经本仓 exif.rs 钉死（XF18mmF2 R / f4 / 18mm）；`prettify_lens`（facts.rs:365）仅改 RF/NIKKOR/TAMRON/VILTROX/SIGMA 前缀，对 XF18 恒等。
+- Q3 门值：四条与 develop_gate.rs:182-221 逐字同口径（16 位/尺寸/RGB；mean_lsb<1.0；tol=1/255 下 in_tol>0.9999；通道均值差<1/255）；`cmp.rs` mean_lsb=全采样均值、`in_tol_frac` 定义一致。
+- Q4 命中链：DSCF0021 真 EXIF = 演示显式参数（X-T5/XF18mmF2 R/18/f4）；钉子库 mil-fujifilm.xml 有 distortion+TCA+vignetting（含 aperture=4）校准行；lens_link.rs 同三元组已渲染无 notice。
+- Q5 逐字：`reverse = force_inverse ? !inverse : inverse`（_get_modifier）；transform 传 TRUE、backtransform 传 FALSE；guard 三析取（!lens/!Maker/crop≤0→FALSE）；armed 门 `TCA|DISTORTION|GEOMETRY|SCALE` 为零跳求值仍返 TRUE；逐点 `ApplySubpixelGeometryDistortion(x,y,1,1,buf)` 取 buf[0]/buf[3]；非 LENSFUN/EMBEDDED 分发返 FALSE（:3524-3558）；trait `&self`+具体类型在 `Arc<dyn IopModule>` 下对象安全（module.rs:22,62）；`LensCommit.monochrome` 已烘焙（mod.rs:268）+ `arm_modifier(reverse)` 直通（:317-345），复用成立；`distort_mask` 不做为显式范围裁定。
+
+## Issues（全 minor，无需返工设计）
+### M1［Q2 槽位引证错］实际基线走 legacy 表，lens=15.0，非 raw 13.0
+- 位置：REPORT Q2「raw 13.0/14 槽位，`scalepixels < lens < cacorrectrgb`」。
+- 依据：`emit_xmp` 不写 `iop_order_version`/`iop_order_list` 键 → `dt_exif_xmp_read` 取 `DT_IOP_ORDER_LEGACY` 表（exif.cc:5015-5045）并 `dt_ioppr_write_iop_order_list` 落库（:5447）→ 后续 `_dev_auto_apply_presets` 因已有序表跳过 RAW 表（develop.c:2225 `if(!has_iop_order_list)`）。legacy 表：retouch 14.0 < lens 15.0 < cacorrectrgb 15.5 < scalepixels 19.0（iop_order.c），故「scalepixels < lens」在实际基线不成立。
+- 建议：改引证为 legacy 15.0（邻居 retouch/cacorrectrgb），或删槽位号只保留序不变量（demosaic < lens < colorin，两表皆成立）。实现零影响（product 强制链无邻居件）。
+
+### M2［Q1 预设论述机制不准］`--apply-custom-presets` 非史实守卫，结论对但理由错
+- 位置：REPORT Q1「`--apply-custom-presets` 保持默认（显式 XMP 即史实，预设不覆盖已有条目）」。
+- 依据：该旗在 main.c 内仅两处消费——作 `dt_init` 第 4 参 `load_data`（darktable.h:533，控制 data.db 预设库挂载，database.c:4317）与导出元数据开关（main.c:909-919）。史实结论真正成立靠：XMP-read 先 `DELETE history` 再插 XMP 条目（exif.cc:5123-5136）+ auto presets 后续 prepend 不删已有条目（develop.c:2099 注释）+ lens 无内建 auto preset（lens.cc 无 `init_presets`）+ lens 无 `default_enabled`（默认关闭）。另：保持默认 TRUE 会挂载本机 data.db，用户 auto preset 跨机不同＝基线跨机不可复现（develop_gate 同承此口径）。
+- 建议：改述为「与 develop_gate 对齐保持默认；史实由 XMP-read 清史+保留条目保证」；勿擅改 false（false 会改变 auto 模块群，与 develop_gate 基线形态不可比）。
+
+### M3［Q2 实现漏项］`lookup()` 无 geom 分支 + `chain()` 复用方式未定
+- 位置：REPORT Q2「在 `develop_probe` 强制链插 `lens` 节点」。
+- 依据：develop_probe.rs:52-56 的 `lookup` 只查 raw/color/display 三 crate，无 `lightamer_iop_geom` 分支，lens 节点查不到（ca_demo.rs:70-75 含 geom 分支为先例）；`chain()` 为私有函数（develop_probe.rs:78），门测不能直调。
+- 建议：设计补一句——lookup 加 geom 分支（仿 ca_demo），链复用方式二选一（`chain` 加参 pub(crate) 化，或门测自建同构链）。
+
+### M4［Q2 约束表述弱］「首行 set_var」挡不住共享二进制多线程竞态
+- 位置：REPORT Q2「测试进程首行 `set_var(LIGHTAMER_LENSFUN_DB, 钉子库)`（单测二进制，lens_link.rs 先例）」。
+- 依据：`DEFAULT_DB` 为进程级 `LazyLock` read-once（db.rs:20-25）；同二进制任一测试先 `resolve()` 即锁死（无 env 时锁为 None→静默 NoDatabase 旁路）。Rust 同二进制测试多线程并行，「首行」不保证先行；lens_link.rs 的真正约束是「独立 tests/*.rs＝独立进程＋全二进制唯一 env 接触」（其 SAFETY 注释）。
+- 建议：改述为「门测独占独立 tests/*.rs 单测二进制，文件首行 set_var（lens_link.rs 同款），禁与其它 lens 测试同二进制；或由脚本层 export」。误配后果 fail-safe（Q3 交叉门 mean=0 即败），故 minor。
+
+### M5［Q3 配对未绑定］四门未指明打在哪一对；缺无 lens 对照对；基线运行协议未引
+- 位置：REPORT Q3 全节。
+- 依据：四跑（基线±XMP、产品±lens）可配三对，设计未明写「四硬门打 product+ vs baseline+」。另 develop_gate.rs 的基线调用形含 load-bearing 项：`--conf plugins/imageio/format/png/bpp=16`（缺则基线出 8-bit，门 1 即败）、`--threads 1`、`--configdir/--cachedir/--tmpdir` 隔离、prefs 前后守卫（:154-180）——设计只字未提。
+- 建议：补「四门＝with/with 对；交叉＝各自带/不带」；加无 lens 对照对（product- vs baseline- 复过 develop_gate 口径，防链改破坏基座）；补「基线调用形照抄 develop_gate.rs:160-174（含 bpp=16 必带）」。
+
+### M6［Q2/Q3 假设未设防］基线 exiv2 三元组 vs 产品解码三元组同值无断言
+- 位置：REPORT Q2「EXIF 由解码器实填」+ Q3 门。
+- 依据：基线查库用 exiv2 读 RAF 的 maker/model/lens，产品用 Rust 解码+sanitize；任一侧 NoMatch 即旁路（identity+notice）。两边都动像素但查中不同条目时，主门以 confusing 信号失败。
+- 建议：门内加产品侧 `notices.is_empty()` 断言（lens_link.rs 同款）+ 基线 stderr 无 `error`（Q1 已有 resale）；若要更硬，加 EXIF 三元组产品/exiv2 对照打印（非门，诊断用）。
+
+### M7［Q4 参数 sketch 不全］set=true 腿消费 17 字段，sketch 只列 5 个
+- 位置：REPORT Q4「显式参数（camera `X-T5`、lens `XF18mmF2 R`、f=18、f/4、set 真）」。
+- 依据：set 臂 `effective_for` 全取实例值（mod.rs:390-409）；缺键回落 `read_params` 缺省：crop/distance=0（params.rs:263-266），distance=0 落 vignetting 校准最近行（XF18@f4 有 distance=10/1000 行），确定但与已验证的 lens_link.rs（distance=10.0、crop=1.534 全量 18-cell）不同构。
+- 建议：演示显式参数照 lens_link.rs:52-78 全量给（含 crop/distance/modify_flags=7/target_geom=1/tca=1.0），与 link 门同构风险最低。
+
+### M8［Q4 实现漏项］main.rs 装配四处未提
+- 位置：REPORT Q4「CLI（`apps/lightamer-cli/src/lens_demo.rs`…）」。
+- 依据：ca-demo 装配＝main.rs 四处：mod 声明（:32）、usage（:67）、cmd 函数（:578-614）、分发臂（:668）；`check-no-iop-names` 只扫四 core crate（no_names.rs:10-15），CLI 内 `"lens"` 字面量豁免（lens_link.rs 头注释同述），故放 CLI 合规但须写全装配点。
+- 建议：补「main.rs 四处装配（仿 ca-demo）」一句。
+
+### M9［Q4 证据政策矛盾］「不入 git」与 B7 先例冲突且无机制
+- 位置：REPORT Q4「证据放 `waves/b8-evidence/`（不入 git）」。
+- 依据：`git ls-files` 显示 b7-evidence 下 PNG（含 `view_*_zoom4.png`）已跟踪入库；`git check-ignore` 证实 b8-evidence 无 ignore 规则。另 B7 为人眼可读性产出了 zoom4 放大视图，Q4「不放大」理由（免重采样口径争议）对门成立，但人看 400×400 原生角在 1/4 网格/61MP 照片上偏小。
+- 建议：二选一并写明——(a) 跟随 B7 入库，或 (b) 加 `.gitignore` 规则+纪律；人视图可考虑附 zoom4（标注 nearest 仅人看、门只认原生）。
+
+### M10［Q5 门用例缺口］奇长 slice 未定；单色腿无门；crop≤0 不可达未注记
+- 位置：REPORT Q5 trait 形与「门：…五点正/反逐位＋越界＋旁路」。
+- 依据：上游 guard 三析取中 `crop ≤ 0` 在产品侧不可达（committed crop 来自 camera 重查，miss 时 0.0 但同走 owned 缺席旁路——`crop` 0.0 注释见 mod.rs:251-252）；单色剥 TCA（used_mask，process_lf:728 同款）无门用例；`&mut [f32]` 奇长时行为未定（oracle 侧 `lens_distort` 对奇长返 `BadInput`，lib.rs:5374）。
+- 建议：补「奇长 slice 行为（建议 typed 拒绝或文档化截断，禁静默错位）」；单色 case 二选一（加测或写明由 commit 剥离覆盖）；crop≤0 注「不可达（与 owned 缺席同路）」一句。
+
+### M11［Q3 样张门值缺数］X-T5 尺寸预期未写；GFX100S 次选其实已就绪
+- 位置：REPORT Q3「样张：X-T5 `DSCF0021.RAF` 主用；GFX100S 为次」。
+- 依据：门 1 需硬编码尺寸（develop_gate.rs:33-35 `WIDTH/HEIGHT` 先例），X-T5=7728×5152 未写入设计；另钉子库已有 `GF45mmF2.8 R WR` 全校准（distortion+TCA+vignetting 含 aperture=4，mil-fujifilm.xml:1774-1794），而 GFX100S 样张真 EXIF 恰为该镜头（exif_facts.rs:108-118），故次样张大概率直通。
+- 建议：门 1 补尺寸预期（X-T5 7728×5152；若跑 GFX100S 则 11648×8736 按实填）；「单样张收」保留作 fallback 无妨。

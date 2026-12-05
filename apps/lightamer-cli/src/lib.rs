@@ -31,6 +31,7 @@ pub mod decode;
 pub mod develop_probe;
 pub mod display_demo;
 pub mod fetch;
+pub mod lens_demo;
 pub mod raw_input;
 pub mod render;
 pub mod render_demo;

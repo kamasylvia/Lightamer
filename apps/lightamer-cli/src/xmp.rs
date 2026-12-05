@@ -114,6 +114,139 @@ impl DtParamsEncoder for FlipParams {
     }
 }
 
+/// Strongly-typed `lens` params (`dt_iop_lens_params_t`, v10, 356 bytes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LensParams {
+    /// Correction method (0 = embedded, 1 = Lensfun, 2 = vignette-only).
+    pub method: i32,
+    /// `DT_IOP_LENS_MODFLAG_*` selector.
+    pub modify_flags: i32,
+    /// 0 = correct, 1 = distort.
+    pub inverse: i32,
+    /// Extra scale factor.
+    pub scale: f32,
+    /// Crop factor.
+    pub crop: f32,
+    /// Focal length in mm.
+    pub focal: f32,
+    /// Aperture f-number.
+    pub aperture: f32,
+    /// Focus distance in meters.
+    pub distance: f32,
+    /// Target geometry code.
+    pub target_geom: i32,
+    /// Camera name (`char[128]`, NUL-padded).
+    pub camera: [u8; 128],
+    /// Lens name (`char[128]`, NUL-padded).
+    pub lens: [u8; 128],
+    /// Manual TCA override switch.
+    pub tca_override: bool,
+    /// Manual TCA red/blue factors.
+    pub tca_r: f32,
+    /// Manual TCA blue factor.
+    pub tca_b: f32,
+    /// Embedded-metadata fine-tune quad.
+    pub cor_dist_ft: f32,
+    /// Embedded vignetting fine-tune.
+    pub cor_vig_ft: f32,
+    /// Embedded TCA-red fine-tune.
+    pub cor_ca_r_ft: f32,
+    /// Embedded TCA-blue fine-tune.
+    pub cor_ca_b_ft: f32,
+    /// Embedded v1 scale fine-tune (kept for compatibility).
+    pub scale_md_v1: f32,
+    /// Embedded-metadata algorithm version.
+    pub md_version: i32,
+    /// Embedded image scale.
+    pub scale_md: f32,
+    /// Whether the params were already computed (false = auto-resolve).
+    pub has_been_set: bool,
+    /// Manual vignette strength/radius/steepness.
+    pub v_strength: f32,
+    /// Manual vignette radius.
+    pub v_radius: f32,
+    /// Manual vignette steepness.
+    pub v_steepness: f32,
+}
+
+impl LensParams {
+    /// Lensfun auto-resolve: `method = LENSFUN`, everything else zero (the
+    /// unset leg replaces the zeros from EXIF + the lensfun database).
+    #[must_use]
+    pub fn auto_lensfun() -> Self {
+        Self {
+            method: 1,
+            modify_flags: 0,
+            inverse: 0,
+            scale: 0.0,
+            crop: 0.0,
+            focal: 0.0,
+            aperture: 0.0,
+            distance: 0.0,
+            target_geom: 0,
+            camera: [0u8; 128],
+            lens: [0u8; 128],
+            tca_override: false,
+            tca_r: 0.0,
+            tca_b: 0.0,
+            cor_dist_ft: 0.0,
+            cor_vig_ft: 0.0,
+            cor_ca_r_ft: 0.0,
+            cor_ca_b_ft: 0.0,
+            scale_md_v1: 0.0,
+            md_version: 0,
+            scale_md: 0.0,
+            has_been_set: false,
+            v_strength: 0.0,
+            v_radius: 0.0,
+            v_steepness: 0.0,
+        }
+    }
+}
+
+impl DtParamsEncoder for LensParams {
+    fn operation(&self) -> &'static str {
+        "lens"
+    }
+
+    fn modversion(&self) -> u32 {
+        10
+    }
+
+    fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(356);
+        out.extend_from_slice(&self.method.to_le_bytes());
+        out.extend_from_slice(&self.modify_flags.to_le_bytes());
+        out.extend_from_slice(&self.inverse.to_le_bytes());
+        out.extend_from_slice(&self.scale.to_le_bytes());
+        out.extend_from_slice(&self.crop.to_le_bytes());
+        out.extend_from_slice(&self.focal.to_le_bytes());
+        out.extend_from_slice(&self.aperture.to_le_bytes());
+        out.extend_from_slice(&self.distance.to_le_bytes());
+        out.extend_from_slice(&self.target_geom.to_le_bytes());
+        out.extend_from_slice(&self.camera);
+        out.extend_from_slice(&self.lens);
+        out.extend_from_slice(&i32::from(self.tca_override).to_le_bytes());
+        out.extend_from_slice(&self.tca_r.to_le_bytes());
+        out.extend_from_slice(&self.tca_b.to_le_bytes());
+        out.extend_from_slice(&self.cor_dist_ft.to_le_bytes());
+        out.extend_from_slice(&self.cor_vig_ft.to_le_bytes());
+        out.extend_from_slice(&self.cor_ca_r_ft.to_le_bytes());
+        out.extend_from_slice(&self.cor_ca_b_ft.to_le_bytes());
+        out.extend_from_slice(&self.scale_md_v1.to_le_bytes());
+        out.extend_from_slice(&self.md_version.to_le_bytes());
+        out.extend_from_slice(&self.scale_md.to_le_bytes());
+        out.extend_from_slice(&i32::from(self.has_been_set).to_le_bytes());
+        out.extend_from_slice(&self.v_strength.to_le_bytes());
+        out.extend_from_slice(&self.v_radius.to_le_bytes());
+        out.extend_from_slice(&self.v_steepness.to_le_bytes());
+        out.extend_from_slice(&0.0f32.to_le_bytes());
+        out.extend_from_slice(&0.0f32.to_le_bytes());
+        debug_assert_eq!(out.len(), 356);
+        out
+    }
+}
+
 /// One lowercase hex digit for a 4-bit nibble.
 fn hex_nibble(nibble: u8) -> char {
     (match nibble {
@@ -221,6 +354,41 @@ mod tests {
     #[test]
     fn flip_encodes_orientation_bits() {
         assert_eq!(FlipParams::horizontal().encode_le(), vec![2, 0, 0, 0]);
+    }
+
+    #[test]
+    fn lens_auto_encodes_v10_unset_blob() {
+        let params = LensParams::auto_lensfun();
+        assert_eq!(params.operation(), "lens");
+        assert_eq!(params.modversion(), 10);
+        let bytes = params.encode_le();
+        assert_eq!(bytes.len(), 356);
+        assert_eq!(&bytes[0..4], &1i32.to_le_bytes());
+        assert_eq!(&bytes[4..332], &vec![0u8; 328][..]);
+        // `has_been_set` sits at byte 332..336 and reads false.
+        assert_eq!(&bytes[332..336], &0i32.to_le_bytes());
+        assert_eq!(&bytes[336..356], &vec![0u8; 20][..]);
+        assert_eq!(hex_lower(&bytes).len(), 712);
+    }
+
+    #[test]
+    fn lens_entry_emits_one_item_history() {
+        let lens = LensParams::auto_lensfun();
+        let doc = emit_xmp("DSCF0021.RAF", &[&lens]);
+        assert!(doc.contains("darktable:history_end=\"1\""));
+        assert!(doc.contains("darktable:operation=\"lens\""));
+        assert!(doc.contains("darktable:modversion=\"10\""));
+        assert!(doc.contains(&format!(
+            "darktable:params=\"{}\"",
+            hex_lower(&lens.encode_le())
+        )));
+    }
+
+    #[test]
+    fn g3_matches_golden_byte_for_byte() {
+        let lens = LensParams::auto_lensfun();
+        let doc = emit_xmp("DSCF0021.RAF", &[&lens]);
+        assert_eq!(doc, fixture("expected-g3-lens.xmp"));
     }
 
     #[test]

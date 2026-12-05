@@ -143,7 +143,7 @@ fn render_variant(
 
 /// Copies the `(x, y, w, h)` window out of a tight RGBA frame. Empty
 /// windows copy nothing (the caller validates geometry first).
-fn crop_of(frame: &[f32], full_w: u32, x: u32, y: u32, w: u32, h: u32) -> Vec<f32> {
+pub(crate) fn crop_of(frame: &[f32], full_w: u32, x: u32, y: u32, w: u32, h: u32) -> Vec<f32> {
     let full_w = full_w as usize;
     if full_w == 0 {
         return Vec::new();
@@ -233,7 +233,12 @@ pub fn quantize8(v: f32) -> u8 {
 
 /// Writes RGBA floats as an 8-bit RGB PNG (deterministic: no
 /// timestamp/metadata chunks, like the develop probe).
-fn write_rgb8_png(path: &Path, pixels: &[f32], width: u32, height: u32) -> Result<(), Error> {
+pub(crate) fn write_rgb8_png(
+    path: &Path,
+    pixels: &[f32],
+    width: u32,
+    height: u32,
+) -> Result<(), Error> {
     use std::io::{BufWriter, Write as _};
     let file = std::fs::File::create(path).map_err(|err| util::io_error(path, err))?;
     let mut writer = BufWriter::new(file);

@@ -58,6 +58,8 @@ pub type ImplementedModule = (&'static str, fn() -> SharedModule);
 /// `roi_out`/`roi_in` → `modify_roi_out`/`modify_roi_in` (`:213-243`,
 /// identity by default per `src/develop/imageop.c:108-125`); `tiling` →
 /// `tiling_callback` (`:119-124`, default per `src/develop/tiling.c:1903-1921`);
+/// `distort_transform`/`distort_backtransform` → `distort_transform`/
+/// `distort_backtransform` (`:301-309`, never distort by default);
 /// `process` → `process`.
 pub trait IopModule: Send + Sync {
     /// This module's self-description: id, flags, colorspace contract.
@@ -171,6 +173,28 @@ pub trait IopModule: Send + Sync {
     fn tiling(&self, data: &CommitData, rin: &Roi, rout: &Roi) -> TilingReq {
         let _ = data;
         TilingReq::default_for(rin, rout, self.flags())
+    }
+
+    /// Forward distortion of point pairs, in place.
+    ///
+    /// `pts` holds xy pairs in full-frame pixels (upstream's `distort_transform`).
+    /// Returns whether the transform ran; the default never distorts. An odd
+    /// point count refuses (`false`): there is no typed channel here, and a
+    /// silent misalignment would be worse than a no-op.
+    fn distort_transform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+        let _ = data;
+        let _ = pts;
+        false
+    }
+
+    /// Backward distortion of point pairs, in place.
+    ///
+    /// Same contract as [`Self::distort_transform`] for the inverse direction
+    /// (upstream's `distort_backtransform`).
+    fn distort_backtransform(&self, data: &CommitData, pts: &mut [f32]) -> bool {
+        let _ = data;
+        let _ = pts;
+        false
     }
 
     /// What whole-image statistics this module needs before it renders.
