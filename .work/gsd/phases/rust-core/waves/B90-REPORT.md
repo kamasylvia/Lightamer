@@ -222,6 +222,10 @@ FAIL/1E+7M 全处置（E1 程序性：B 门因内存硬线未跑，A 引 B84c �
 `swap used=8827M≈8.62GB ≥ 8.5GB`。按任务书 §4 硬线如实记"未跑 + 读数"，未循环重试、
 未杀进程。
 
+> 更正（B9-0b，2026-12-05）：塔台 14:48 独立重跑读数 B，单链渲染失败——`render node
+> 'highlights': roi mismatch … got 11648x8736 in and 11520x8722 out`（整帧进、收缩窗出，
+> B5 转写只实现等形）。见 `VERIFY.md`「B9-0 链语义」与本轮 `B90b-REPORT.md`。
+
 ### 小帧单链证明（已跑，绿）
 
 `lens_gate.rs::lens_geometric_leg_renders_single_chain_through_render`（本批新增，
@@ -317,6 +321,7 @@ opposed，`roi_in` 取整帧）→ 首区整帧。`demosaic` 在单链与切分 
 - [x] 终轮全套 1280/0/25（+7）+ doc/layers/order/names/deny/extract 全绿
 - [x] 小帧真 `lens` 单链 `render()` 证明（`lens_geometric_leg_…`，常跑）
 - [ ] `lens_gate` 单链两遍（内存硬线未跑；等价论证 + 小帧证明缓释，§6/§10）
+  - 更正（B9-0b）：塔台 14:48 实跑失败（highlights 整帧进/收缩窗出未实现），转本轮修复，见 `B90b-REPORT.md`。
 - [ ] `develop_gate` 一遍（同上未跑）
 - [ ] demos 两遍逐字节（同上未跑）
 - [ ] 自审 PASS + 处置（§11，自审在飞）

@@ -1,0 +1,97 @@
+PASS / 0 error + 2 minor
+B9-0b review: highlights opposed/segments windowed output vs c6bb2cc2.
+Upstream read only via `git show 0217b5f1d5:<path>` under refs/dt-master.
+Scope: mod.rs/opposed.rs/segments.rs + tests/highlights_window.rs + lens_gate.rs
+append. No tests executed (read-only lane); static comparison only.
+
+[1] output-loop index/zero-fill vs upstream — PASS, no finding
+- opposed.rs:413-431 mirrors opposed.c:433-458: `irow = row + win_y`
+  (c:438 `row + roi_out->y`), `icol = col + win_x` (c:439), in-bounds read
+  (c:442 `irow < iheight && icol < iwidth`, where c:265-266
+  `iwidth/iheight = roi_in->width/height` = our `rows/width` = rin dims),
+  out-of-range `0.0` (c:444-457 else path, `oval` init `0.0f` c:441).
+- C `size_t`/`int` vs our `usize`: gate forces `win >= 0`
+  (mod.rs:899), so the C negative-origin wrap arm is unreachable;
+  `saturating_add` + explicit bound check collapses any overflow to the
+  same `0.0`. Strided `src_stride` generalizes packed `roi_in->width`;
+  `fits` (mod.rs:960) bounds `irow*src_stride+icol < len`, no overflow.
+- segments write_output (segments.rs:1051-1085) mirrors segbased.c:717-762:
+  `inrow/incol = row/col + win` (c:720-721), `tmpout[idx]` copy (c:729,
+  do_masking=false), else `0.0f` (c:762). `kept_rows/width` = input dims.
+
+[2] CFA phase / calc_refavg use input coords — PASS, no finding
+- opposed.rs:419 `color_at(irow, icol)` = c:448 `fcol(irow, icol)`;
+  opposed.rs:422 `calc_refavg(..., irow, icol)` = c:452
+  `_calc_refavg(..., irow, icol, roi_in, ...)`.
+- ShiftedCfa shift derives from rin (mod.rs:622,972-973); opposed/segments
+  rin is pinned at origin (mod.rs:1006-1007), so shift = 0 = absolute
+  sensor coords, matching fcol. calc_refavg window bounds are rows/width
+  = input dims (opposed.rs:130-131), matching `_calc_refavg` clamping to
+  `roi->height/width` (segbased.c:212-213); neighbor lanes read absolute
+  coords both sides (opposed.rs:135 vs segbased.c:221).
+
+[3] kept buffer stays whole-frame — PASS, no finding
+- opposed::run_keep (opposed.rs:457-464) allocates `rows*width` input dims
+  and calls run with out==in, win=(0,0): whole frame, same per-sensel math
+  as upstream keep=TRUE tmpout loop (opposed.c:414-431).
+- segments.rs:1595 `tmpout = run_keep(...)` whole-frame; populate/segmentation
+  (segments.rs:1609-1628) all take rows/width = input dims; both exits
+  (segments.rs:1632,1695) funnel through windowed write_output. No per-tile
+  statistics: chrominance (opposed.rs:396-404 over rows/width) matches
+  upstream full-roi_in passes (opposed.c:307-382).
+
+[4] whole-frame run bitwise-identical to old code — PASS, no finding
+- win=(0,0), out==in: new opposed loop reduces to old indexing
+  (`irow=r`, `icol=c`, `in_row/icol<width`恒true; dst take(out_rows/out_width)
+  == take(rows/width)); branch bodies verbatim (old c6bb2cc2 opposed.rs:404-419
+  vs new opposed.rs:415-431).
+- segments: old row-copy vs new per-pixel `kept.get().unwrap_or(0.0)` agree
+  on whole frame (kept is always exactly rows*width; short-buffer arm
+  unreachable; stride edge precluded by `fits`).
+- Existing in-crate tests all use rin==rout (mod.rs:1513-1597,1327-1376) and
+  assert typed RoiMismatch only; the window acceptance is purely additive,
+  no old assertion contradicts it.
+
+[5] process_dims window gate — 1 minor (see M1)
+- rout_inside_rin (mod.rs:1030-1038) in i64: negative origin refused
+  (`rout.x >= rin.x`), right/bottom overhang refused (far-corner compare),
+  i32 edge sums cannot overflow (i64 arithmetic; e.g. x near INT_MAX fails
+  the far-corner compare). check_whole_frame_input (mod.rs:1005-1024) keeps
+  the old message/behavior verbatim for rin.
+- M1/minor — negative-SIZE rout slips through as silent no-op:
+  mod.rs:899+943-954. E.g. rout=(0,0,-5,10): x+w=-5<=48 passes the gate,
+  then `.max(0)` clamps to an empty run returning Ok (old code refused via
+  the equality check). traits::Roi::new is unvalidated (roi.rs:29), so this
+  is reachable only by direct garbage calls — in-pipe the geom boundary
+  validates; no OOB and no wrong pixels (empty loops). Suggest either a
+  typed refusal for negative rout sizes or a negative-size test pinning the
+  no-op.
+
+[6] boundary freeze — PASS, no finding
+- `git diff c6bb2cc2 --stat -- Cargo.lock crates/lightamer-pipeline
+  crates/lightamer-engine Scripts` empty; same vs index. Only new product
+  file is crates/lightamer-iop-display/tests/highlights_window.rs. The
+  remaining diff hunks are .work report面 (B90-REPORT/VERIFY/PLAN-AMENDMENTS),
+  out of review scope, no product code.
+
+[7] new gates are real assertions — 1 minor (see M2)
+- highlights_window.rs:169-213: 6 windows (interior odd+even origins catch
+  CFA-phase slips, 4 edges) x 2 modes x 2 clips, `to_bits` bitwise vs full
+  slice (147-155); clip=0.5 carries `touched > 0` (190-194) so a degenerate
+  identity module fails — no fake green. clip=1.0 leg has no touched assert
+  but rides the same code path the clip=0.5 leg proves engaged; acceptable.
+- highlights_window.rs:216-261: typed negative, both modes x {right/bottom
+  overhang (40,40,16,16), negative origin (-4,0,16,16)} expect
+  PipeError::RoiMismatch — matches gate arms.
+- lens_gate.rs:569-663: pins head_in=(0,0,64,48) + head_out=(13,9,36,28);
+  the (13,9,36,28) value is the pre-existing pin at lens_gate.rs:467-470 for
+  the same sub-box, same 64x48 extent, byte-identical GF45 EXIF
+  (lens_gate.rs:397-408 vs 524-547) and same gf45_params; default highlights
+  mode is OPPOSED (mod.rs:243-246), so this chain provably renders the
+  opposed full-in/window-out leg on the product path. Extent + no-bypass +
+  finite/varies complete the gate.
+- M2/minor — test gap: no negative case for the i32-overflow edge
+  (e.g. rout.x near INT_MAX with small width must refuse typed) and none
+  for strided planes. Code handles both (i64 gate; stride-aware indexing +
+  `fits`); only coverage is missing. Optional: extend
+  out_of_frame_window_refuses_typed with one overflow-edge window.
