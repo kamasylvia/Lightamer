@@ -1358,5 +1358,27 @@
   - 22 MP 门一次中断会留下 500 MB 级的临时目录（断言失败时不走清理）——门体例的通病，B8 起各门如此；顺手修归后续清理批。
 - **状态**：**B9-2 通过；B9-3 开工。**
 
+## B9-3 原片默认态：引擎消费 `image_defaults`（2026-12-06；lane 提交 `f28c3985` 模块、`03b2a7f0` 引擎与门、`07631064` 报告；00:11 → 02:19）
+
+- **结论**：**通过（小帧与 22 MP 级全绿）；61 MP 的三个像素门待内存线实跑**（读数另起一行追加）。
+- **交付**：
+  - 钩子：`image_defaults` 加 `kind` 参数，`enabled` 保持 `bool`——「无意见」与「默认关」在引擎里行为相同，不为没有行为差的区分加类型。六个默认链模块补上钩子（`rawprepare` / `highlights` / `demosaic` / `colorin` / `colorout` / `gamma`）。`flip` 的默认启用改成「解析出的方向不是 NONE」：上游重置态恒开，但提交时对 NONE 置模块不启用，钩子答的是提交后的有效态。
+  - 默认态表：17 个已转写模块，RAW（Bayer）与栅格两列，上游行号逐行钉。Export 种类的 RAW 默认链 = `rawprepare → temperature → highlights → demosaic → colorin → colorout`；Full 多一个 `gamma` 收尾（Export 不含——上游导出路用临时禁用 gamma 的入口）；方向非 NONE 时在 `demosaic` 后插 `flip`；栅格 = `colorin → flip? → colorout → gamma?`。
+  - 引擎：`sort_chain_for` 加 `defaults: Option<(&ImageInfo, PipeKind)>`——拿到照片事实后沿注册表链表逐个问没被设置点名的模块，答「开」就补一个默认实例；设置里有的（含关着的）以设置为准；探测门加 `modules.is_some()` 分支（空设置 + 有模块源时也探测）；探测后与取帧后恒重排。引擎里零模块名。
+  - 门：小帧组成测 7 个（真注册表 + 真模块：Export 六件、Full 七件、栅格链、竖拍转置、设置覆盖、关态不复活、全表问答计数）；61 MP `#[ignore]` 门 3 个（`apps/lightamer-cli/tests/default_gate.rs`：A7R5 空设置经引擎对基线默认出图、ColorChecker 出图宽高互换、引擎几何对探针）。
+- **塔台独立重跑（02:21 → 02:56）**：全套 **1348 / 0 / 32**（161 个二进制；基线 1317，+31、+3 ignored）。fmt / clippy / doc / layers / order-sync / no-iop-names / deny 全绿；对照架 21 个 case 加钉点检查绿；七个库测试（CLI 68 / 引擎 107 / traits 49 / raw 43 / color 63 / geom 2 / display 59）各三遍、`default_chain` 7 / 7、四个对照架测试二进制全过；六个轻演示（期望零改）、apple-boundary、budget 全绿。22 MP 回归：B9-2 的五变体门、ROI 日志门、裁剪演示全过（钩子签名的改动没碰坏探针侧）；冒烟三个变体各两遍逐字节相同。偏好前后一致，无残留。
+- **设计评审**三轮（NO-GO/19 → NO-GO/5 → GO/1）。**自审 `FAIL / 1 error + 4 minor`**：error 说合并排序不稳定、要改 `sort_stable_by`——**lane 驳回成立**（`slice::sort_by` 文档写明稳定，`sort_stable_by` 在标准库里不存在，E0599 实证），另补一条保序回归测试；四条 minor 都处置。
+- **lane 纠正的塔台读数**：7RM5 的有效帧是 9568×6376（不是任务书里写的 9504×6336），几何门尺寸是 3188×4784；`run_render_job` 起始行是 `:982`。
+- **边界审计**：对照架、管线 crate、注册表、历史 crate、`Cargo.lock`、`external` 零 diff；lane 没留临时目录。
+- **挂账**（归属见 A-38）：
+  - 61 MP 三门、B9-2 遗留的 flip / crop 两门、`develop_gate`、两个重演示。
+  - `finalscale` 默认关的偏离只在未缩放渲染下有据；缩略图 / 预览这类缩放渲染的等价性没证据 → **B15 缩略图波的前置门**。
+  - 上游 `_dev_pixelpipe_synch` 的纠偏（RAW 上 demosaic / rawprepare 强制开）与提交期强制（gamma 导出窗、finalscale、overexposed）不镜像——设置获胜；经界面不可达，只有程序化 / XMP 设置能造出分歧。
+  - 单色 / S_RAW 的事实贯通（`fill_facts` 的单色三位恒 false）。
+  - 默认探针源（测试用）在 Full / Export 下取帧两次；生产 `RawFileSource` 走元数据快路。
+  - `check-no-iop-names` 只扫带引号的字面量——预存工具缺口（lane 自审 M3）。
+- **塔台观察**：`target/` 18.5 GB，门是 20 GB——贴线了，下次预算检查可能红。
+- **状态**：**B9-3 通过（61 MP 门待内存线）。**
+
 
 
