@@ -1,0 +1,14 @@
+PASS / 0 error + 3 minor
+M1 | crates/lightamer-oracle/stubs/dt_shim.h:617-622 | 问题：`dt_pthread_mutex_t` 定义从旧位（diff  removal，原 ~859-863）搬到 617-622，字节逐字相同但 `git diff` 不是纯追加；B91-REPORT §3 只写“追加 6 字段 + CLAMPF + 3 桩声明”，oracle README 称“Shim additions are append-only”，均未登记这次搬移。语义零影响（同一定义前移，pipe 嵌 busy_mutex 必须先声明）。建议处置：REPORT §3 或 §8 补一行“mutex typedef 前移（内容逐字节同）”，README 改述为除此搬移外 append-only。
+M2 | crates/lightamer-oracle/csrc/dims_tu.c:135-138 | 问题：`fail:` 路只 `g_list_free` + `pthread_mutex_destroy`，不调已 commit 阶段的 `flip/cropgeom_cleanup_pipe`（成功路 126-130 有调）。`goto fail` 若发生在第 i>0 阶段（如未知名/坏 blob 长），0..i-1 阶段 `init_pipe` malloc 的 `piece->data` 泄漏。探针 test-only 且失败路门不跑，影响限于错误路径少量泄漏。建议处置：fail 前对已提交阶段补 cleanup 循环，或在 fail 标上注释声明“test-only 错误路泄漏可接受”。
+M3 | .work/gsd/phases/rust-core/waves/B91-REPORT.md:24,130 | 问题：两处文档失实，代码本身正确。(a) §1 称 `run_flip`/`run_crop`“PipeType 透传”，实读 lib.rs:6382 `run_flip` 无 kind 参、硬编码 `PipeType::Full`（6392-6402）；flip 无 pipe-type 臂，固定 Full 正确。(b) §1:23 与 §3:130 称 `chain.c`“纯追加两行 MODULES”，实读 diff 为 42 行前向声明 + 8 行表项（两组行）。建议处置：改述为“run_crop kind 透传、run_flip 固定 Full（flip 不读 pipe type）”；chain.c 改“两组 MODULES 行（声明 + 表项）”。
+-- 核验覆盖（9 项全实读，结论 PASS） --
+1. 片段逐字：23 个 .inc 与 `git show 0217b5f1d5` 同范围 `diff -q` 全 BYTE-IDENTICAL（含 flip 11/cropgeom 10/dims 2）；起止行全落在函数/结构体边界且前后为空行（flip process 354 上一行是注释尾，属同一注释块内函数起，无截断）。
+2. 混算照抄：crop roi_in `(x as f32 + iw*cx) as i32` + CLAMP↔C `+=` 语义一致；roi_out `(int)` 截断 + MAX(0/4) 一致；flip roi_in `buf_out×scale` 截断一致；distort 读原数组（D11）与 C 同；CLAMPF 与 math.h:83 三元链逐字同（含 NaN→mn）；sensor_ratio/aspect/reduce/abs_max1（INT_MIN 定义化）一致。
+3. flip 越界：flip_buffers 步幅版与 C 字节偏移逐项对过（非 SWAP 行列直走 / SWAP 交叉，FLIP_X/Y 起点与符号与 C 同）；process_dims 锁死非 SWAP 同形 + SWAP 转置 + 平面覆盖 + 非空，奇数维只是置换 range、无除法，门覆 63×47 等奇偶四尺寸，无越界。
+4. crop 导出分支：commit `exporting = Export|Thumbnail` ↔ crop.c:538 双认一致；实读 crop.c:551-558 width/height 只喂 569-576 调试打印，roi 只被 560-568 aligner 余数修剪，locals 不 port 属实；distort 经 crop_offset 重放继承分支；门覆四 kind。
+5. 方向事实：orientation_to_flip_bits 的 1..8→0/2/3/1/4/5/7/6 与 image.h:650-673 switch（含 EXIF 枚举 125-135 值）逐值一致；None→-1 ↔ image.c 初始化 NULL + exif.cc 有 tag 才覆写；非法→0 ↔ default 臂；empty()=-1、eq/hash、mix_exif 一行、cache 翻转表 11→12 全在位。
+6. enabled 偏离文档：flip NONE 恒等处理记于 flip/mod.rs:17-20 + commit 注释；crop focus 恒主臂记于 crop/mod.rs:19-21 + commit 注释；Q5 四组（usercrop 全幅/camera-ratio 不转写/reload 后半/两恒等臂）登记齐，TU glue 注释呼应。
+7. 对照架零变化：chain.c/stubs.c/lib.rs（604+/0-）/build.rs/oracle_abi.h 全纯追加零删除；唯一例外见 M1（dt_shim.h 搬移）。
+8. 根 crate 与锁：四根 crate（pipeline/engine/registry/history）src+tests 无 `"flip"`/`"crop"`  quoted 字面量（no_names.rs 扫描口径，`"*"` 含 needle 才命中）；`git diff Cargo.lock` 空。
+9. 门钉住声称：flip process（8 方向×奇偶四尺寸，逐位 to_bits 对 run_flip）、crop roi_out（8 例×3 rin×四 kind，逐字段+scale bits 对 crop_roi_map，含导出对齐组）、dims（swap+quarter 逐行 buf_in/out + 末尺寸对 oracle_dimensions）、chain（render() 全幅+子窗逐位对 run_flip_crop），输入/期望/比较口径与 REPORT §6 一致；门数 7+7+2+1+2=19 与全套 +19 吻合。

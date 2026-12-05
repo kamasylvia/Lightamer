@@ -111,12 +111,11 @@ pub fn create() -> SharedModule {
 #[derive(Debug)]
 pub struct FinalscaleModule;
 
-/// Sealed commit product: the input frame size `modify_roi_in` clamps to
-/// (`piece->buf_in`), the resampling filter, and the pipe kind facts.
+/// Sealed commit product: the resampling filter and the pipe kind facts.
+/// (`roi_in` sizes from the dimensions-row context since B9-1; the old
+/// commit-sealed decode size went stale on cropped chains and is gone.)
 #[derive(Debug, Clone, Copy)]
 struct FinalscaleCommit {
-    /// Input frame size (`piece->buf_in`).
-    buf_in: (i32, i32),
     /// Resampling filter (the `pixel_interpolator` preference).
     interpolator: InterpolatorKind,
     /// Whether this commit serves the export pipe (`dt_pipe_is_export`).
@@ -281,7 +280,7 @@ impl IopModule for FinalscaleModule {
     fn commit(
         &self,
         params: &Map<String, Value>,
-        image: &ImageInfo,
+        _image: &ImageInfo,
         _state: &mut PipeState,
         kind: PipeKind,
     ) -> Result<CommitData, PipeError> {
@@ -297,29 +296,20 @@ impl IopModule for FinalscaleModule {
             // The upstream v1 struct carries one int; validated, then ignored.
             let _ = get_int(params, "dummy")?;
         }
-        let buf_w = i32::try_from(image.width).map_err(|_| {
-            PipeError::InvalidParams(format!("finalscale width {} overflows", image.width))
-        })?;
-        let buf_h = i32::try_from(image.height).map_err(|_| {
-            PipeError::InvalidParams(format!("finalscale height {} overflows", image.height))
-        })?;
-        if buf_w <= 0 || buf_h <= 0 {
-            return Err(PipeError::InvalidParams(format!(
-                "finalscale needs a non-empty frame, got {buf_w}x{buf_h}"
-            )));
-        }
         let exporting = kind == PipeKind::Export;
         Ok(Arc::new(FinalscaleCommit {
-            buf_in: (buf_w, buf_h),
             interpolator,
             exporting,
             active: exporting,
         }))
     }
 
-    fn roi_in(&self, data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
+    fn roi_in(&self, data: &CommitData, rout: Roi, ctx: RoiCtx) -> Roi {
+        // `piece->buf_in` arrives on the context now (B9-1): crop sits
+        // ahead of this module (24.5 vs 69.4) and changes the frame, so
+        // the commit-sealed decode size is stale on cropped chains.
         match data.downcast_ref::<FinalscaleCommit>() {
-            Some(commit) => compute_roi_in(commit.buf_in, rout),
+            Some(_) => compute_roi_in((ctx.buf_in.width, ctx.buf_in.height), rout),
             // A foreign commit cannot size the input; echoing keeps the
             // failure at `process`, which refuses typed.
             None => rout,
@@ -487,7 +477,6 @@ mod tests {
             .expect("commit type");
         assert_eq!(commit.interpolator.name(), "lanczos3");
         assert!(commit.exporting && commit.active);
-        assert_eq!(commit.buf_in, (128, 96));
 
         let params = json!({"interpolator": {"type": "enum", "value": "bilinear"}});
         let data = commit_of(params.as_object().expect("obj"), PipeKind::Full).expect("commit");

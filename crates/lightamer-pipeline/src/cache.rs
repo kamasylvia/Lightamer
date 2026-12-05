@@ -327,6 +327,7 @@ fn mix_exif(mut key: u64, exif: &ExifFacts) -> u64 {
     ] {
         key = mix(key, &value.to_bits().to_le_bytes());
     }
+    key = mix(key, &exif.orientation.to_le_bytes());
     key
 }
 
@@ -827,7 +828,7 @@ mod tests {
             }
             assert_ne!(keys(&image), base);
         }
-        let exif_flips: [fn(&mut lightamer_iop_traits::ExifFacts); 11] = [
+        let exif_flips: [fn(&mut lightamer_iop_traits::ExifFacts); 12] = [
             |exif: &mut lightamer_iop_traits::ExifFacts| {
                 exif.maker = lightamer_iop_traits::ExifStr::new("SONY");
             },
@@ -846,6 +847,7 @@ mod tests {
             |exif: &mut lightamer_iop_traits::ExifFacts| exif.baseline_exposure = 0.25,
             |exif: &mut lightamer_iop_traits::ExifFacts| exif.exposure_bias = 0.0,
             |exif: &mut lightamer_iop_traits::ExifFacts| exif.highlight_preservation = 1.0,
+            |exif: &mut lightamer_iop_traits::ExifFacts| exif.orientation = 5,
         ];
         for flip in exif_flips {
             let mut image = sample_image();

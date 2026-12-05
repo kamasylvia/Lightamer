@@ -142,6 +142,7 @@ fn gfx_facts(w: u32, h: u32) -> ImageInfo {
         baseline_exposure: 0.0,
         exposure_bias: EXPOSURE_BIAS_UNSET,
         highlight_preservation: 0.0,
+        orientation: 0,
     })
 }
 
@@ -159,6 +160,7 @@ fn xt5_facts(w: u32, h: u32) -> ImageInfo {
         baseline_exposure: 0.0,
         exposure_bias: EXPOSURE_BIAS_UNSET,
         highlight_preservation: 0.0,
+        orientation: 0,
     })
 }
 

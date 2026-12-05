@@ -185,6 +185,10 @@ struct HighlightsCommit {
     combine: f32,
     recovery: i32,
     solid_color: f32,
+    // Commit-sealed decode size (B9-1 keeps it: this module orders 4.0,
+    // ahead of flip 16.0 / crop 24.5, so no geometry module can change
+    // the frame before it; upstream reads `piece->buf_in` instead,
+    // `highlights.c:414-415`).
     frame_width: i32,
     frame_height: i32,
     is_xtrans: bool,

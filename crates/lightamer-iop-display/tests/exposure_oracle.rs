@@ -127,6 +127,7 @@ fn exif_facts(bias: f32, hilite: f32, baseline: f32) -> ExifFacts {
         baseline_exposure: baseline,
         exposure_bias: bias,
         highlight_preservation: hilite,
+        orientation: -1,
     }
 }
 

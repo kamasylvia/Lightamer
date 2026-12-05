@@ -231,6 +231,10 @@ pub struct ExifFacts {
     /// Withheld exposure of an in-camera highlight-preservation mode in EV
     /// (`exif_highlight_preservation`); 0 means none.
     pub highlight_preservation: f32,
+    /// EXIF orientation in flip bits (`dt_image_t.orientation`,
+    /// `src/common/image.h:274`); `-1` (`ORIENTATION_NULL`) when the file
+    /// carries no tag, else `0..=7` via `dt_image_orientation_to_flip_bits`.
+    pub orientation: i32,
 }
 
 impl ExifFacts {
@@ -249,6 +253,7 @@ impl ExifFacts {
             baseline_exposure: 0.0,
             exposure_bias: EXPOSURE_BIAS_UNSET,
             highlight_preservation: 0.0,
+            orientation: -1,
         }
     }
 }
@@ -271,6 +276,7 @@ impl PartialEq for ExifFacts {
             && self.baseline_exposure.to_bits() == other.baseline_exposure.to_bits()
             && self.exposure_bias.to_bits() == other.exposure_bias.to_bits()
             && self.highlight_preservation.to_bits() == other.highlight_preservation.to_bits()
+            && self.orientation == other.orientation
     }
 }
 
@@ -288,6 +294,7 @@ impl Hash for ExifFacts {
         state.write_u32(self.baseline_exposure.to_bits());
         state.write_u32(self.exposure_bias.to_bits());
         state.write_u32(self.highlight_preservation.to_bits());
+        state.write_i32(self.orientation);
     }
 }
 

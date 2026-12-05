@@ -194,7 +194,7 @@ fn optics_view(meta: &RawMetadata) -> crate::exif::ExifOptics {
         lens_model: meta.lens_model.clone(),
         lens_make: meta.lens_make.clone(),
         capture_time: None,
-        orientation: None,
+        orientation: meta.orientation,
         make: meta.exif_make.clone(),
         model: meta.exif_model.clone(),
         exposure_bias: meta.exposure_bias,
@@ -256,6 +256,7 @@ fn exif_from_optics(optics: &crate::exif::ExifOptics) -> ExifFacts {
         baseline_exposure: fill_baseline_exposure(optics.baseline_exposure, optics.baseline_offset),
         exposure_bias: optics.exposure_bias.unwrap_or(EXPOSURE_BIAS_UNSET),
         highlight_preservation: fill_highlight_preservation(MakerHilite::none()),
+        orientation: crate::exif::orientation_to_flip_bits(optics.orientation),
     }
 }
 

@@ -239,6 +239,28 @@ fn first_ascii_trim_end(parsed: &exif::Exif, tag: exif::Tag) -> Option<String> {
     first_ascii_verbatim(parsed, tag).map(|text| text.trim_end_matches([' ', '\0']).to_owned())
 }
 
+/// Raw EXIF `Orientation` (1..8) to upstream flip bits (`0..=7`):
+/// `dt_image_orientation_to_flip_bits` (`src/common/image.h:650-673` @
+/// `0217b5f1d5`), transcribed value for value. No tag reads `-1`
+/// (`ORIENTATION_NULL`): upstream only overwrites the init value when a
+/// tag is present (`src/common/image.c:2567`, `src/exif.cc:2577-2591`).
+#[must_use]
+pub const fn orientation_to_flip_bits(orientation: Option<u16>) -> i32 {
+    match orientation {
+        None => -1,
+        Some(2) => 2,
+        Some(3) => 3,
+        Some(4) => 1,
+        Some(5) => 4,
+        Some(6) => 5,
+        Some(7) => 7,
+        Some(8) => 6,
+        // 1 and illegal values read NONE, like upstream's explicit
+        // `EXIF_ORIENTATION_NONE` arm and its `default` arm (both 0).
+        Some(_) => 0,
+    }
+}
+
 /// Extract the optics from one parsed EXIF block (primary IFD).
 fn optics_from_parsed(parsed: &exif::Exif) -> ExifOptics {
     let exposure_time = first_rational(parsed, exif::Tag::ExposureTime)

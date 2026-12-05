@@ -166,6 +166,9 @@ struct CacorrectCommit {
     /// Dcraw filter word at the frame origin (whole-frame calls only).
     filters: u32,
     /// Decoded frame width/height (the `roi_in` leg promises them).
+    /// Commit-sealed (B9-1 keeps it: this module orders 5.0, ahead of
+    /// flip 16.0 / crop 24.5; upstream reads `piece->buf_in` instead,
+    /// `cacorrect.c:1709-1710`).
     frame_width: i32,
     frame_height: i32,
     /// Bayer RAW input (upstream's `commit_params` gate).

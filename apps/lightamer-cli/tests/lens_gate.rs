@@ -405,6 +405,7 @@ fn gf45_frame() -> lightamer_iop_traits::ImageInfo {
         baseline_exposure: 0.0,
         exposure_bias: EXPOSURE_BIAS_UNSET,
         highlight_preservation: 0.0,
+        orientation: 0,
     })
 }
 
@@ -557,6 +558,7 @@ fn mosaic_gf45_frame() -> lightamer_iop_traits::ImageInfo {
             baseline_exposure: 0.0,
             exposure_bias: lightamer_iop_traits::EXPOSURE_BIAS_UNSET,
             highlight_preservation: 0.0,
+            orientation: 0,
         })
 }
 /// Windowed `highlights` inside one `Pipe::render`: highlights -> demosaic ->

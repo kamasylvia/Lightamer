@@ -187,3 +187,49 @@ fn raster_facts_missing_file_reports_not_found() {
     let err = pipe_image_for_raster(&raster, &missing).expect_err("must fail typed");
     assert_eq!(err.code(), lightamer_decode::ErrorCode::NotFound);
 }
+
+#[test]
+fn orientation_mapping_matches_upstream_table() {
+    use lightamer_decode::exif::orientation_to_flip_bits;
+    // `dt_image_orientation_to_flip_bits` (`src/common/image.h:650-673`),
+    // value for value; no tag keeps the NULL init.
+    assert_eq!(orientation_to_flip_bits(None), -1);
+    for (raw, bits) in [
+        (1, 0),
+        (2, 2),
+        (3, 3),
+        (4, 1),
+        (5, 4),
+        (6, 5),
+        (7, 7),
+        (8, 6),
+    ] {
+        assert_eq!(orientation_to_flip_bits(Some(raw)), bits, "raw {raw}");
+    }
+    for raw in [0, 9, 100, 256] {
+        assert_eq!(orientation_to_flip_bits(Some(raw)), 0, "illegal {raw}");
+    }
+}
+
+#[test]
+fn sample_orientations_pinned() {
+    // (file, raw EXIF value, flip bits). Raw values cross-checked with
+    // `decode --dump` (B9-1 report §5); the CR3 sample has no rawspeed
+    // decoder here, so the fifth pin is the second ARW (raw 8).
+    for (file, raw, bits) in [
+        ("7RM5-LosslessCompressedLarge.ARW", 1, 0),
+        ("DSCF0021.RAF", 1, 0),
+        ("Nikon_Z8_raw_14_bit_lossless_compression.NEF", 1, 0),
+        ("5G4A9394-compressed-lossless.DNG", 1, 0),
+        ("ColorChecker.ARW", 8, 6),
+    ] {
+        let path = sample_dir().join(file);
+        if !path.is_file() {
+            continue;
+        }
+        let decoded = decode_file(&path).expect("decode");
+        assert_eq!(decoded.meta.orientation, Some(raw), "{file} raw");
+        let image = pipe_image(&decoded.meta).expect("pipe_image");
+        assert_eq!(image.exif.orientation, bits, "{file} bits");
+    }
+}

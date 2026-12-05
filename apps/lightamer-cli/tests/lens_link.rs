@@ -49,6 +49,7 @@ fn lens_renders_correction_in_product_binary() {
         baseline_exposure: 0.0,
         exposure_bias: EXPOSURE_BIAS_UNSET,
         highlight_preservation: 0.0,
+        orientation: 0,
     });
     let params = json!({
         "method": {"type": "int", "value": 1},

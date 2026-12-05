@@ -1,0 +1,65 @@
+NO-GO / 17 issue
+
+实读基线：上游 `0217b5f1d5` 经 `refs/dt-master` 的 `git show`/`git grep`；本仓 `crates/lightamer-oracle/{tools/extract.sh,build.rs,csrc/chain.c,csrc/crop_tu.cpp,csrc/lens_tu.cpp,src/lib.rs,stubs/stubs.c,stubs/dt_shim.h,upstream/*}`、`crates/lightamer-iop-{traits,geom,display}/src/**`、`crates/lightamer-{decode,pipeline}/src/**`。Q2 转写数学（flip `buf_out×scale` 截断、`x+=iw*cx` 的 `(int)((float)x+…)`+CLAMP）、Q3 flip-bits/−1/1..8 映射方向、`finalscale` 无 `modify_roi_out`（默认恒等 `imageop.c:116-122`）、`crop_tu.cpp` 被占、`pipe_image_for_raster` 同映射、`iop` 不依赖管线均与实读一致，不列 issue。
+
+[M1] Q1 共用帮手。位置：设计 `B91-REPORT.md:17`；上游 `src/common/imagebuf.c:143-242`；本仓 `csrc/highlights_tu.c:26`、`stubs/dt_shim.h:955-957`。问题：`highlights_copy.inc` 定义两个非 static 函数（`dt_iop_image_copy` + `dt_iop_copy_image_roi`），`cropgeom_tu.c` 若“直接 include”则与 `highlights_tu.c:26` 的同一 include 重复定义，链接期 duplicate symbol；“零新行”不成立。另该 `.inc` 并不自含全部依赖：`copy_image_roi` 快拷臂调的 `dt_iop_image_copy_by_size` 在 `stubs.c:103-107`，不在 `143-242` 内。处置：走 `dt_shim.h:955` 既有范式（define-once + 声明调用）：`dt_shim.h` 追加 `dt_iop_copy_image_roi` 声明一行（`image_copy` 已有声明），`cropgeom` TU 只调不含；设计改“直接 include，零新行”为“经 shim 声明复用 highlights TU 定义，+1 声明行”。
+
+[M2] Q1 crop 片段缺 `init_pipe/cleanup_pipe`。位置：设计 `:16`（`323+ GUI` 一笔带过）；上游 `src/iop/crop.c:716-729`；本仓 `csrc/chain.c:18-44`（vtab 含 `init_pipe/cleanup_pipe` 必填槽）。问题：`chain.c` 每个 MODULES 行必须填 `init/cleanup_pipe`；crop 的（`malloc(sizeof(crop_data_t))`/`free`）与 flip 的尺寸不同，不可复用；设计既未列入抽取、又未给 glue 写法，按设计实现则新行符号缺失、构建断。处置：补抽 `716-729`（或手写等价 glue 二函数并点名），`323+ GUI` 改述为 carve-out 式枚举，不再把 pipe/OpenCL 归为 GUI。
+
+[M3] `oracle_dimensions` 签名缺参，不可实现。位置：设计 `:20`（模块名数组+初宽高进）/`:39`；上游 `pixelpipe_hb.c:4068-4099`（调 `module->modify_roi_out`）、`flip.c:304`/`crop.c:526`（`roi_out` 读 `piece->data`）、`crop.c:538`（读 `pipe->type`）。问题：逐字 `get_dimensions` 只调 `roi_out` 不做 commit，而 flip/crop 的 `roi_out` 解引用 commit 产物（orientation/crop 盒），探针内必须先 commit；commit 要逐模块 params，export 分支要 `pipe->type`；设计签名两者皆无，则 `piece->data==NULL` 解引用必崩，且三组门（flip 交换行需 SWAP orientation、crop 截断行需 crop 盒）无 params 根本摆不出输入。处置：签名加逐模块 params（或 committed blob 列表）+ `pipe_type`；或改述为复用 `run_chain` 已提交 stage（那就不是独立探针，重写形态）。
+
+[M4] “scale 0.5 尺寸行门”与 `get_dimensions` scale 硬编码矛盾。位置：设计 `:39`（第三组）/`:47`（scale<1 覆盖缩略图/预览）；上游 `pixelpipe_hb.c:4061`（`scale 1.0f` 硬编码）；`B90-REPORT.md` Q1 基准（scale 强制 1.0）。问题：逐字 `get_dimensions` 全行 scale 恒 1.0，`oracle_dimensions` 永产不出 scale 0.5 的行；“crop→finalscale 在 scale 0.5 出缩放后裁剪尺寸”经该探针不可实现。处置：第三组改归 forward 门（`final_out` scale 0.5 经 `geom_roi_map` want_in + finalscale `roi_in` 探针对）或删除；Q6 同步改述。
+
+[M5] 漏两个 oracle 链接依赖：`dt_iop_has_focus` 桩 + `dt_pipe_is_basic` 谓词。位置：设计 `:18`；上游 `crop.c:628`（commit 调 `has_focus`）、`pixelpipe_hb.c:2305-2306`（skip 调 `is_basic`）、`pixelpipe_hb.h:381-384`；本仓 `upstream/pipe_predicates.inc`（仅 full/thumb/export 三谓词，`extract.sh` hotpixels 行 `369-380` 未含 381-384）、`stubs.c`（无 `has_focus`）。问题：verbatim crop commit 与 dims TU 的 `_skip_piece_on_tags` 链接时缺符号。处置：`stubs.c` 追加 `has_focus` 恒 FALSE 桩（oracle dev `gui_attached==FALSE` 时上游 `imageop.c:2868-2875` 本就返回 FALSE，注记依据）；`is_basic` 另起新 `.inc`（`381-384`，新 TU 专消，避免改 `pipe_predicates.inc` 触发全消费模块重 pin）。
+
+[m6] Q1 不抽清单遗漏 + flip 行号截断。位置：设计 `:15`、`:16`；上游 `flip.c:283-297`（`distort_mask`）、`flip.c:372-408`、`crop.c:510-518`（`distort_mask`）、`crop.c:607-618`（`process_cl`）。问题：①两处 `distort_mask` 在抽取/不抽两边都未出现（vtab 与 Rust trait 皆无 `distort_mask` 槽，不抽正确，但须写明一句）；②`crop process_cl 607-618` 被 `323+ GUI` 冒名覆盖（OpenCL 非 GUI）；③flip `372-407` 把 `cleanup_global`（`402-408`）的闭合 `}`（`:408`）截掉，且 `:372` 是 `#ifdef` 行、`process_cl` 起于 `:373`。处置：不抽清单补三行（一句理由各一）；flip 改 `372-408`（或拆 `372-392/394-408`）。
+
+[m7] 桩计划位置写错且虚增工作。位置：设计 `:18`；本仓 `stubs/dt_shim.h:229-231`（`dt_print_pipe` 已是 no-op 宏）、`:839-843`（mutex 已是头文件内联真锁）、`stubs/stubs.c:203`（`darktable={NULL,NULL,0,…}` 第三字段即 `unmuted=0`，`dt_shim.h:854-862` 字段序为证）。问题：mutex/print/unmuted 三项零新行即可，“`stubs.c` 纯追加”不成立；真正需追加的只有 `is_skipped` 恒 FALSE + `modifies_roi_out`（值无关：`unmuted=0` 使 `:4079-4080` 短路，注记正确）+ m5 的 `has_focus`。处置：改述为“mutex/print/unmuted 零新行（shim 现成）；stubs.c 追加 is_skipped/has_focus/modifies_roi_out”。
+
+[m8] “GList 用已链接的 glib 真品”不精确。位置：设计 `:18`；本仓 `stubs/stubs.c:71-88`（`g_list_length/nth_data` 自有实现覆盖 glib 同名）、`stubs/dt_shim.h:146-147`（`g_list_next` 是宏）、`build.rs:379-380`（链 glib）。问题：`get_dimensions` 循环只用宏版 `next`；`length/nth` 走桩实现；仅 `append/free` 取自 glib。处置：改述为“遍历走 shim 宏，建表/释放走 glib（`append/free`），`length/nth` 沿用桩语义”等价句。
+
+[m9] `build.rs` “三表登记”多算一表。位置：设计 `:19`；本仓 `build.rs:8-20`（GLUE 已含 `csrc/chain.c`）。问题：`chain.c` 纯追加不触 GLUE 表；需加行的只有 VERBATIM_TUS（+3 TU）与 UPSTREAM_SOURCES（+N `.inc`），rerun 由既有循环自动覆盖。处置：改“三表”为“两表（VERBATIM_TUS + UPSTREAM_SOURCES），GLUE 零改”。
+
+[m10] TU 符号重命名未规定。位置：设计 `:19`；先例 `hotpixels_tu.c`（`#define process hotpixels_process` 等）、`cacorrect_tu.c:37-44`、`highlights_tu.c:4-8` 注释。问题：设计只判了文件名冲突（`crop_tu.cpp` 被占→`cropgeom_tu.c`，正确），未给 flip/crop TU 的宏重命名表；两模块的 `process/commit_params/init_pipe/cleanup_pipe/modify_roi_out/in/distort_transform/backtransform/reload_defaults` 皆通用名，不 rename 即多重定义。处置：补 rename 清单（hotpixels 七件 + distort 对 + reload；static 帮手与 `dt_iop_flip/crop_*_t` 独名免改）。
+
+[m11] `to_flip_bits`（`image.h:650-673`）抽取无消费者。位置：设计 `:17`；上游 `image.h:650-673`（调用者在 `exif.cc:2579-2590`，不在 oracle 内）。问题：flip commit 只用 `dt_image_orientation`（`:644-647`），oracle 无 exif 路径；该 `.inc` 若无 TU 含则为死文件。处置：二选一写明——随 enum/orientation 打包进同一 `.inc` 由 flip TU 含入（static inline 未用即弃，`-w` 无告警），或删此抽取、Rust 转写仍以 `git show` 为准。
+
+[m12] 新探针形态欠规定 + `run_flip` NULL 路测隙。位置：设计 `:20`；上游 `crop.c:454-464`+`:538`（distort 经 `roi_out` 读 pipe type）、`flip.c:230-234`（distort 读 `buf_in`）；本仓 `chain.c:590-617`（`oracle_roi_map` 内跑 commit）、`chain.c:431-466`（`fill_image` 不置 orientation，恒 0）。问题：①`geom_distort` 只写“`lens_distort` 同形”，未列标量参；verbatim crop distort 依赖 `pipe_type`+`buf_in`（export 分支经 `_get_crop_offset`），flip distort 依赖 `buf_in`，commit 还要 image orientation/sensor——pipe_type 需求设计全篇未提；②`geom_roi_map` 未写明是否沿 `oracle_roi_map` 先例在探针内跑 commit：不跑则 image-orientation/sensor-w/h baker 参数全死，跑则须写明；③`Facts` 不动则 `run_flip` 的 NULL 参恒读 image 0（==NONE），带非平凡 image orientation 的 NULL process 路不可测，Q4 八方向（显式 0..7）覆盖不到，缺口未声明。处置：补两探针签名（标量清单 + commit 跑位）；声明 NULL process 路测隙或给 `Facts` 扩展/旁路方案。
+
+[m13] orientation 缺 tag（None）臂未规定。位置：设计 `:32`；上游 `image.c:2567`（`init` 置 NULL）、`exif.cc:2577-2591`（有 tag 才覆写）。问题：设计只定“非法值→0”（与 `to_flip_bits` default 一致，正确），未定无 tag 时取 `-1`（沿 `empty()`）还是 `0`；按上游应为沿 NULL（−1），`exif_from_optics` 须 `map_or(-1)` 形态。处置：补一句“None→−1（未覆写初值）”。
+
+[m14] Q5 偏离登记不全。位置：设计 `:43` 对 `:15`、`:25`、`:26`。问题：Q5 只登 usercrop + camera_ratio；Q1 的 flip DB 迁移不转写（`flip.c:487-508` legacy+SQL）、Q2 的 NONE 恒处理无启用位（上游 `:423-424` 置 `enabled=FALSE`）、focus+basic 恒主臂（上游 `crop.c:628-635`）三项只在正文注记、未入 Q5 登记。处置：Q5 补三行（前两项行为可见，第三项 oracle 侧恒 FALSE 自洽亦注记）。
+
+[m15] §1 行数头错。位置：设计 `:9`（“135 行”）。问题：实测 §1 为 `:9-47` 共 39 行；135 与任一口径（节行数/抽取行数）都对不上，疑 stale。处置：更正或删计数。
+
+[m16] `process_dims` 校验与恶性几何负测缺席（B90b 教训未落实）。位置：设计 `:27`、`:37-38`；`B90b-REPORT.md` §9 M1/M2（负尺寸静默 no-op 须 `RoiMismatch`、i32 溢出边 + 步幅覆盖）。问题：Q2 只定 happy-path 转写，未给两模块 `process_dims` 规则（flip SWAP 的 rin W×H vs rout H×W 一致式、通道/平面覆盖检查）；Q4 只有八方向×奇偶逐位、`[0,floor]` 钳正测，无负尺寸/负原点/溢出边的 `RoiMismatch` 负测。处置：补 `process_dims` 一致式 + 每模块 ≥2 负测（B90b 四窗体裁剪适用）。
+
+[m17] Q4 crop 门措辞歧义。位置：设计 `:38`（“roi_in 前推与反推各 8 例”）。问题：前推=`roi_out`、反推=`roi_in`，写成 `roi_in` 的“前推与反推”自相矛盾；按上下文应为 `roi_out` 8 + `roi_in` 8。处置：改“`roi_out`/`roi_in` 各 8 例对 geom”。
+--- second round ---
+NO-GO / 4 issue
+
+17条处置全数落地（逐条实核源码）：M1 dt_shim.h:999-1000声明现存，与highlights_copy.inc定义签名一致（差restrict修饰），cropgeom只调不含、零新行成立；M2 crop:716-729确为init/cleanup_pipe；M3新签名闭合（flip commit=blobs+img_orientation；crop commit=blobs+sensor_w/h+pipe_type；crop roi_out读pipe、distort读buf，全有来源；探针内先commit）；M4 forward重解释自洽（finalscale_roi_in现成探针在lib.rs:5777；finalscale确无modify_roi_out，grep仅roi_in/process/commit）；M5/m6-m17行号逐一对上（flip 372-408闭合}、crop 607-618止于#endif、pixelpipe:4079-4080短路、build.rs两表+rerun循环449/461、usercrop初值[0,0,1,1]对(0,0,1,1)等）。下述4条为一审未提、实读验证的新问题。
+
+[R1] shim dt_image_t缺orientation字段，flip TU编不过。位置：设计§1 Q1（orientation .inc计划）；本仓stubs/dt_shim.h:525-575（image_t全字段实读，无orientation；stubs全目录grep orientation零命中）；上游flip.c:418-419 + image.h:644-647。问题：verbatim flip commit经dt_image_orientation读img->orientation，shim struct无此字段，新.inc含入即编译错；geom/run探针的img_orientation参数亦无处写入（chain.c fill_image只memset）。设计与一审均未提shim struct变更。处置：image_t加一字段；类型须明确——enum在.inc后含则struct字段只能用int（与-1/0..7互通，C隐式转换安全），或enum前移shim加引文（破verbatim纪律，不推荐）。
+
+[R2] dims TU + crop distort缺5处shim字段，逐字码编不过。位置：设计§1 Q1尺寸行；shim实读pipe:609-653 / piece:655-671 / module:725-758；上游pixelpipe_hb.c:4060-4103、crop.c:460、flip.c:338-339。问题：逐字get_dimensions需pipe->busy_mutex(:4060/:4102)、pipe->iop(:4066)、pipe->nodes(:4067)、module->modify_roi_out(:4078)、piece->buf_out(:4094)，shim五处全缺（piece仅buf_in，module仅modify_roi_in）；同缺连带flip roi_in读buf_out(:338-339)与crop _get_crop_offset经module指针调roi_out(:460)。设计只列三函数桩，struct面零述。处置：shim补五字段（单构建内布局一致，Rust仅经FFI标量交互，无ABI影响）；探针负责busy_mutex初始化与双GList建/释。
+
+[R3] orientation .inc缺EXIF枚举，to_flip_bits编不过。位置：设计§1 Q1（139-155+644-673打包）；上游image.h:125-135；shim grep EXIF_ORIENTATION零命中。问题：to_flip_bits(:650-673)引EXIF_ORIENTATION_*（定义在:125-135，计划范围外），shim亦无定义，.inc按指定范围含入即错。处置：二选一——(a)范围扩至125-155连片（EXIF枚举+137 TAG宏+方向枚举）+644-673；(b)删to_flip_bits（m11选项B，本就无C消费者）。
+
+[R4] is_basic重复抽取（minor）。位置：设计§1 Q1/M5处置；本仓upstream/pipe_canvas_pred.inc:1-8 + MANIFEST:344 + finalscale_tu.c:22。问题：is_basic verbatim(:381-384)已在pipe_canvas_pred.inc（381-388 basic+canvas）并被finalscale TU消费；计划新.inc与之重叠同字节，双源pin。static inline分TU不坏构建，仍是冗余。处置：dims TU直接#include "pipe_canvas_pred.inc"（is_canvas未用即弃，m11同理），删新.inc计划。
+--- third round ---
+NO-GO / 4 issue
+
+R1-R4落地核验（实读上游0217b5f1d5经git show/grep + 本仓shim/.inc）：R1已落地（§1写int互通；上游image.h orientation为dt_image_orientation_t枚举、居dt_image_t第2字段，int等宽等值域，shim系子集结构体追位无意义，R1处置本就定int）。R2半落地（busy_mutex=dt_pthread_mutex_t即pixelpipe_hb.h:294；iop=:343/nodes=:280皆GList*；piece buf_out=dt_iop_roi_t即:102；四处与上游一致且探针init/建释交代齐；唯modify_roi_out“同签”失实，见S3）。R3已落地（§1写to_flip_bits不抽+Rust以git show为准，与Q1帮手段一致；644-647仅赖139-155可独立成.inc，650-673确为dt_image_orientation_to_flip_bits且赖125-135 EXIF枚举）。R4已落地（dims TU含pipe_canvas_pred.inc=381-388 basic+canvas，与0217b5f1d5行号吻合）。下述4条皆一二审未提、实读验证。
+
+[S1] 内省行双含则dt_module_*重复定义，链接断。位置：设计§1 Q1（flip 42-49“内省+参数”、crop 43-46“内省+MIN_CROP”）；上游darktable.h:224-246（DT_MODULE_INTROSPECTION→DT_MODULE，展开为全局dt_module_dt_version+dt_module_mod_version，非static）；本仓先例（csrc/upstream/stubs全仓grep INTROSPECTION零命中；cacorrect/highlights/finalscale_types.inc范围皆跳过内省行；Q1 rename清单未覆盖此二符号）。问题：flip:42与crop:43若按设计逐字含入，两TU各定义一对同名全局函数，链接期duplicate symbol（-w救不了链接错）；且oracle永不dlopen，此二符号零消费者。处置：两处carve-out内省行（flip改44-49，crop改45一行+注记），设计删“内省”字样，改述“内省行不抽（全局符号，沿既有TU惯例）”。
+
+[S2] cropgeom TU缺谓词.inc，编链不过。位置：设计§1 Q1（谓词只派给dims TU）；上游crop.c:538（roi_out调dt_pipe_is_export+dt_pipe_is_thumb）、crop.c:628（commit调dt_pipe_is_basic）；本仓pipe_predicates.inc（full/thumb/export）+pipe_canvas_pred.inc（basic/canvas，static inline须逐TU含入；dt_shim.h零dt_pipe_is_*定义；csrc无extern定义）。问题：cropgeom TU verbatim含roi_out+commit却无任一谓词来源：-w下隐式声明告警被吞，链接时static inline无外部符号即undefined reference。dims TU的复用（R4）救不了跨TU。处置：设计补一句“cropgeom TU含入pipe_predicates.inc+pipe_canvas_pred.inc（未用static inline即弃，R4同理）”，UPSTREAM_SOURCES零增（既有文件）。
+
+[S3] modify_roi_out“与modify_roi_in同签”失实，shim槽位将被写错。位置：设计§1“module modify_roi_out（与modify_roi_in同签，槽位(roi_out, roi_in)）”；上游iop_api.h:226-229（roi_in：const roi_out*在前）vs :240-243（roi_out：roi_out*在前、const roi_in*在后）+flip.c:299-302/crop.c:520-523逐字定义；本仓shim modify_roi_in为const-first（dt_shim.h:750-751）。问题：两槽const位置镜像对调，非同签；按设计照抄modify_roi_in声明则槽位类型与verbatim定义不兼容（const指向类型错位），-w（build.rs:406全局）吞掉告警后静默错型。另“槽位(roi_out, roi_in)”略去self+piece二参，易误读为二参函数。处置：改述为“module modify_roi_out（四参：self, piece, roi_out*, const roi_in*；与modify_roi_in镜像，const位对调，iop_api.h:240-243）”。
+
+[S4] dims探针piece/module置位未规定，零初值=全跳过则门测直通假值。位置：设计§1 oracle_dimensions“探针内逐模块commit后建GList调逐字get_dimensions”；上游pixelpipe_hb.c:2300-2306（!enabled或iop_order==INT_MAX即skip；get_dimensions:4076跳过=roi直通）。问题：设计未置enabled/iop_order；若探针沿fill_image先例memset-0，enabled=FALSE致逐模块全skip，get_dimensions恒返(width_in,height_in)，flip交换行/crop截断行门测到的是直通假值而非逐字逻辑。处置：设计补一句“dims探针逐piece置enabled=TRUE、module置iop_order非INT_MAX（如链序）后再调get_dimensions”。
+--- fourth round ---
+GO / 0 issue
+
+S1-S4落地核验（实读上游0217b5f1d5经git show/grep + 本仓shim/.inc/chain.c/traits/decode/pipeline）：S1已落地（flip 44-49/crop 45，42/43内省行carve-out注记在位；上游darktable.h:224-246确认展开为全局dt_module_*非static；flip:42/crop:43行号逐字对上，44-49含参数+数据双typedef完整，45为MIN_CROP_SIZE单行）。S2已落地（cropgeom TU含入pipe_predicates.inc+pipe_canvas_pred.inc，注记roi_out:538与commit:628谓词来源，UPSTREAM_SOURCES零增；上游crop.c:538确调is_export+is_thumb、:628确调is_basic，本地两.inc各含所需谓词static inline）。S3已落地（四参(self, piece, roi_out*, const roi_in*)+const镜像+iop_api.h:226-243出处；与上游:240-243逐位一致，:226-229镜像确认；shim modify_roi_in为const-first，镜像表述成立）。S4已落地（oracle_dimensions形态内写明逐piece置enabled=TRUE+module置iop_order=链序+防:2300-2306注记；上游:2302 !enabled或iop_order==INT_MAX即skip、:4076跳过=roi直通，置位语义对症）。Q1-Q6抽查（flip/crop各段起止、flip_buffers:881-929、sensor:1505-1510、copy三臂、finalscale无roi_out默认恒等、exif覆写None→-1、PipeType四变体、RoiCtx双锚、Facts有p_width无orientation与测隙声明自洽、finalscale单认Export vs crop双认差异注记）皆与实读一致，无新实质问题。

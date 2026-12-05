@@ -163,3 +163,31 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    逐字节比对（一对覆盖门内两次基线启动；`lens_gate.rs` 头注释）；`--threads 1`、
    `plugins/imageio/format/png/bpp=16`、`workflow=none`、`chromatic-adaptation=legacy`
    照 `develop_gate.rs` 原样带。
+
+## §10 flip 对照面（B9-1）
+
+1. 逐字面：`src/iop/flip.c` 九段（参数、角点帮手、回变换、distort 对、roi 对、`process`、`commit`、pipe）+
+   `dt_imageio_flip_buffers`（`src/imageio/imageio.c:881-929`）+ 方向枚举与 `dt_image_orientation`
+   （`src/common/image.h:139-155/644-647`），清单见 `crates/lightamer-oracle/tools/extract.sh` 的 `flip` case
+   （11 行）与 `upstream/MANIFEST.md` 的 `flip` 节；内省行、legacy、OpenCL、预设、GUI 不抽。
+2. 门（全逐位）：`crates/lightamer-iop-geom/tests/flip_oracle.rs`——`process` 八方向 × 奇偶尺寸对
+   `run_flip`；`roi_out`/`roi_in` 全幅/子窗/缩放对 `flip_roi_map`；distort 对五点正反对 `flip_distort`；
+   `commit` 的 NULL→image 全 8 值映射；`process_dims` 负测（SWAP 维度错配、负尺寸）。
+3. 已知测隙：NULL + 非平凡 image 的 `process` 路对照架不可测（`Facts` 冻结、image 恒 0），由 Rust
+   `commit` 单元测试钉映射代替；NONE 上游置 piece 不启用、我方恒等处理（偏离见模块文档）。
+
+## §11 crop 对照面（B9-1）
+
+1. 逐字面：`src/iop/crop.c` 十段（类型、`_reduce_aligners`、偏移帮手、distort 对、roi 对、`process`、
+   `commit`、pipe）+ `dt_image_get_sensor_ratio`（`src/common/image.c:1505-1510`），清单见
+   `extract.sh` 的 `cropgeom` case（10 行）与 `MANIFEST.md` 的 `cropgeom` 节；像素拷贝复用已在册的
+   `highlights_copy.inc`（`imagebuf.c:143-242`），零新行。尺寸行另见 `dims` case
+   （`dt_dev_pixelpipe_get_dimensions` + `_skip_piece_on_tags`，2 行）。
+2. 门（全逐位）：`crates/lightamer-iop-geom/tests/crop_oracle.rs`——`commit` 三臂（sensor 比/自由/定比）+
+   钳制；`roi_out` 非导出组 + 导出加对齐组（Export/Thumbnail 双认）；`roi_out`/`roi_in` 各 8 例；
+   distort 对；`copy_image_roi` 三臂像素对 `run_crop`；负测（负尺寸、平面短缺）。尺寸行门在
+   `crates/lightamer-pipeline/tests/dims_oracle.rs`（flip 交换行、crop 截断行、crop→finalscale
+   scale 0.5 forward），合成链门在 `flip_crop_chain.rs`（`flip`→`crop` 经 `Pipe::render()` 全幅 +
+   子窗对 `run_flip_crop`）。
+3. 已知偏离：focus + basic 臂恒走主臂；`usercrop` 预载恒全幅；机内画幅自动启用不转写（归 C-0）；
+   导出分支的长边比值 locals 上游只喂调试打印、roi 只被 aligner 余数修剪——照抄此行为。

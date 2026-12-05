@@ -275,8 +275,9 @@ pub struct LensCommit {
     pub v_steepness: f32,
     /// Full-frame width/height (the `orig_*` base): the decoded size, sealed
     /// at commit. Upstream reads `piece->buf_in` instead (`lens.cc:2023-2024`
-    /// etc.); the sealed size agrees on dimension-identity chains, and the
-    /// `roi_in`/distort hooks keep it (ignoring their `RoiCtx`) until B9-1.
+    /// etc.); B9-1 keeps the sealed size because this module orders 13.0,
+    /// ahead of flip 16.0 / crop 24.5, so no geometry module can change the
+    /// frame before it (revisit with the pre-crop gap, B).
     pub full_w: u32,
     /// Full-frame height.
     pub full_h: u32,
