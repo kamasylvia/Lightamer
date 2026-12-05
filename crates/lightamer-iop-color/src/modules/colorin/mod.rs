@@ -39,7 +39,7 @@ use lightamer_color::profile::{
     self, BuiltinProfile, LUT_SAMPLES, ProfileInfo, RGBA_FLT, XYZA_FLT, encode_rgb, rgba_transform,
 };
 use lightamer_iop_traits::{
-    ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo, IopModule, ModuleDesc,
+    ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults, ImageInfo, IopModule, ModuleDesc,
     ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc, PipeError,
     PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, SharedModule, WorkProfile, get_bool,
     get_int, get_text,
@@ -702,6 +702,31 @@ impl IopModule for ColorinModule {
         Ok(Arc::new(resolve_commit(params, image, state, kind)?))
     }
 
+    fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
+        // `reload_defaults` (`colorin.c:2161-2412`): always enabled (`:2163`)
+        // with the input profile off the image ladder. Only two arms need
+        // listing: raster captures read sRGB — absent would fall through to
+        // linear Rec709 — and four-color Bayer reads linear Rec2020, which
+        // absent would refuse; color RAW falls back through the
+        // enhanced-matrix chain to the embedded matrix.
+        let mut out = Map::new();
+        let profile = match image.raw {
+            None => Some(TYPE_SRGB),
+            Some(raw) if raw.four_bayer => Some(TYPE_LIN_REC2020),
+            Some(_) => None,
+        };
+        if let Some(profile) = profile {
+            out.insert(
+                "type".to_owned(),
+                serde_json::json!({"type": "int", "value": profile}),
+            );
+        }
+        ImageDefaults {
+            params: out,
+            enabled: true,
+        }
+    }
+
     fn process(
         &self,
         data: &CommitData,
@@ -1334,4 +1359,58 @@ mod tests {
         assert_eq!(a.cmatrix, b.cmatrix);
         assert_eq!(a.rgb_matrix, b.rgb_matrix);
     }
+
+    fn raster_image() -> ImageInfo {
+        ImageInfo::new(64, 64, ColorSpace::Rgb)
+            .with_format(lightamer_iop_traits::PixelFormat::RgbaF32Premul)
+    }
+
+    #[test]
+    fn defaults_read_srgb_for_raster() {
+        let defaults = ColorinModule.image_defaults(&raster_image(), true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert_eq!(
+            defaults.params.get("type"),
+            Some(&json!({"type": "int", "value": TYPE_SRGB}))
+        );
+    }
+
+    #[test]
+    fn defaults_stay_absent_for_color_raw() {
+        let defaults = ColorinModule.image_defaults(&raw_image(), true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert!(defaults.params.is_empty());
+    }
+
+    #[test]
+    fn defaults_read_linear_rec2020_for_four_bayer() {
+        let mut facts = raw_facts();
+        facts.four_bayer = true;
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb)
+            .with_format(lightamer_iop_traits::PixelFormat::RgbaF32Premul)
+            .with_raw(facts);
+        let defaults = ColorinModule.image_defaults(&image, true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert_eq!(
+            defaults.params.get("type"),
+            Some(&json!({"type": "int", "value": TYPE_LIN_REC2020}))
+        );
+    }
+
+    #[test]
+    fn defaults_leave_monochrome_with_matrix_absent() {
+        // Absent falls through to the embedded matrix when one rides
+        // along, where upstream's monochrome arm forces linear Rec709.
+        // Known synthetic-domain divergence: production never sets
+        // `monochrome` (`fill_facts`).
+        let mut facts = raw_facts();
+        facts.monochrome = true;
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb)
+            .with_format(lightamer_iop_traits::PixelFormat::RgbaF32Premul)
+            .with_raw(facts);
+        let defaults = ColorinModule.image_defaults(&image, true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert!(defaults.params.is_empty());
+    }
+
 }

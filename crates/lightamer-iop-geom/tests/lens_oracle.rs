@@ -343,7 +343,7 @@ fn sanitize_pins_through_defaults() {
             64,
             48,
         );
-        let got = module.image_defaults(&image, true);
+        let got = module.image_defaults(&image, true, PipeKind::Full);
         assert_eq!(cell_text(&got.params, "lens"), want, "input {input:?}");
         // Oracle cross-check on the same string.
         assert_eq!(oracle::lens_sanitize(input).expect("oracle"), want);
@@ -440,7 +440,7 @@ fn defaults_cc0_table() {
     let module = module_with_nail(&product);
     for (name, facts, image) in cc0_shapes() {
         let want = oracle::lens_defaults(&oracle_db, &facts).expect("oracle defaults");
-        let got = module.image_defaults(&image, true);
+        let got = module.image_defaults(&image, true, PipeKind::Full);
         println!(
             "{name}: lens={:?} scale={:?} flags={}",
             cell_text(&got.params, "lens"),
@@ -507,7 +507,7 @@ fn defaults_mono_and_r1_legs() {
     let mut mono_facts = facts.clone();
     mono_facts.monochrome = true;
     let want = oracle::lens_defaults(&oracle_db, &mono_facts).expect("oracle mono");
-    let got = module.image_defaults(&with_mono(image), true);
+    let got = module.image_defaults(&with_mono(image), true, PipeKind::Full);
     assert_eq!(want.modify_flags, LENS_MODFLAG_DIST_VIGN);
     assert_eq!(cell_int(&got.params, "modify_flags"), want.modify_flags);
     // Fixed-lens requery writes the shortest model back.
@@ -526,7 +526,7 @@ fn defaults_mono_and_r1_legs() {
     };
     let r1_image = exif_image("Sony", "DSC-R1", "", 14.0, 2.8, 0.0, 1.0, 3880, 2600);
     let want = oracle::lens_defaults(&oracle_db, &r1_facts).expect("oracle r1");
-    let got = module.image_defaults(&r1_image, true);
+    let got = module.image_defaults(&r1_image, true, PipeKind::Full);
     println!(
         "R1: lens={:?} crop={:?} scale={:?}",
         cell_text(&got.params, "lens"),
@@ -648,7 +648,7 @@ fn commit_unset_leg() {
     params.method = LENS_METHOD_ONLYVIGNETTE;
     params.has_been_set = false;
     let (_, ours) = commit_ours(&module, &image, &ours_from(&params));
-    let d = module.image_defaults(&image, true).params;
+    let d = module.image_defaults(&image, true, PipeKind::Full).params;
     // Non-D10 cells are calloc-zero in a real `default_params` (the unset
     // leg never sees `$DEFAULT`s); the feedback set mirrors that.
     let oracle_defaults = LensParams {

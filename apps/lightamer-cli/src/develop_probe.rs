@@ -75,7 +75,8 @@ pub(crate) fn lookup(id: &str) -> Option<lightamer_iop_traits::SharedModule> {
 /// read empty params.
 pub(crate) fn temperature_params(image: &ImageInfo) -> Map<String, Value> {
     let module = lightamer_iop_color::modules::temperature::create();
-    lightamer_iop_traits::IopModule::image_defaults(module.as_ref(), image, true).params
+    lightamer_iop_traits::IopModule::image_defaults(module.as_ref(), image, true, PipeKind::Export)
+        .params
 }
 
 /// Zero-crop `rawprepare` params: the decoder hands the pipe a mosaic

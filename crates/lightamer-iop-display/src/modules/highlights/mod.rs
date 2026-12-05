@@ -49,7 +49,7 @@ mod segments;
 use std::sync::Arc;
 
 use lightamer_iop_traits::{
-    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
+    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
     ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx, SharedModule, TilingReq,
     get_float, get_int,
@@ -549,6 +549,19 @@ impl IopModule for HighlightsModule {
         _kind: PipeKind,
     ) -> Result<CommitData, PipeError> {
         Ok(Arc::new(resolve_commit(params, image, state)?))
+    }
+
+    fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
+        // `reload_defaults` (`highlights.c:1281-1341`): opposed mode +
+        // `MIN(clip, linear_response_limit)` + rawprep-and-not-monochrome
+        // enabled (`:1295`). Absent keys already land there — mode falls
+        // back to opposed, clip to the clamped UI default, and commit
+        // forces clip for non-RAW/4Bayer captures — so the hook reports
+        // only the switch.
+        ImageDefaults {
+            params: Map::new(),
+            enabled: image.raw.is_some_and(|raw| !raw.monochrome && !raw.monochrome_bayer),
+        }
     }
 
     fn roi_out(&self, data: &CommitData, rin: Roi) -> Roi {
@@ -1756,4 +1769,24 @@ mod tests {
         assert_eq!(output, input);
         assert_eq!(state.processed_maximum, [1.0; 4]);
     }
+
+    #[test]
+    fn defaults_enable_bayer_raw_with_empty_params() {
+        let module = create();
+        let defaults = module.image_defaults(&raw_image(), true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert!(defaults.params.is_empty());
+    }
+
+    #[test]
+    fn defaults_stay_off_for_raster_and_monochrome() {
+        let module = create();
+        let raster = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        assert!(!module.image_defaults(&raster, true, PipeKind::Full).enabled);
+        let mut facts = raw_facts();
+        facts.monochrome = true;
+        let mono = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        assert!(!module.image_defaults(&mono, true, PipeKind::Full).enabled);
+    }
+
 }

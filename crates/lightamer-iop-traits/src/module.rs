@@ -50,7 +50,7 @@ pub type ImplementedModule = (&'static str, fn() -> SharedModule);
 /// (`iop_api.h:97-110`, defaulting to `default_colorspace` per
 /// `src/develop/format.c:81-93`); `commit` → `commit_params` (`:199`);
 /// `image_defaults` → `reload_defaults` via `dt_iop_reload_defaults`
-/// (`src/develop/imageop.c:1552-1575`, empty params + not enabled by default);
+/// (`src/develop/imageop.c:1551-1582`, empty params + not enabled by default);
 /// `output_format` → no upstream counterpart (our declaration: per-node
 /// plane formats, like `stats` below); `prepare_full_stats` → no upstream
 /// counterpart (our scheduling: whole-chain-input statistics once per run,
@@ -124,24 +124,32 @@ pub trait IopModule: Send + Sync {
     /// Per-image default parameters and default-enabled state.
     ///
     /// Upstream counterpart: `dt_iop_reload_defaults` plus the module's
-    /// `reload_defaults` (`src/develop/imageop.c:1552-1575` in
+    /// `reload_defaults` (`src/develop/imageop.c:1551-1582` in
     /// `refs/dt-master`), which refills `default_params` from the current
     /// image and copies them over the instance params. Here the same
     /// decision is a pure function: `image` carries the capture facts,
     /// `first_instance` marks the chain's first node with this module's id
-    /// (upstream's `dt_iop_is_first_instance`, `:4529`), and the result
-    /// only lists cells that differ per image — absent keys keep whatever
-    /// fallback the module's `commit` already applies to missing keys.
+    /// (upstream's `dt_iop_is_first_instance`, `:4529`), `kind` is the
+    /// running pipe (some answers are kind-gated, like `commit`'s own
+    /// kind reads), and the result only lists cells that differ per
+    /// image — absent keys keep whatever fallback the module's `commit`
+    /// already applies to missing keys.
     ///
-    /// The default says nothing: empty params, not enabled. Modules whose
-    /// defaults never vary with the image keep it, and their behavior is
-    /// unchanged. No engine consumer exists yet (per-image defaults in the
-    /// engine are an open decision): the only caller is a developer probe.
-    /// Debt note: `enabled: false` merges "no opinion" with "off by
-    /// default"; revisit as a tri-state when the engine consumes this.
-    fn image_defaults(&self, image: &ImageInfo, first_instance: bool) -> ImageDefaults {
+    /// The engine asks this for every module the photo settings do not
+    /// name and renders an enabled default instance for each `true`
+    /// answer; `false` adds nothing. The default says nothing (empty
+    /// params, not enabled): modules whose defaults never vary with the
+    /// image keep it. "No opinion" and "off by default" read identically
+    /// to the engine — both add nothing — so the answer stays a `bool`.
+    fn image_defaults(
+        &self,
+        image: &ImageInfo,
+        first_instance: bool,
+        kind: PipeKind,
+    ) -> ImageDefaults {
         let _ = image;
         let _ = first_instance;
+        let _ = kind;
         ImageDefaults::default()
     }
 
@@ -521,7 +529,13 @@ mod tests {
             &self.desc
         }
 
-        fn image_defaults(&self, image: &ImageInfo, first_instance: bool) -> crate::ImageDefaults {
+        fn image_defaults(
+            &self,
+            image: &ImageInfo,
+            first_instance: bool,
+            kind: PipeKind,
+        ) -> crate::ImageDefaults {
+            let _ = kind;
             let mut params = Map::new();
             params.insert(
                 "tag".to_owned(),
@@ -597,7 +611,7 @@ mod tests {
             (raw_image(), true),
             (raw_image(), false),
         ] {
-            let defaults = doubler.image_defaults(&facts, first);
+            let defaults = doubler.image_defaults(&facts, first, PipeKind::Full);
             assert!(defaults.params.is_empty());
             assert!(!defaults.enabled);
         }
@@ -608,14 +622,14 @@ mod tests {
         let module = PerImage {
             desc: stub_desc("test_per_image"),
         };
-        let raw_first = module.image_defaults(&raw_image(), true);
+        let raw_first = module.image_defaults(&raw_image(), true, PipeKind::Full);
         assert_eq!(crate::get_int(&raw_first.params, "tag").unwrap(), 1);
         assert!(raw_first.enabled);
-        let rgb_later = module.image_defaults(&image(), false);
+        let rgb_later = module.image_defaults(&image(), false, PipeKind::Full);
         assert_eq!(crate::get_int(&rgb_later.params, "tag").unwrap(), 0);
         assert!(!rgb_later.enabled);
         // Same image twice reads the same defaults (pure function).
-        let again = module.image_defaults(&raw_image(), true);
+        let again = module.image_defaults(&raw_image(), true, PipeKind::Full);
         assert_eq!(again.params, raw_first.params);
     }
 }

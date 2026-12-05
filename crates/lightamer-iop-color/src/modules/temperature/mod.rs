@@ -901,7 +901,7 @@ impl IopModule for TemperatureModule {
         Ok(Arc::new(resolve_commit(params, image, state, kind)?))
     }
 
-    /// Upstream's `reload_defaults` as pure defaults (`temperature.c:1615-1745`):
+    /// Upstream's `reload_defaults` as pure defaults (`temperature.c:1615-1790`):
     /// the as-shot coefficients `default_coeffs` publishes, green-normalized,
     /// with the as-shot tag and the flag clear; enabled exactly when the
     /// capture takes matrix correction (like `commit`'s `applies`). Does not
@@ -912,8 +912,9 @@ impl IopModule for TemperatureModule {
     /// context this wave has no carrier for, so the legacy arm always
     /// applies; monochrome captures publish computed values (probe parity)
     /// instead of upstream's ones, unobservable through `applies`.
-    fn image_defaults(&self, image: &ImageInfo, first_instance: bool) -> ImageDefaults {
+    fn image_defaults(&self, image: &ImageInfo, first_instance: bool, kind: PipeKind) -> ImageDefaults {
         let _ = first_instance;
+        let _ = kind;
         let Some(raw) = image.raw.as_ref() else {
             return ImageDefaults::default();
         };
@@ -1276,7 +1277,7 @@ mod tests {
     fn hook_reports_as_shot_defaults() {
         let module = super::TemperatureModule;
         for first in [true, false] {
-            let defaults = module.image_defaults(&raw_image(), first);
+            let defaults = module.image_defaults(&raw_image(), first, PipeKind::Full);
             assert!(defaults.enabled);
             assert_eq!(defaults.params.len(), 6);
             let red = lightamer_iop_traits::get_float(&defaults.params, "red").unwrap();
@@ -1301,7 +1302,7 @@ mod tests {
     fn hook_empty_for_non_raw() {
         let module = super::TemperatureModule;
         let image = ImageInfo::new(8, 8, ColorSpace::Rgb);
-        let defaults = module.image_defaults(&image, true);
+        let defaults = module.image_defaults(&image, true, PipeKind::Full);
         assert!(defaults.params.is_empty());
         assert!(!defaults.enabled);
     }
@@ -1314,7 +1315,7 @@ mod tests {
         let mut facts = raw_facts();
         facts.monochrome = true;
         let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
-        let defaults = module.image_defaults(&image, true);
+        let defaults = module.image_defaults(&image, true, PipeKind::Full);
         assert_eq!(defaults.params.len(), 6);
         assert!(!defaults.enabled);
     }

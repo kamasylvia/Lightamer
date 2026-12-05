@@ -45,7 +45,7 @@ use lightamer_color::profile::{
     rgba_transform, unbounded_coeffs,
 };
 use lightamer_iop_traits::{
-    ColorRequirement, ColorSpace, CommitData, HistoryKeys, IopModule, ModuleDesc, ModuleFlags,
+    ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults, IopModule, ModuleDesc, ModuleFlags,
     ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc, PipeError, PipeKind,
     PipeState, Plane, PlaneMut, RenderNotice, Roi, SharedModule, WorkProfile, get_int, get_text,
 };
@@ -560,6 +560,22 @@ impl IopModule for ColoroutModule {
         }))
     }
 
+    fn image_defaults(
+        &self,
+        _image: &lightamer_iop_traits::ImageInfo,
+        _first_instance: bool,
+        _kind: PipeKind,
+    ) -> ImageDefaults {
+        // No `reload_defaults` upstream; `init` (`colorout.c:1462-1468`)
+        // enables with zeroed params. Absent keys fall back to the sRGB
+        // output, so the hook reports only the switch. (The export
+        // module's output-profile override has no counterpart here.)
+        ImageDefaults {
+            params: Map::new(),
+            enabled: true,
+        }
+    }
+
     fn notices(&self, data: &CommitData) -> Vec<RenderNotice> {
         data.downcast_ref::<ColoroutCommit>()
             .and_then(|commit| commit.notice)
@@ -621,8 +637,8 @@ mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{ColoroutModule, DESC, FIELDS, TYPE_FILE, TYPE_LAB, TYPE_NONE, TYPE_SRGB};
     use lightamer_iop_traits::{
-        ColorSpace, CommitData, ImageInfo, IopModule, PipeError, PipeKind, PipeState, Plane,
-        PlaneMut, RenderNotice, Roi,
+        CfaColor, CfaPattern, ColorSpace, CommitData, ImageInfo, IopModule, PipeError, PipeKind,
+        PipeState, Plane, PlaneMut, RawFacts, RenderNotice, Roi,
     };
     use serde_json::{Map, Value, json};
     use std::sync::Arc;
@@ -830,4 +846,42 @@ mod tests {
         let shared: Arc<dyn std::any::Any + Send + Sync> = data;
         assert!(shared.downcast_ref::<super::ColoroutCommit>().is_some());
     }
+
+    fn raw_facts() -> RawFacts {
+        RawFacts {
+            black: [0; 4],
+            white: 16383,
+            wb: [1.0; 4],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([CfaColor::Red, CfaColor::Green, CfaColor::Green, CfaColor::Blue]),
+            crop_x: 0,
+            crop_y: 0,
+            p_width: 64,
+            p_height: 64,
+            linear_response_limit: 1.0,
+            iso: 100.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        }
+    }
+
+    fn raw_image() -> ImageInfo {
+        ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(raw_facts())
+    }
+
+    #[test]
+    fn defaults_enable_with_empty_params_for_raw_and_raster() {
+        for image in [raw_image(), image()] {
+            let defaults = ColoroutModule.image_defaults(&image, true, PipeKind::Full);
+            assert!(defaults.enabled);
+            assert!(defaults.params.is_empty());
+        }
+    }
+
 }

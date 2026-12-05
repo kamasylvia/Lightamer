@@ -333,17 +333,26 @@ impl IopModule for FlipModule {
         Ok(Arc::new(FlipCommit { orientation }))
     }
 
-    fn image_defaults(&self, _image: &ImageInfo, _first_instance: bool) -> ImageDefaults {
-        // `reload_defaults` (`flip.c:479-486`): NULL + enabled. The
-        // database legacy-flip migration (`:487-508`) has no counterpart.
+    fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
+        // `reload_defaults` (`flip.c:479-486`): NULL params + reset-enabled,
+        // but `commit_params` (`:411-424`) disables the piece when the
+        // resolved orientation is NONE — and this commit has no enabled bit
+        // to clear, so the hook answers the post-commit effective state: on
+        // exactly when autodetect resolves off NONE. The database
+        // legacy-flip migration (`:487-508`) has no counterpart.
         let mut out = Map::new();
         out.insert(
             "orientation".to_owned(),
             serde_json::json!({"type": "int", "value": ORIENTATION_NULL}),
         );
+        let resolved = if image.exif.orientation == ORIENTATION_NULL {
+            ORIENTATION_NONE
+        } else {
+            image.exif.orientation
+        };
         ImageDefaults {
             params: out,
-            enabled: true,
+            enabled: resolved != ORIENTATION_NONE,
         }
     }
 

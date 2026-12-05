@@ -25,7 +25,7 @@ use std::sync::Arc;
 use rayon::prelude::*;
 
 use lightamer_iop_traits::{
-    ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo, IopModule, ModuleDesc,
+    ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults, ImageInfo, IopModule, ModuleDesc,
     ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType, ParamsDesc, PipeError,
     PipeKind, PipeState, Plane, PlaneMut, Roi, SharedModule,
 };
@@ -154,6 +154,18 @@ impl IopModule for GammaModule {
         }))
     }
 
+    fn image_defaults(&self, _image: &ImageInfo, _first_instance: bool, kind: PipeKind) -> ImageDefaults {
+        // `init` (`gamma.c:333-341`): enabled with unused params. Export
+        // runs `dt_dev_pixelpipe_process_no_gamma`
+        // (`pixelpipe_hb.c:3689-3714`, callers `imageio.c:1367/1394`),
+        // which switches the piece off for the render window — the kind
+        // gate below is that switch.
+        ImageDefaults {
+            params: Map::new(),
+            enabled: !matches!(kind, PipeKind::Export),
+        }
+    }
+
     fn process(
         &self,
         data: &CommitData,
@@ -217,8 +229,8 @@ mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{DESC, FIELDS, GammaModule};
     use lightamer_iop_traits::{
-        ColorSpace, CommitData, ImageInfo, IopModule, PipeError, PipeKind, PipeState, Plane,
-        PlaneMut, Roi,
+        CfaColor, CfaPattern, ColorSpace, CommitData, ImageInfo, IopModule, PipeError, PipeKind,
+        PipeState, Plane, PlaneMut, RawFacts, Roi,
     };
     use serde_json::{Map, Value, json};
     use std::sync::Arc;
@@ -291,4 +303,47 @@ mod tests {
         let shared: Arc<dyn std::any::Any + Send + Sync> = data;
         assert!(shared.downcast_ref::<super::GammaCommit>().is_some());
     }
+
+    fn raw_facts() -> RawFacts {
+        RawFacts {
+            black: [0; 4],
+            white: 16383,
+            wb: [1.0; 4],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([CfaColor::Red, CfaColor::Green, CfaColor::Green, CfaColor::Blue]),
+            crop_x: 0,
+            crop_y: 0,
+            p_width: 64,
+            p_height: 64,
+            linear_response_limit: 1.0,
+            iso: 100.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        }
+    }
+
+    fn raw_image() -> ImageInfo {
+        ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(raw_facts())
+    }
+
+    #[test]
+    fn defaults_follow_the_kind_gate_for_raw_and_raster() {
+        for image in [raw_image(), image()] {
+            for kind in [PipeKind::Full, PipeKind::Preview, PipeKind::Thumbnail] {
+                let defaults = GammaModule.image_defaults(&image, true, kind);
+                assert!(defaults.enabled, "{kind:?}");
+                assert!(defaults.params.is_empty());
+            }
+            let export = GammaModule.image_defaults(&image, true, PipeKind::Export);
+            assert!(!export.enabled);
+            assert!(export.params.is_empty());
+        }
+    }
+
 }

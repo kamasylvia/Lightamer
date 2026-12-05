@@ -849,7 +849,7 @@ fn defaults_match_oracle_bitwise() {
             image = image.with_raw(raw);
         }
         image = image.with_exif(exif_facts(EXPOSURE_BIAS_UNSET, 0.0, baseline));
-        let ours = module.image_defaults(&image, first);
+        let ours = module.image_defaults(&image, first, PipeKind::Full);
         let expected = oracle::exposure_defaults(flags as i32, baseline, scene, first, multi);
         assert_eq!(expected.mode, oracle::EXPOSURE_MANUAL, "{name}: mode");
         let cell_float = |key: &str| {
@@ -921,7 +921,7 @@ fn defaults_documented_deviations_pinned() {
     assert_eq!(upstream.black.to_bits(), 0.0f32.to_bits());
     assert!(!upstream.comp_bias);
     assert!(upstream.comp_hilite);
-    let ours = module.image_defaults(&image, true);
+    let ours = module.image_defaults(&image, true, PipeKind::Full);
     let ours_exposure = ours.params["exposure"]["value"].as_f64().unwrap() as f32;
     assert_eq!(ours_exposure.to_bits(), (0.7f32 + 0.25f32).to_bits());
     // Reordered multi-instance, demoted firstborn: upstream grants the boost
@@ -929,7 +929,7 @@ fn defaults_documented_deviations_pinned() {
     let upstream = oracle::exposure_defaults(oracle::DT_IMAGE_RAW as i32, 0.25, true, false, 0);
     assert_eq!(upstream.exposure.to_bits(), (0.7f32 + 0.25f32).to_bits());
     assert!(!upstream.comp_hilite);
-    let ours = module.image_defaults(&image, false);
+    let ours = module.image_defaults(&image, false, PipeKind::Full);
     let ours_exposure = ours.params["exposure"]["value"].as_f64().unwrap() as f32;
     assert_eq!(ours_exposure.to_bits(), 0.0f32.to_bits());
     // Display-referred workflow: upstream withholds the boost, the hook

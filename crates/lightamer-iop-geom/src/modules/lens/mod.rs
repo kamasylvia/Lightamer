@@ -1134,7 +1134,7 @@ impl IopModule for LensModule {
         }
     }
 
-    fn image_defaults(&self, image: &ImageInfo, _first_instance: bool) -> ImageDefaults {
+    fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
         // `reload_defaults`: the ten fields; upstream has no per-instance
         // variation. Floats widen to f64 exactly; ints and names keep
         // their cell shapes.

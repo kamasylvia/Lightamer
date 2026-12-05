@@ -18,7 +18,7 @@ use rayon::prelude::*;
 use std::sync::Arc;
 
 use lightamer_iop_traits::{
-    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
+    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
     ParamsDesc, PipeError, PipeKind, PipeState, Plane, PlaneMut, RawFacts, Roi, RoiCtx,
     SensorLevels,
@@ -419,6 +419,26 @@ impl IopModule for RawprepareModule {
             white: commit.raw_white_point,
         });
         Ok(Arc::new(commit))
+    }
+
+    fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
+        // `reload_defaults` (`rawprepare.c:920-944`): loader crop + sensor
+        // levels + the gainmap switch. Levels and right/bottom fall back to
+        // the same facts/zeros in `resolve_crop`/`resolve_level`, so only
+        // the pre-cropped loader sides need listing: this pipe's mosaic
+        // arrives cropped already, hence zeros (like the probe's
+        // `rawprepare_params`) instead of upstream's `crop_x`/`crop_y`.
+        // Gain maps are untranscribed, so the switch stays off by absence.
+        // Enabled exactly when RAW (`dt_image_is_rawprepare_supported`,
+        // `image.c:267-270`) and not normalized (`is_normalized`).
+        let mut out = Map::new();
+        for name in ["left", "top"] {
+            out.insert(name.to_owned(), serde_json::json!({"type": "int", "value": 0}));
+        }
+        ImageDefaults {
+            params: out,
+            enabled: image.raw.is_some_and(|raw| !is_normalized(raw)),
+        }
     }
 
     fn roi_out(&self, data: &CommitData, rin: Roi) -> Roi {
@@ -866,4 +886,33 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    fn defaults_report_precropped_zeros_and_enabled_for_raw() {
+        let module = create();
+        let defaults = module.image_defaults(&image(), true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert_eq!(defaults.params.len(), 2);
+        assert_eq!(
+            defaults.params.get("left"),
+            Some(&json!({"type": "int", "value": 0}))
+        );
+        assert_eq!(
+            defaults.params.get("top"),
+            Some(&json!({"type": "int", "value": 0}))
+        );
+    }
+
+    #[test]
+    fn defaults_stay_off_for_raster_and_normalized() {
+        let module = create();
+        let raster = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        assert!(!module.image_defaults(&raster, true, PipeKind::Full).enabled);
+        let mut facts = facts();
+        facts.hdr = true;
+        facts.white = 1;
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        assert!(!module.image_defaults(&image, true, PipeKind::Full).enabled);
+    }
+
 }

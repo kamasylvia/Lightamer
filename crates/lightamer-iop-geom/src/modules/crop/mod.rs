@@ -433,7 +433,7 @@ impl IopModule for CropModule {
         }))
     }
 
-    fn image_defaults(&self, _image: &ImageInfo, _first_instance: bool) -> ImageDefaults {
+    fn image_defaults(&self, _image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
         // `reload_defaults` (`crop.c:889-901`): full box + -1/-1, off. The
         // `usercrop` preload reads DNG facts no reader fills here, and the
         // camera-ratio auto-enable (`:903-960`) stays out (C-0).

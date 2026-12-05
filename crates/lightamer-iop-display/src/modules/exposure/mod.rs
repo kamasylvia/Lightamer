@@ -347,7 +347,7 @@ impl IopModule for ExposureModule {
         }))
     }
 
-    fn image_defaults(&self, image: &ImageInfo, first_instance: bool) -> ImageDefaults {
+    fn image_defaults(&self, image: &ImageInfo, first_instance: bool, _kind: PipeKind) -> ImageDefaults {
         // `reload_defaults` (`exposure.c:346-384`): scene-referred RAW at the
         // first instance takes the 0.7 EV boost plus the DNG baseline and a
         // black nudge; the monochrome arm keeps its formula although the fill

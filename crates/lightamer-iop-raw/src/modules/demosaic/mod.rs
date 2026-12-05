@@ -18,7 +18,7 @@ mod rcd;
 use std::sync::Arc;
 
 use lightamer_iop_traits::{
-    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageInfo,
+    CfaColor, CfaPattern, ColorRequirement, ColorSpace, CommitData, HistoryKeys, ImageDefaults, ImageInfo,
     IopModule, ModuleDesc, ModuleFlags, ModuleGroup, OrderKey, OrderKeys, ParamField, ParamType,
     ParamsDesc, PipeError, PipeKind, PipeState, PixelFormat, Plane, PlaneMut, RenderNotice, Roi,
     RoiCtx, SharedModule, TilingReq, get_bool, get_float, get_int,
@@ -649,6 +649,34 @@ impl IopModule for DemosaicModule {
         Ok(Arc::new(resolve_commit(params, image, kind)?))
     }
 
+    fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
+        // `reload_defaults` (`demosaic.c:1842-1873`): per-sensor method +
+        // enabled for RAW or monochrome small-RAW (`:1860`). Only the
+        // monochrome arms need listing (mono small-RAW reads MONO, other
+        // monochrome reads passthrough): Bayer falls back to RCD, and the
+        // X-Trans/4Bayer methods stay untranscribed (absent keeps the
+        // explicit-empty behavior, including the X-Trans passthrough
+        // fallback). Presence is this pipe's RAW bit.
+        let mut out = Map::new();
+        if let Some(raw) = image.raw
+            && (raw.monochrome || raw.monochrome_bayer)
+        {
+            let method = if raw.s_raw && raw.monochrome {
+                METHOD_MONO
+            } else {
+                METHOD_PASSTHROUGH_MONO
+            };
+            out.insert(
+                "demosaicing_method".to_owned(),
+                serde_json::json!({"type": "int", "value": method}),
+            );
+        }
+        ImageDefaults {
+            params: out,
+            enabled: image.is_raw(),
+        }
+    }
+
     fn output_format(&self, input: PixelFormat) -> PixelFormat {
         match input {
             PixelFormat::MonoF32 | PixelFormat::RgbaF32Premul => PixelFormat::RgbaF32Premul,
@@ -1225,4 +1253,61 @@ mod tests {
             Err(PipeError::InvalidParams(_))
         ));
     }
+
+    #[test]
+    fn defaults_enable_bayer_raw_with_empty_params() {
+        let module = create();
+        let defaults = module.image_defaults(&bayer_image(), true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert!(defaults.params.is_empty());
+    }
+
+    #[test]
+    fn defaults_stay_off_for_raster() {
+        let module = create();
+        let raster = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        let defaults = module.image_defaults(&raster, true, PipeKind::Full);
+        assert!(!defaults.enabled);
+        assert!(defaults.params.is_empty());
+    }
+
+    #[test]
+    fn defaults_pin_the_monochrome_methods() {
+        let module = create();
+        let mut facts = bayer_raw();
+        facts.s_raw = true;
+        facts.monochrome = true;
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        let defaults = module.image_defaults(&image, true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert_eq!(
+            defaults.params.get("demosaicing_method"),
+            Some(&json!({"type": "int", "value": super::METHOD_MONO}))
+        );
+        let mut facts = bayer_raw();
+        facts.monochrome_bayer = true;
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        let defaults = module.image_defaults(&image, true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert_eq!(
+            defaults.params.get("demosaicing_method"),
+            Some(&json!({"type": "int", "value": super::METHOD_PASSTHROUGH_MONO}))
+        );
+    }
+
+    #[test]
+    fn defaults_enable_non_monochrome_sraw_by_presence() {
+        // Presence is this pipe's RAW bit, so a non-monochrome small-RAW
+        // reads enabled with no method cell (RCD fallback); upstream keys
+        // off the RAW flag and would read disabled. Known synthetic-domain
+        // divergence: production never sets `s_raw` (`fill_facts`).
+        let module = create();
+        let mut facts = bayer_raw();
+        facts.s_raw = true;
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(facts);
+        let defaults = module.image_defaults(&image, true, PipeKind::Full);
+        assert!(defaults.enabled);
+        assert!(defaults.params.is_empty());
+    }
+
 }

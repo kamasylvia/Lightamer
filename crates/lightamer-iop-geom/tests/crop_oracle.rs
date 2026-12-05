@@ -192,7 +192,7 @@ fn commit_clamps_and_computes_all_ratio_arms() {
 fn image_defaults_carry_full_box_and_disabled() {
     let module = CropModule;
     let image = ImageInfo::new(64, 48, ColorSpace::Rgb);
-    let defaults = module.image_defaults(&image, true);
+    let defaults = module.image_defaults(&image, true, PipeKind::Full);
     assert!(!defaults.enabled);
     for (name, value) in [("cx", 0.0), ("cy", 0.0), ("cw", 1.0), ("ch", 1.0)] {
         assert_eq!(

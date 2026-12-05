@@ -10,7 +10,9 @@
     clippy::cast_sign_loss
 )]
 
-use lightamer_iop_geom::modules::flip::{FlipCommit, FlipModule, ORIENTATION_NULL};
+use lightamer_iop_geom::modules::flip::{
+    FlipCommit, FlipModule, ORIENTATION_NONE, ORIENTATION_NULL,
+};
 use lightamer_iop_traits::{
     ColorSpace, ImageInfo, IopModule, PipeKind, PipeState, Plane, PlaneMut, Roi, RoiCtx,
 };
@@ -121,15 +123,25 @@ fn commit_maps_null_through_the_image() {
 }
 
 #[test]
-fn image_defaults_carry_null_and_enabled() {
+fn image_defaults_carry_null_and_follow_orientation() {
     let module = FlipModule;
-    let image = ImageInfo::new(64, 48, ColorSpace::Rgb);
-    let defaults = module.image_defaults(&image, true);
-    assert!(defaults.enabled);
-    assert_eq!(
-        defaults.params.get("orientation"),
-        Some(&json!({"type": "int", "value": ORIENTATION_NULL}))
-    );
+    // Untagged (-1) and NONE (0) resolve to no rotation: off. Anything else
+    // resolves to real geometry: on.
+    for (tag, enabled) in [
+        (ORIENTATION_NULL, false),
+        (ORIENTATION_NONE, false),
+        (1, true),
+        (6, true),
+    ] {
+        let mut image = ImageInfo::new(64, 48, ColorSpace::Rgb);
+        image.exif.orientation = tag;
+        let defaults = module.image_defaults(&image, true, PipeKind::Full);
+        assert_eq!(defaults.enabled, enabled, "tag {tag}");
+        assert_eq!(
+            defaults.params.get("orientation"),
+            Some(&json!({"type": "int", "value": ORIENTATION_NULL}))
+        );
+    }
 }
 
 #[test]
