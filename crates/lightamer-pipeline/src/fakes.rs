@@ -1200,6 +1200,63 @@ impl IopModule for FakeSpin {
     }
 }
 
+/// Mirrors horizontally about the dimensions row's output width (a
+/// non-transposing flip shape): `roi_out` echoes, `roi_in` reflects.
+pub struct FakeMirror {
+    desc: ModuleDesc,
+}
+
+impl FakeMirror {
+    /// A mirroring fake behind `id`.
+    pub fn new(id: &'static str) -> Self {
+        Self { desc: desc(id) }
+    }
+}
+
+impl IopModule for FakeMirror {
+    fn desc(&self) -> &ModuleDesc {
+        &self.desc
+    }
+
+    fn commit(
+        &self,
+        _params: &Map<String, Value>,
+        _image: &ImageInfo,
+        _state: &mut PipeState,
+        _kind: PipeKind,
+    ) -> Result<CommitData, PipeError> {
+        Ok(Arc::new(FakeCommit))
+    }
+
+    fn roi_out(&self, _data: &CommitData, rin: Roi) -> Roi {
+        rin
+    }
+
+    fn roi_in(&self, _data: &CommitData, rout: Roi, ctx: RoiCtx) -> Roi {
+        Roi::new(
+            ctx.buf_out.width - rout.x - rout.width,
+            rout.y,
+            rout.width,
+            rout.height,
+            rout.scale,
+        )
+    }
+
+    fn process(
+        &self,
+        _data: &CommitData,
+        _input: &Plane<'_>,
+        _output: &mut PlaneMut<'_>,
+        _rin: Roi,
+        _rout: Roi,
+        _state: &mut PipeState,
+    ) -> Result<(), PipeError> {
+        Err(PipeError::Backend(
+            "mirror fake only plans, never processes".to_owned(),
+        ))
+    }
+}
+
 /// Copies like [`FakeCopy`] but declares whole-image statistics.
 pub struct FakeWhole {
     desc: ModuleDesc,

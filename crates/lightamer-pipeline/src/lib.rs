@@ -33,7 +33,7 @@ mod fakes;
 pub use budgeted::{BudgetedError, BudgetedFrame, SharedFrame, alloc_frame, alloc_shared};
 pub use chain::{
     BufGeometry, ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, SharedModule,
-    build_chain, dimensions, forward,
+    build_chain, dimensions, final_frame_for, forward,
 };
 pub use kinds::{
     PipeKind, PipeQuota, quota, quota_for, singlebuffer_floor, system_physical_memory,

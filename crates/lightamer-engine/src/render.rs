@@ -995,6 +995,9 @@ pub(crate) fn run_render_job(
     let job = ctx.id();
     let full = kind == RenderKind::Full;
     let (mut nodes, mut skipped) = sort_chain_for(settings, modules, false, display_aux, full);
+    let adapter = ModuleSourceAdapter {
+        source: modules.cloned(),
+    };
     if ctx.is_cancelled() {
         let _ = tx.send(cancelled_delivery(photo, kind, generation, job, skipped));
         return;
@@ -1043,8 +1046,8 @@ pub(crate) fn run_render_job(
             .saturating_mul(facts.image.format.bytes_per_pixel())
             > guard.max_frame_bytes()
     {
-        let final_out = match final_roi_for(facts.extent) {
-            Ok(final_out) => final_out,
+        let base = match final_roi_for(facts.extent) {
+            Ok(base) => base,
             Err(reason) => {
                 let _ = tx.send(failed_delivery(
                     photo,
@@ -1052,6 +1055,27 @@ pub(crate) fn run_render_job(
                     generation,
                     job,
                     reason,
+                    Vec::new(),
+                    skipped,
+                ));
+                return;
+            }
+        };
+        let final_out = match lightamer_pipeline::final_frame_for(
+            &adapter,
+            &nodes,
+            &facts.image,
+            kind.pipe_kind(),
+            &base,
+        ) {
+            Ok(final_out) => final_out,
+            Err(err) => {
+                let _ = tx.send(failed_delivery(
+                    photo,
+                    kind,
+                    generation,
+                    job,
+                    err.to_string(),
                     Vec::new(),
                     skipped,
                 ));
@@ -1097,8 +1121,8 @@ pub(crate) fn run_render_job(
     if fetched.image.is_raw() {
         (nodes, skipped) = sort_chain_for(settings, modules, true, display_aux, full);
     }
-    let final_out = match final_roi_for(fetched.frame.extent()) {
-        Ok(final_out) => final_out,
+    let base = match final_roi_for(fetched.frame.extent()) {
+        Ok(base) => base,
         Err(reason) => {
             let _ = tx.send(failed_delivery(
                 photo,
@@ -1112,6 +1136,27 @@ pub(crate) fn run_render_job(
             return;
         }
     };
+    let final_out = match lightamer_pipeline::final_frame_for(
+        &adapter,
+        &nodes,
+        &fetched.image,
+        kind.pipe_kind(),
+        &base,
+    ) {
+        Ok(final_out) => final_out,
+        Err(err) => {
+            let _ = tx.send(failed_delivery(
+                photo,
+                kind,
+                generation,
+                job,
+                err.to_string(),
+                Vec::new(),
+                skipped,
+            ));
+            return;
+        }
+    };
     let mut guard = pipe
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -1119,9 +1164,6 @@ pub(crate) fn run_render_job(
         let _ = tx.send(cancelled_delivery(photo, kind, generation, job, skipped));
         return;
     }
-    let adapter = ModuleSourceAdapter {
-        source: modules.cloned(),
-    };
     let cancel_probe = || ctx.is_cancelled();
     let request = lightamer_pipeline::RenderRequest {
         nodes: &nodes,
@@ -1335,12 +1377,34 @@ fn run_stream_fallback(job: StreamFallback<'_>) {
             return;
         }
         Err(err) => {
+            // A refusal names its module and cause; the wanted frame and
+            // the whole-frame limit the input outgrew say why streaming
+            // was attempted at all. This fallback only runs over-limit
+            // inputs, so the premise always holds (the wanted frame of a
+            // shrinking chain may itself sit under the limit).
+            let reason = match &err {
+                RenderError::StreamRefused { .. } => {
+                    let width = u64::from(u32::try_from(final_out.width).unwrap_or(0));
+                    let height = u64::from(u32::try_from(final_out.height).unwrap_or(0));
+                    let frame_bytes = width
+                        .saturating_mul(height)
+                        .saturating_mul(chain_format.bytes_per_pixel());
+                    format!(
+                        "{err}; wanted frame {}x{} ({} bytes); the input frame topped the whole-frame limit of {} bytes",
+                        final_out.width,
+                        final_out.height,
+                        frame_bytes,
+                        guard.max_frame_bytes(),
+                    )
+                }
+                _ => err.to_string(),
+            };
             let _ = tx.send(failed_delivery(
                 photo,
                 kind,
                 generation,
                 job_id,
-                err.to_string(),
+                reason,
                 guard.last_trace().to_vec(),
                 skipped,
             ));
@@ -1516,7 +1580,7 @@ mod tests {
     use lightamer_history::{ModuleInstance, PhotoSettings, SettingValue};
     use lightamer_iop_traits::{
         ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, OrderKey, PipeError, PipeState,
-        Plane, PlaneMut, Roi, SharedModule, StatsNeeds, get_float,
+        Plane, PlaneMut, Roi, RoiCtx, SharedModule, StatsNeeds, get_float,
     };
     use lightamer_pipeline::{Pipe, PipeKind, PipeNode};
     use lightamer_raster::{Frame, FrameExtent, PixelFormat};
@@ -1960,6 +2024,80 @@ mod tests {
                 let src = input.row(y)?.to_vec();
                 let dst = output.row_mut(y)?;
                 dst.copy_from_slice(&src);
+            }
+            Ok(())
+        }
+    }
+
+    /// Test crop module: keeps the left half (`roi_out` halves the width,
+    /// `roi_in` doubles it back), copying pixels across.
+    struct TestCrop {
+        desc: ModuleDesc,
+    }
+
+    struct TestCropCommit;
+
+    impl TestCrop {
+        fn named(id: &'static str) -> Self {
+            let key = OrderKey {
+                priority: 1.0,
+                tie: 0,
+            };
+            Self {
+                desc: ModuleDesc::stub(id, key, key),
+            }
+        }
+    }
+
+    impl IopModule for TestCrop {
+        fn desc(&self) -> &ModuleDesc {
+            &self.desc
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: PipeKind,
+        ) -> Result<CommitData, PipeError> {
+            Ok(Arc::new(TestCropCommit))
+        }
+
+        fn roi_out(&self, _data: &CommitData, rin: Roi) -> Roi {
+            Roi::new(rin.x, rin.y, rin.width / 2, rin.height, rin.scale)
+        }
+
+        fn roi_in(&self, _data: &CommitData, rout: Roi, _ctx: RoiCtx) -> Roi {
+            Roi::new(
+                rout.x,
+                rout.y,
+                rout.width.saturating_mul(2),
+                rout.height,
+                rout.scale,
+            )
+        }
+
+        fn process(
+            &self,
+            _data: &CommitData,
+            input: &Plane<'_>,
+            output: &mut PlaneMut<'_>,
+            rin: Roi,
+            rout: Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), PipeError> {
+            if rin.width != rout.width.saturating_mul(2) || rin.height != rout.height {
+                return Err(PipeError::RoiMismatch(format!(
+                    "test crop needs doubled shapes, got {}x{} in and {}x{} out",
+                    rin.width, rin.height, rout.width, rout.height
+                )));
+            }
+            for y in 0..rout.height.max(0).cast_unsigned() {
+                let src = input.row(y)?.to_vec();
+                let dst = output.row_mut(y)?;
+                let width = dst.len();
+                dst.copy_from_slice(&src[..width]);
             }
             Ok(())
         }
@@ -2952,6 +3090,73 @@ mod tests {
         // call, no budget held.
         assert_eq!(regions.lock().unwrap().len(), 0);
         assert_eq!(calls.load(Ordering::SeqCst), 0);
+        assert_eq!(pipe.lock().unwrap().budget().used(), 0);
+    }
+
+    #[test]
+    fn final_frame_uses_the_dimensions_row() {
+        let crop: SharedModule = Arc::new(TestCrop::named("mod_crop"));
+        let modules = table_source(vec![crop]);
+        let settings = settings_with(&[("mod_crop", 0.0)]);
+        let source = CountingInput::new(256, 256);
+        let source: super::SharedInputSource = Arc::new(source);
+        let pipe = tiny_pipe(64 * 1024 * 1024);
+        let delivery = run_once(
+            RenderKind::Full,
+            1,
+            &settings,
+            &source,
+            Some(&modules),
+            &pipe,
+            &ram_config(),
+            &live_flag(),
+        );
+        let payload = delivery.outcome.unwrap();
+        assert_eq!((payload.image.width, payload.image.height), (128, 256));
+        let pixels = payload.image.to_vec();
+        assert_eq!(pixels[0..4], [0.0, 0.0, 0.5, 1.0]);
+    }
+
+    #[test]
+    fn stream_refusal_names_frame_and_limit() {
+        let crop: SharedModule = Arc::new(TestCrop::named("mod_crop"));
+        let modules = table_source(vec![crop]);
+        let settings = settings_with(&[("mod_crop", 0.0)]);
+        let source = CountingInput::new(256, 256);
+        let regions = Arc::clone(&source.regions);
+        let source: super::SharedInputSource = Arc::new(source);
+        // (1 MiB - 128 KiB floor reserve) / 2: the 1 MiB input frame tops
+        // it, so the job streams directly and the shrinking leg refuses.
+        let pipe = tiny_pipe(1024 * 1024);
+        let delivery = run_once(
+            RenderKind::Full,
+            1,
+            &settings,
+            &source,
+            Some(&modules),
+            &pipe,
+            &ram_config(),
+            &live_flag(),
+        );
+        let failure = delivery.outcome.unwrap_err();
+        assert!(!failure.cancelled);
+        assert!(
+            failure
+                .reason
+                .contains("streaming refused module 'mod_crop'"),
+            "unexpected: {}",
+            failure.reason
+        );
+        // The wanted frame is the halved one (128x256 RGBA f32), the limit
+        // is the pipe's own whole-frame figure.
+        for part in ["128x256", "524288", "458752"] {
+            assert!(
+                failure.reason.contains(part),
+                "missing {part}: {}",
+                failure.reason
+            );
+        }
+        assert_eq!(regions.lock().unwrap().len(), 0);
         assert_eq!(pipe.lock().unwrap().budget().used(), 0);
     }
 

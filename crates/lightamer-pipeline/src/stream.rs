@@ -1500,9 +1500,9 @@ mod tests {
         BufGeometry, CommittedNode, NodeGeometry, PipeNode, build_chain, dimensions, forward,
     };
     use crate::fakes::{
-        FakeBackendFail, FakeBlur, FakeCopy, FakeGain, FakeGrow, FakePosition, FakeProxy,
-        FakeScale, FakeSource, FakeSpin, FakeStateReader, FakeStateWriter, FakeWhole, Probe,
-        no_params, table,
+        FakeBackendFail, FakeBlur, FakeCopy, FakeGain, FakeGrow, FakeMirror, FakePosition,
+        FakeProxy, FakeScale, FakeSource, FakeSpin, FakeStateReader, FakeStateWriter, FakeWhole,
+        Probe, no_params, table,
     };
     use crate::kinds::PipeKind;
     use crate::render::{Pipe, RenderError, RenderRequest};
@@ -2077,6 +2077,42 @@ mod tests {
             assert_eq!(pipe.cache_len(), 0);
             assert!(pipe.last_trace().is_empty());
         }
+    }
+
+    #[test]
+    fn mirror_admits_on_even_frames() {
+        let lookup = table(vec![Arc::new(FakeMirror::new("mod_mirror"))]);
+        let nodes = vec![node("mod_mirror")];
+        // Even widths fix the centered probes (a horizontal mirror only
+        // reads the width axis); odd heights are irrelevant to it.
+        for (w, h) in [(96, 64), (64, 49)] {
+            let frame = geom(0, 0, w, h);
+            let (chain, geos, dims) = committed(&lookup, &nodes, &frame);
+            let plan = plan_stream(&chain, &geos, &dims, GIB, &frame, STREAM_BYTES_PER_PIXEL);
+            assert!(plan.is_ok(), "{w}x{h}: {plan:?}");
+        }
+    }
+
+    #[test]
+    fn mirror_refuses_on_odd_widths() {
+        let lookup = table(vec![Arc::new(FakeMirror::new("mod_mirror"))]);
+        let nodes = vec![node("mod_mirror")];
+        // (65 - 16) is odd: the centered probe lands off its own mirror,
+        // so containment fails on the width axis the mirror reads.
+        let frame = geom(0, 0, 65, 48);
+        let (chain, geos, dims) = committed(&lookup, &nodes, &frame);
+        let err =
+            plan_stream(&chain, &geos, &dims, GIB, &frame, STREAM_BYTES_PER_PIXEL).unwrap_err();
+        assert!(
+            matches!(
+                err,
+                RenderError::StreamRefused {
+                    reason: StreamRefusal::GeometryChange { .. },
+                    ..
+                }
+            ),
+            "{err}"
+        );
     }
 
     #[test]

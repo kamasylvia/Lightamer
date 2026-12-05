@@ -222,6 +222,39 @@ pub fn dimensions(chain: &[CommittedNode], base: &GeomRoi) -> Result<Vec<BufGeom
     Ok(row)
 }
 
+/// Final frame: commit `nodes`, walk the [`dimensions`] row, and return the
+/// last record's `buf_out` re-origined to `(0, 0)` — the render coordinates
+/// the pipe's own `forward` and the streaming sink want (the row's offsets
+/// are input-relative bookkeeping, not render coordinates; feeding them to
+/// `forward` would double-apply terms like crop's `x += iw * cx`). An empty
+/// chain returns `base` re-origined the same way.
+///
+/// `kind` reaches every commit (kind-gated legs like crop's exporting arm
+/// read it); the state is a scratch seeded from `image`, so this commits
+/// twice per render (here plus the render itself) — cheap parameter work,
+/// no pixels.
+///
+/// # Errors
+///
+/// [`ChainError`] exactly as [`build_chain`] plus [`dimensions`] report it
+/// (the render would fail the same way one step later).
+pub fn final_frame_for<L: ModuleLookup>(
+    lookup: &L,
+    nodes: &[PipeNode],
+    image: &ImageInfo,
+    kind: PipeKind,
+    base: &GeomRoi,
+) -> Result<GeomRoi, ChainError> {
+    let mut state = PipeState::from_image(image);
+    let chain = build_chain(lookup, nodes, image, &mut state, kind)?;
+    let row = dimensions(&chain, base)?;
+    let end = row.last().map_or(*base, |record| record.buf_out);
+    let mut out = end;
+    out.x = 0;
+    out.y = 0;
+    Ok(out)
+}
+
 /// Forward pass: from the wanted final output region, backward through
 /// execution order, each node's needed input becomes the previous node's
 /// wanted output — the shape of `_dev_pixelpipe_process_rec` calling
@@ -924,5 +957,22 @@ mod tests {
         ] {
             assert_eq!(format_from_wire(format_to_wire(format)), format);
         }
+    }
+
+    #[test]
+    fn final_frame_reorigins_to_render_coordinates() {
+        let lookup = table(vec![Arc::new(FakeCrop::new("mod_crop", 0, 0, 100, 100))]);
+        let base = geom(10, 20, 400, 400);
+        let end = super::final_frame_for(
+            &lookup,
+            &[node("mod_crop")],
+            &image(),
+            PipeKind::Full,
+            &base,
+        )
+        .unwrap();
+        assert_eq!(end, geom(0, 0, 300, 300));
+        let empty = super::final_frame_for(&lookup, &[], &image(), PipeKind::Full, &base).unwrap();
+        assert_eq!(empty, geom(0, 0, 400, 400));
     }
 }
