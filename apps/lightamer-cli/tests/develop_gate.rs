@@ -119,6 +119,8 @@ fn develop_probe_matches_dt_whole_chain() {
         out: ours_default.clone(),
         with_gamma: false,
         with_lens: false,
+        flip: None,
+        crop: None,
     };
     let report = develop_probe::run(&request).expect("first probe");
     assert_eq!(
@@ -133,6 +135,8 @@ fn develop_probe_matches_dt_whole_chain() {
         out: ours_again.clone(),
         with_gamma: false,
         with_lens: false,
+        flip: None,
+        crop: None,
     })
     .expect("second probe");
     develop_probe::run(&ProbeRequest {
@@ -140,6 +144,8 @@ fn develop_probe_matches_dt_whole_chain() {
         out: ours_gamma.clone(),
         with_gamma: true,
         with_lens: false,
+        flip: None,
+        crop: None,
     })
     .expect("gamma probe");
     let bytes = |path: &Path| std::fs::read(path).expect("read png");

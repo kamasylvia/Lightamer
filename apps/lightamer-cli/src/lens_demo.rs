@@ -187,7 +187,7 @@ fn render_variant(
     let out = render_chain(
         image,
         input,
-        &chain(image, with_lens, true),
+        &chain(image, with_lens, true, None, None),
         final_out,
         "lens-demo",
     )?;

@@ -38,6 +38,13 @@ pub struct ProbeRequest {
     /// Insert the `lens` stage between `demosaic` and `colorin`
     /// (unset leg: Lensfun auto-resolve from the decoded EXIF).
     pub with_lens: bool,
+    /// Insert the `flip` stage after `lens` with these orientation bits
+    /// (`None` omits the node, matching a baseline whose flip history is
+    /// empty on an orientation-1 capture).
+    pub flip: Option<u32>,
+    /// Insert the `crop` stage after `flip` with this box (`None` omits
+    /// the node, matching a baseline whose crop history is empty).
+    pub crop: Option<crate::xmp::CropParams>,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -109,13 +116,19 @@ fn node(id: &str, params: Map<String, Value>) -> PipeNode {
 }
 
 /// The forced export chain: rawprepare, temperature, highlights, demosaic,
-/// colorin, colorout (+ gamma), with the unset `lens` leg between demosaic
-/// and colorin when asked. Defaults carry upstream's chain defaults
-/// (highlights opposed, demosaic RCD, colorin enhanced matrix / linear
-/// Rec2020, colorout sRGB); temperature gets the as-shot coefficients.
-/// One chain, one render: the shrinking `lens` leg rides `render()` like
-/// every other node (upstream runs no round-trip check either).
-pub(crate) fn chain(image: &ImageInfo, with_lens: bool, with_gamma: bool) -> Vec<PipeNode> {
+/// ([lens,] [flip,] [crop,] in that order,) colorin, colorout (+ gamma).
+/// Defaults carry upstream's chain defaults (highlights opposed, demosaic
+/// RCD, colorin enhanced matrix / linear Rec2020, colorout sRGB);
+/// temperature gets the as-shot coefficients. One chain, one render: the
+/// shrinking legs ride `render()` like every other node (upstream runs no
+/// round-trip check either).
+pub(crate) fn chain(
+    image: &ImageInfo,
+    with_lens: bool,
+    with_gamma: bool,
+    flip: Option<u32>,
+    crop: Option<crate::xmp::CropParams>,
+) -> Vec<PipeNode> {
     let mut nodes = vec![
         node("rawprepare", rawprepare_params()),
         node("temperature", temperature_params(image)),
@@ -125,11 +138,47 @@ pub(crate) fn chain(image: &ImageInfo, with_lens: bool, with_gamma: bool) -> Vec
     if with_lens {
         nodes.push(node("lens", lens_params()));
     }
+    if let Some(orientation) = flip {
+        nodes.push(node("flip", flip_params(orientation)));
+    }
+    if let Some(box_params) = crop {
+        nodes.push(node("crop", crop_params(box_params)));
+    }
     nodes.extend([node("colorin", Map::new()), node("colorout", Map::new())]);
     if with_gamma {
         nodes.push(node("gamma", Map::new()));
     }
     nodes
+}
+
+/// `flip` params: the single orientation cell (the commit maps it through).
+pub(crate) fn flip_params(orientation: u32) -> Map<String, Value> {
+    Map::from_iter([(
+        "orientation".to_owned(),
+        json!({"type": "int", "value": orientation}),
+    )])
+}
+
+/// `crop` params: the unit box plus the ratio pair (the commit clamps).
+pub(crate) fn crop_params(box_params: crate::xmp::CropParams) -> Map<String, Value> {
+    Map::from_iter(
+        [
+            ("cx", box_params.cx),
+            ("cy", box_params.cy),
+            ("cw", box_params.cw),
+            ("ch", box_params.ch),
+        ]
+        .map(|(name, edge)| (name.to_owned(), json!({"type": "float", "value": edge})))
+        .into_iter()
+        .chain(
+            [
+                ("ratio_n", box_params.ratio_n),
+                ("ratio_d", box_params.ratio_d),
+            ]
+            .map(|(name, ratio)| (name.to_owned(), json!({"type": "int", "value": ratio}))),
+        )
+        .collect::<Vec<_>>(),
+    )
 }
 
 /// Unset-leg `lens` params: Lensfun auto-resolve. The commit's unset leg
@@ -261,7 +310,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
     let (input, image) = decoded
         .pipe_input(extent)
         .map_err(|err| Error(format!("develop-probe: pipe input failed: {err}")))?;
-    let final_out = lightamer_geom::Roi::new(
+    let base = lightamer_geom::Roi::new(
         0,
         0,
         i32::try_from(image.width).map_err(|_| Error("develop-probe: width overflows".into()))?,
@@ -269,7 +318,17 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         1.0,
     )
     .map_err(|err| Error(format!("develop-probe: bad output region: {err}")))?;
-    let nodes = chain(&image, req.with_lens, req.with_gamma);
+    let nodes = chain(&image, req.with_lens, req.with_gamma, req.flip, req.crop);
+    // The wanted frame comes from the dimensions row (a flip swaps it, a
+    // crop truncates it); the probe always renders the Export kind.
+    let final_out = lightamer_pipeline::final_frame_for(
+        &lookup,
+        &nodes,
+        &image,
+        lightamer_pipeline::PipeKind::Export,
+        &base,
+    )
+    .map_err(|err| Error(format!("develop-probe: final frame failed: {err}")))?;
     let out = render_chain(&image, &input, &nodes, final_out, "develop-probe")?;
     let (frame, trace) = (out.frame, out.trace);
     write_rgb16_png(&req.out, &frame)?;
@@ -433,7 +492,7 @@ mod tests {
         use lightamer_iop_traits::{ColorSpace, ImageInfo};
         let image = ImageInfo::new(64, 64, ColorSpace::Raw);
         assert_eq!(
-            ids(&super::chain(&image, false, false)),
+            ids(&super::chain(&image, false, false, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -444,7 +503,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, false)),
+            ids(&super::chain(&image, true, false, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -456,7 +515,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, false, true)),
+            ids(&super::chain(&image, false, true, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -468,7 +527,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, true)),
+            ids(&super::chain(&image, true, true, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -478,6 +537,33 @@ mod tests {
                 "colorin",
                 "colorout",
                 "gamma"
+            ]
+        );
+        assert_eq!(
+            ids(&super::chain(
+                &image,
+                true,
+                false,
+                Some(5),
+                Some(crate::xmp::CropParams {
+                    cx: 0.25,
+                    cy: 0.25,
+                    cw: 0.75,
+                    ch: 0.75,
+                    ratio_n: -1,
+                    ratio_d: -1,
+                }),
+            )),
+            [
+                "rawprepare",
+                "temperature",
+                "highlights",
+                "demosaic",
+                "lens",
+                "flip",
+                "crop",
+                "colorin",
+                "colorout"
             ]
         );
     }

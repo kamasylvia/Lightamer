@@ -27,6 +27,7 @@ pub mod ca_demo;
 pub mod capabilities;
 pub mod cmp;
 pub mod commands;
+pub mod crop_demo;
 pub mod decode;
 pub mod develop_probe;
 pub mod display_demo;

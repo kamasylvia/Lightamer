@@ -29,8 +29,8 @@ macro_rules! print {
 }
 
 use lightamer_cli::{
-    bench, ca_demo, capabilities, cmp, commands, decode, develop_probe, display_demo, fetch,
-    lens_demo, render, render_demo, selftest, stream_demo, util, xmp,
+    bench, ca_demo, capabilities, cmp, commands, crop_demo, decode, develop_probe, display_demo,
+    fetch, lens_demo, render, render_demo, selftest, stream_demo, util, xmp,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -63,10 +63,11 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      display-demo [--size N]                             B6 clipping indicator demo on synthetic pixels
      stream-demo [--mp N] [--only strip|block]           B1d streaming demo on synthetic pixels
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
-     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens]   export chain -> 16-bit RGB PNG (dev tool)
+     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]   export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
      lens-demo --input RAW --out DIR               B8-4c lens distortion before/after evidence (dev tool)
+     crop-demo --input RAW --out DIR               B9 crop-ratio evidence (dev tool)
      run on a real session prints the file's photo ids shortened to 8 chars
      \n\
      exit: 0 ok; 1 check failed; 2 usage/IO error";
@@ -556,7 +557,14 @@ fn cmd_stream_demo(args: &Args) -> Result<(), Failure> {
 }
 
 fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
-    args.check_only(&["--input", "--out", "--with-gamma", "--with-lens"])?;
+    args.check_only(&[
+        "--input",
+        "--out",
+        "--with-gamma",
+        "--with-lens",
+        "--flip",
+        "--crop",
+    ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
             "develop-probe takes no positionals".to_owned(),
@@ -568,11 +576,62 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
     let out = args
         .value("--out")?
         .ok_or_else(|| Failure::Usage("--out <PNG> is required".to_owned()))?;
+    let flip = match args.value("--flip")? {
+        None => None,
+        Some(text) => {
+            let bits = text
+                .parse::<u32>()
+                .map_err(|_| Failure::Usage("--flip wants 0..=7".to_owned()))?;
+            if bits > 7 {
+                return Err(Failure::Usage("--flip wants 0..=7".to_owned()));
+            }
+            Some(bits)
+        }
+    };
+    let crop = match args.value("--crop")? {
+        None => None,
+        Some(text) => {
+            let parts: Vec<&str> = text.split(',').collect();
+            if parts.len() != 4 && parts.len() != 6 {
+                return Err(Failure::Usage("--crop wants CX,CY,CW,CH[,N,D]".to_owned()));
+            }
+            let edges: Vec<f32> = parts[..4]
+                .iter()
+                .map(|part| {
+                    part.parse::<f32>()
+                        .map_err(|_| Failure::Usage("--crop wants CX,CY,CW,CH[,N,D]".to_owned()))
+                })
+                .collect::<Result<_, _>>()?;
+            let (ratio_n, ratio_d) = if parts.len() == 6 {
+                let pair: Vec<i32> = parts[4..]
+                    .iter()
+                    .map(|part| {
+                        part.parse::<i32>().map_err(|_| {
+                            Failure::Usage("--crop wants CX,CY,CW,CH[,N,D]".to_owned())
+                        })
+                    })
+                    .collect::<Result<_, _>>()?;
+                (pair[0], pair[1])
+            } else {
+                (-1, -1)
+            };
+            Some(xmp::CropParams {
+                cx: edges[0],
+                cy: edges[1],
+                cw: edges[2],
+                ch: edges[3],
+                ratio_n,
+                ratio_d,
+            })
+        }
+    };
     develop_probe::run(&develop_probe::ProbeRequest {
         input: PathBuf::from(input),
         out: PathBuf::from(out),
         with_gamma: args.present("--with-gamma"),
         with_lens: args.present("--with-lens"),
+        flip,
+        crop,
     })?;
     Ok(())
 }
@@ -640,6 +699,24 @@ fn cmd_lens_demo(args: &Args) -> Result<(), Failure> {
     Ok(())
 }
 
+fn cmd_crop_demo(args: &Args) -> Result<(), Failure> {
+    args.check_only(&["--input", "--out"])?;
+    if !args.positionals.is_empty() {
+        return Err(Failure::Usage("crop-demo takes no positionals".to_owned()));
+    }
+    let input = args
+        .value("--input")?
+        .ok_or_else(|| Failure::Usage("--input <RAW> is required".to_owned()))?;
+    let out = args
+        .value("--out")?
+        .ok_or_else(|| Failure::Usage("--out <DIR> is required".to_owned()))?;
+    crop_demo::run(&crop_demo::CropRequest {
+        input: PathBuf::from(input),
+        out_dir: PathBuf::from(out),
+    })?;
+    Ok(())
+}
+
 fn cmd_decode(args: &Args) -> Result<(), Failure> {
     args.check_only(&["--dump", "--thumb", "--repeat"])?;
     if !args.positionals.is_empty() {
@@ -687,6 +764,7 @@ fn run(raw: &[String]) -> Result<(), Failure> {
         "develop-probe" => cmd_develop_probe(&split_args(rest)),
         "ca-demo" => cmd_ca_demo(&split_args(rest)),
         "lens-demo" => cmd_lens_demo(&split_args(rest)),
+        "crop-demo" => cmd_crop_demo(&split_args(rest)),
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(())

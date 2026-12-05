@@ -98,6 +98,11 @@ impl FlipParams {
     pub fn horizontal() -> Self {
         Self { orientation: 2 }
     }
+    /// Any orientation bits (`dt_image_orientation_t`, 0..=7).
+    #[must_use]
+    pub fn from_bits(orientation: u32) -> Self {
+        Self { orientation }
+    }
 }
 
 impl DtParamsEncoder for FlipParams {
@@ -111,6 +116,43 @@ impl DtParamsEncoder for FlipParams {
 
     fn encode_le(&self) -> Vec<u8> {
         self.orientation.to_le_bytes().to_vec()
+    }
+}
+
+/// Strongly-typed `crop` params (`dt_iop_crop_params_t`, v3, 24 bytes).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CropParams {
+    /// Left edge as a fraction of the frame (`cx`).
+    pub cx: f32,
+    /// Top edge as a fraction of the frame (`cy`).
+    pub cy: f32,
+    /// Right edge as a fraction of the frame (`cw`).
+    pub cw: f32,
+    /// Bottom edge as a fraction of the frame (`ch`).
+    pub ch: f32,
+    /// Ratio numerator (`ratio_n`, -1 = freehand default).
+    pub ratio_n: i32,
+    /// Ratio denominator (`ratio_d`, -1 = freehand default).
+    pub ratio_d: i32,
+}
+
+impl DtParamsEncoder for CropParams {
+    fn operation(&self) -> &'static str {
+        "crop"
+    }
+
+    fn modversion(&self) -> u32 {
+        3
+    }
+
+    fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(24);
+        for edge in [self.cx, self.cy, self.cw, self.ch] {
+            out.extend_from_slice(&edge.to_le_bytes());
+        }
+        out.extend_from_slice(&self.ratio_n.to_le_bytes());
+        out.extend_from_slice(&self.ratio_d.to_le_bytes());
+        out
     }
 }
 
@@ -354,6 +396,36 @@ mod tests {
     #[test]
     fn flip_encodes_orientation_bits() {
         assert_eq!(FlipParams::horizontal().encode_le(), vec![2, 0, 0, 0]);
+    }
+
+    #[test]
+    fn flip_from_bits_encodes_any_direction() {
+        let params = FlipParams::from_bits(5);
+        assert_eq!(params.operation(), "flip");
+        assert_eq!(params.modversion(), 2);
+        assert_eq!(params.encode_le(), vec![5, 0, 0, 0]);
+    }
+
+    #[test]
+    fn crop_encodes_v3_box_and_ratio() {
+        let params = CropParams {
+            cx: 0.25,
+            cy: 0.25,
+            cw: 0.75,
+            ch: 0.75,
+            ratio_n: -1,
+            ratio_d: -1,
+        };
+        assert_eq!(params.operation(), "crop");
+        assert_eq!(params.modversion(), 3);
+        let bytes = params.encode_le();
+        assert_eq!(bytes.len(), 24);
+        assert_eq!(&bytes[0..4], &0.25f32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &0.25f32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &0.75f32.to_le_bytes());
+        assert_eq!(&bytes[12..16], &0.75f32.to_le_bytes());
+        assert_eq!(&bytes[16..20], &(-1i32).to_le_bytes());
+        assert_eq!(&bytes[20..24], &(-1i32).to_le_bytes());
     }
 
     #[test]
