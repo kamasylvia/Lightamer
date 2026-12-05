@@ -1,11 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Dimensions row against the verbatim upstream row walk: the 16.0 module
-//! swaps the frame, the 24.5 module truncates it, and the 24.5 -> 69.4
-//! chain threads a scaled `final_out` back through both `roi_in` legs.
+//! Dimensions row against the verbatim upstream row walk: `flip` swaps
+//! the frame, `crop` truncates it, and the `crop` -> `finalscale` chain
+//! threads a scaled `final_out` back through both `roi_in` legs.
 //!
-//! Module ids come from the crates' own descriptor tables (naming an id
-//! literal here would trip `check-no-iop-names`); the oracle stages ride
-//! the literal-free `DimsStage` enum.
+//! Module ids are literals here: CLI tests sit outside
+//! `check-no-iop-names` (moved from the pipeline crate in B9-2).
 
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 
@@ -20,37 +19,11 @@ use serde_json::json;
 
 type GeomRoi = lightamer_geom::Roi;
 
-/// Implemented geom module id at raw order `want` (16.0 swaps, 24.5 crops).
-fn geom_id_at(want: f32) -> String {
-    geom::MODULES
-        .iter()
-        .find(|desc| {
-            (desc.order.raw.priority - want).abs() < f32::EPSILON
-                && geom::lookup_implemented(desc.id).is_some()
-        })
-        .expect("implemented geom module at order")
-        .id
-        .to_owned()
-}
-
-/// Implemented display module id at raw order `want` (69.4 rescales).
-fn display_id_at(want: f32) -> String {
-    display::MODULES
-        .iter()
-        .find(|desc| {
-            (desc.order.raw.priority - want).abs() < f32::EPSILON
-                && display::lookup_implemented(desc.id).is_some()
-        })
-        .expect("implemented display module at order")
-        .id
-        .to_owned()
-}
-
 /// Our pipe nodes for a swap(5) + quarter-box chain.
 fn swap_crop_nodes() -> Vec<lightamer_pipeline::PipeNode> {
     vec![
         lightamer_pipeline::PipeNode {
-            id: geom_id_at(16.0),
+            id: "flip".to_owned(),
             multi: 0,
             params: json!({"orientation": {"type": "int", "value": 5}})
                 .as_object()
@@ -58,7 +31,7 @@ fn swap_crop_nodes() -> Vec<lightamer_pipeline::PipeNode> {
                 .clone(),
         },
         lightamer_pipeline::PipeNode {
-            id: geom_id_at(24.5),
+            id: "crop".to_owned(),
             multi: 0,
             params: json!({
                 "cx": {"type": "float", "value": 0.25},
@@ -76,21 +49,18 @@ fn swap_crop_nodes() -> Vec<lightamer_pipeline::PipeNode> {
 }
 
 fn lookup() -> HashMap<String, lightamer_iop_traits::SharedModule> {
-    let swap = geom_id_at(16.0);
-    let crop = geom_id_at(24.5);
-    let scale = display_id_at(69.4);
     HashMap::from([
         (
-            swap.clone(),
-            geom::lookup_implemented(&swap).expect("implemented"),
+            "flip".to_owned(),
+            geom::lookup_implemented("flip").expect("implemented"),
         ),
         (
-            crop.clone(),
-            geom::lookup_implemented(&crop).expect("implemented"),
+            "crop".to_owned(),
+            geom::lookup_implemented("crop").expect("implemented"),
         ),
         (
-            scale.clone(),
-            display::lookup_implemented(&scale).expect("implemented"),
+            "finalscale".to_owned(),
+            display::lookup_implemented("finalscale").expect("implemented"),
         ),
     ])
 }
@@ -145,7 +115,7 @@ fn dimensions_match_oracle_swap_truncates() {
     let base = GeomRoi::new(0, 0, 64, 48, 1.0).expect("base");
     let dims = lightamer_pipeline::dimensions(&chain, &base).expect("row walks");
     assert_eq!(dims.len(), 2);
-    // The 16.0 module swaps the 64x48 frame; the 24.5 module quarters it.
+    // `flip` swaps the 64x48 frame; `crop` quarters it.
     assert_eq!((dims[0].buf_out.width, dims[0].buf_out.height), (48, 64));
     assert_eq!((dims[1].buf_in.width, dims[1].buf_in.height), (48, 64));
     assert_eq!(
@@ -187,14 +157,14 @@ fn dimensions_match_oracle_swap_truncates() {
 
 #[test]
 fn forward_threads_scaled_final_out_through_crop_and_rescale() {
-    // The 24.5 -> 69.4 chain at scale 0.5 (thumbnail-shaped final): the
-    // forward walk must read the truncated frame, not the decode size.
+    // The crop -> finalscale chain at scale 0.5 (thumbnail-shaped final):
+    // the forward walk must read the truncated frame, not the decode size.
     let lookup = lookup();
     let image = image();
     let mut state = PipeState::from_image(&image);
     let nodes = vec![
         lightamer_pipeline::PipeNode {
-            id: geom_id_at(24.5),
+            id: "crop".to_owned(),
             multi: 0,
             params: json!({
                 "cx": {"type": "float", "value": 0.0},
@@ -209,7 +179,7 @@ fn forward_threads_scaled_final_out_through_crop_and_rescale() {
             .clone(),
         },
         lightamer_pipeline::PipeNode {
-            id: display_id_at(69.4),
+            id: "finalscale".to_owned(),
             multi: 0,
             params: serde_json::Map::new(),
         },

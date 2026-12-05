@@ -3,8 +3,8 @@
 //! through the product `Pipe::render()` (scale 1.0), full-frame and
 //! sub-window, against the verbatim two-module oracle chain. Bitwise.
 //!
-//! Module ids come from the crates' own descriptor tables (naming an id
-//! literal here would trip `check-no-iop-names`).
+//! Module ids are literals here: CLI tests sit outside
+//! `check-no-iop-names` (moved from the pipeline crate in B9-2).
 
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 #![allow(clippy::cast_precision_loss)] // Small exact extents below.
@@ -18,23 +18,10 @@ use lightamer_pipeline::{Pipe, PipeNode, RenderRequest};
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use serde_json::json;
 
-/// Implemented geom module id at raw order `want`.
-fn geom_id_at(want: f32) -> String {
-    geom::MODULES
-        .iter()
-        .find(|desc| {
-            (desc.order.raw.priority - want).abs() < f32::EPSILON
-                && geom::lookup_implemented(desc.id).is_some()
-        })
-        .expect("implemented geom module at order")
-        .id
-        .to_owned()
-}
-
 fn nodes() -> Vec<PipeNode> {
     vec![
         PipeNode {
-            id: geom_id_at(16.0),
+            id: "flip".to_owned(),
             multi: 0,
             params: json!({"orientation": {"type": "int", "value": 5}})
                 .as_object()
@@ -42,7 +29,7 @@ fn nodes() -> Vec<PipeNode> {
                 .clone(),
         },
         PipeNode {
-            id: geom_id_at(24.5),
+            id: "crop".to_owned(),
             multi: 0,
             params: json!({
                 "cx": {"type": "float", "value": 0.25},
@@ -60,16 +47,14 @@ fn nodes() -> Vec<PipeNode> {
 }
 
 fn lookup() -> HashMap<String, lightamer_iop_traits::SharedModule> {
-    let swap = geom_id_at(16.0);
-    let crop = geom_id_at(24.5);
     HashMap::from([
         (
-            swap.clone(),
-            geom::lookup_implemented(&swap).expect("implemented"),
+            "flip".to_owned(),
+            geom::lookup_implemented("flip").expect("implemented"),
         ),
         (
-            crop.clone(),
-            geom::lookup_implemented(&crop).expect("implemented"),
+            "crop".to_owned(),
+            geom::lookup_implemented("crop").expect("implemented"),
         ),
     ])
 }
@@ -108,7 +93,7 @@ fn oracle_full(input: &[f32]) -> Vec<f32> {
         height: 48,
         scale: 1.0,
     };
-    // The 16.0 leg swaps to 48x64; the 24.5 leg quarters to (12,16,24,32).
+    // The flip leg swaps to 48x64; the crop leg quarters to (12,16,24,32).
     let rout = lightamer_oracle::Roi {
         x: 12,
         y: 16,

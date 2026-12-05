@@ -3908,6 +3908,7 @@ dependencies = [
  "lightamer-iop-geom",
  "lightamer-iop-raw",
  "lightamer-iop-traits",
+ "lightamer-oracle",
  "lightamer-pipeline",
  "lightamer-raster",
  "lightamer-registry",

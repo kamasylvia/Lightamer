@@ -32,6 +32,11 @@ lightamer-iop-geom = { path = "../../crates/lightamer-iop-geom" }
 lightamer-registry = { path = "../../crates/lightamer-registry" }
 serde_json = "1"
 
+[dev-dependencies]
+# B9-2: the moved oracle gates (`dims_oracle`, `flip_crop_chain`) run the
+# verbatim C legs beside the product chain.
+lightamer-oracle = { path = "../../crates/lightamer-oracle" }
+
 [features]
 default = ["apple"]
 apple = ["dep:lightamer-apple"]
