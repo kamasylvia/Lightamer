@@ -1295,5 +1295,34 @@
 - **塔台观察**：`lens_gate.rs` 里现在有三个测试（一个 `#[ignore]` 门测、两个常跑小帧证明），都首行钉同一个库；B8-4c 评审 M4 的「独占二进制」口径因此软了一格，B9-0 节已记，这里不再重复。
 - **状态**：**B9-0b 通过（整链门待内存线）；B9-1 开工。**
 
+## B9-1 `flip` / `crop` 转写 + 方向事实（2026-12-05；lane 提交 `a7141231` 对照架面、`14675dd7` 转写 + 报告；16:30 → 18:49）
+
+- **结论**：**通过（能验的部分全绿）**；对基线二进制的整链门、ROI 日志门、带方向样张的引擎出图都还没做（归 B9-2 / B9-3），100 MP `lens_gate` 仍欠内存线。`c6bb2cc2` 起的提交继续不推。
+- **交付**：
+  - 对照架纯追加（一处 typedef 搬移除外）：23 片段（578 行）、3 翻译单元（`flip_tu` / `cropgeom_tu` / `dims_tu`）、5 探针入口、`chain.c` 两组表行（11 → 13）、`extract.sh` 三个 case（18 → 21）；新 `oracle::dimensions`（逐字 `dt_dev_pixelpipe_get_dimensions`）、`run_flip` / `run_crop` / `run_flip_crop`、roi / distort 探针。
+  - `lightamer-iop-geom`：`flip`（~450 行）与 `crop`（~520 行）从桩换成逐行转写（commit / roi 对 / distort 对 / CPU process / image_defaults）；钩子读 `ctx`（`flip` 的 `roi_in` 读 `ctx.buf_out`，`crop` 的 `roi_in` 读 `ctx.buf_in`）。
+  - 方向事实：`ExifFacts.orientation`（flip bits，−1 = 未覆写），RAW 与栅格两路填值，`mix_exif` 折入（缓存键换值一次）；五张 CC0 样张方向钉死，只有 `ColorChecker.ARW` 非零（原始 EXIF 8 → bits 6）。
+  - `finalscale` 改读尺寸行（旧的提交期封存字段在 forward 门绿后删除）；`highlights` / `cacorrect` / `lens` 保持封存尺寸（都排在 `flip` / `crop` 之前）并加按序的理由注释。
+- **门**：`flip_oracle` 7、`crop_oracle` 7（像素 / roi / distort 逐位对对照架，加负测）；`dims_oracle` 2（尺寸行逐字段，加 `crop → finalscale` scale 0.5 的 forward 门）；`flip_crop_chain` 1（两节点真模块链经 `Pipe::render()`，全幅 + 子窗，64×48 小帧）；decode 方向钉 2。
+- **塔台独立重跑（18:49 → 19:23）**：全套 **1304 / 0 / 25**（157 个二进制；基线 1285，+19，与 lane 自报一致，无失败二进制）。fmt / clippy / doc / layers / order-sync（97 模块）/ no-iop-names（4 根 crate 干净）/ deny 全绿；对照架 21 个 case `--check` 加 `--pincheck` 绿；七个相关测试二进制各三遍（并行 ×2 + 单线程 ×1）全过；六个轻演示、apple-boundary、budget 全绿（计时两项照旧 `UNRELIABLE (advisory)`；`target/` 17.1 GB，门 20 GB）。22 MP 小样张 `develop-probe` 三个变体各两遍逐字节相同。org.darktable 偏好前后逐字节相同，无临时目录残留，样张目录无新文件。
+- **重门**：`lens_gate` / `develop_gate` / ca 演示 / lens 演示，前后两次机会全跳过（swap 9.0–9.5 GB）。
+- **边界审计**：引擎 / `Scripts` / 锁文件 / 样张夹具 / 修订案 / `external` 零 diff，两个子模块在钉点。管线 crate 有两类改动：①`cache.rs` 的 `mix_exif` 加一行方向事实——**塔台任务书自相矛盾处**（红线 5 冻结管线 crate，§1.16 又要求 `mix_exif` 折入新事实），lane 取了最小改法，收下；②两个新测试文件，见下条裁决。对照架除追加外只有 `dt_shim.h` 的互斥量 typedef 上移（字节不变）。
+- **塔台裁决**：B91 任务书 Q6 要求两个真模块链门放 `apps/lightamer-cli/tests/`；lane 因为 CLI crate 加对照架 dev-dependency 会动 `Cargo.lock`（撞红线 3），改放进管线 crate 的 `tests/`，模块 id 按序号查描述表（`geom_id_at(16.0)` / `display_id_at(69.4)`）。`check-no-iop-names` 的字面过了，用意（根 crate 不认识具体模块，B8 裁过「拼串绕门不接受」）被绕开。**门收下；搬家到 CLI crate、模块名用字面量、`Cargo.lock` 只许因这条工作区内 dev-dependency 而变——归 B9-2（Q6）。**
+- **lane 的偏差（D1–D11，`B91-REPORT.md` §8）**：行号类四条（D1 / D3 / D4 / D6）。D2：导出分支的「较长边强行比例」在上游只喂调试打印，roi 只被对齐余数修剪——转写照实读，不 port 那两个局部量。D5：口径澄清（18 是 `extract.sh` 的 case 数，`chain.c` 表只有 11 行）。D7：非偏差（legacy 表 20.0 与 v5 JPG 表 28.0 并存）。D8：尺寸行探针上游硬编码 scale 1.0，×0.5 覆盖改由 forward 门承担。D9：见上条。D10：本机 rawspeed 没有 CR3 解码器，第五张方向钉改 `ColorChecker.ARW`。D11：`flip` distort 读原数组值，等价。
+- **自审**：`PASS / 0 error + 3 minor`，三条都收（M1 搬移登记；M2 `dims_tu.c` 失败路径漏 `cleanup_pipe` → 代码修，终轮全套已含；M3 报告勘误）。设计评审四轮（NO-GO/17 → NO-GO/4 → NO-GO/4 → GO/0）。
+- **挂账**：
+  - 带 `crop` 的链走流式入口即 `StreamRefused(GeometryChange)` → **B9-2**。
+  - 对基线二进制的整链门与 ROI 日志门 → **B9-2**。
+  - 参数 NULL + 照片方向非平凡的 `process` 路没有对照架门（`Facts` 冻结，小管线里照片方向恒 0）——现由 Rust 单元测试钉映射，`Facts` 解冻时补。无波次归属。
+  - 预裁剪缺口 B：`highlights` / `cacorrect` / `lens` 封存尺寸，在 `rawprepare` 收缩链上会与 `buf_in` 分叉——预裁剪立项时三模块同批换读 `ctx`。
+  - `crop` 的机内画幅自动启用不转写（C-0，计划书裁定）；`flip` NONE 上游是置模块不启用、我方是恒等拷贝（已登记偏离）。
+  - B9-0 的四项挂账归属不变。
+- **塔台观察**：
+  - `flip_crop_chain` 只证 64×48 单 tile 路；100 MP 分块 × 收缩腿的交互没有实测，要等重门。
+  - `develop-probe --with-gamma` 的出图与默认链逐字节相同——`gamma` 正常模式本就是 `_copy_output`（上游导出路还用临时禁用 gamma 的入口，`pixelpipe_hb.c:3697-3711`），这条冒烟只证「多一个节点不出错」，不证 gamma 数学（gamma 数学在 B6 的门里）。
+  - 塔台重跑脚本把对照架的 case 名写成 `crop`（实为 `cropgeom`），一个 `--check` 报 unknown module；`cropgeom` / `dims` 两个 case 事后手工补跑全绿。
+  - `B91-REPORT.md` §1 Q6 仍写「新 `apps/lightamer-cli/tests/geom_gate.rs`」，与 §8 D9 的实际落位不一致（设计节保留了评审基线原文）；以 D9 为准。
+- **状态**：**B9-1 通过；B9-2 开工。**
+
 
 
