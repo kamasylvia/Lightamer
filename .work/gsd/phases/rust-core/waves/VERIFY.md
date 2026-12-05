@@ -1168,5 +1168,69 @@
 - **挂账**：去掉 `hidden_name` 规避（B8-4c，必改）；`distort` 钩子与五点门（B8-4c）；对照二进制整链门与广角演示（B8-4c）；61 MP 门连续四棵树未跑；`target/` 过期哈希目录的自动回收没有工具。
 - **状态**：**B8-4b 通过（附必改项）；下一条 B8-4c（收尾批）。**
 
+## B8-4c 收口：整链门 + distort 钩子 + 演示（2026-12-05，lane B84c，提交 `e3ce2bd2`）
+
+- **结论**：通过。用时 3 小时 27 分（04:35–08:02；04:32 首次派出卡在 omp 默认模型路由的 `401`，塔台停掉后按回落模型重派）。单提交 23 文件 +2414 / −57，`refs #32`。套件 1258 → **1273**（+15：distort 5 + XMP 3 + `lens_demo` 4 + `develop_probe` 3；忽略 24 → 25，多的一个是 `lens_gate`）。
+- **做了什么**：
+  - **绕门项改掉**：`crates/lightamer-pipeline/tests/tiling_roi_oracle.rs` 的两个参数键改从模块描述表按下标取（带类型断言），`hidden_name` 删除。首选的搬移方案走不通——`lightamer-iop-geom`（L1）加 `lightamer-pipeline`（L2）的测试依赖是向上违规，分层检查对测试依赖同样判。管线那三条测试依赖没动。
+  - **XMP 生成器**：`apps/lightamer-cli/src/xmp.rs` 的 `LensParams`（356 字节 v10 小端，`method = LENSFUN`、其余零）+ golden `fixtures/oracle/expected-g3-lens.xmp`。给法是命令行显式 `XMP_FILE`，不靠旁车，不动样张目录。
+  - **整链门** `apps/lightamer-cli/tests/lens_gate.rs`（`#[ignore]`）：产品 `develop-probe --with-lens` 对自建 `darktable-cli`，两边历史都带 `lens`（未设置腿，自动识别）。
+  - **演示**：`lightamer-cli lens-demo` + `Scripts/rust-b8-lens-demo.sh`——合成网格经 XF18 标定做前后，加 GFX100S 整链带 / 不带 `lens` 的四角原生裁切与 4 倍最近邻人视图；门 = 网格前后有差 + 两次运行逐字节相同；证据 15 件在 `waves/b8-evidence/`，不入 git。
+  - **distort 钩子**：`IopModule::distort_transform / distort_backtransform`（默认恒 `false`，其余模块零变化）+ `lens` 实现（逐字的上游两个函数）+ `lens_oracle.rs` 纯追加 5 条逐位门（正反 / 旁路与越界方法与奇长 / 单色 / 零裁剪 / 未武装）。
+  - **工具链改动**：`Pipe::render_unchecked`（跳过几何回环检查、可带初态）与 `Pipe::last_state`——这两处在产品 crate 的公开面上；`develop-probe` 把带 `lens` 的链切成两段跑（rawprepare→highlights 全幅 → 精确裁剪 → demosaic→colorout）、给 `rawprepare` 显式零裁剪、`export_pipe` 的预算下限提到四个平面；`ProbeRequest.with_lens`、`ProbeReport.notices`。`Pipe::render()` 行为零变化。
+  - **文档**（纯追加）：`docs/ORACLE-BASELINE.md` §9、`docs/PIPELINE.md` 的 `lens` 节、命令行 README、crates 表、fixtures 表。
+- **设计评审**：一轮 `GO / 11 minor`，全收。**自审**：`FAIL / 1 error + 6 minor`。error 属实——切分链丢了 temperature 缩放后的 `processed_maximum`，第二段的去马赛克归一化就错了；当批修（`last_state` + 初态递送），加切分等价单测（合成拜耳、非幺白平衡：单链与切分逐位相等、末态相等）；minor 各有处置。
+- **塔台重跑**（08:06–08:41，HEAD `e3ce2bd2`）：
+  - **61 MP `develop_gate` 通过**（44 秒；对基线二进制平均差 0.0033 LSB、最大 1 LSB）。lane 因内存线没跑；这也是 B8-3 以来第一次跑成——此前四棵树都没跑。
+  - **`lens_gate` 通过**（150 秒）：带 / 带一对平均差 0.2644 LSB（最大 77）、容差内占比 1.0、各通道均值差 ≤ 2.9e-8；对照对（两边都不带）0.0032 LSB、最大 1；交叉判据——产品带 / 不带相差 4532.5350 LSB、基线带 / 不带相差 4532.5347 LSB、比 1.000；产品两次带 `lens` 逐字节相同；偏好前后逐字节相同。与 lane 修复后的读数逐位相同。
+  - `Scripts/rust-test.sh` exit 0：**1273 / 0 / 25**（152 个测试二进制）。
+  - `lens_oracle`（geom）22/22 ×3 + 单线程；`tiling_roi_oracle` 11/11 ×3；命令行单测 68；另 6 个演示与 Apple 边界全绿；doc / layers（31 个 crate）/ order-sync（97）/ no-names（97 名，4 个根 crate 干净）/ deny 全过；18 个模块 `--check` + `--pincheck`（307，对照架零触碰）；预算 overall PASS（计时门 advisory）。整轮前后偏好逐字节相同，样张目录零新文件。
+  - **`rust-b8-lens-demo.sh` 两遍 ALL GREEN**（lane 的终轮重跑没做成，塔台补）：四角位移 ∓124.440 / ∓93.441 px、中心 0；网格前后 12.4227 LSB；四角前后 55.0269 / 59.6124 / 21.5596 / 23.6228 LSB。15 件证据两次逐字节相同。盘上原先是 lane 修 error 之前落的图——「校正后」的 8 张哈希都变了，现已刷新。
+  - **`rust-b7-ca-demo.sh` 两遍 ALL GREEN**（lane 同样没跑，塔台补）：分数 基线 0.159126 → 只开 `cacorrect` 0.126353 / 只开 `cacorrectrgb` 0.140000 / 都开 0.123858，与 B7 收口时逐位相同；已入库的 7 张证据图逐字节不变。
+- **塔台亲核**：XMP 布局对上游 `dt_iop_lens_params_t`（`src/iop/lens.cc:118-160` @ 钉）逐字段一致（356 字节、`has_been_set` 在 332..336、参数串 712 个十六进制字符）；分层表 `lightamer-iop-geom` L1 / `lightamer-pipeline` L2；`render_unchecked` 全仓只有命令行 crate 的 `render_chain` 一处调用，引擎 crate 零 diff。
+- **lane 挖出的三个产品链缺口**——都只在命令行工具里绕过，引擎侧没解决，需要归属波（见下一节）：
+  1. **预裁剪与 rawprepare 默认值打架**：解码器交给管线的马赛克已经是有效区，而 `rawprepare` 的默认值又按 `crop_x / crop_y` 读一次，计划向有效区外要像素。凡裁剪非零的片子（X-T5 与 GFX100S 的 RAF、DNG）默认链第一步就 `InputMismatch`；此前记的「DNG 样张直跑失败」是同一个根因。A7R5 / Z8 裁剪为零，不受影响。
+  2. **真校正的 `lens` 过不了 `render()`**：镜头校正会收缩输入区域（GFX100S 全幅 11648×8736 → 起点 (63,6)、11520×8722，对照架同），而管线的回环检查要求输出区域原样返回，带真校正的单条链恒败。上游没有这道检查。
+  3. **100 MP 超出导出配额**：导出配额 = 物理内存的 16%（本机 2.56 GB），GFX100S 的去马赛克整幅节点要 3.52 GB。
+  - 另：X-T5 当不了整链样张——产品的去马赛克没有 X-Trans 臂，落到单色直通，而基线出彩色（已知，A-32）。
+  - lane 排查中确认的一条上游性质：RCD 去马赛克对 ROI 原点敏感（对照架自比——同内容全幅与偏移原点，内侧 37% 的通道有差、最大 0.002 线性值）。基线是在收缩后的 ROI 上跑去马赛克的，工具链照此切分。
+- **塔台纠正的 lane 遗留**：`lens_gate` 的工作目录只在成功路径清理，lane 两次失败的尝试各留一个临时目录（05:37 的 2.3 GB、06:42 的 4 KB），塔台已删。
+- **lane 纠正的塔台预检**：① 任务书写「iop-geom 加管线的测试依赖，向下的边分层检查放行」——错，是向上违规；② B8-4b 记的「`lens` 全幅 `roi_in` 恒等」只对无校正的那组参数成立，真校正会收缩；③ 任务书把 X-T5 定为主样张——产品侧跑不通。
+- **债与挂账**：上面三个缺口；`render_unchecked` 是为开发工具开的产品 crate 公开面（链语义落地后应收回或降级）；`lens` 在 100 MP 上慢——塔台这次运行里 `lens` 节点 4 次调用共 5.2 秒（机器不安静），网格构建串行，进界面前要并行；`lens_gate` 失败路径不清临时目录；切分等价单测的阴性对照（不递状态就败）只写在报告里、没有落成测试。
+- **纪律**：lane 自报一次裸 `python3`（修一个 C++ 探针的括号），无后续。
+- **状态**：**B8-4c 通过；B8 四段全部收口。**
+
+## B8 整波收口（2026-12-05；停下等用户）
+
+- **结论**：B8「曝光与镜头」九条 lane（B8-0 / B8-0b / B8-1 / B8-2 / B8-3 / B8-3b / B8-4a / B8-4b / B8-4c）全部收口，每条都经塔台独立重跑。套件 1136（B7 收口）→ **1273**（+137；忽略 19 → 25）。对照架清单 257 → **307** 段（15 → 18 个模块：`exposure` 15、`lens` 24、`tiling` 11）。两个整链门都对着自建基线二进制 `dt-0217b5f1d5`：A7R5 61 MP 默认链、GFX100S 100 MP 带 `lens`。
+- **交付**：
+  1. **lensfun 外部库接入**（B8-0 / B8-0b）：子模块钉 `v0.3.4`（`101c745e`），库座位 crate `lightamer-lensfun`，自建库对 Homebrew 那份四面逐位；采用记录在 `docs/LICENSE-AUDIT.md` §29。
+  2. **`exposure` 模块**（B8-2）：手动 / 自动去闪烁两种模式、黑电平、两个补偿开关；顺带落地整幅统计设施 `prepare_full_stats`、`PipeState.sensor_levels` 与 `linear_pass`、`histogram_raw`。
+  3. **按图默认值地基**（B8-1）：`IopModule::image_defaults` 钩子 + `ImageInfo.exif: ExifFacts` 十项事实。
+  4. **`lens` 模块**（B8-3 / B8-3b / B8-4a / B8-4c）：Lensfun 路径的畸变 / 色散 / 暗角 + 手动暗角 + `distort` 两个钩子；失配时逐字节恒等并出提示。
+  5. **管线 `TILING_FULL_ROI` 分支**（B8-4b）：roi 分块、派发、默认 overlap 4。
+  6. **工具**：对照架的 `lens` / `tiling` 模块；`develop-probe --with-lens`；`lens-demo`；XMP 生成器；`rust-test.sh` 失败时也打汇总行。
+- **过程事实**：61 MP 门在 B8-3 / B8-3b / B8-4a / B8-4b 四棵树上都没跑成（内存线），只在终态树（`e3ce2bd2`）跑过——默认链对基线最大差 1 LSB。本波所有计时数（B7 留下的 300 ms 门、`lens` 耗时）都是机器不安静时量的，B8 没有新达成任何计时门。
+- **塔台裁决清单（待用户过目，可翻）**：
+  1. lensfun 采用记录 §29（代码 LGPL-3.0-only、数据 CC-BY-SA-3.0）。
+  2. 对照架把未初始化内存定义为零——从清单移除一段逐字片段（`highlights_aligned.inc`），改由清零分配器提供。这是对 A-28「不改写片段」的一条偏离。
+  3. 「隔离后读到的是钉子数据」的验证，从对照二进制输出改到库层。
+  4. 自建 lensfun 用编译器默认浮点旗标；结构体字段经 Rust 侧只读镜像读取。
+  5. 产品库句柄只认环境变量 `LIGHTAMER_LENSFUN_DB`，产品代码不探测任何隐式位置。
+  6. B8-4 拆成三条 lane；B8-4b 的拼串绕门不接受，B8-4c 必改（已改）。
+  7. `Pipe::render_unchecked` 与 `last_state` 作为开发工具用的公开面留在产品 crate（本波接受，挂账）。
+  8. B8-4c 派出时 omp 默认路由 `401`，塔台没有请示就按回落模型重派（没改配置、没碰凭据）。
+- **需要归属波（由用户定排期）**：
+  - A. **链语义**：收缩腿与回环检查。引擎里给照片开真校正的 `lens` 现在会报错；B9 / B10 的 `crop` / `ashift` 也会碰同一道检查。塔台建议排在 B9 之前，先做一条短的管线 lane。
+  - B. **预裁剪根因**：decode 填零，还是 `rawprepare` 不再重读裁剪——现在裁剪非零的片子在引擎默认链上跑不了。
+  - C. 100 MP 的导出配额策略。
+  - D. 引擎「原片默认态」（哪些模块默认开）与 `image_defaults` 的消费、`enabled` 三态。
+  - E. `lens` 重采样臂把 alpha 写成 0 的语义（导出前定）。
+  - F. X-Trans 去马赛克（B12a）落地后补 X-T5 整链门。
+  - G. `lens` 网格构建并行化。
+- **可向上游上报的发现（由用户定是否报）**：PPG / RCD 读未初始化内存（`demosaic_ppg.inc:66`、`demosaic_rcd.inc:125`）；`tiling.c` 的三处——`_align_up` 已对齐时返回 `n + a`、`_simplex` 的写回在注释掉的调试宏里、对齐大于 1 时末尾瓦片宽度为负。
+- **仍欠**：Mimosa 完整审计重跑（按工具约定需用户明确要求）；`target/` 过期哈希目录没有自动回收（收口时 16.1 GB，门 20 GB，塔台收割后清）；GitHub Dependabot 一条 moderate（`grid` crate，在 gpui 调研快照的锁文件里，不在产品工作区）；omp 默认模型路由 `magpie/workbuddy/…` 登录被拒，需用户在 WorkBuddy 桌面端重新登录。
+- **状态**：**B8 整波收口，停下等用户。按计划序下一波是 B9 方向与裁剪（`flip` / `crop`）。**
+
 
 
