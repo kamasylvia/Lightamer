@@ -386,3 +386,13 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
   6. **落地方式**：以上 2、3、5 与第 1 条的前置检查由短 lane B8-0b 落地；之后按原拆分 B8-1 → B8-2 → B8-3 → B8-4。
   7. **lensfun 采用记录待用户过目**：`docs/LICENSE-AUDIT.md` §29（代码 LGPL-3.0-only、数据 CC-BY-SA-3.0、LGPLv3 §4 Combined Works 合规路径、纯 Rust 候选评估结论 = 本波保留 C 库）；塔台在 issue #32 代记。
 
+## A-37 B9 拆四条、B1 回环验收退役、`highlights` 窗口输出缺口（2026-12-05，用户口令「开工」后的塔台技术取舍；待用户过目，可翻）
+
+- **B9 的拆分更正**：卡片写的「3 lane × 2 h」改成四条串行 lane，外加一条修复轮。**B9-0** 链语义（尺寸行当数据、底缓冲由管线裁、钩子带尺寸行上下文；已落地 `c6bb2cc2`）→ **B9-0b** 修复轮（`highlights` 的窗口输出，见下）→ **B9-1** `flip` + `crop` 转写与对照架门 → **B9-2** 接线（引擎取最终画幅、对基线二进制的整链门与 ROI 日志门、裁剪比例演示）→ **B9-3** 原片默认态。B9-0 与 B9-3 卡片上都没有：前者出自 B8 收口时登记的缺口 A，后者出自缺口 D（用户裁决归到 B9）。
+- **退役 B1 的回环验收**：`PLAN.md:305` 与 `PLAN-B.md:202` 的「roi 链 8 例（含 crop/scale 的 round-trip）」所验收的 `backward_check` 已随 B9-0 删除。理由：上游的尺寸行是数据不是断言——`modify_roi_out` 全文件只有一处调用（`pixelpipe_hb.c:4078`），`modify_roi_in` 只有一处（`:2575`），两趟之间没有任何比较；把它当等式断言用，真校正的 `lens` 和以后的 `crop` / `ashift` 都会被拒。B1 的 roi 前推测试本身保留。替代的门：对照架里逐字抽 `dt_dev_pixelpipe_get_dimensions`，拿 `flip` / `crop` / `finalscale` 的尺寸行对 `chain::dimensions`（B9-1 落地）。
+- **B9-1 增补一项（卡片没有）**：`finalscale` 的尺寸读点改到尺寸行。上游读 `piece->buf_in`（`finalscale.c:125-149`），`finalscale` 排在 `crop` 之后；B9-3 之后竖拍照片默认带 `flip`，缩略图与预览（scale < 1）会立刻踩到。`highlights` / `cacorrect` / `lens` 排在 `flip` / `crop` 之前，保持提交期封存的尺寸并注释写明，等预裁剪缺口（B）一起换。
+- **新登记的缺口（B9-0 收割时实测抓到）**：`highlights` 的 opposed / segments 两条腿没有转写「整幅输入、窗口输出」——上游 `process` 整幅处理后只写 `roi_out` 窗口（`opposed.c:433-452`、`segbased.c:716-747`），我方断言了等形。B9-0 之前这条路径不可达，所以 B5 的门没照到。归 **B9-0b**，验收 = 模块级「窗口跑 = 整幅跑的对应窗口，逐位」加 `lens_gate` 单链两遍。
+- **crop 的机内画幅自动启用不做**：重申 `PLAN-B.md` B9 第 9 条（归 C-0）。
+- **clip&zoom 不在初版**：链首 `scale != 1.0` 是类型化拒绝。它不在 A–G 七项里；B9-2 接线时确认引擎不会产生这种链首。
+- **B8 收口挂账第 7 条结清**：`Pipe::render_unchecked` 与 `last_state` 作为开发工具用的公开面已删除。
+

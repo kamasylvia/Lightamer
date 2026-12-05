@@ -1248,5 +1248,33 @@
 - **B9 拆四条（塔台定，串行）**：**B9-0** 链语义（尺寸行当数据、底缓冲裁切、`lens` 回单链）→ **B9-1** `flip` + `crop` 转写与对照架门 → **B9-2** 接线（引擎取最终画幅、对基线的 ROI 日志门、裁剪比例演示）→ **B9-3** 原片默认态。用户 2026-12-05 口令「开工」。
 - **状态**：**B9 开工，第一条 B9-0。**
 
+## B9-0 链语义（2026-12-05；lane 提交 `c6bb2cc2`，12:03 → 14:06）
+
+- **结论**：**管线语义通过；带真校正 `lens` 的整链门未过，转修复轮 B9-0b**。`c6bb2cc2` 没有推送，修复落地后一并推。缺口 A 的根子是三层：B9-0 修掉前两层，第三层是 `highlights` 的转写缺口（见下）。
+- **塔台独立重跑（14:12 → 14:52）**：
+  - 全套 **1280 / 0 / 25**（152 个二进制；基线 1273，+7）。fmt / clippy / doc / layers（31 crate）/ order-sync（97 模块）/ no-iop-names（4 个根 crate）/ deny 全绿；对照架 18 个模块 `--check` 加 `--pincheck` 绿；`lens_oracle` 三遍加单线程 22/22、`tiling_roi_oracle` 三遍 11/11；六个轻演示、apple-boundary、budget 全绿（budget 的两项计时标 `UNRELIABLE (advisory)`，机器不安静）。
+  - `develop_gate`（A7R5 61 MP 默认链，单链，release）：**通过**——最大差 1.0 LSB、平均 0.0033 LSB，与 B8-4c 一致。
+  - `lens_gate`（GFX100S 100 MP，单链，release，两遍同值）：**失败**——`develop-probe: render failed: render node 'highlights': roi mismatch: highlights needs equal shapes, got 11648x8736 in and 11520x8722 out`。
+  - ca 演示与 lens 演示：`develop_gate` 之后内存线又不满足（swap 8.96 GB），没跑；修复之前 lens 演示必然同样失败（同一条链）。
+- **失败根因（塔台读源码定位）**：上游 `highlights` 的 `modify_roi_in` 在 opposed / segments 模式下强制整幅输入——`roi_in = (0, 0, piece->buf_in.width, piece->buf_in.height)`（`highlights.c:412-415`），输出仍是下游要的窗口；`process` 整幅处理后只写 `roi_out` 窗口，拿 `roi_out->x/y` 当输入下标（`opposed.c:433-452`、`segbased.c:716-747`）。单链上的前推是：终帧 → `lens.roi_in` 得收缩区 (63,6,11520,8722) → `demosaic` 恒等 → `highlights` 输入整帧、输出收缩区。我方 B5 转写的 opposed / segments 只实现了等形（`process_dims` 断言输入输出同形状）。**不是 B9-0 的几何写错**——尺寸行、底缓冲、`RoiCtx` 与上游同形；是 B9-0 让一个既有缺口变得可达。
+- **lane 的漏判**：报告 §6 的等价论证写明「`highlights` 单链 FULL→S」，却没核对 `highlights` 的 `process` 能不能跑 FULL→S；小帧证明只放了 `lens` 一个节点。自审 E1（过渡证明缺失而切分路径已删）的阻塞是对的，lane 以内存线为由做了程序性处置，仍删了切分代码。
+- **保留的交付**：
+  1. 尺寸行当数据：`chain::dimensions(chain, base) -> Vec<BufGeometry>`（上游 `dt_dev_pixelpipe_get_dimensions`，`pixelpipe_hb.c:4053-4103`，循环体 `:4061-4099`）；`forward(chain, final_out, dims)` 让每个节点拿自己那一行。`backward_check` 与 `ChainError::Roundtrip` 删除——上游两趟之间不作比较。
+  2. 钩子上下文：`RoiCtx { buf_in, buf_out }`；`roi_in` 与两个 distort 钩子带 `ctx`，`roi_out` 不变；六个已实现模块都忽略它（读提交期封存的尺寸，像素零变化）。
+  3. 底缓冲：链首输入区是子窗时，管线按上游「1:1 copy」自己裁（整帧复用 / 裁切加画幅外补零，`pixelpipe_hb.c:2438-2476`），占用计入足印；链首 `scale != 1.0` 是类型化拒绝（clip&zoom 没转写）。
+  4. `develop-probe --with-lens` 与 `lens-demo` 改回一次 `render()`；`Pipe::render_unchecked` 与 `last_state` 删除（B8 收口挂账第 7 条结清）。
+  5. 流式入口贯通尺寸行；收缩腿仍是既有的类型化拒绝。
+  6. 测试 +13 / −2，含小帧真 `lens` 单链证明。
+- **lane 纠正的塔台任务书（七处）**：`get_dimensions` 的调用点是 `dt_dev_pixelpipe_change` 末尾（`:1010-1013`），不是 `synch_all`；函数体止于 `:4103`；`:4080` 是同名谓词不是调用；`tiling.rs` 只调调用方的闭包，无需改；`finalscale_render.rs` 只在注释里提到 `backward_check`；引擎零改动；枚举 `roi_in` 调用点时漏了 `check_overlap_covers`（`stats.rs:99`）。
+- **边界审计**：封存面零 diff（引擎 / 对照架 / `Scripts` / `Cargo.lock` / 子模块 / `PLAN-AMENDMENTS.md`）；无 C/C++；四个根 crate 无绕门残留；产品源码零新增 `unwrap` / `unsafe` / 环境读取。
+- **塔台的两条观察（不算缺陷）**：① 小帧 `lens` 证明测试放进了 `lens_gate.rs`（B8-4c 评审 M4 要求这个二进制只放门测）——两个测试都首行钉库、钉同一个值，仓库里没有脚本用 `--include-ignored`；② `B90-omp.log` 只有 omp 的最终消息（12 行），对日志做纪律 grep 的覆盖面有限。
+- **挂账（B9-0 报告 §9，归属塔台定）**：
+  - 四个读尺寸的模块（`finalscale` / `highlights` / `cacorrect` / `lens`）仍读提交期封存的解码尺寸 → **B9-1 必做 `finalscale`**（排在 `crop` 之后），另三个保持并注释。
+  - clip&zoom 没转写（链首 `scale != 1` 拒绝）→ 登记缺口，初版不做。
+  - 流式入口拒收收缩腿（`lens`，以后的 `crop`）→ **B9-2** 处理或明确挂账。
+  - `render_empty` 的空链语义与上游错位 → 既有问题，另议。
+- **修订**：见 `PLAN-AMENDMENTS.md` A-37。
+- **状态**：**B9-0 管线语义通过；整链修复转 B9-0b。B9-1 等 B9-0b 落地后派。**
+
 
 
