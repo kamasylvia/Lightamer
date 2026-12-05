@@ -1276,5 +1276,24 @@
 - **修订**：见 `PLAN-AMENDMENTS.md` A-37。
 - **状态**：**B9-0 管线语义通过；整链修复转 B9-0b。B9-1 等 B9-0b 落地后派。**
 
+## B9-0b 修复轮：`highlights` 整幅输入、窗口输出（2026-12-05；lane 提交 `432265e0` 修复 + 门、`4e42b065` 报告 + 自审；15:01 → 16:03）
+
+- **结论**：**通过（能验的部分全绿）；100 MP 对基线的整链门仍未验**（内存线），`c6bb2cc2` 起四个提交继续不推。
+- **交付**：`highlights` 的 opposed / segments 两条腿改成上游的形状——掩码、膨胀、色度与分割统计都在整幅输入上算，输出循环只走 `roi_out` 窗口，输入下标带窗口偏移（`row + roi_out->y`、`col + roi_out->x`），越界写 0，CFA 颜色与参考均值用输入坐标（`opposed.c:432-459`、`segbased.c:715-764`）；kept 缓冲仍是整幅。`process_dims`：opposed / segments = 整幅输入在原点（原门不动）加「输出窗口在输入内」（i64 比边、负尺寸拒），其余四条腿维持同形同原点断言。整幅跑逐位不变。
+- **门**：模块级 `highlights_window`——窗口跑 = 整幅跑的对应窗口，逐位，6 个窗口 × 2 个裁切值；负测 4 个（越界、负尺寸、i32 溢出边）；步幅面 = 紧凑面。管线级小帧单链门（`highlights` 整幅 → (13,9,36,28) 窗口，经一次 `render()`，`lens_gate.rs` 内，首行钉库）。
+- **塔台独立重跑（16:04 → 16:27）**：全套 **1285 / 0 / 25**（153 个二进制；基线 1280，+5）。fmt / clippy / doc / layers / order-sync / no-iop-names / deny 全绿；对照架 18 个模块 `--check` 加 `--pincheck` 绿；`highlights_oracle` 两遍加单线程、`highlights_window` 并行加单线程、`lightamer-testkit` 的五个 highlights 链测试各一遍（其中 `highlights_chain_oracle` 加单线程）全过；六个轻演示、apple-boundary、budget 全绿（计时两项 `UNRELIABLE (advisory)`）。小样张 `develop-probe`（5D Mark III DNG，22 MP）默认链与 `--with-gamma` 各两遍，逐字节相同。
+- **22 MP 真样张冒烟（塔台，内存线外的最小真机证据）**：同一张 5D Mark III + EF70-200mm f/2.8L IS II（钉库里有校正）跑 `develop-probe --with-lens`——单链七个节点全部执行（`lens` 节点一次，0.7–0.8 秒），无旁路提示，两遍逐字节相同；与不带 `lens` 的出图平均差 2334 LSB。`lens-demo` 在这张上通过，四个角位移 |dx| ≈ 61.5 px、|dy| ≈ 41.1 px——输出角点落在输入框内侧几十像素，`highlights` 走的就是「整幅进、窗口出」。
+- **未验**：`lens_gate`（GFX100S 100 MP，对基线二进制）两遍、`rust-b8-lens-demo.sh` 两遍、`rust-b7-ca-demo.sh`、`develop_gate`——三次重跑里只有 14:46–14:50 那一次内存线放行过；之后 swap 8.6–9.5 GB。每次收割继续试。
+- **边界审计**：只动 `highlights` 三个源文件加测试；管线 / 引擎 / `Scripts` / 对照架 / `Cargo.lock` / 子模块零 diff；`B90-REPORT.md` 只有追加（§6 读数 B 更正、§12 对应条目）；产品源码零新增 `unwrap` / `unsafe` / 环境读取。
+- **自审**：`PASS / 0 error + 2 minor`，两条都收（负尺寸窗口被门放过 → 加非负臂；补 i32 溢出边与步幅覆盖）。
+- **lane 纠正的塔台读数**：`segbased.c` 的输出循环止于 `:764`（`:751` 落在掩膜臂中间）；`process_dims` 体止于 `:967`；B5 留下的旧注释把输出循环错引成 `opposed.c:386-388` / `segbased.c:708-709`，已更正。
+- **挂账**：
+  - 对 C 的窗口门：对照架小管线 `chain.c` 的前推强制输入输出相等，要加一个带窗口的新入口（`B90b-REPORT.md` §7 留了配方）。归 **B10 透视**（`ashift` 是 `highlights` 之后的又一个几何模块，会需要同一个入口）。
+  - `process_clip` 仍是恒等实现（clip 模式的 `modify_roi_in` 恒等，管线内恒等形）。
+  - B9-0 的四项挂账归属不变。
+- **纪律**：lane 自报实现中用过一次裸 `python3`（两行字符串替换），无后续。
+- **塔台观察**：`lens_gate.rs` 里现在有三个测试（一个 `#[ignore]` 门测、两个常跑小帧证明），都首行钉同一个库；B8-4c 评审 M4 的「独占二进制」口径因此软了一格，B9-0 节已记，这里不再重复。
+- **状态**：**B9-0b 通过（整链门待内存线）；B9-1 开工。**
+
 
 
