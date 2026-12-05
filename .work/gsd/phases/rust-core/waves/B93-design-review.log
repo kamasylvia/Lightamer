@@ -1,0 +1,290 @@
+评审完。`waves/B93-design-review.log` 首行 `NO-GO / 19 issue`（M1–M12 + m1–m7），229 行。
+
+要点：方向对，但代价论证错（M1 默认 probe 整帧取非小帧）、探测门连带漏（M2）、行号错三处（M4 colorin/M5 overexposed/M6 finalscale + M7 截断）、隐藏模块 commit 强制与"设置获胜"冲突未登记（M8）、finalscale 缩放路未证（M10）、规格歧义（M3/M9/M11/M12）。已核对无误清单附文件尾（常量/缓存/合并序/Q4/Q5 可行/Q1 皆 ✓）。
+
+只写一文件；未跑 cargo/未启动二进制/未碰禁区。
+ darktable/darktamer 工作树，未读图，未跑 cargo，未启动二进制。
+
+## Major
+
+### M1 [major] Q2 代价论证错误：默认探测源不是"小帧取帧"，是整帧取
+位置：B93-REPORT.md §1 Q2"默认探测源仅多一次小帧取帧"。
+证据：
+- `crates/lightamer-engine/src/render.rs:256-262` trait 默认 `probe()` = `self.fetch(photo)` 整帧取，
+  注释原文"fetches the whole frame"；`:248-251`"sources serving frames that never fit RAM override it…
+  or the whole-frame path pays for two decodes"。
+- 探测门放宽后，凡用默认 probe 的源（全部合成/测试源、未来未 override 的源）在 Full/Export 空设置下
+  恒付 double-fetch（probe 内一次 + `:1103` 取帧一次），与"小帧"无关。
+- 附带：`modules=None` 时补链 no-op（lookup 全 None，设计 Q5 自认），但门放宽后仍多一次 probe，
+  纯浪费（`empty_chain_out_of_budget…` 等测的 Full+None 路径）。
+改法：重写代价段——生产 `RawFileSource` 快路（`apps/lightamer-cli/src/raw_input.rs:170-201` 只读元数据）
+廉价成立；默认 probe 源付整帧 double-fetch，点名测试源受影响；`modules=None` 空链探测属已知浪费
+（或门内加 `modules.is_some()` 豁免，须另议）。
+
+### M2 [major] Q2 探测门连带遗漏：除点名的测试+文档外还有三处注释与一处测试要核
+位置：B93-REPORT.md §1 Q2"改 jobs_that_cannot_stream_never_probe + probe 文档"。
+证据（设计未点名）：
+- `crates/lightamer-engine/src/render.rs:1005-1007` 注释"preview, thumbnail, and empty chains can never route…"；
+- `:1041-1042` 注释"(Facts exist exactly when…with a non-empty chain.)"；
+- `:1118-1119` 注释"(preview, thumbnail, and empty chains never probe)"；
+- `InputSource::probe` 文档 `:234-252`（"preview, thumbnail, and empty-chain jobs never probe" + "only when streaming is possible"）——设计只说"probe 文档"未给行号，且上三处行内注释漏尽；
+- `empty_chain_out_of_budget_passes_through_without_streaming`（`:3024-3051`，Full + `modules=None`）：
+  放宽后先 probe 再走 whole 路，断言（out-of-budget + regions 空）大概率仍过但未经论证，设计必须点名核查。
+  另 `preview_whole_fetch_runs_exactly_once`（Preview 不探测）不受影响，设计可一行免检声明。
+改法：连带清单补齐上述 4 文档位 + 1 测试核查位（+ Preview 免检一行）。
+
+### M3 [major] Q2"有效链恒非空（恒开两件）"不成立：源无件时仍可空
+位置：B93-REPORT.md §1 Q2"有效链恒非空（恒开两件），旧门对空设置永假"。
+证据：`sort_chain_for` 经 `source.lookup(id)` 问件（设计自述"None（桩/未知）静默跳过"）；
+`modules=None` 时（引擎注释 `engine.rs:652`"None renders empty chains"，Q5 自认"补链 no-op"）
+有效链恒空；部分源（引擎假模块测）同样可空。"恒非空"仅在"源含 colorin+colorout 全实现"前提下成立。
+改法：限定前提——"注册表全实现源下有效链恒非空"；实现不得据此删除空链处理
+（`run_render_job` 空链 whole 路、stream 拒绝臂照旧）。
+
+### M4 [major] Q3 行号错：colorin reload 范围
+位置：B93-REPORT.md §1 Q3"colorin：reload :2159-2410"。
+证据：`git show 0217b5f1d5:src/iop/colorin.c | awk NR>=2159..2413`：
+`void reload_defaults` 在 **2161**（2159 是上一函数尾 `}`），函数止于 **2412**（`}` 在 2412，
+2410 是 `dt_image_cache_write_release`）。`:2163 TRUE` 本行正确，范围两端各差 2 行。
+改法：改为 `:2161-2412`。
+
+### M5 [major] Q3 行号错：overexposed commit 门指向错误代码
+位置：B93-REPORT.md §1 Q3"overexposed：…commit 门（:417-419 会话开关 && Full && GUI）"。
+证据：`src/iop/overexposed.c` 之 `commit_params` 在 **413-417**，赋值在 **416**
+（`piece->enabled = self->dev->overexposed.enabled && dt_pipe_is_full(…) && self->dev->gui_attached;`）；
+:417 是 `}`，:418 空行，:419 是 `void init_pipe`。设计所引三行无一是门。
+改法：改为 `:413-417`（赋值行 `:416`）。
+
+### M6 [major] Q3 行号错：finalscale commit 门截掉 GUI 臂
+位置：B93-REPORT.md §1 Q3"finalscale：…commit 门（:230-237 …）"。
+证据：`src/iop/finalscale.c` 之 `commit_params` 在 **231-239**，门表达式在 **236-238**：
+`:236 piece->enabled = dt_pipe_is_export(…)`、`:237 || (is_image && is_image_final)`、
+`:238 || _gui_fullpipe(piece);`。设计范围 :230-237 起于空行、止于次行，
+恰把自己声称的"GUI"臂（:238）截掉。
+改法：改为 `:231-239`（门 `:236-238`）。
+
+### M7 [major] Q3 行号截断：process_no_gamma 漏重启用行
+位置：B93-REPORT.md §1 Q3"gamma（新）：…导出 process_no_gamma（:3689-3711…）"。
+证据：`src/develop/pixelpipe_hb.c:3689-3714`：`:3709` 禁 gamma、`:3710-3711` process、
+**`:3712` 重启用**（`if(gamma) gamma->enabled = TRUE;`）、`:3713-3714` 返回+`}`。
+设计止于 3711，把"临时禁用"的语义证据（重启用）截掉，而"临时"正是 Q3 论证"我方怎么对"的依据。
+改法：改为 `:3689-3714`，并在 gamma 行补"上游是 render 窗内临时关、非默认关"一句。
+
+### M8 [major] 未登记偏离：隐藏模块 commit 强制覆盖设置，与"设置获胜"冲突
+位置：B93-REPORT.md §1 Q2"设置获胜（用户显式关的不复活），属已登记偏离"——只登记了 `_synch` 纠偏，
+Q3 flip 一句"hook 答 commit 后有效态"只覆盖 flip。
+证据（上游 commit 强制，无视 history enabled）：
+- gamma：`process_no_gamma`（M7）导出窗内强制关——**含设置显式开**；设计只关默认，
+  设置显式 gamma 在 Export 下我方会渲染，上游强制关。分歧。
+- finalscale：commit `:236-238`（M6）按管型强制开关；我方设置显式关在 Export 下保持关，上游强制开。分歧。
+- overexposed：commit `:416`（M5）按"会话开关&&Full&&GUI"强制；我方设置显式开在 Export 下渲染，上游强制关。分歧。
+- hotpixels：`hotpixels.c:490`（`if(!supported || strength==0) piece->enabled=FALSE`）；
+  cacorrect：`cacorrect.c:1741`（非 BayerRGB 强制关）。此二我方 commit 若未镜像同门，设置显式开会渲染。
+  （flip 已由 hook 条件吸收，无分歧。）
+改法：按任务书红线 14 登记偏离——"隐藏/条件模块的 commit 强制（gamma-export、finalscale 管型、
+overexposed 会话门、hotpixels/cacorrect 支持门）不镜像，设置获胜；经 UI 不可达（HIDDEN/assist），
+仅 XMP/程序化设置可触发"。或逐个声明我方 commit 已镜像同门（须给本仓行号）。
+
+### M9 [major] Q2 契约洞：sort_chain_for 同时收 raw 与 defaults，raw-ness 双源无一致性约束
+位置：B93-REPORT.md §1 Q2"sort_chain_for 加 defaults…raw 标志仍取事实"。
+证据：`sort_chain_for(settings, modules, raw, …)`（`render.rs:847-853`）之 `raw` 选排序表
+（`execution_order_for` `:767-793` 经 `raw_chain()/jpg_chain()`），`defaults.image.is_raw()` 选默认问答；
+调用点若传 `raw=true` + 栅格 image（或反之），即"错表排序 + 对图默认"。
+改法：指定单源——`defaults: Some` 时 `raw` 必须等于 `image.is_raw()`（实现内 `debug_assert!` 或
+直接由 `defaults` 派生，删 `raw` 形参；预排 `None` 时沿用 false）。
+
+### M10 [major] finalscale-off 偏离论证不足：develop_gate 只证全尺寸，缩放路未析
+位置：B93-REPORT.md §1 Q3"develop_gate（基线带它、我方无）已证像素无差"。
+证据：
+- B92-REPORT §6：基线 ROI 行集恒含 finalscale（identical 行），我方链无，22MP 五变体通道差 ~1e-8——
+  证的是**全尺寸**恒等。
+- 上游缩放走 finalscale 真干活：`src/imageio/imageio.c:1317-1340` 缩放计算 + `:1360-1398`
+  hq/非 hq 双臂（非 hq 还临时禁 finalscale 再恢复，`:1392-1397`）；thumbnail_export 同路。
+  我方"final_out 原生定尺寸"在缩放尺寸下与 finalscale 重采样是否等价，无证据、无挂账。
+改法：收窄偏离声明——"未缩放渲染下恒等（develop_gate 22MP 全尺寸五变体为证）；缩放导出/
+缩略图导出等价性挂账（待缩放门）"，并进 §9 挂账。
+
+### M11 [major] Q4 规格缺 kind 限定：辅助 id 只在 Full 计入 present
+位置：B93-REPORT.md §1 Q2/Q4"present = 设置实例 id 集 ∪ 显示辅助 id 集"。
+证据：`sort_chain_for` 之 assists 只在 `full` 为真时并入（`render.rs:857-878`）；
+非 Full 渲染无视 display_aux。若按字面在全种类并辅助 id，Export/Preview/Thumbnail 会用
+"未渲染的辅助"压住默认。现实仅 overexposed 具 `DISPLAY_ASSIST`
+（`overexposed/mod.rs:111`，四域唯一命中）且其默认关，故今日无可见差——但规格照写必错。
+改法：present 定义加 kind 限定——"Full 下 ∪ 显示辅助 id 集；余种类仅设置实例 id 集"。
+
+### M12 [major] Q3 默认链缺 kind 限定 + 栅格 flip 位序未明
+位置：B93-REPORT.md §1 Q3"RAW（EXIF-1）默认链 = 六件…栅格 = colorin → colorout（+flip 视方向；非导出 +gamma）"。
+证据：
+- Q2 自述"Full/Preview/Thumbnail 默认链含 gamma，Export 不含"，故 RAW EXIF-1 在 Full 下是**七件**
+  （六件 + gamma），Export 下六件；"六件"无 kind 限定，与塔台锚点（develop_gate = Export 路六件，
+  任务书 §1.11）的对应关系须明写，否则钉表测试期望写错一半。
+- 栅格 + flip：flip 位序 16.0 在 colorin（28）前（B92 Q3 纹波序 `flip→crop→colorin`），
+  链应为 flip → colorin → colorout（+gamma）；"colorin → colorout（+flip…）"未给位序。
+改法：默认链按 kind 分写——Export/Full 各一行（六/七件全序）；栅格行写全序
+（flip? → colorin → colorout → gamma?）。
+
+## Minor
+
+### m1 [minor] Q1 签名改动连带未列：kind 参数波及 5 override + 2 调用 + 1 fake
+位置：B93-REPORT.md §1 Q1"唯一签名改动：加 kind: PipeKind"。
+证据：现存 override 5 处（`temperature/mod.rs:915`、`exposure/mod.rs:350`、`crop/mod.rs:436`、
+`flip/mod.rs:336`、`lens/mod.rs:1137`）+ 默认实现（`iop-traits/module.rs:142`）+ 探针调用
+（`develop_probe.rs:78`）+ traits 单测 fake（`module.rs:524`）。另确认无类型坑：
+管线 `PipeKind` 即 traits 重导出（`pipeline/kinds.rs:13 pub use …PipeKind`），单类型零转换。
+改法：设计列全改动点（编译器会抓，但设计应先列）；加"单 PipeKind 类型，无转换"一句。
+
+### m2 [minor] first_instance 恒 true 无依据；exposure 首实例臂在默认路是 dead 的
+位置：B93-REPORT.md §1 Q4"默认恒 multi=0、first_instance=true"。
+证据：上游 `dt_iop_is_first_instance`（`imageop.c:4529-4545`：同 op 首模块）即依据，设计未引。
+另 `exposure/mod.rs:361-367` 首实例臂（0.7EV + baseline + black nudge）只影响 params，
+而 exposure 默认恒关（enabled=false，`:384-387`）→ params 永不进链，该臂在默认路 dead。
+改法：引 `imageop.c:4529-4545` 一句；注记 exposure 首实例臂默认路 dead（ Harmless，
+防实现者"优化"掉或测试误断）。
+
+### m3 [minor] 每渲染问全表开销未析：lens 钩子查库每渲染跑，默认关也问
+位置：B93-REPORT.md §1 Q2"沿注册表链问 image_defaults"（17 implemented 全问，每渲染 1–2 遍，见 m4）。
+证据：`lens/mod.rs:1141-1142` 钩子每答必 `resolve()` + `resolve_defaults`（`lens/params.rs:338-424`：
+DB camera/lens 查询 + `autoscale_for`），纵然回答恒关。DB 句柄进程单例
+（`lens/db.rs:20 LazyLock`），单次 mem 查询应为 µs–ms 级，但设计零字。
+改法：补一行——预期开销可忽略（进程单例 DB + 内存查询）+ 不做缓存；或实现测一轮 61MP 默认问答耗时进报告。
+
+### m4 [minor] "RAW/栅格各问一次"歧义：Full RAW 每渲染问两遍
+位置：B93-REPORT.md §1 Q5"RAW/栅格各问一次"。
+证据：恒重排后 Full/Export 整帧路问两遍（探测后 Some 一次 + 取帧后 Some 一次，
+`render.rs:1030/1122` 两调用点）；流式直接路一遍（仅探测后）；Preview/Thumbnail 一遍（仅取帧后）。
+"各问一次"会被误读为每渲染一遍。
+改法：按种类枚举 ask 次数——Full/Export 整帧 2、流式直接 1、Preview/Thumbnail 1；
+引擎测试断"每 sort 一次"，cli 测断最终链。
+
+### m5 [minor] 默认不记 skip 须确认默认开的可观测位
+位置：B93-REPORT.md §1 Q2"默认决策不记 skip（90 行噪音非用户可动作）"。
+证据：`SkippedModule`（`render.rs:453-458`）供取消/失败路径回显；默认关（~90 行）不记同意。
+但默认开必须仍可见——经 nodes → pipe trace → `RenderRecord`。设计未点名。
+改法：加一句——"默认开经 nodes/trace 可见（与设置节点同），仅默认关不记 skip"。
+
+### m6 [minor] 流式路默认基于 probe 事实：须断言 probe/fetch 事实等价
+位置：B93-REPORT.md §1 Q2"探测后…传 Some"（流式直接路永不取帧，默认只见 probe 事实）。
+证据：`RawFileSource::probe` 快路经 `pipe_image(&meta)`（`raw_input.rs:197-198`），
+取帧路经 `DecodedImage{meta,…}::pipe_input`——同文件同 meta，事实应同，但设计未断言。
+若某源两路事实异（exif 方向、raw 标志），流式/整帧默认链分叉。
+改法：加假设句——"源须保证 probe/fetch 的 ImageInfo 默认相关位一致（方向/raw 标志/单色位）；
+RawFileSource 同 meta 派生，天然满足"。
+
+### m7 [minor] 单色臂生产不可达：fill 硬编码三位 false，设计应注记覆盖面
+位置：B93-REPORT.md §1 Q3"demosaic 仅单色两臂显式…highlights…raw && !mono && !mono_bayer"。
+证据：`lightamer-decode/src/pipe.rs:fill_facts` 硬编码 `s_raw:false, monochrome:false,
+monochrome_bayer:false`（mono_bayer 注释"Set only by demosaic at runtime…never by any loader"）。
+故单色两臂（MONO=7 / PASSTHROUGH_MONO=3，常量经 `demosaic/mod.rs:146-150` 核对 ✓）、
+mono 门在生产输入下不可达，仅 synthetic-facts 测试可达。
+改法：注记——"B9-3 生产覆盖 = Bayer RAW + 栅格；单色/S_RAW/4Bayer 臂由合成事实单测钉语义，
+fill 贯通挂后波"。另 `matrix_supported`（temperature `!monochrome` / colorin 同形）与
+上游 `image.c:261-265`（(RAW|S_RAW)&&!MONOCHROME）在 fill 现状下等价，成立。
+
+## 已核对无误（免再审）
+- highlights reload `:1281-1341` + `:1295`（与 `gui_update :1273` 双生，设计取 reload 正确；
+  clip/mode 缺席回退与本仓 `highlights/mod.rs:247-299` + 强制 CLIP `:379-383` 对上 ✓）。
+- demosaic reload `:1842-1873` + `:1860` ✓；X-Trans 缺席=RCD 经既有 PassMono+notice 回落
+  （`demosaic/mod.rs:394-396`）与显式同行为 ✓；4Bayer 缺席/显式同拒（`:257-261` 先行）✓。
+- rawprepare `:940` 条件 ✓；零裁剪偏离与探针 `rawprepare_params`（`develop_probe.rs:87-92` 全零）同值 ✓；
+  `is_normalized` 仅 HDR 半与既有 commit 语义一致（上游另半 `rawprepare.c:659-660` 存储 mono 判，
+  本仓 commit 不可见存储缓冲，既有注记）✓。
+- temperature 现状不动（现代流臂既有偏离，`temperature/mod.rs:904-914` 注记）✓。
+- colorin 栅格必须显式 SRGB：缺席走 ENHANCED→…→LIN_REC709（`colorin/mod.rs:340-383` 回退链），
+  故栅格显式 `type=SRGB(1)` 正确 ✓；4Bayer 显式 `LIN_REC2020(4)` 对上游 `:2387-2388` ✓；
+  常量 `TYPE_SRGB=1` / `TYPE_LIN_REC2020=4`（`colorin/mod.rs:52/56`）✓。
+- colorout 缺席=sRGB（`colorout/mod.rs:513-517`）+ init TRUE（上游 `:1467`）→ 空参恒开 ✓。
+- flip：既有 hook（`flip/mod.rs:336-348` NULL+true）改条件为 resolved!=NONE，吸收上游
+  `:423-424` NONE-disable（本 commit `flip/mod.rs:306-334` 无 enabled 位可写，只能 hook 答）✓；
+  无 tag(-1)→NONE→关与 commit `:324-330` 一致 ✓；`:485` TRUE 为重置态 ✓。
+- crop `:889-901` + C-0 不做（`:903-960` 机内画幅）✓；exposure/lens 全文无 `default_enabled`
+  赋值（grep 空）= `default_init :245` FALSE ✓。
+- gamma init TRUE（上游 `:340`）✓；`imageio.c:1367/1394` 双调用 ✓；Thumbnail/Preview 含 gamma
+  对应交互管（imageio 导出路才禁 gamma，`imageio.c:1300-1398` 缩放/导出语境）✓。
+- hotpixels（`:464` reload 无赋值）/ cacorrect（`:1724-1730` 条件 FALSE）/ cacorrectrgb（`:889` 无赋值）/
+  dither（无 reload 无赋值）→ 默认 hook 关 ✓。
+- 17 implemented 清单：colorin/colorout/temperature/dither/exposure/finalscale/gamma/highlights/
+  overexposed/cacorrect/cacorrectrgb/crop/flip/lens/demosaic/hotpixels/rawprepare
+  （`pub fn create(` 全仓恰 17 命中，Q3 表全覆盖）✓。
+- 缓存：生产唯一调用 `pipeline/render.rs:467`（余为单测），键已折 kind+input_id+process+全节点+
+  几何+图像事实（`cache.rs:159-184`），默认纯函数无键改动 ✓；`state_digest` 仅 UI 态摘要
+  （`engine.rs:1041-1119`，`develop.rs` 单测消费）非渲染键 ✓；`KeptImages` 按 (photo,kind) 辈分
+  （`render.rs:543-558`）✓。
+- 合并序：表内交错 + 表外缀后 `(id,multi)` 与 `execution_order_for`（`render.rs:767-793`）同构 ✓；
+  默认节点恒表内（沿注册表链来），缀后仅设置独有 ✓。
+- 红线 6：`check-no-iop-names` 只扫四根下 `.rs` 引号字面量（`xtask/no_names.rs:96-114`）；
+  假模块测（`mod_gain` 等非夹具名）+ 通用补链（`ModuleSource::lookup`）可过 ✓；
+  但注释里的按名判断逻辑仍禁（任务书红线 6 原文），实现须守。
+- Q4：删实例回默认（每渲染现算不入库）/ 关态 SKIP_DISABLED 不复活 / 任一 multi 压住
+  （上游按模块指针回放，删 0 留 1 不复活 0，我方按 id present 等价）/ reset=空设置全默认
+  （`develop.rs:522-548` + `real.rs:465` 提空 `PhotoSettings::default()`，无代码即得）✓。
+- Q5 可行：cli 侧可写模块名；`Engine` 公开 API + `InputSource`/`ModuleSource` trait 公开，
+  合成源体例现成（`render_demo.rs:DemoInput` + `Engine::new`）；合成小 RAW（Bayer mosaic +
+  RawFacts）/ 栅格（方向位）经引擎断链可行；量化复用 `quantize`/`write_rgb16_png`
+  皆 pub（`develop_probe.rs:266/278`）✓；61MP/几何门"沿任务书"指针可接受（以任务书 Q5 数字为准）。
+- Q1：bool 保留成立——引擎可观察面（补/不补）对"无意见 vs 默认关"无差 ✓；
+  kind 参数为 traits 内类型（`iop-traits/kind.rs:13-22`，管线重导出，M9/m1 无类型坑）✓；
+  commit 读 kind 先例（hotpixels `markfixed`）✓。
+
+--- second round ---
+
+--- second round ---
+
+NO-GO / 5 issue
+
+处置真实性：§2声称的19条文本修订在§1均有对应句（M1门公式与代价段:37-41、M2连带:41-44、M3限定:38、M4:67/M5:80-81/M6:77-78/M7:73-74行号、M8三偏离+两举证:51-55、M9:29-31、M10:78-79+§9:159、M11:32+91、M12:82-85、m1:23-25/m2:90-92/m3:98/m4:43-44/m5:35/m6:45-46/m7:103-104+§9:160）。驳回复核：M12驳回独立实证通过（夹具`flip jpg 28.0/19`在`colorin jpg 28.0/10`后，上游jpg表`colorin:443`先于`flip:454`，一审误用raw序16/28），m1计数复核失败见R2-M1。
+
+## Major
+
+### R2-M1 [major] m1计数订正错：6定义应为7，漏traits测试fake
+位置：`B93-REPORT.md:25`“波及6定义（trait默认+5 override）”+ §2 `m1:125`“6定义+18调用/11文件”。
+证据（独立`grep`实数）：
+- `fn image_defaults`真定义7处：`iop-traits/module.rs:142`（trait默认）+ 5 override（`temperature/mod.rs:915`、`exposure/mod.rs:350`、`crop/mod.rs:436`、`flip/mod.rs:336`、`lens/mod.rs:1137`）+ `iop-traits/module.rs:524`（`PerImage` fake，`impl IopModule`，签名与trait同形，加`kind`必须改；`crop_oracle.rs:192`/`flip_oracle.rs:124`系测试函数名含串，非定义，已剔除）。
+- 18调用数对：`temperature:1279/1304/1317`(3)+`exposure_oracle:852/924/932`(3)+`crop_oracle:195`(1)+`flip_oracle:127`(1)+`lens_oracle:346/443/510/529/651`(5)+`module.rs:600/611/614/618`(4)+`develop_probe.rs:78`(1)=18；11文件数对（上列11个代码文件，另2命中为`crates/README.md`/`iop-traits/README.md`文档提及，不在签名波及内）。
+- 设计把fake归入“18调用（…traits单测fake…）”，但fake本身是第7个定义（`module.rs:524-534`），调用4处另计，不可互抵。
+改法：改为“7定义（trait默认+5 override+1 traits测试fake）+18调用/11文件”；§2 m1行同改。
+
+## Minor
+
+### R2-m1 [minor] §1三处交叉引用标签大小写错，与§2主次编号冲突
+位置：`B93-REPORT.md:35`“（M5，与设置节点同）”、`:44`“问答次数（M4）”、`:45-46`“假设（M6）”。
+证据：§2主编号`M4:116`（colorin行号）、`M5:117`（overexposed行号）、`M6:118`（finalscale行号）已占用；该三句实指次编号`m4:128`（问答次数）、`m5:129`（可见位）、`m6:130`（假设）。`M9:30`（单源）大小写正确，反证三处系笔误。
+改法：三处依次改为`(m5)`、`(m4)`、`(m6)`。
+
+### R2-m2 [minor] “旧门对空设置永假”过断：Full启用辅助时旧门为真
+位置：`B93-REPORT.md:38`“旧门对空设置永假”。
+证据：`render.rs:857-878` Full下并入启用`display_aux`（唯一`DISPLAY_ASSIST`=`overexposed/mod.rs:111`）；`render.rs:997`预排+`:1008`旧门`auto_streams() && !nodes.is_empty()`——空设置+启用辅助时`nodes`非空，旧门真。`render.rs:1657-1700`（`assist_id()`测）即空设置+启用辅助得1节点之例。
+改法：限定为“空设置且无启用辅助时旧门假”。
+
+### R2-m3 [minor] m7把4Bayer并入“fill贯通挂后波”错：4Bayer已贯通
+位置：`B93-REPORT.md:103-104`“单色/S_RAW/4Bayer臂…fill贯通挂后波”+`§9:160`同题。
+证据：`decode/pipe.rs:166`（`four_bayer: is_four_bayer(...)`）+`:82-84`（查`FOUR_BAYER_FILTERS`，`:386-404`测钉）已贯通；恒`false`仅单色三位`:170-174`（`s_raw`/`monochrome`/`monochrome_bayer`）。4Bayer命中filter即生产可达，不属“挂后波”。
+改法：标题与注记收窄为“单色/S_RAW事实贯通”，4Bayer另句（已贯通，语义由合成+生产双钉）或从挂账题中摘除。
+
+### R2-m4 [minor] M8“同效无偏离”缺生产域限定：合成S_RAW非单色下分叉
+位置：`B93-REPORT.md:54-55`“与上游同效，无偏离”。
+证据：我方`is_raw`=presence（`image.rs:92-94`），上游`is_raw`=RAW旗（`image.c:178-181`）；`hotpixels/mod.rs:176`（`(is_raw||pure)&&strength!=0`）对`hotpixels.c:487/490`（`is_raw||monoraw`+`strength==0`熄火）、`cacorrect/mod.rs:384-398`（`is_raw&&!mono族&&Bayer`）对`cacorrect.c:1741`+`image.c:194-200`（`is_raw&&filters!=9&&!mono&&!4BAYER`）——合成S_RAW非单色Bayer输入下我方开、上游关。生产域`S_RAW`恒`false`（`pipe.rs:170`）故生产同效成立，但设计未限定。
+改法：补“生产域（`fill_facts`之`S_RAW`恒`false`）同效；合成S_RAW非单色为已知分叉，挂m7合成域”一句。
+
+
+--- third round ---
+
+--- third round ---
+
+GO / 1 issue
+
+处置真实性（5/5 全过，独立实证）：
+- R2-M1 ✓：`B93-REPORT.md:25` 与 §2 m1 行 `:125` 均为"7 定义 + 18 调用 / 11 文件"。独立 `grep`：`fn image_defaults` 真定义 7 处（`iop-traits/module.rs:142` trait 默认 + 5 override `temperature:915`/`exposure:350`/`crop:436`/`flip:336`/`lens:1137` + `module.rs:524` fake；另 2 命中 `crop_oracle.rs:192`/`flip_oracle.rs:124` 系测试函数名，已剔除）；调用 18（temperature 3 + exposure_oracle 3 + crop/flip_oracle 各 1 + lens_oracle 5 + `module.rs:600/611/614/618` 4 + `develop_probe.rs:78` 1）；定义文件 6 ∪ 调用文件 7（交叠 2）= 11。fake `module.rs:519 impl IopModule for PerImage` + `:524` 签名与 trait 同形，加 `kind` 必改，§2 `:138` "签名同形"属实。
+- R2-m1 ✓（三处已改；另有同类残留见 R3-m1）：`:35`（m5 可见位）、`:44`（m4 问答次数）、`:45-46`（m6 假设）均为小写，与 §2 m4/m5/m6（`:128-130`）对上，不再撞 M4/M5/M6（`:116-118`）。
+- R2-m2 ✓：`:38` 已限定"空设置且无启用辅助时旧门假"。旧门 `render.rs:1008`（`auto_streams() && !nodes.is_empty()`）+ Full 门控 assists `:857 if full` + `assist_id` 测 `:1657-1705`（Full 才并入、余种类无视、禁用不并）为证；该条件句在 Full/Export/Preview/Thumbnail 下恒真（充分条件不断言逆命题）。
+- R2-m3 ✓：`:103-104` 生产覆盖 = "Bayer/4Bayer RAW + 栅格（仅单色三位恒 false，4Bayer 已贯通）"，§9 `:171` 题收窄为"单色/S_RAW 事实贯通" + "4Bayer 已贯通，不在挂账内"。`decode/pipe.rs:166 four_bayer: is_four_bayer(...)` + `:170-174` 单色三位恒 false，注记与 §9 同收窄如 §2 `:141` 所称。
+- R2-m4 ✓：`:55` 已补"生产域同效（R2-m4：合成 S_RAW 非单色为已知分叉，归 m7 合成域）"。`hotpixels/mod.rs:176`（`(is_raw||pure)&&strength!=0`）、`cacorrect/mod.rs:384-398`（`is_raw&&!mono族&&Bayer`）、`image.rs:92-94`（`is_raw` = presence）、`pipe.rs:170`（生产 `S_RAW` 恒 false）支撑"生产域"限定；分叉归 m7 与 `:103-104`（单色/S_RAW 臂合成事实单测钉语义）一致。
+- 新文字自洽：`:25` 括号分项 13（模块单测/oracle）+4（traits）+1（探针）= 18 ✓；`:125` "一审 5+2+1 漏调用点"与一审 m1 标题字面相符 ✓；其余 §1 标签（M9/M11/M3/M1/M2/M8/M10/M12/m1/m2/m3/m6/m7）经全表 inventory 均有所指正确。
+- 红线：新文字无引擎模块名、无上游发明、无 C/依赖、无实现动作，与任务书红线零冲突。只读复核（`read`/`grep`），未跑 cargo/二进制，未碰禁区，未读图。
+
+## Minor
+
+### R3-m1 [minor] R2-m1 同类残留第四处：Q5 问答次数标签仍为大写 M4
+位置：`B93-REPORT.md:98` "每次 sort 问答次数（M4）"。
+证据：该句即 m4 改法（§2 `:128` "引擎测试断每 sort 一次"；Q2 同义句 `:44` 已为小写 m4）；大写 M4 在 §2 `:116` 已占用（colorin reload 范围），二审 R2-m1 只点了三处（`:35/:44/:45-46`），漏了本处。§2 `:139` "三处"计数因此不完备（实为四处）。
+改法：`:98`（M4）→（m4）；§2 R2-m1 行计数"三处"→"四处"或注记补遗。零语义影响（上下文无歧义），不挡 GO。
+

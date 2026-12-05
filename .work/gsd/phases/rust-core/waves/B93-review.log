@@ -1,0 +1,105 @@
+`FAIL / 1 error + 4 minor` → `.work/gsd/phases/rust-core/waves/B93-review.log`（9651B，只写此一文件；未跑 cargo/二进制，未读图，未碰禁区）。
+
+- E1：补链合并 `render.rs:953 sort_by` 不稳定，同模块多实例（multi 0/1）比较恒 Equal 可被重排，破 :787 Stable 不变量；改 `sort_stable_by` + 补保序测（范围内存档，修后重跑 engine lib）。
+- M1：报告上游行号端点多处不准（temperature 末行/synch 末行等），语义锚点全对。
+- M2：jobs 测注释过时 + 报告误记 Some 臂位置（实为新测覆盖）。
+- M3：`check-no-iop-names` 仅扫引号字面量，拦不住绕行；本批引擎裸词 grep 零命中，门过得诚实。
+- M4：合成域两分叉（demosaic S_RAW 非单色、colorin 单色带矩阵）未钉，生产均不可达。
+
+其余全过：17 表行锚点、6+5 钩缺席语义 vs commit 回退、链序 vs 夹具键、present Full 限定、探测门与四路问答、7+18/11 签名齐、Cargo.lock/对照架/不动清单零触、门隔离与 3188×4784 精确推导。
+�排（modules=Some +
+  探测/取帧 facts=Some，:1092/:1191 两调用点），回归面=一切多实例照片（history 支持
+  multi，XMP/程序化可达；引擎已有 multi-1 压住测 :1926，缺双实例保序测）。
+- 同 id 对必来自设置侧（默认恒 multi=0 且 present 压住不同 id 并存），故重排前相对序正确，
+  错只出在本次不稳定排序。
+改法：`sort_by` → `sort_stable_by`（一词，与 :787 不变量对齐）；补回归测：同 id 双
+enabled 实例（multi 0+1，含逆序插入）+ defaults 激活 → 保序（id 用 default_ids() 派生，
+零字面量，沿 merged_assists 测体例）。注：现行 std 小 n 插入排序多半掩盖此患（latent），
+但属未定义行为依赖，必须修；修后重跑 engine lib 二进制（影响面仅本函数）。
+
+## Minor
+
+### M1 [minor] 报告上游行号多处端点不准（语义锚点全对，实现零影响）
+位置：waves/B93-REPORT.md §1:19、§3 表、§8 D4。
+实证（git -C refs/dt-master show 0217b5f1d5:<path>，awk 行号）：
+- temperature reload `1615-1745` → 函数收于 1790（1745 系函数中部 GUI 注释行）。
+- synch_all `847-918` → 收于 941（918 系注释中部；重置 857-868/重放 901-906 语义句对）。
+- dt_iop_reload_defaults `1552-1575` → 1551(void)-1582(})（1575 系函数中部空行）。
+- rawprepare `919-945` → 920(void)-944(})（两端各一空行之差）；`:940` 锚对。
+- gamma init `334-340` → void 在 333（`:340` TRUE 对）；colorout `1462-1467` → } 在 1468
+  （`:1467` TRUE 对）；cacorrect `1724-1730` → } 在 1732（`:1730` FALSE 条件臂对）。
+- matrix 谓词 `image.c:261-265` → 定义在 263-267（261 系上一函数尾）。
+- 全对锚点（抽查实证过）：rawprep :940、temp :1649 FALSE/:1721 TRUE、high :1281/:1295/:1341、
+  demo :1842-1873/:1860 + MONO=7/PASSTHROUGH=3/RCD=5（:61-77）、colorin :2161/:2163/:2387-2388/:2412、
+  flip :479-486/:485 + commit :423-424、crop :889/:901/:960、exposure/lens/cacorrectrgb/dither
+  无赋值= FALSE（grep 空 + default_init :245）、finalscale :231-239/:236-238/:260、
+  overexposed :413-417/:416/:433、no_gamma :3689-3714 + imageio :1367/:1394、
+  first_instance :4529-4545、is_monochrome 含双位 :183-186（与钩子 !mono&&!mono_bayer 一致）。
+改法：报告四处范围改准；实现与测试不动。
+
+### M2 [minor] jobs 测注释过时 + 报告误记 Some 臂位置（覆盖本身齐）
+位置：crates/lightamer-engine/src/render.rs:3812 jobs_that_cannot_stream_never_probe；
+B93-REPORT.md §1 Q2 连带句。
+证据：git diff 全文无该测试（零改）；Some 源空链探测由新测
+empty_chain_with_module_source_probes_on_streaming_kinds 覆盖（probes==1 + 空 nodes 断言），
+非报告所称“jobs_that…加 Some 臂”；jobs 注释 `Preview, thumbnail, and empty chains ...
+none of them pays for a probe.` 对 Some 源空链（现恒探测）已不成立（None 臂本身仍对）。
+改法：jobs 注释限定“None 源空链”；报告连带句改记新测名。另三处行内注释 + probe 文档
+（:235-239/:1063-1068/:1110-1112/:1187-1189）与 empty_chain 核查（None 路仍过）已对，免改。
+
+### M3 [minor] check-no-iop-names 扫描口径拦不住绕行（本批实现本身干净，预存工具缺口）
+位置：xtask/src/no_names.rs:96-114 scan_file。
+证据：needle 系 `"\"{name}\""` 全文 contains——只扫引号字面量；concat!/字节数组/运行时拼串/
+无引号注释按名逻辑可漏网（红线 6 禁的正是这些）。反向实证本批清白：引擎 src 无引号 grep
+（rawprepare/demosaic/temperature/highlights/colorin/colorout/gamma/flip/crop/lens/exposure
+裸词，含注释与测试）零命中；present/合并/探测门全走 lookup+表位通用代码；TestDefault/
+default_ids()/assist_id() 零字面量体例对。
+改法：不挡本批；可选补无引号裸词扫描或文档注明人工核项（本审即人工核）。
+
+### M4 [minor] 合成域两分叉未钉，m7“语义已钉”口径略宽（生产均不可达）
+证据：
+- (a) demosaic S_RAW 非单色合成输入：钩子 `enabled = image.is_raw()`（demosaic/mod.rs:652，
+  is_raw=presence，image.rs:92-94）报开；上游 `is_raw(F)||is_mono_sraw(F)`（image.c:178-192，
+  is_raw 仅 RAW 位）报关。生产 S_RAW 恒 false（decode/pipe.rs:170）不可达；现有单测只钉
+  mono_sraw→MONO 与 mono_bayer→PASSTHROUGH（:1273-1295），未覆此格。
+- (b) colorin 单色带矩阵合成输入：钩子缺席→ENHANCED（colorin/mod.rs:492）→内嵌矩阵臂
+  （:340-383）；上游 mono 臂强制 LIN_REC709（colorin.c mono 臂）。生产 mono 恒 false
+  （pipe.rs:171-174）不可达；colorin 单测无 mono 格。
+改法：m7 注记补两例外句（“S_RAW 非单色 enabled / mono 带矩阵 type 按我方回退链，不镜像上游
+细臂，合成域已知分叉”），或加两合成负测钉死所选语义；生产零影响，不挡 GO。
+
+## 已核对无误（要点，免再审）
+- 表→钩子→commit 全对：rawprepare 零裁剪=探针同值（develop_probe.rs:88-93 四零 vs 钩子
+  left/top 零 + right/bottom 缺席→0，resolve_crop :196-206）+ enabled=is_raw&&!normalized
+  （HDR 半既有）；highlights 缺席→OPPOSED（parse_mode :247-249）+ clip 缺席→min(1,limit)
+  （:293，上游 init clip=1.0 :254 + reload :1339）+ commit 非RAW/4Bayer 强制 CLIP（:378-383，
+  4Bayer 开且 CLIP 与上游 :1340 同）；demosaic RCD 缺省（:273）+ X-Trans RCD→PassMono+notice
+  回落（:394-396）+ 4Bayer 先行拒（:257）；colorin 栅格必显式 SRGB（缺席落 709，:383）、
+  4Bayer 必显式 2020（:2387-2388）、余 ENHANCED→内嵌（A7R5 落点）；colorout 缺席=sRGB
+  （:516 + :420）；flip 钩子 resolved 与 commit（:324-326）同式，flip 位 0/-1 关 1/6 开，
+  exif 系 flip bits（image.rs:234-237，EXIF-1→0→关，fill pipe.rs:259 转换）；temperature
+  六格 + matrix_supported（!mono，与上游 (RAW|S_RAW)&&!MONO 同）；exposure 首实例臂恒关
+  死臂（m2 注记对）；lens/crop 加参零语义差；gamma kind 门 = no_gamma 窗等效（重启用 :3712 在案）。
+- 链序与夹具键全对： Export RAW 六件 1.0→3.0→4.0→8.0→28/33→70/89 + Full gamma 78/96 +
+  EXIF-8 flip 16/18 插 demosaic 后；栅格 colorin 28/10→flip? 28/19→colorout→gamma?
+  （fixture flip raw 16/18·jpg 28/19，colorin raw 28/33·jpg 28/10）；settings_override
+  exposure 21/25 位对；探针链 lens/flip/crop 相对序与 v50 同（develop_probe.rs:119-120/143-146），
+  几何门字节等价有据。
+- 引擎：present=设置∪（仅 Full）已合并 assists（:866-895，if full 结构保证 M11）；关态/
+  multi-1/辅助双臂/kind 透传/合并序/问答计数（Full=2、Preview=1）九测对；探测门公式
+  `auto_streams() && (!nodes.is_empty() || modules.is_some())`（:1068）+ None 回落旧门精确；
+  预排 None/探测后/取帧后恒重排（:1055/:1092/:1191），流式 1 问、Preview/Thumbnail 1 问；
+  debug_assert 单源（:926）；user-off/multi>0/辅助/reset 四路不复活对。
+- 签名波及齐：7 定义（trait :144 + 5 旧 override + PerImage fake :532）+ 18 调用
+  （temperature 3 + exposure_oracle 3 + crop/flip 各 1 + lens 5 + traits 4 + probe 1）
+  逐个带 kind，无 2 参残留；新钩/新测调用全带 kind；11 文件并集对。
+- 门：run_baseline 隔离 ⊇ develop_gate（config/cache/tmp + 空 XDG 同 lens_gate 体例），
+  org.darktable 偏好前后逐字节比对；四门容差与 develop_gate（:201-235）逐行同；
+  量化复用 write_rgb16_png（:267）无第二路径；3188×4784 精确（CropParams 右下边语义，
+  6376×0.5/9568×0.5 全整数无舍入）；3 门 #[ignore]+ 事由 + 头注（release/内存线/单线程）；
+  default_chain 7 组成（六件/七件/栅格双态/关态/转置/覆盖/68 问=17×4：7/6/3/2）与表全对。
+- 红线：Cargo.lock 零 diff；对照架零触（oracle 路径 diff 空）；不动 7 文件零触；
+  20 改文件全属本批面；README 纯追加（traits +1 / cli +2）；§7 内部分账一致
+  （12 模块 + 9 引擎 + 7 组成 = +28，+3 ignored；Duration::from_mins(30) 在 gate :239 有据）。
+备注：§11 待填 + §12 末两框系待本审后填的退出步骤，非缺陷；§7 执行数字因禁跑令无法独立
+验证（只核内洽与源码旁证）；61MP 三门未跑归塔台符合内存线协议（§6 读数在案）。
