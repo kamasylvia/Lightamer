@@ -291,6 +291,40 @@ int oracle_tiling_fake_run(const oracle_roi *rin, const oracle_roi *rout,
 int oracle_tiling_default_callback(int flags, int32_t in_w, int32_t in_h, int32_t out_w,
                                    int32_t out_h, float *out5);
 
+// One dimensions-row record: a stage's `buf_in`/`buf_out` anchors after
+// the verbatim `dt_dev_pixelpipe_get_dimensions` ran.
+typedef struct oracle_dims_row
+{
+  oracle_roi buf_in;
+  oracle_roi buf_out;
+} oracle_dims_row;
+
+// Geometry roi probes (flip_tu.c / cropgeom_tu.c): explicit params, pipe
+// type, image anchors, and buf anchors in; mapped roi out. Commit runs
+// inside, like the chain does before sizing.
+int oracle_flip_roi(int want_out, int orientation, int img_orientation,
+                    const oracle_roi *buf_in, const oracle_roi *buf_out,
+                    const oracle_roi *in, oracle_roi *out);
+int oracle_cropgeom_roi(int want_out, float cx, float cy, float cw, float ch, int ratio_n,
+                        int ratio_d, int pipe_type, int32_t sensor_w, int32_t sensor_h,
+                        const oracle_roi *buf_in, const oracle_roi *buf_out,
+                        const oracle_roi *in, oracle_roi *out);
+// Geometry distort probes over `n` xy pairs in place; `out_ran` reports
+// the verbatim return.
+int oracle_flip_distort(int orientation, int img_orientation, int32_t buf_w, int32_t buf_h,
+                        int back, float *pts, int n, int *out_ran);
+int oracle_cropgeom_distort(float cx, float cy, float cw, float ch, int ratio_n, int ratio_d,
+                            int pipe_type, int32_t sensor_w, int32_t sensor_h, int32_t buf_w,
+                            int32_t buf_h, int back, float *pts, int n, int *out_ran);
+// Dimensions probe (dims_tu.c): `count` module names with param blobs run
+// through the verbatim row walk; one `oracle_dims_row` per stage out plus
+// the final size. `names` entries are "flip", "crop", or "finalscale"
+// (identity sizing); `blobs[i]` is the module's params struct bytes.
+int oracle_dimensions(const char **names, const void **blobs, const int *blob_lens, int count,
+                      int pipe_type, int img_orientation, int32_t sensor_w, int32_t sensor_h,
+                      int32_t width_in, int32_t height_in, oracle_dims_row *rows, int *out_w,
+                      int *out_h);
+
 #ifdef __cplusplus
 }
 #endif

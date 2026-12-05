@@ -52,6 +52,14 @@ struct CRoi {
     scale: f32,
 }
 
+// Mirrors `oracle_dims_row` (two rois).
+#[repr(C)]
+#[derive(Clone, Copy)]
+struct CDimsRow {
+    buf_in: CRoi,
+    buf_out: CRoi,
+}
+
 // Mirrors `oracle_tile` (four rois).
 #[repr(C)]
 #[derive(Clone, Copy)]
@@ -113,6 +121,7 @@ const _: () = assert!(size_of::<CStateOut>() == 160);
 const _: () = assert!(size_of::<CTempFacts>() == 156);
 const _: () = assert!(size_of::<CDemoFacts>() == 104);
 const _: () = assert!(size_of::<CDemoTempFacts>() == 160);
+const _: () = assert!(size_of::<CDimsRow>() == 40);
 
 // The chain entry points plus the params fill/read pairs. Argument
 // shapes are fixed here so no caller can pass a mismatched pointer.
@@ -951,6 +960,87 @@ unsafe extern "C" {
         processed_maximum: *mut f32,
         nm_iters: *mut c_int,
         fell_back: *mut c_int,
+    ) -> c_int;
+    fn oracle_flip_fill(out: *mut c_void, orientation: c_int);
+    fn oracle_cropgeom_fill(
+        out: *mut c_void,
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        ch: f32,
+        ratio_n: c_int,
+        ratio_d: c_int,
+    );
+    fn oracle_flip_roi(
+        want_out: c_int,
+        orientation: c_int,
+        img_orientation: c_int,
+        buf_in: *const CRoi,
+        buf_out: *const CRoi,
+        input: *const CRoi,
+        output: *mut CRoi,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_cropgeom_roi(
+        want_out: c_int,
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        ch: f32,
+        ratio_n: c_int,
+        ratio_d: c_int,
+        pipe_type: c_int,
+        sensor_w: i32,
+        sensor_h: i32,
+        buf_in: *const CRoi,
+        buf_out: *const CRoi,
+        input: *const CRoi,
+        output: *mut CRoi,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_flip_distort(
+        orientation: c_int,
+        img_orientation: c_int,
+        buf_w: i32,
+        buf_h: i32,
+        back: c_int,
+        pts: *mut f32,
+        n: c_int,
+        out_ran: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_cropgeom_distort(
+        cx: f32,
+        cy: f32,
+        cw: f32,
+        ch: f32,
+        ratio_n: c_int,
+        ratio_d: c_int,
+        pipe_type: c_int,
+        sensor_w: i32,
+        sensor_h: i32,
+        buf_w: i32,
+        buf_h: i32,
+        back: c_int,
+        pts: *mut f32,
+        n: c_int,
+        out_ran: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_dimensions(
+        names: *const *const c_char,
+        blobs: *const *const c_void,
+        blob_lens: *const c_int,
+        count: c_int,
+        pipe_type: c_int,
+        img_orientation: c_int,
+        sensor_w: i32,
+        sensor_h: i32,
+        width_in: i32,
+        height_in: i32,
+        rows: *mut CDimsRow,
+        out_w: *mut c_int,
+        out_h: *mut c_int,
     ) -> c_int;
 }
 
@@ -6181,6 +6271,520 @@ pub fn run_interpolate_bilinear(
         );
     }
     Ok(output)
+}
+
+// --- flip / crop / dimensions (B9-1) ---
+
+/// Module table name of `flip`.
+pub const FLIP: &CStr = c"flip";
+
+/// Module table name of `crop`.
+pub const CROP: &CStr = c"crop";
+
+/// flip parameters: the orientation value (`-1` autodetects from the
+/// image, else upstream flip bits `0..=7`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FlipParams {
+    /// Orientation value.
+    pub orientation: i32,
+}
+
+/// crop parameters: the unit box plus the ratio pair (`-1`/`-1` default).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CropParams {
+    /// Left edge, `0..=1`.
+    pub cx: f32,
+    /// Top edge, `0..=1`.
+    pub cy: f32,
+    /// Right edge, `0..=1`.
+    pub cw: f32,
+    /// Bottom edge, `0..=1`.
+    pub ch: f32,
+    /// Ratio numerator.
+    pub ratio_n: i32,
+    /// Ratio denominator.
+    pub ratio_d: i32,
+}
+
+/// One dimensions-row record: a stage's full-frame input/output anchors.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DimsRow {
+    /// This stage's full-frame input anchor (`piece->buf_in`).
+    pub buf_in: Roi,
+    /// This stage's full-frame output anchor (`piece->buf_out`).
+    pub buf_out: Roi,
+}
+
+/// One stage of a dimensions-probe chain: flip/crop params, or the
+/// identity-sizing `finalscale` (which has no `modify_roi_out` upstream).
+#[derive(Debug, Clone, Copy)]
+pub enum DimsStage<'a> {
+    /// flip stage with explicit params.
+    Flip(&'a FlipParams),
+    /// crop stage with explicit params.
+    Crop(&'a CropParams),
+    /// `finalscale` stage (identity sizing, no params).
+    Finalscale,
+}
+
+/// Fills one flip params blob through the C helper.
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes; the fill helper writes
+// that struct and nothing else.
+fn fill_flipparams(params: &FlipParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(FLIP.as_ptr()) };
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    if size == 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_flip_fill(blob.as_mut_ptr().cast::<c_void>(), params.orientation);
+    }
+    Ok(blob)
+}
+
+/// Fills one crop params blob through the C helper.
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes; the fill helper writes
+// that struct and nothing else.
+fn fill_cropparams(params: &CropParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(CROP.as_ptr()) };
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    if size == 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_cropgeom_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            params.cx,
+            params.cy,
+            params.cw,
+            params.ch,
+            params.ratio_n,
+            params.ratio_d,
+        );
+    }
+    Ok(blob)
+}
+
+/// Runs verbatim `flip` over one RGBA tile at explicit params: commit
+/// against the image snapshot (a NULL orientation reads the image's, which
+/// the chain leaves at NONE), then process. The pipe kind is fixed to
+/// full: no flip fragment reads it.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or the buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_flip(
+    facts: &Facts,
+    params: &FlipParams,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_flipparams(params)?;
+    let names = [FLIP.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    run_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        PipeType::Full,
+        4,
+    )
+}
+
+/// Runs verbatim `crop` over one RGBA tile at explicit params: commit
+/// against the image snapshot (the original-ratio arm reads the facts'
+/// sensor size), then process. The kind drives the export-alignment arm
+/// of `modify_roi_out` (export/thumbnail) versus the plain arm.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or the buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_crop(
+    facts: &Facts,
+    params: &CropParams,
+    kind: PipeType,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_cropparams(params)?;
+    let names = [CROP.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    run_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        kind,
+        4,
+    )
+}
+
+/// Runs verbatim `flip` into verbatim `crop` over one RGBA tile: the
+/// two-module chain entry. Geometry threads through both `modify_roi_out`
+/// legs; the caller passes `rin` only and the pushed `rout` must match.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or the buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_flip_crop(
+    facts: &Facts,
+    flip: &FlipParams,
+    crop: &CropParams,
+    kind: PipeType,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let flip_blob = fill_flipparams(flip)?;
+    let crop_blob = fill_cropparams(crop)?;
+    let names = [FLIP.as_ptr(), CROP.as_ptr()];
+    let blobs = [
+        flip_blob.as_ptr().cast::<c_void>(),
+        crop_blob.as_ptr().cast::<c_void>(),
+    ];
+    run_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        kind,
+        4,
+    )
+}
+
+/// Runs verbatim flip `modify_roi_out` (`want_out` true) or `modify_roi_in`
+/// over one roi at explicit params, image orientation, and buf anchors.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the input roi is malformed;
+/// [`OracleError::Chain`] when the C probe refuses.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Fixed shapes: three rois in, one roi out, all live.
+pub fn flip_roi_map(
+    params: &FlipParams,
+    img_orientation: i32,
+    buf_in: Roi,
+    buf_out: Roi,
+    want_out: bool,
+    input: Roi,
+) -> Result<Roi, OracleError> {
+    if input.width <= 0 || input.height <= 0 || !input.scale.is_finite() || input.scale <= 0.0 {
+        return Err(OracleError::BadInput("malformed input roi"));
+    }
+    let c_buf_in = buf_in.abi();
+    let c_buf_out = buf_out.abi();
+    let c_in = input.abi();
+    let mut c_out = CRoi {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scale: 1.0,
+    };
+    // SAFETY: all rois are live stack values; the probe only reads the
+    // inputs and writes the output.
+    let rc = unsafe {
+        oracle_flip_roi(
+            c_int::from(want_out),
+            params.orientation,
+            img_orientation,
+            &raw const c_buf_in,
+            &raw const c_buf_out,
+            &raw const c_in,
+            &raw mut c_out,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(Roi::from_abi(&c_out))
+}
+
+/// Runs verbatim crop `modify_roi_out` (`want_out` true) or `modify_roi_in`
+/// over one roi at explicit params, pipe kind, sensor size, and buf anchors.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the input roi is malformed;
+/// [`OracleError::Chain`] when the C probe refuses.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)] // Probe signature mirrors the C entry.
+// Fixed shapes: three rois in, one roi out, all live.
+pub fn crop_roi_map(
+    params: &CropParams,
+    kind: PipeType,
+    sensor_w: i32,
+    sensor_h: i32,
+    buf_in: Roi,
+    buf_out: Roi,
+    want_out: bool,
+    input: Roi,
+) -> Result<Roi, OracleError> {
+    if input.width <= 0 || input.height <= 0 || !input.scale.is_finite() || input.scale <= 0.0 {
+        return Err(OracleError::BadInput("malformed input roi"));
+    }
+    let c_buf_in = buf_in.abi();
+    let c_buf_out = buf_out.abi();
+    let c_in = input.abi();
+    let mut c_out = CRoi {
+        x: 0,
+        y: 0,
+        width: 0,
+        height: 0,
+        scale: 1.0,
+    };
+    // SAFETY: all rois are live stack values; the probe only reads the
+    // inputs and writes the output.
+    let rc = unsafe {
+        oracle_cropgeom_roi(
+            c_int::from(want_out),
+            params.cx,
+            params.cy,
+            params.cw,
+            params.ch,
+            params.ratio_n,
+            params.ratio_d,
+            kind.bits(),
+            sensor_w,
+            sensor_h,
+            &raw const c_buf_in,
+            &raw const c_buf_out,
+            &raw const c_in,
+            &raw mut c_out,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(Roi::from_abi(&c_out))
+}
+
+/// Runs verbatim flip `distort_transform` (`back` false) or
+/// `distort_backtransform` over `pts` (xy pairs, transformed in place),
+/// anchored on the full-frame size. Returns whether the transform ran.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the point count is odd or overflows;
+/// [`OracleError::Chain`] when the C probe refuses.
+#[must_use = "the oracle ran for its points"]
+#[expect(unsafe_code)]
+// `pts` covers exactly `n` pairs; the ran flag is a live stack slot.
+pub fn flip_distort(
+    params: &FlipParams,
+    img_orientation: i32,
+    buf_w: i32,
+    buf_h: i32,
+    back: bool,
+    pts: &mut [f32],
+) -> Result<bool, OracleError> {
+    if !pts.len().is_multiple_of(2) {
+        return Err(OracleError::BadInput("odd point count"));
+    }
+    let n = c_int::try_from(pts.len() / 2).map_err(|_| OracleError::BadInput("too many points"))?;
+    let mut ran = 0 as c_int;
+    // SAFETY: `pts` is live and covers exactly `n` pairs.
+    let rc = unsafe {
+        oracle_flip_distort(
+            params.orientation,
+            img_orientation,
+            buf_w,
+            buf_h,
+            c_int::from(back),
+            pts.as_mut_ptr(),
+            n,
+            &raw mut ran,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(ran != 0)
+}
+
+/// Runs verbatim crop `distort_transform` (`back` false) or
+/// `distort_backtransform` over `pts` (xy pairs, transformed in place).
+/// The offset leg replays `modify_roi_out`, so the pipe kind and sensor
+/// size ride along. Returns whether the transform ran.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the point count is odd or overflows;
+/// [`OracleError::Chain`] when the C probe refuses.
+#[must_use = "the oracle ran for its points"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)] // Probe signature mirrors the C entry.
+// `pts` covers exactly `n` pairs; the ran flag is a live stack slot.
+pub fn crop_distort(
+    params: &CropParams,
+    kind: PipeType,
+    sensor_w: i32,
+    sensor_h: i32,
+    buf_w: i32,
+    buf_h: i32,
+    back: bool,
+    pts: &mut [f32],
+) -> Result<bool, OracleError> {
+    if !pts.len().is_multiple_of(2) {
+        return Err(OracleError::BadInput("odd point count"));
+    }
+    let n = c_int::try_from(pts.len() / 2).map_err(|_| OracleError::BadInput("too many points"))?;
+    let mut ran = 0 as c_int;
+    // SAFETY: `pts` is live and covers exactly `n` pairs.
+    let rc = unsafe {
+        oracle_cropgeom_distort(
+            params.cx,
+            params.cy,
+            params.cw,
+            params.ch,
+            params.ratio_n,
+            params.ratio_d,
+            kind.bits(),
+            sensor_w,
+            sensor_h,
+            buf_w,
+            buf_h,
+            c_int::from(back),
+            pts.as_mut_ptr(),
+            n,
+            &raw mut ran,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(ran != 0)
+}
+
+/// Runs the verbatim dimensions row over `stages` at `width_in` by
+/// `height_in`: one [`DimsRow`] per stage plus the final size. The pipe
+/// kind drives crop's export-alignment arm; the image orientation and
+/// sensor size feed flip's NULL arm and crop's original-ratio arm.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the chain is empty or a blob length
+/// overflows; [`OracleError::Chain`] when the C probe refuses.
+#[must_use = "the oracle ran for its rows"]
+#[expect(unsafe_code)]
+// Names, blobs, and lengths are live across the call; rows cover exactly
+// `count` records and the size pair is a live stack slot.
+pub fn dimensions(
+    stages: &[DimsStage<'_>],
+    kind: PipeType,
+    img_orientation: i32,
+    sensor_w: i32,
+    sensor_h: i32,
+    width_in: i32,
+    height_in: i32,
+) -> Result<(Vec<DimsRow>, (i32, i32)), OracleError> {
+    if stages.is_empty() {
+        return Err(OracleError::BadInput("empty stage list"));
+    }
+    let mut blobs: Vec<Vec<u8>> = Vec::with_capacity(stages.len());
+    for stage in stages {
+        match stage {
+            DimsStage::Flip(params) => blobs.push(fill_flipparams(params)?),
+            DimsStage::Crop(params) => blobs.push(fill_cropparams(params)?),
+            DimsStage::Finalscale => blobs.push(Vec::new()),
+        }
+    }
+    let names: Vec<*const c_char> = stages
+        .iter()
+        .map(|stage| match stage {
+            DimsStage::Flip(_) => FLIP.as_ptr(),
+            DimsStage::Crop(_) => CROP.as_ptr(),
+            DimsStage::Finalscale => c"finalscale".as_ptr(),
+        })
+        .collect();
+    let ptrs: Vec<*const c_void> = blobs
+        .iter()
+        .map(|blob| blob.as_ptr().cast::<c_void>())
+        .collect();
+    let mut lens: Vec<c_int> = Vec::with_capacity(stages.len());
+    for blob in &blobs {
+        lens.push(
+            c_int::try_from(blob.len()).map_err(|_| OracleError::BadInput("blob too large"))?,
+        );
+    }
+    let count =
+        c_int::try_from(stages.len()).map_err(|_| OracleError::BadInput("too many stages"))?;
+    let mut rows = vec![
+        CDimsRow {
+            buf_in: CRoi {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                scale: 1.0,
+            },
+            buf_out: CRoi {
+                x: 0,
+                y: 0,
+                width: 0,
+                height: 0,
+                scale: 1.0,
+            },
+        };
+        stages.len()
+    ];
+    let mut out_w: c_int = 0;
+    let mut out_h: c_int = 0;
+    // SAFETY: names, blobs, and lengths are live; `rows` covers exactly
+    // `count` records; the size pair is live.
+    let rc = unsafe {
+        oracle_dimensions(
+            names.as_ptr(),
+            ptrs.as_ptr(),
+            lens.as_ptr(),
+            count,
+            kind.bits(),
+            img_orientation,
+            sensor_w,
+            sensor_h,
+            width_in,
+            height_in,
+            rows.as_mut_ptr(),
+            &raw mut out_w,
+            &raw mut out_h,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    let rows = rows
+        .iter()
+        .map(|row| DimsRow {
+            buf_in: Roi::from_abi(&row.buf_in),
+            buf_out: Roi::from_abi(&row.buf_out),
+        })
+        .collect();
+    Ok((rows, (out_w, out_h)))
 }
 
 #[cfg(test)]

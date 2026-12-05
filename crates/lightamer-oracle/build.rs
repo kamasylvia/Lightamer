@@ -42,6 +42,9 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/cacorrectrgb_tu.c",
     "csrc/exposure_tu.c",
     "csrc/tiling_tu.c",
+    "csrc/flip_tu.c",
+    "csrc/cropgeom_tu.c",
+    "csrc/dims_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -343,6 +346,29 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/tiling_dispatch.inc",
     "upstream/tiling_callback.inc",
     "upstream/tiling_bpp.inc",
+    "upstream/flip_types.inc",
+    "upstream/flip_corners.inc",
+    "upstream/flip_backtransform.inc",
+    "upstream/flip_distort.inc",
+    "upstream/flip_roi_out.inc",
+    "upstream/flip_roi_in.inc",
+    "upstream/flip_process.inc",
+    "upstream/flip_commit.inc",
+    "upstream/flip_pipe.inc",
+    "upstream/flip_buffers.inc",
+    "upstream/flip_orientation.inc",
+    "upstream/cropgeom_types.inc",
+    "upstream/cropgeom_reduce.inc",
+    "upstream/cropgeom_offset.inc",
+    "upstream/cropgeom_distort.inc",
+    "upstream/cropgeom_roi_out.inc",
+    "upstream/cropgeom_roi_in.inc",
+    "upstream/cropgeom_process.inc",
+    "upstream/cropgeom_commit.inc",
+    "upstream/cropgeom_pipe.inc",
+    "upstream/cropgeom_sensor.inc",
+    "upstream/dims_get.inc",
+    "upstream/dims_skip.inc",
 ];
 
 fn main() {

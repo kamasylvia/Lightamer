@@ -29,6 +29,9 @@ typedef unsigned int guint; // glib: `guint` is `unsigned int` (the gain-map cen
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define CLAMP(x, low, high) (((x) > (high)) ? (high) : (((x) < (low)) ? (low) : (x)))
+// Float clamp (`src/common/math.h:83` @ 0217b5f1d5): pure ternary, no
+// assignment; the crop commit passes side-effect-free values.
+#define CLAMPF(a, mn, mx) ((a) >= (mn) ? ((a) <= (mx) ? (a) : (mx)) : (mn))
 // Absolute value (glib `ABS`, same ternary shape as MIN/MAX above): the
 // gaussian edge loop passes side-effect-free indices.
 #define ABS(a) ((a) >= 0 ? (a) : -(a))
@@ -572,6 +575,11 @@ typedef struct dt_image_t
   size_t profile_hsm_data_size;
   int profile_hsm_hue_div, profile_hsm_sat_div, profile_hsm_val_div;
   int profile_hsm_encoding;
+  // EXIF orientation in flip bits (`dt_image_orientation_t`,
+  // `src/common/image.h:274` @ 0217b5f1d5): the flip commit reads it via
+  // `dt_image_orientation` when params carry NULL. Plain `int`: the enum
+  // arrives in a later verbatim include, and -1/0..7 cross it exactly.
+  int orientation;
 } dt_image_t;
 
 // Load result (values from `dt_imageio_retval_t`, `src/common/image.h:31-41`):
@@ -605,6 +613,13 @@ typedef struct dt_color_encoding_t
   dt_iop_color_intent_t intent;
   float headroom;
 } dt_color_encoding_t;
+
+// Pthread mutex wrapper (`src/common/dtpthread.h` @ 0217b5f1d5): declared
+// up here because the pipe struct below embeds one (`busy_mutex`).
+typedef struct dt_pthread_mutex_t
+{
+  pthread_mutex_t mutex;
+} dt_pthread_mutex_t;
 
 typedef struct dt_dev_pixelpipe_t
 {
@@ -650,6 +665,14 @@ typedef struct dt_dev_pixelpipe_t
   // them from the caller, defaulting to RGB + 8-bit like the pipe init
   // (`src/develop/pixelpipe_hb.c:306` @ 0217b5f1d5).
   int32_t levels;
+  // Dimensions-row vocabulary (`src/develop/pixelpipe_hb.h` @ 0217b5f1d5):
+  // the verbatim `dt_dev_pixelpipe_get_dimensions` locks `busy_mutex`
+  // (`:294`), walks the `iop`/`nodes` stacks (`:343`/`:280`), and calls
+  // each module's `modify_roi_out` (see below). Only the dims probe fills
+  // these; every other run leaves them zero/NULL.
+  dt_pthread_mutex_t busy_mutex;
+  GList *iop;
+  GList *nodes;
 } dt_dev_pixelpipe_t;
 
 typedef struct dt_dev_pixelpipe_iop_t
@@ -662,6 +685,10 @@ typedef struct dt_dev_pixelpipe_iop_t
   int iwidth, iheight; // pipe input buffer size (`piece->iwidth/iheight`)
   int colors;
   dt_iop_roi_t buf_in;
+  // Full-frame output anchor (`piece->buf_out`, `src/develop/pixelpipe_hb.h:102`
+  // @ 0217b5f1d5): the flip `modify_roi_in` scales it by the render roi's
+  // scale (`flip.c:338-339`); the dims probe writes both anchors.
+  dt_iop_roi_t buf_out;
   gboolean process_tiling_ready;
   dt_iop_buffer_dsc_t dsc_in;
   uint32_t filters; // per-piece CFA, derived by dt_dev_prepare_piece_cfa
@@ -749,6 +776,11 @@ typedef struct dt_iop_module_t
                   const dt_iop_roi_t *const);
   void (*modify_roi_in)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
                         const dt_iop_roi_t *const, dt_iop_roi_t *);
+  // Output sizing (`src/iop/iop_api.h:240-243` @ 0217b5f1d5): the dims probe
+  // wires each stage's renamed verbatim callback here. Note the const
+  // placement mirrors `modify_roi_in` above (mutable out first).
+  void (*modify_roi_out)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
+                         dt_iop_roi_t *, const dt_iop_roi_t *);
   void (*tiling_callback)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
                           const dt_iop_roi_t *, const dt_iop_roi_t *,
                           struct dt_develop_tiling_t *);
@@ -827,10 +859,6 @@ void dt_unreachable_codepath(void);
 // `develop` (`src/common/darktable.h:456`) anchors finalscale's
 // gui-fullpipe gate (`darktable.develop->late_scaling.enabled`); the chain
 // runs always point it at their own dev, whose switch stays FALSE.
-typedef struct dt_pthread_mutex_t
-{
-  pthread_mutex_t mutex;
-} dt_pthread_mutex_t;
 // Plugin lock, release shape (`src/common/dtpthread.h:383-386,413-443` @
 // 0217b5f1d5): plain pthread calls (the debug-only reporting/timing layer
 // is compiled out upstream too). Inline in the header so no out-of-line
@@ -998,6 +1026,11 @@ void dt_iop_alpha_copy(const void *const ivoid, void *const ovoid, const int wid
                        const int height);
 void dt_iop_copy_image_roi(float *const out, const float *const in, const size_t ch,
                            const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+// Geometry predicates (stubs.c): the skipped/focus/modified trio the flip,
+// crop, and dims fragments link against (see the stubs for the values).
+gboolean dt_iop_module_is_skipped(struct dt_develop_t *dev, struct dt_iop_module_t *module);
+gboolean dt_iop_has_focus(const struct dt_iop_module_t *module);
+gboolean dt_iop_module_modifies_roi_out(const struct dt_iop_module_t *module);
 // Log-gate helpers of `dt_ioppr_transform_image_colorspace`
 // (`src/develop/imageop.c:4553,4626`), both verbatim fragments.
 const char *dt_iop_get_instance_id(const struct dt_iop_module_t *module);

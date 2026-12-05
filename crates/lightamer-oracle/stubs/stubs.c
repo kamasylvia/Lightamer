@@ -670,3 +670,31 @@ size_t dt_round_size(const size_t size, const size_t alignment)
   // Round the size of a buffer to the closest higher multiple
   return ((size % alignment) == 0) ? size : ((size - 1) / alignment + 1) * alignment;
 }
+// Module skip by user flags (`src/develop/imageop.c`, called only by
+// `_skip_piece_on_tags`): no module is ever user-skipped here; FALSE, so the
+// dims probe's skip predicate reduces to enabled/order (set explicitly).
+gboolean dt_iop_module_is_skipped(struct dt_develop_t *dev, struct dt_iop_module_t *module)
+{
+  (void)dev;
+  (void)module;
+  return FALSE;
+}
+
+// Module focus (`src/develop/imageop.c:2868-2875` @ 0217b5f1d5): FALSE —
+// upstream returns FALSE whenever `gui_attached` is unset, and the oracle
+// dev is zeroed, so this equals the upstream value on every oracle run.
+// The verbatim crop commit calls it for the basic-pipe focus shortcut.
+gboolean dt_iop_has_focus(const struct dt_iop_module_t *module)
+{
+  (void)module;
+  return FALSE;
+}
+
+// Roi-out-modified predicate (`src/develop/imageop.c:4714`): value never
+// read — `darktable.unmuted` is 0, so the dims debug gate short-circuits
+// before calling it. Present only to satisfy the verbatim link.
+gboolean dt_iop_module_modifies_roi_out(const struct dt_iop_module_t *module)
+{
+  (void)module;
+  return FALSE;
+}

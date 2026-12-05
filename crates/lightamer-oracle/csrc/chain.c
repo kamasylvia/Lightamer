@@ -257,6 +257,48 @@ size_t oracle_dither_params_size(void);
 dt_iop_colorspace_type_t dither_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
                             dt_dev_pixelpipe_iop_t *piece);
 
+// --- flip row (renamed in flip_tu.c; reload_defaults is glue — the
+// database legacy-flip migration stays out — and the colorspace callback
+// is glue returning RGB like `default_colorspace`) ---
+void flip_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                    dt_dev_pixelpipe_iop_t *piece);
+void flip_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                       dt_dev_pixelpipe_iop_t *piece);
+void flip_reload_defaults(dt_iop_module_t *self);
+void flip_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                        dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void flip_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                  const void *const ivoid, void *const ovoid,
+                  const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void flip_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                         dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void flip_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                        const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_flip_params_size(void);
+dt_iop_colorspace_type_t flip_default_colorspace(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                            dt_dev_pixelpipe_iop_t *piece);
+
+// --- crop row (renamed to cropgeom_* in cropgeom_tu.c — `csrc/crop_tu.cpp`
+// already holds the rawspeed CFA helper; reload_defaults is glue: the
+// usercrop preload and camera-ratio auto-enable stay out) ---
+void cropgeom_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                        dt_dev_pixelpipe_iop_t *piece);
+void cropgeom_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                           dt_dev_pixelpipe_iop_t *piece);
+void cropgeom_reload_defaults(dt_iop_module_t *self);
+void cropgeom_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                            dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void cropgeom_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                      const void *const ivoid, void *const ovoid,
+                      const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void cropgeom_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                             dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void cropgeom_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                            const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_cropgeom_params_size(void);
+dt_iop_colorspace_type_t cropgeom_default_colorspace(dt_iop_module_t *self,
+                            dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+
 // rawprepare always emits mono float (the u16 leg converts on the way out).
 static void rawprepare_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
 {
@@ -409,6 +451,14 @@ static const oracle_vtab_t MODULES[] = {
     cacorrectrgb_cleanup_pipe, cacorrectrgb_reload_defaults, cacorrectrgb_commit_params,
     cacorrectrgb_process, cacorrectrgb_modify_roi_out, cacorrectrgb_modify_roi_in,
     colorin_output_dsc, -1, cacorrectrgb_colorspace, cacorrectrgb_colorspace },
+  { "flip", oracle_flip_params_size, flip_init_pipe, flip_cleanup_pipe,
+    flip_reload_defaults, flip_commit_params, flip_process, flip_modify_roi_out,
+    flip_modify_roi_in, colorin_output_dsc, -1, flip_default_colorspace,
+    flip_default_colorspace },
+  { "crop", oracle_cropgeom_params_size, cropgeom_init_pipe, cropgeom_cleanup_pipe,
+    cropgeom_reload_defaults, cropgeom_commit_params, cropgeom_process,
+    cropgeom_modify_roi_out, cropgeom_modify_roi_in, colorin_output_dsc, -1,
+    cropgeom_default_colorspace, cropgeom_default_colorspace },
   { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1, NULL, NULL },
 };
 

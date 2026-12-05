@@ -479,3 +479,40 @@ zero-initialize by construction.
   `posix_memalign` result before `memset` (a zero-byte request cannot crash),
   and `tests/alloc_oracle.rs` pins the zero-byte request. `Scripts/rust-test.sh`
   now prints its summary line on a failing run and exits with the test status.
+
+## B9-1 additions (flip, crop, the dimensions row)
+
+- `extract.sh` gains three modules: `flip` (11 lines: params, corner
+  helpers, backtransform, the distort pair, roi pair, process, commit,
+  pipe, `dt_imageio_flip_buffers`, the orientation enum + reader),
+  `cropgeom` (10 lines: types, `_reduce_aligners`, the offset helper, the
+  distort pair, roi pair, process, commit, pipe, `dt_image_get_sensor_ratio`;
+  the pixel copy reuses `highlights_copy.inc` through the existing shim
+  declaration), and `dims` (2 lines: `dt_dev_pixelpipe_get_dimensions` +
+  `_skip_piece_on_tags`); manifest 307 -> 330. The introspection lines
+  stay out (they expand to global `dt_module_*` symbols no oracle run
+  needs), as do `legacy_params`, presets, OpenCL, and the GUIs.
+- `csrc/flip_tu.c` / `csrc/cropgeom_tu.c` (the `crop_tu.cpp` name already
+  holds the rawspeed CFA helper) compile the fragments with `flip_*` /
+  `cropgeom_*` renames, plus `reload_defaults` glue (flip: NULL + enabled;
+  crop: full box + -1/-1 + disabled), RGB colorspace glue, params fill,
+  and direct roi/distort probes that commit inside. The crop offset helper
+  compiles outside the rename block (it calls back through the module's
+  `modify_roi_out` member), and the probes wire that member. `chain.c`
+  gains the two MODULES rows (RGB/RGB, carried width).
+- `csrc/dims_tu.c` runs the verbatim row walk over flip/crop/`finalscale`
+  stages (`finalscale` wires identity sizing: it has no `modify_roi_out`
+  upstream): the probe commits each stage, pins `enabled`/`iop_order` so
+  nothing skips, inits the pipe mutex, builds the two GLists, and reads
+  the `buf_in`/`buf_out` anchors back.
+- Shim additions are append-only, except the `dt_pthread_mutex_t` typedef
+  moving up (byte-identical; the pipe embeds `busy_mutex` and must see it
+  first): `dt_image_t` gains `orientation` (plain `int`), the pipe gains
+  `busy_mutex`/`iop`/`nodes`, the piece gains `buf_out`, the module gains
+  `modify_roi_out`, `CLAMPF` joins the clamp macros, and `stubs.c` gains
+  the skipped/focus/modified trio (FALSE/
+  FALSE/FALSE — the focus value equals upstream's on a detached GUI, the
+  modified value is dead behind the muted debug gate). `oracle_abi.h`
+  gains `oracle_dims_row` and the probe declarations. The crop TU reuses
+  `pipe_predicates.inc` + `pipe_canvas_pred.inc` + `highlights_simd.inc`
+  (no new lines).

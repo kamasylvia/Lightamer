@@ -550,3 +550,61 @@ mirror,kernels}` fragments (no new lines).
 Not extracted: `_print_roi` (:97-102, debug-only; the TU supplies a
 same-signature recorder), `dt_tiling_piece_fits_host_memory` (:1934-1945,
 the caller-side fit check), the OpenCL paths, and the module metadata.
+
+## flip
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `flip_types.inc` | `src/iop/flip.c` | `79518546` | 44-49 (params + commit data structs) |
+| `flip_corners.inc` | `src/iop/flip.c` | `79518546` | 56-69 (`get_corner`/`adjust_aabb`) |
+| `flip_backtransform.inc` | `src/iop/flip.c` | `79518546` | 183-212 (`backtransform`) |
+| `flip_distort.inc` | `src/iop/flip.c` | `79518546` | 214-281 (`distort_transform`/`distort_backtransform`) |
+| `flip_roi_out.inc` | `src/iop/flip.c` | `79518546` | 299-313 (`modify_roi_out`) |
+| `flip_roi_in.inc` | `src/iop/flip.c` | `79518546` | 315-350 (`modify_roi_in`) |
+| `flip_process.inc` | `src/iop/flip.c` | `79518546` | 354-370 (`process`, CPU path) |
+| `flip_commit.inc` | `src/iop/flip.c` | `79518546` | 410-425 (`commit_params`) |
+| `flip_pipe.inc` | `src/iop/flip.c` | `79518546` | 427-440 (`init_pipe`/`cleanup_pipe`) |
+| `flip_buffers.inc` | `src/imageio/imageio.c` | `1cfc9599` | 881-929 (`dt_imageio_flip_buffers`) |
+| `flip_orientation.inc` | `src/common/image.h` | `93bb2cd5` | 139-155 (orientation enum), 644-647 (`dt_image_orientation`) |
+
+Not extracted: the introspection line (:42, expands to global `dt_module_*`
+symbols no oracle run needs), `merge_two_orientations` (:113-141, legacy +
+migration only), `legacy_params` (:143-181, B12), `distort_mask` (:283-297,
+no chain/trait slot), the OpenCL path + globals (:372-408), presets
+(:442-477), `reload_defaults` (:479-509, glue carries the NULL + enabled
+half; the database migration stays out), and the GUI (:511+).
+
+## cropgeom
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `cropgeom_types.inc` | `src/iop/crop.c` | `d13376a7` | 45 (`MIN_CROP_SIZE`), 60-68 (params), 111-117 (commit data) |
+| `cropgeom_reduce.inc` | `src/iop/crop.c` | `d13376a7` | 304-321 (`_reduce_aligners`) |
+| `cropgeom_offset.inc` | `src/iop/crop.c` | `d13376a7` | 454-464 (`_get_crop_offset`) |
+| `cropgeom_distort.inc` | `src/iop/crop.c` | `d13376a7` | 466-508 (`distort_transform`/`distort_backtransform`) |
+| `cropgeom_roi_out.inc` | `src/iop/crop.c` | `d13376a7` | 520-577 (`modify_roi_out`) |
+| `cropgeom_roi_in.inc` | `src/iop/crop.c` | `d13376a7` | 579-595 (`modify_roi_in`) |
+| `cropgeom_process.inc` | `src/iop/crop.c` | `d13376a7` | 597-605 (`process`, CPU path) |
+| `cropgeom_commit.inc` | `src/iop/crop.c` | `d13376a7` | 620-659 (`commit_params`) |
+| `cropgeom_pipe.inc` | `src/iop/crop.c` | `d13376a7` | 716-729 (`init_pipe`/`cleanup_pipe`) |
+| `cropgeom_sensor.inc` | `src/common/image.c` | `f6f2e34e` | 1505-1510 (`dt_image_get_sensor_ratio`) |
+
+Not extracted: the introspection line (:43, same reason as flip), the GUI
+enums (:47-58), `legacy_params` (:169-302, B12), the GUI box helpers
+(:323-453), `distort_mask` (:510-518, no chain/trait slot), the OpenCL path
+(:607-618), `reload_defaults` (:889-962, glue carries full box + -1/-1 +
+disabled; usercrop and camera-ratio stay out), and the GUI (:661-715,
+:730-888, :963+). The pixel copy reuses `highlights_copy.inc`
+(`src/common/imagebuf.c` 143-242, already carried) through the shim
+declaration; pipe predicates and `DT_CACHELINE_BYTES` reuse
+`pipe_predicates.inc`, `pipe_canvas_pred.inc`, and `highlights_simd.inc`.
+
+## dims
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `dims_get.inc` | `src/develop/pixelpipe_hb.c` | `ed901b83` | 4053-4103 (`dt_dev_pixelpipe_get_dimensions`) |
+| `dims_skip.inc` | `src/develop/pixelpipe_hb.c` | `ed901b83` | 2300-2307 (`_skip_piece_on_tags`) |
+
+Not extracted: anything else in `pixelpipe_hb.c`. `dt_pipe_is_basic` reuses
+`pipe_canvas_pred.inc` (381-388, already carried).

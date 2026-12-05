@@ -412,6 +412,41 @@ dt|0217b5f1d5|src/develop/tiling.c|f726c4873d2eedf8b306f1048dc246c9364cd86a|1914
 dt|0217b5f1d5|src/develop/format.c|4e4880eea05363e18074bece0b6b927a338cfa81|22-40|tiling_bpp.inc
 EOF
       ;;
+    flip)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|44-49|flip_types.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|56-69|flip_corners.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|183-212|flip_backtransform.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|214-281|flip_distort.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|299-313|flip_roi_out.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|315-350|flip_roi_in.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|354-370|flip_process.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|410-425|flip_commit.inc
+dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|427-440|flip_pipe.inc
+dt|0217b5f1d5|src/imageio/imageio.c|1cfc959931defb46a8d01229ed5f0011ea786495|881-929|flip_buffers.inc
+dt|0217b5f1d5|src/common/image.h|93bb2cd5d32c0369bc8a3429340cbf42e0434f1a|139-155,644-647|flip_orientation.inc
+EOF
+      ;;
+    cropgeom)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|45-45,60-68,111-117|cropgeom_types.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|304-321|cropgeom_reduce.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|454-464|cropgeom_offset.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|466-508|cropgeom_distort.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|520-577|cropgeom_roi_out.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|579-595|cropgeom_roi_in.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|597-605|cropgeom_process.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|620-659|cropgeom_commit.inc
+dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|716-729|cropgeom_pipe.inc
+dt|0217b5f1d5|src/common/image.c|f6f2e34e379f45d0eccab22d346e06e535433206|1505-1510|cropgeom_sensor.inc
+EOF
+      ;;
+    dims)
+      cat <<'EOF'
+dt|0217b5f1d5|src/develop/pixelpipe_hb.c|ed901b838e58fff462469f20f2ca8bb064914d87|4053-4103|dims_get.inc
+dt|0217b5f1d5|src/develop/pixelpipe_hb.c|ed901b838e58fff462469f20f2ca8bb064914d87|2300-2307|dims_skip.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -432,7 +467,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "307" ]; then echo "extract.sh: manifest has $n lines, want 307" >&2; exit 1; fi
+  if [ "$n" != "330" ]; then echo "extract.sh: manifest has $n lines, want 330" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'
