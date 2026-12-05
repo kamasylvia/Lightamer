@@ -38,7 +38,8 @@
 //! thumbnails never kept) until a newer generation replaces them or the
 //! session closes.
 
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::cmp::Ordering;
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, MutexGuard};
@@ -234,9 +235,10 @@ pub trait InputSource: Send + Sync {
     /// Probes one photo's input facts without fetching any pixels.
     ///
     /// The render job calls this before anything else on streaming
-    /// candidates (full/export kinds with a non-empty chain) and routes
-    /// over-limit frames to streaming on the probed size alone; preview,
-    /// thumbnail, and empty-chain jobs never probe.
+    /// candidates (full/export kinds with a non-empty chain, or with a
+    /// module source that could answer defaults for an empty one) and
+    /// routes over-limit frames to streaming on the probed size alone;
+    /// preview and thumbnail jobs never probe.
     ///
     /// Sources must report the true frame size and the true buffer format:
     /// the direct-stream path trusts the probed extent and format for
@@ -844,12 +846,20 @@ pub(crate) fn final_roi_for(extent: FrameExtent) -> Result<lightamer_geom::Roi, 
 /// additional instances and sort to their chain position (a clipping
 /// indicator lands just after the output profile publisher); every other
 /// kind renders the photo settings alone.
+///
+/// When `defaults` carries the photo facts and the running pipe, every
+/// chain module the settings (and, on Full, the merged assists) do not
+/// name is asked for its per-image defaults, and each assenting answer
+/// joins as an enabled default instance; silent and declining modules add
+/// nothing and leave no skip record. `None` sorts the settings alone (the
+/// pre-facts pass).
 fn sort_chain_for(
     settings: &lightamer_history::PhotoSettings,
     modules: Option<&SharedModuleSource>,
     raw: bool,
     display_aux: &BTreeMap<String, crate::DisplayAuxEntry>,
     full: bool,
+    defaults: Option<(&ImageInfo, lightamer_pipeline::PipeKind)>,
 ) -> (Vec<lightamer_pipeline::PipeNode>, Vec<SkippedModule>) {
     let mut skipped = Vec::new();
     let mut nodes = Vec::new();
@@ -876,6 +886,15 @@ fn sort_chain_for(
             });
         }
     }
+    // Modules the settings (or a merged assist) already name keep their
+    // instances; defaults only fill the gaps. The assist half only ever
+    // counts on Full, since assists merge nowhere else.
+    let present: HashSet<&str> = settings
+        .instances
+        .iter()
+        .map(|instance| instance.module.as_str())
+        .chain(assists.iter().map(|instance| instance.module.as_str()))
+        .collect();
     let ordered = execution_order_for(settings.instances.iter().chain(assists.iter()), raw);
     for instance in ordered {
         if !instance.enabled {
@@ -899,6 +918,43 @@ fn sort_chain_for(
             id: instance.module.clone(),
             multi: instance.multi,
             params: params_object(instance),
+        });
+    }
+    if let (Some(source), Some((image, kind))) = (modules, defaults) {
+        // One raw-ness source: the facts decide both the sort table and
+        // the default answers, so the caller passes them in agreement.
+        debug_assert_eq!(raw, image.is_raw());
+        let chain = if raw {
+            lightamer_registry::raw_chain()
+        } else {
+            lightamer_registry::jpg_chain()
+        };
+        for desc in &chain {
+            if present.contains(desc.id) {
+                continue;
+            }
+            let Some(module) = source.lookup(desc.id) else {
+                continue;
+            };
+            let answer = module.image_defaults(image, true, kind);
+            if !answer.enabled {
+                continue;
+            }
+            nodes.push(lightamer_pipeline::PipeNode {
+                id: desc.id.to_owned(),
+                multi: 0,
+                params: answer.params,
+            });
+        }
+        // Defaults arrive in chain order while settings nodes may lead
+        // with unknown ids, so re-merge stably: chain members by table
+        // position, anything else after them by (id, multi).
+        let position = |id: &str| chain.iter().position(|desc| desc.id == id);
+        nodes.sort_by(|a, b| match (position(&a.id), position(&b.id)) {
+            (Some(x), Some(y)) => x.cmp(&y),
+            (Some(_), None) => Ordering::Less,
+            (None, Some(_)) => Ordering::Greater,
+            (None, None) => (&a.id, a.multi).cmp(&(&b.id, b.multi)),
         });
     }
     (nodes, skipped)
@@ -961,16 +1017,17 @@ fn failed_delivery(
 /// Runs one render on a pool thread and sends its delivery. Never touches
 /// the engine: the outcome travels through `tx` to [`Engine::collect`].
 ///
-/// Order: sort skips from nodes on the non-raw chain (needs only the
-/// snapshot) → refuse early when already superseded → probe the input size
-/// on streaming candidates only (no pixels) and re-sort on the raw chain
-/// when the probed facts say RAW → hold the
+/// Order: sort the settings alone on the non-raw chain (no facts yet; the
+/// skips serve the early-cancel path) → refuse early when already
+/// superseded → probe the input size on streaming kinds with a module
+/// source (no pixels) and re-sort with the probed facts, filling default
+/// instances → hold the
 /// kind lock and compare against the pipe's own largest frame: full and
 /// export kinds over it stream directly (regions arrive per planned piece;
 /// the whole input is never fetched) → otherwise drop the lock, fetch the
 /// input whole (outside the kind lock, since a future decode may be slow),
-/// re-sort on the fetched facts, and hold the lock for one pipe run → copy
-/// the pixels out and send them.
+/// re-sort on the fetched facts with defaults, and hold the lock for one
+/// pipe run → copy the pixels out and send them.
 /// The pipe lock releases before the send; the channel is unbounded, so the
 /// send never blocks the lock. A whole attempt that still refuses as too
 /// large (a chain whose nodes disagree in size) drops its input and streams
@@ -994,7 +1051,8 @@ pub(crate) fn run_render_job(
 ) {
     let job = ctx.id();
     let full = kind == RenderKind::Full;
-    let (mut nodes, mut skipped) = sort_chain_for(settings, modules, false, display_aux, full);
+    let (mut nodes, mut skipped) =
+        sort_chain_for(settings, modules, false, display_aux, full, None);
     let adapter = ModuleSourceAdapter {
         source: modules.cloned(),
     };
@@ -1002,10 +1060,13 @@ pub(crate) fn run_render_job(
         let _ = tx.send(cancelled_delivery(photo, kind, generation, job, skipped));
         return;
     }
-    // Facts before pixels, and only when streaming is possible: preview,
-    // thumbnail, and empty chains can never route to streaming, so probing
-    // them would only burn a whole fetch (the default probe) for nothing.
-    let facts = if kind.auto_streams() && !nodes.is_empty() {
+    // Facts before pixels, and only when streaming is possible: preview
+    // and thumbnail never route to streaming, so probing them would only
+    // burn a whole fetch (the default probe) for nothing. Streaming kinds
+    // always probe when a module source could answer defaults (the
+    // effective chain is unknowable before the facts); without a source
+    // the pre-sort stands and empty chains skip the probe as before.
+    let facts = if kind.auto_streams() && (!nodes.is_empty() || modules.is_some()) {
         match input.probe(photo) {
             Ok(facts) => Some(facts),
             Err(err) => {
@@ -1024,10 +1085,18 @@ pub(crate) fn run_render_job(
     } else {
         None
     };
-    // The probe carries the first raw-ness signal: a RAW capture re-sorts
-    // onto the raw chain before anything else runs.
-    if facts.as_ref().is_some_and(|facts| facts.image.is_raw()) {
-        (nodes, skipped) = sort_chain_for(settings, modules, true, display_aux, full);
+    // The probe carries the first facts: re-sort onto the matching chain
+    // and fill default instances before anything else runs.
+    if let Some(facts) = &facts {
+        let raw = facts.image.is_raw();
+        (nodes, skipped) = sort_chain_for(
+            settings,
+            modules,
+            raw,
+            display_aux,
+            full,
+            Some((&facts.image, kind.pipe_kind())),
+        );
     }
     let guard = pipe
         .lock()
@@ -1038,8 +1107,8 @@ pub(crate) fn run_render_job(
     }
     // A streaming kind whose probed frame tops the pipe's own largest frame
     // streams directly; the whole input is never fetched on this path.
-    // (Facts exist exactly when this job could stream: full/export kinds
-    // with a non-empty chain.)
+    // (Facts exist exactly when this job could stream: probed full/export
+    // kinds. The nodes already carry defaults.)
     if let Some(facts) = facts
         && u64::from(facts.extent.width)
             .saturating_mul(u64::from(facts.extent.height))
@@ -1115,12 +1184,18 @@ pub(crate) fn run_render_job(
             return;
         }
     };
-    // The fetch carries the whole-path raw-ness signal (preview, thumbnail,
-    // and empty chains never probe): a RAW capture re-sorts onto the raw
-    // chain before the pipe runs.
-    if fetched.image.is_raw() {
-        (nodes, skipped) = sort_chain_for(settings, modules, true, display_aux, full);
-    }
+    // The fetch carries the whole-path facts (preview and thumbnail never
+    // probe): re-sort onto the matching chain and fill defaults before the
+    // pipe runs.
+    let raw = fetched.image.is_raw();
+    (nodes, skipped) = sort_chain_for(
+        settings,
+        modules,
+        raw,
+        display_aux,
+        full,
+        Some((&fetched.image, kind.pipe_kind())),
+    );
     let base = match final_roi_for(fetched.frame.extent()) {
         Ok(base) => base,
         Err(reason) => {
@@ -1654,7 +1729,7 @@ mod tests {
 
     /// The registry's display assist id, resolved by flags (never named
     /// here); the `check-no-iop-names` task enforces the namelessness.
-    fn assist_id() -> String {
+    fn assist_id() -> &'static str {
         lightamer_registry::all_descs()
             .into_iter()
             .find(|desc| {
@@ -1665,7 +1740,6 @@ mod tests {
             })
             .expect("a display assist")
             .id
-            .to_owned()
     }
 
     #[test]
@@ -1675,32 +1749,32 @@ mod tests {
         let settings = PhotoSettings::default();
         let mut aux = BTreeMap::new();
         aux.insert(
-            assist.clone(),
+            assist.to_owned(),
             DisplayAuxEntry {
                 enabled: true,
                 params: BTreeMap::new(),
             },
         );
         let modules: Option<&super::SharedModuleSource> = None;
-        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &aux, true);
+        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &aux, true, None);
         assert!(nodes.is_empty(), "no module source: no nodes");
         assert_eq!(skipped.len(), 1);
         assert_eq!(skipped[0].id, assist);
         assert_eq!(skipped[0].reason, SKIP_UNKNOWN_MODULE);
         // Every other kind renders the photo settings alone.
-        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &aux, false);
+        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &aux, false, None);
         assert_eq!(nodes.len(), 0);
         assert_eq!(skipped.len(), 0);
         // A disabled assist never merges, even on Full.
         let mut off = BTreeMap::new();
         off.insert(
-            assist.clone(),
+            assist.to_owned(),
             DisplayAuxEntry {
                 enabled: false,
                 params: BTreeMap::new(),
             },
         );
-        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &off, true);
+        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &off, true, None);
         assert_eq!(nodes.len(), 0);
         assert_eq!(skipped.len(), 0);
         // An unknown id never merges either (no registry row, no flags).
@@ -1712,7 +1786,8 @@ mod tests {
                 params: BTreeMap::new(),
             },
         );
-        let (nodes, skipped) = super::sort_chain_for(&settings, modules, false, &unknown, true);
+        let (nodes, skipped) =
+            super::sort_chain_for(&settings, modules, false, &unknown, true, None);
         assert_eq!(nodes.len(), 0);
         assert_eq!(skipped.len(), 0);
     }
@@ -1733,6 +1808,324 @@ mod tests {
         assert_eq!(ids, vec![("mod_a", 0), ("mod_b", 0), ("mod_b", 1)]);
         assert_eq!(SKIP_UNKNOWN_MODULE, "unknown-module");
         assert_eq!(SKIP_DISABLED, "disabled");
+    }
+
+    /// Registry ids answering per-image defaults, derived by position (never
+    /// named here); the `check-no-iop-names` task enforces the namelessness.
+    fn default_ids() -> (&'static str, &'static str, &'static str) {
+        let mut ids = lightamer_registry::raw_chain()
+            .into_iter()
+            .map(|desc| desc.id);
+        (
+            ids.next().expect("first"),
+            ids.next().expect("second"),
+            ids.next().expect("third"),
+        )
+    }
+
+    #[test]
+    fn defaults_fill_unmentioned_chain_modules_only() {
+        let (on, off, silent) = default_ids();
+        let (yes, _) = TestDefault::named(on, always_on);
+        let (no, _) = TestDefault::named(off, always_off);
+        let quiet: SharedModule = Arc::new(TestGain::named(silent));
+        let modules = table_source(vec![Arc::new(yes), Arc::new(no), quiet]);
+        let settings = PhotoSettings::default();
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        let (nodes, skipped) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            Some((&image, PipeKind::Full)),
+        );
+        assert_eq!(skipped.len(), 0);
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].id, on);
+        assert_eq!(nodes[0].multi, 0);
+        assert_eq!(
+            nodes[0].params.get("gain"),
+            Some(&serde_json::json!({"type": "float", "value": 2.0}))
+        );
+    }
+
+    #[test]
+    fn defaults_follow_the_raw_or_jpg_chain_per_facts() {
+        let (a, _, _) = default_ids();
+        for (raw, facts) in [
+            (
+                true,
+                ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(sample_raw_facts()),
+            ),
+            (false, ImageInfo::new(64, 64, ColorSpace::Rgb)),
+        ] {
+            let (module, asks) = TestDefault::named(a, raw_only);
+            let modules = table_source(vec![Arc::new(module)]);
+            let settings = PhotoSettings::default();
+            let (nodes, _) = super::sort_chain_for(
+                &settings,
+                Some(&modules),
+                raw,
+                &BTreeMap::new(),
+                false,
+                Some((&facts, PipeKind::Full)),
+            );
+            assert_eq!(asks.load(Ordering::SeqCst), 1);
+            assert_eq!(nodes.len(), usize::from(raw));
+        }
+    }
+
+    #[test]
+    fn disabled_settings_instances_are_never_revived() {
+        let (a, _, _) = default_ids();
+        let (module, asks) = TestDefault::named(a, always_on);
+        let modules = table_source(vec![Arc::new(module)]);
+        let mut settings = PhotoSettings::default();
+        settings.instances.upsert(instance(a, 0, false));
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        let (nodes, skipped) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            Some((&image, PipeKind::Full)),
+        );
+        assert!(nodes.is_empty());
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].reason, SKIP_DISABLED);
+        assert_eq!(asks.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn settings_instances_suppress_their_default() {
+        let (a, _, _) = default_ids();
+        let (module, _) = TestDefault::named(a, always_on);
+        let modules = table_source(vec![Arc::new(module)]);
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        // Enabled in settings: the settings params win, no second node.
+        let settings = settings_with(&[(a, 3.0)]);
+        let (nodes, skipped) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            Some((&image, PipeKind::Full)),
+        );
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(skipped.len(), 0);
+        assert_eq!(
+            nodes[0].params.get("gain"),
+            Some(&serde_json::json!({"type": "float", "value": 3.0}))
+        );
+        // A lone multi-1 instance still counts as naming the module.
+        let mut settings = PhotoSettings::default();
+        settings.instances.upsert(instance(a, 1, true));
+        let (nodes, _) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            Some((&image, PipeKind::Full)),
+        );
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(nodes[0].multi, 1);
+    }
+
+    #[test]
+    fn merged_assists_suppress_their_default_on_full_only() {
+        use crate::engine::DisplayAuxEntry;
+        let assist = assist_id();
+        let (module, _) = TestDefault::named(assist, always_on);
+        let modules = table_source(vec![Arc::new(module)]);
+        let settings = PhotoSettings::default();
+        let mut aux = BTreeMap::new();
+        aux.insert(
+            assist.to_owned(),
+            DisplayAuxEntry {
+                enabled: true,
+                params: BTreeMap::new(),
+            },
+        );
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        // Full: the assist merges, so no default joins beside it (the
+        // merged node carries the assist's empty params, not the gain).
+        let (nodes, _) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &aux,
+            true,
+            Some((&image, PipeKind::Full)),
+        );
+        assert_eq!(nodes.len(), 1);
+        assert!(nodes[0].params.get("gain").is_none());
+        // Other kinds ignore the assist, so the default fills in.
+        let (nodes, _) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &aux,
+            false,
+            Some((&image, PipeKind::Export)),
+        );
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(
+            nodes[0].params.get("gain"),
+            Some(&serde_json::json!({"type": "float", "value": 2.0}))
+        );
+    }
+
+    #[test]
+    fn default_answers_read_the_running_kind() {
+        let (a, _, _) = default_ids();
+        let (module, _) = TestDefault::named(a, export_only);
+        let modules = table_source(vec![Arc::new(module)]);
+        let settings = PhotoSettings::default();
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        for (kind, want) in [(PipeKind::Full, 0), (PipeKind::Export, 1)] {
+            let (nodes, _) = super::sort_chain_for(
+                &settings,
+                Some(&modules),
+                false,
+                &BTreeMap::new(),
+                false,
+                Some((&image, kind)),
+            );
+            assert_eq!(nodes.len(), want);
+        }
+    }
+
+    #[test]
+    fn defaults_merge_into_chain_order_around_settings() {
+        let (first_raw, second_raw) = flipped_pair().expect("an oppositely ordered pair");
+        let (one, _) = TestDefault::named(first_raw, always_on);
+        let (two, _) = TestDefault::named(second_raw, always_on);
+        let stray: SharedModule = Arc::new(TestGain::named("mod_zzz"));
+        let modules = table_source(vec![Arc::new(one), Arc::new(two), stray]);
+        let mut settings = PhotoSettings::default();
+        settings.instances.upsert(instance("mod_zzz", 0, true));
+        // Defaults interleave by table position; unknown settings nodes
+        // trail by (id, multi) behind every chain member.
+        let raw_facts = ImageInfo::new(64, 64, ColorSpace::Raw).with_raw(sample_raw_facts());
+        let (nodes, _) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            true,
+            &BTreeMap::new(),
+            false,
+            Some((&raw_facts, PipeKind::Full)),
+        );
+        let ids: Vec<&str> = nodes.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(ids, vec![first_raw, second_raw, "mod_zzz"]);
+        let jpg_facts = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        let (nodes, _) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            Some((&jpg_facts, PipeKind::Full)),
+        );
+        let ids: Vec<&str> = nodes.iter().map(|node| node.id.as_str()).collect();
+        assert_eq!(ids, vec![second_raw, first_raw, "mod_zzz"]);
+    }
+
+    #[test]
+    fn empty_settings_render_their_defaults_and_ask_once_per_sort() {
+        let (a, _, _) = default_ids();
+        let (module, asks) = TestDefault::named(a, always_on);
+        let modules = table_source(vec![Arc::new(module)]);
+        let settings = PhotoSettings::default();
+        let input: super::SharedInputSource = Arc::new(CountingInput::new(64, 64));
+        // Full probes and fetches: one ask per sort, two sorts.
+        let pipe = tiny_pipe(64 * 1024 * 1024);
+        let delivery = run_once(
+            RenderKind::Full,
+            1,
+            &settings,
+            &input,
+            Some(&modules),
+            &pipe,
+            &ram_config(),
+            &live_flag(),
+        );
+        let outcome = delivery.outcome.expect("renders");
+        assert_eq!(outcome.record.nodes.len(), 1);
+        assert_eq!(outcome.record.nodes[0].id, a);
+        assert_eq!(asks.load(Ordering::SeqCst), 2);
+        // Preview never probes, so its one fetch is its one ask.
+        asks.store(0, Ordering::SeqCst);
+        let pipe = tiny_pipe(64 * 1024 * 1024);
+        let delivery = run_once(
+            RenderKind::Preview,
+            1,
+            &settings,
+            &input,
+            Some(&modules),
+            &pipe,
+            &ram_config(),
+            &live_flag(),
+        );
+        assert!(delivery.outcome.is_ok());
+        assert_eq!(asks.load(Ordering::SeqCst), 1);
+    }
+
+    #[test]
+    fn empty_chain_with_module_source_probes_on_streaming_kinds() {
+        // A source that knows nothing on the chains: no defaults join,
+        // but the job still probes (the effective chain was unknowable).
+        let gain: SharedModule = Arc::new(TestGain::named("mod_gain"));
+        let modules = table_source(vec![gain]);
+        let settings = PhotoSettings::default();
+        let source = CountingInput::new(64, 64);
+        let probes = Arc::clone(&source.probes);
+        let source: super::SharedInputSource = Arc::new(source);
+        let pipe = tiny_pipe(64 * 1024 * 1024);
+        let delivery = run_once(
+            RenderKind::Full,
+            1,
+            &settings,
+            &source,
+            Some(&modules),
+            &pipe,
+            &ram_config(),
+            &live_flag(),
+        );
+        let outcome = delivery.outcome.expect("renders");
+        assert_eq!(probes.load(Ordering::SeqCst), 1);
+        assert!(outcome.record.nodes.is_empty());
+    }
+
+    #[test]
+    fn same_module_multi_instances_keep_their_order_around_defaults() {
+        // `sort_by` is stable: same-id pairs compare equal in the merge
+        // and must keep their settings order after it.
+        let (a, b, _) = default_ids();
+        let settings_gain: SharedModule = Arc::new(TestGain::named(a));
+        let (default_b, _) = TestDefault::named(b, always_on);
+        let modules = table_source(vec![settings_gain, Arc::new(default_b)]);
+        let mut settings = PhotoSettings::default();
+        settings.instances.upsert(instance(a, 1, true));
+        settings.instances.upsert(instance(a, 0, true));
+        let image = ImageInfo::new(64, 64, ColorSpace::Rgb);
+        let (nodes, _) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            Some((&image, PipeKind::Full)),
+        );
+        let multis: Vec<u32> = nodes
+            .iter()
+            .filter(|node| node.id == a)
+            .map(|node| node.multi)
+            .collect();
+        assert_eq!(multis, vec![0, 1]);
     }
 
     #[test]
@@ -1857,6 +2250,100 @@ mod tests {
                 }
             }
             Ok(())
+        }
+    }
+
+    /// Test module with configurable per-image defaults: a gain that answers
+    /// `wants` (with a gain cell when assenting) and counts every ask.
+    struct TestDefault {
+        gain: TestGain,
+        wants: fn(&ImageInfo, PipeKind) -> bool,
+        asks: Arc<AtomicUsize>,
+    }
+
+    impl TestDefault {
+        fn named(
+            id: &'static str,
+            wants: fn(&ImageInfo, PipeKind) -> bool,
+        ) -> (Self, Arc<AtomicUsize>) {
+            let asks = Arc::new(AtomicUsize::new(0));
+            (
+                Self {
+                    gain: TestGain::named(id),
+                    wants,
+                    asks: Arc::clone(&asks),
+                },
+                asks,
+            )
+        }
+    }
+
+    fn always_on(_image: &ImageInfo, _kind: PipeKind) -> bool {
+        true
+    }
+
+    fn always_off(_image: &ImageInfo, _kind: PipeKind) -> bool {
+        false
+    }
+
+    fn raw_only(image: &ImageInfo, _kind: PipeKind) -> bool {
+        image.is_raw()
+    }
+
+    fn export_only(_image: &ImageInfo, kind: PipeKind) -> bool {
+        kind == PipeKind::Export
+    }
+
+    impl IopModule for TestDefault {
+        fn desc(&self) -> &ModuleDesc {
+            self.gain.desc()
+        }
+
+        fn image_defaults(
+            &self,
+            image: &ImageInfo,
+            _first: bool,
+            kind: PipeKind,
+        ) -> lightamer_iop_traits::ImageDefaults {
+            self.asks.fetch_add(1, Ordering::SeqCst);
+            let mut params = serde_json::Map::new();
+            if (self.wants)(image, kind) {
+                params.insert(
+                    "gain".to_owned(),
+                    serde_json::json!({"type": "float", "value": 2.0}),
+                );
+                lightamer_iop_traits::ImageDefaults {
+                    params,
+                    enabled: true,
+                }
+            } else {
+                lightamer_iop_traits::ImageDefaults {
+                    params,
+                    enabled: false,
+                }
+            }
+        }
+
+        fn commit(
+            &self,
+            params: &serde_json::Map<String, serde_json::Value>,
+            image: &ImageInfo,
+            state: &mut PipeState,
+            kind: PipeKind,
+        ) -> Result<CommitData, PipeError> {
+            self.gain.commit(params, image, state, kind)
+        }
+
+        fn process(
+            &self,
+            data: &CommitData,
+            input: &Plane<'_>,
+            output: &mut PlaneMut<'_>,
+            rin: Roi,
+            rout: Roi,
+            state: &mut PipeState,
+        ) -> Result<(), PipeError> {
+            self.gain.process(data, input, output, rin, rout, state)
         }
     }
 
@@ -3351,8 +3838,9 @@ mod tests {
 
     #[test]
     fn jobs_that_cannot_stream_never_probe() {
-        // Preview, thumbnail, and empty chains can never route to streaming,
-        // so none of them pays for a probe.
+        // Preview, thumbnail, and sourceless empty chains can never route
+        // to streaming, so none of them pays for a probe (an empty chain
+        // with a module source does probe; covered by a dedicated test).
         let gain: SharedModule = Arc::new(TestGain::named("mod_gain"));
         let modules = table_source(vec![gain]);
         let settings = settings_with(&[("mod_gain", 2.0)]);
