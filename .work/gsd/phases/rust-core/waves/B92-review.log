@@ -1,0 +1,7 @@
+PASS / 0 error + 4 minor
+
+1. [minor] StreamRefused 上下文动词失实：`render.rs:1391-1397` 报 `frame WxH (N bytes) tops the whole-frame limit`，引的是输出帧（helper 终帧），但 site-1 路由按输入尺寸（`render.rs:1043-1048`）；设计自述 crop 大入小出被送流式→拒→败（`B92-REPORT.md:27`），该场景下输出帧可远小于上限，"tops" 为假（数字本身准确）。`render.rs:1380-1383` 注解 "premise always holds" 同谬；测试仅覆仍超限例（128x256/524288/458752，`render.rs:3151`）。修：动词中性化（against the limit of）或改引输入帧。
+2. [minor] develop-probe `--crop` 标签与语义矛盾：`main.rs:66` HELP 及 `main.rs:596,602,610` 用法串标 `X,Y,W,H`，实际为分数边（cx,cy,cw,ch=左/上/右/下沿，`xmp.rs:124-137` 字段定义）；设计记法即 `cx,cy,cw,ch`（`B92-REPORT.md:57`）且 Q5b 明示 cw/ch 为右/下沿非宽高（`:102`）；同二进制 ca-demo `--crop` 才是真 X,Y,W,H（u32 原点+尺寸，`main.rs:658-672`），同名异义同标签。修：develop-probe 侧改标 `CX,CY,CW,CH`。
+3. [minor] 假 o1 放行与设计字面漂移：T7 处置写"假加 65×48+o2 拒 / +o1 放"（`B92-REPORT.md:174`），实现以 64×49（X-mirror，奇数落在不读轴，`stream.rs:2088`）替代 +o1，§3 已改述（`:227`）而 §2 未同步；测试名 `mirror_admits_on_even_frames`（`stream.rs:2083`）含 64×49（奇 H）名实略偏。机制上分轴论证成立（admit 轴无关；真 o1/o2 偶帧放行由 `geom_stream.rs:112-119` 钉死），残余风险≈nil。修：T7 处置行改述 64×49，测试改名 even-width。
+4. [minor] 报告状态头陈旧：`B92-REPORT.md:3` 仍为"设计待评审"，而 §13 设计评审 GO 已勾（`:345`，八轮收敛），当前待的仅是自审（`:347` 未勾）。修：状态头改为实现待自审。
+
