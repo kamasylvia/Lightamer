@@ -1,0 +1,19 @@
+FAIL / 2 error + 7 minor
+
+1. [error] .work/gsd/phases/rust-core/waves/B103-REPORT.md:74（对照 :105、apps/lightamer-cli/tests/ashift_gate.rs:916）| ① 行写「尺寸两边 9568×6376 → 5953×4136」，但 ① 的样张是 A7R5（9568×6376）跑 variants_22mp()[0]（rot3、generic、全幅盒）；按 `_homography` + `compute_roi_out` 手算 = floor(9567·cos3° + 6375·sin3° + 1) × floor(6375·cos3° + 9567·sin3° + 1) = **9888×6867**，不可能是 5953×4136（那是 22 MP DNG 的 rot3 读数，§4:105）。同行的 mean 0.442980 又不同于 22 MP 的 0.147880，说明该行的尺寸与残差不可能来自同一次运行。这是本波唯一一次 61 MP 实跑的主记录，尺寸字段不可采信 | 贴回该次 `ashift-gate: rot3 sizes ours=… dt=…` 原始行并按实读改正（预期 9888×6867）；若原始日志确实是 5953×4136，则那次跑的是错样张/错门，① 必须重跑后再记
+
+2. [error] .work/gsd/phases/rust-core/waves/B103-REPORT.md:3-6、211-212（对照 :74、:215）| 结论头仍写「61 MP 两门与 B10-2 遗留主变体受内存线阻塞」，§11 第一颗子弹仍写「61 MP 三扇门未跑」，而 §3/§8/§11 第三颗子弹已记 ① 于 21:18 过线并**过门**。头与 §11 自相矛盾；「读数见 §4」指向的是 22 MP 复跑表（61 MP 读数在 §3） | 结论头改「① 过门（mean 0.442980 / max 34172 / best (0,0)）；②③ 受内存线未跑（读数 9276.69 MB）」，§11 第一颗子弹同步；引用改 §3
+
+3. [minor] .work/gsd/phases/rust-core/waves/B103-REPORT.md:160-162 | §6 偏差 4 仍以「61 MP 三扇门受内存线未跑」为前提。实际只有 ②③ 未跑；「61 MP tiling 无读数」的结论仍成立但理由已变（① 已跑，只是没单独导出 `-d pipe` 日志，见 §8:180） | 改为「②③ 未跑；① 已跑但无 `-d pipe` 日志，tiling 仍未读」
+
+4. [minor] .work/gsd/phases/rust-core/waves/B103-REPORT.md:201 | 验收项「61 MP 三扇门代码在位，内存线读数与未跑状态如实登记」已过时（① 已跑并过门） | 拆成「① 已跑并过门（尺寸/残差/内存读数见 §3）」「②③ 代码在位、未跑 + 读数登记」
+
+5. [minor] .work/gsd/phases/rust-core/waves/B103-REPORT.md:25-26、190-191；apps/lightamer-cli/src/ashift_demo.rs:50-58 | 裁切对的 after 矩形不是「源矩形四角的包围盒」而是该包围盒的**左上角** + 800 px；右组 `(4900,2000)→(5110,2200)` 的 x 实际来自左下角 `(4900,2800)`（(4900,2000) 的单应像 ≈ (5182,2200)），箭头对不上。且「几像素错位」低估：局域尺度约 0.95–1.09，800 px 框与内容差可达几十像素（demo 注释自己写 "a few dozen"） | 措辞改「包围盒左上角」、右组标注真实角点；§9 改「几十像素」
+
+6. [minor] apps/lightamer-cli/src/ashift_demo.rs:70 | `#[allow(clippy::too_many_arguments)]` 挂在两参数的 `cells` 上（从测试的 13 参数 helper 抄来），无对象 | 删除该属性
+
+7. [minor] Scripts/rust-b10-ashift-demo.sh:86-89 | 缩略图门只查 `≤1600`，1×1 也能过。`thumbnail_rgb8` 的 `div_ceil` 因子确定，四个缩略图尺寸可手算为 1504×1004 / 1538×1055 / 1323×803 / 1356×823 | 直接断言这四个尺寸（或至少加下界），避免退化输出仍算证据
+
+8. [minor] .work/gsd/phases/rust-core/waves/B103-REPORT.md:206-207（+ :174） | 自审处置与提交两项已打 [x]，但 §7 仍是占位、`git status` 显示本 lane 文件全部未提交 | 这两项在自审日志落盘与提交完成后再勾，或标 pending
+
+9. [minor] .work/gsd/phases/rust-core/waves/B103-REPORT.md:188-193；apps/lightamer-cli/tests/ashift_gate.rs:965-967 | ③ 是唯一把「基线侧 EXIF 自动定向」与「给基线喂 ashift XMP」放在一起的门；B9 的 `flip_direction_renders_transposed` 证明自动定向用的是**无 XMP** 的跑法，XMP 在场时基线是否仍自动定向没有任何已跑门覆盖，§9 风险节也没列 | §9 明确这条前提未验（③ 首跑时确认；若基线不吃自动定向，改成显式写 flip XMP）
