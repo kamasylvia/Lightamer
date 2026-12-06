@@ -215,3 +215,12 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    前提是 `ashift` 之前无改画幅节点（产品链 `lens` 恒等）；`commit` 的焦点快捷键恒走主臂；
    流式探针的子窗 `roi_out` 用封存整帧锚点（上游尺寸行只喂整帧，本形态上游不存在，行为为
    类型化拒绝）。上游整幅与分块路径在重采样区边界处自身不等（本批实测），链门按分块路径比。
+4. 整链门 / ROI 日志门（B10-2，`apps/lightamer-cli/tests/ashift_gate.rs`）：22 MP DNG 六变体
+   （纯旋转 / 竖移 / 双向 / 错切 / SPECIFIC+裁剪盒 / 近软限组合）对自建基线出图——几何允许
+   ±1 px 搜索（九组偏移只比重叠区，覆盖率 ≥0.99；容差 1/255=257 LSB16），四条硬门 = 16 位/RGB/
+   尺寸差 ≤1、`mean_lsb < 1.0`、`in_tol > 0.9999`、通道均值差 < 1/255；交叉判据证明两边带/不带
+   ashift 都动了像素且量级同阶。基线取整幅路径（22 MP 不 tiling）；本仓与逐位 TU 的差别只在
+   上游 `-O3` 可能融合普通乘加，故整链门按像素差而非逐位。ROI 日志门用 `-d pipe` 的
+   `modified roi IN` 行：闭世界 op 集 = `{rawprepare, highlights, demosaic, finalscale, ashift}`，
+   与我方 `forward()` 的 ashift `{output,input}` 五字段逐字段相等，终帧三方（helper / 我方 PNG /
+   基线 PNG）尺寸相等。XMP 布局（892B、`cropmode` 0、modversion 5）见 `fixtures/oracle/README.md`。

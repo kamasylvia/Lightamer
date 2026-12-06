@@ -156,6 +156,77 @@ impl DtParamsEncoder for CropParams {
     }
 }
 
+/// Strongly-typed `ashift` params (`dt_iop_ashift_params_t`, v5, 892 bytes).
+///
+/// Only the thirteen manual cells are typed; `cropmode` is fixed to 0
+/// (`ASHIFT_CROP_OFF`: this build never computes an automatic crop, and
+/// upstream's commit does not read it), and the saved-lines/quad arrays
+/// stay zero.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AshiftParams {
+    /// Rotation in degrees.
+    pub rotation: f32,
+    /// Vertical lens shift.
+    pub lensshift_v: f32,
+    /// Horizontal lens shift.
+    pub lensshift_h: f32,
+    /// Shear.
+    pub shear: f32,
+    /// Focal length in mm (`SPECIFIC` mode).
+    pub f_length: f32,
+    /// Crop factor (`SPECIFIC` mode).
+    pub crop_factor: f32,
+    /// Lens dependence (`SPECIFIC` mode).
+    pub orthocorr: f32,
+    /// Aspect adjust (`SPECIFIC` mode).
+    pub aspect: f32,
+    /// 0 = generic, anything else = specific.
+    pub mode: i32,
+    /// Crop-box left.
+    pub cl: f32,
+    /// Crop-box right.
+    pub cr: f32,
+    /// Crop-box top.
+    pub ct: f32,
+    /// Crop-box bottom.
+    pub cb: f32,
+}
+
+impl DtParamsEncoder for AshiftParams {
+    fn operation(&self) -> &'static str {
+        "ashift"
+    }
+
+    fn modversion(&self) -> u32 {
+        5
+    }
+
+    fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(892);
+        for value in [
+            self.rotation,
+            self.lensshift_v,
+            self.lensshift_h,
+            self.shear,
+            self.f_length,
+            self.crop_factor,
+            self.orthocorr,
+            self.aspect,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.mode.to_le_bytes());
+        // `cropmode` = ASHIFT_CROP_OFF; see the type docs.
+        out.extend_from_slice(&0i32.to_le_bytes());
+        for value in [self.cl, self.cr, self.ct, self.cb] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        // last_drawn_lines[200] + count + last_quad_lines[8].
+        out.resize(892, 0);
+        out
+    }
+}
+
 /// Strongly-typed `lens` params (`dt_iop_lens_params_t`, v10, 356 bytes).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensParams {
@@ -510,5 +581,125 @@ mod tests {
         assert!(doc.contains("darktable:operation=\"dummy\""));
         assert!(doc.contains("darktable:params=\"01020304\""));
         assert!(doc.contains("darktable:history_end=\"1\""));
+    }
+
+    /// The golden fixture's parameter set (SPECIFIC mode, every cell nonzero
+    /// except the fixed `cropmode`).
+    fn ashift_sample() -> AshiftParams {
+        AshiftParams {
+            rotation: 3.0,
+            lensshift_v: 0.2,
+            lensshift_h: -0.15,
+            shear: 0.05,
+            f_length: 50.0,
+            crop_factor: 1.5,
+            orthocorr: 80.0,
+            aspect: 1.25,
+            mode: 1,
+            cl: 0.05,
+            cr: 0.95,
+            ct: 0.1,
+            cb: 0.9,
+        }
+    }
+
+    /// Test-only decoder for the documented layout: proves the typed
+    /// round trip and refuses any nonzero `cropmode`/tail.
+    fn decode_ashift(bytes: &[u8]) -> Option<AshiftParams> {
+        if bytes.len() != 892 {
+            return None;
+        }
+        let field = |offset: usize| -> Option<f32> {
+            let cell: [u8; 4] = bytes.get(offset..offset + 4)?.try_into().ok()?;
+            Some(f32::from_le_bytes(cell))
+        };
+        let mode = i32::from_le_bytes(bytes.get(32..36)?.try_into().ok()?);
+        if bytes.get(36..40)? != [0, 0, 0, 0] {
+            return None;
+        }
+        if bytes.get(56..)?.iter().any(|byte| *byte != 0) {
+            return None;
+        }
+        Some(AshiftParams {
+            rotation: field(0)?,
+            lensshift_v: field(4)?,
+            lensshift_h: field(8)?,
+            shear: field(12)?,
+            f_length: field(16)?,
+            crop_factor: field(20)?,
+            orthocorr: field(24)?,
+            aspect: field(28)?,
+            mode,
+            cl: field(40)?,
+            cr: field(44)?,
+            ct: field(48)?,
+            cb: field(52)?,
+        })
+    }
+
+    #[test]
+    fn ashift_blob_length_matches_the_verbatim_tu() {
+        // The authoritative size is the transcribed TU's `params_size`; the
+        // baseline silently falls back to disabled defaults on a mismatch.
+        let params = ashift_sample();
+        assert_eq!(params.encode_le().len(), 892);
+        assert_eq!(lightamer_oracle::ashift_params_size(), 892);
+    }
+
+    #[test]
+    fn ashift_encodes_manual_layout_and_round_trips() {
+        let params = ashift_sample();
+        assert_eq!(params.operation(), "ashift");
+        assert_eq!(params.modversion(), 5);
+        let bytes = params.encode_le();
+        for (offset, value) in [
+            (0, params.rotation),
+            (4, params.lensshift_v),
+            (8, params.lensshift_h),
+            (12, params.shear),
+            (16, params.f_length),
+            (20, params.crop_factor),
+            (24, params.orthocorr),
+            (28, params.aspect),
+            (40, params.cl),
+            (44, params.cr),
+            (48, params.ct),
+            (52, params.cb),
+        ] {
+            assert_eq!(
+                &bytes[offset..offset + 4],
+                &value.to_le_bytes(),
+                "field at {offset}"
+            );
+        }
+        assert_eq!(&bytes[32..36], &params.mode.to_le_bytes());
+        assert_eq!(&bytes[36..40], &0i32.to_le_bytes(), "cropmode is off");
+        assert!(bytes[56..].iter().all(|byte| *byte == 0), "tail is zero");
+        let decoded = decode_ashift(&bytes).expect("layout decodes");
+        for (got, want) in [
+            (decoded.rotation, params.rotation),
+            (decoded.lensshift_v, params.lensshift_v),
+            (decoded.lensshift_h, params.lensshift_h),
+            (decoded.shear, params.shear),
+            (decoded.f_length, params.f_length),
+            (decoded.crop_factor, params.crop_factor),
+            (decoded.orthocorr, params.orthocorr),
+            (decoded.aspect, params.aspect),
+            (decoded.cl, params.cl),
+            (decoded.cr, params.cr),
+            (decoded.ct, params.ct),
+            (decoded.cb, params.cb),
+        ] {
+            assert_eq!(got.to_bits(), want.to_bits());
+        }
+        assert_eq!(decoded.mode, params.mode);
+        assert_eq!(decoded, params);
+    }
+
+    #[test]
+    fn g4_matches_golden_byte_for_byte() {
+        let ashift = ashift_sample();
+        let doc = emit_xmp(GOLDEN_NAME, &[&ashift]);
+        assert_eq!(doc, fixture("expected-g4-ashift.xmp"));
     }
 }

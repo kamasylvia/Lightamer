@@ -8,14 +8,17 @@
   `decode-oracle-evidence/g1m-exposure.xmp`，5.6.2 实渲验证过）。
 - `expected-g2-exposure-flip.xmp`：曝光 +1EV + 水平翻转两条（同上拷自 `g2m`）。
 - `expected-g3-lens.xmp`：lens unset 单条（`LensParams::auto_lensfun` 生成，B8-4c 整链门用）。
-- 本说明：三模块的参数布局。`lightamer-cli` 的 `emit_xmp` 单元测试断言输出与上三者逐字节相同。
+- `expected-g4-ashift.xmp`：ashift 手动路径单条（13 个手动 cell，`cropmode` 固定 0；B10-2 整链门用）。
+- 本说明：四模块的参数布局。`lightamer-cli` 的 `emit_xmp` 单元测试断言输出与上四者逐字节相同。
 
 ## XMP 规则（spike 实证）
 
 - 最小历史（只写改过的模块）+ `auto_presets_applied="0"` + `xmp_version="4"`；
   darktable 按本机逐项补默认。`iop_order_version` 可省略。
 - **禁 XML 注释**：前导 `<!-- … -->` 致整读失败（`probe-comment.xmp` 复现）。
-- 参数 hex 小写直写（≤100B 不压缩）；blend 整块沿用
+- 参数 hex 小写直写；darktable **写出**时默认 `only large entries`——>100B 才压缩（`always` 则全压），
+  ≤100B 直写；**读入**任意长度的不压缩 hex 都可以（`src/common/exif.cc:4136-4153`），
+  lens 356B / ashift 892B 均直写。blend 整块沿用
   `blendop_version="10"` + `blendop_params="gz14eJxjYIAACQYYOOHEgAYY0QVwggZ7CB6pfNoAAEkgGQQ="`。
 
 ## exposure：`dt_iop_exposure_params_t`，modversion 7，28 字节 LE
@@ -78,6 +81,36 @@ unset 夹具（`auto_lensfun`：method=1 其余零，基线走自动识别）：
 | 340 | `v_radius` | float | 4 | 0.0 |
 | 344 | `v_steepness` | float | 4 | 0.0 |
 | 348 | `reserved[2]` | float[2] | 8 | 0.0 |
+
+## ashift：`dt_iop_ashift_params_t`，modversion 5，892 字节 LE
+
+出自上游 `src/iop/ashift.c` @ 钉点 `0217b5f1d5`（`MAX_SAVED_LINES=50`；全 4 字节对齐无填充）；
+夹具值 = `rotation 3.0, lensshift_v 0.2, lensshift_h -0.15, shear 0.05, f_length 50.0,
+crop_factor 1.5, orthocorr 80.0, aspect 1.25, mode 1, cl 0.05, cr 0.95, ct 0.1, cb 0.9`：
+
+| 偏移 | 字段 | C 类型 | 字节 | 夹具值 |
+|---|---|---|---:|---|
+| 0 | `rotation` | float | 4 | 3.0 |
+| 4 | `lensshift_v` | float | 4 | 0.2 |
+| 8 | `lensshift_h` | float | 4 | −0.15 |
+| 12 | `shear` | float | 4 | 0.05 |
+| 16 | `f_length` | float | 4 | 50.0 |
+| 20 | `crop_factor` | float | 4 | 1.5 |
+| 24 | `orthocorr` | float | 4 | 80.0 |
+| 28 | `aspect` | float | 4 | 1.25 |
+| 32 | `mode` | `dt_iop_ashift_mode_t`（enum = int32） | 4 | 1 = SPECIFIC |
+| 36 | `cropmode` | `dt_iop_ashift_crop_t`（enum = int32） | 4 | 0 = OFF（本仓不算自动裁剪；commit 不读） |
+| 40 | `cl` | float | 4 | 0.05 |
+| 44 | `cr` | float | 4 | 0.95 |
+| 48 | `ct` | float | 4 | 0.1 |
+| 52 | `cb` | float | 4 | 0.9 |
+| 56 | `last_drawn_lines[200]` | float[200] | 800 | 全零 |
+| 856 | `last_drawn_lines_count` | int | 4 | 0 |
+| 860 | `last_quad_lines[8]` | float[8] | 32 | 全零 |
+
+`sizeof`/`offsetof` 经 clang 实测；`lightamer_oracle::ashift_params_size()`（逐字 TU 的
+`params_size`）在 xmp 单测里钉 892——长度/版本与基线不符时基线会静默回落默认（模块默认
+禁用），由 B10-2 的像素门兜底。
 
 ## 加新模块（以后每移植一波）
 

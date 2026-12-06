@@ -6844,6 +6844,22 @@ pub fn crop_distort(
     Ok(ran != 0)
 }
 
+/// Byte length of the verbatim ashift params blob (`sizeof` in the
+/// transcribed TU, not a Rust-side mirror).
+///
+/// # Panics
+///
+/// Never in practice: the transcribed TU defines the module table, so the
+/// size is a positive constant.
+#[must_use]
+#[expect(unsafe_code)]
+pub fn ashift_params_size() -> usize {
+    // SAFETY: the name is the TU's own table entry; the helper only reads
+    // its `params_size` field.
+    let size = unsafe { oracle_params_size(ASHIFT.as_ptr()) };
+    usize::try_from(size).unwrap_or(0)
+}
+
 /// Runs the verbatim ashift `_homography` (file-static, TU probe) and
 /// returns the 9 floats row-major. `dir` 0 = forward, nonzero = inverted.
 ///

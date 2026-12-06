@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Streaming admission over the real `flip`/`crop` legs (B9-2 Q2):
-//! transposing flips and all crops refuse as `GeometryChange` (named),
-//! non-transposing flips on even frames plan through. Pure planning, no
-//! pixels, no oracle.
+//! Streaming admission over the real geometry legs (B9-2 Q2 + B10-2):
+//! transposing flips, all crops, and growing `ashift` warps refuse as
+//! typed errors (named), non-transposing flips on even frames and a
+//! neutral `ashift` plan through. Pure planning, no pixels, no oracle.
 
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 
@@ -27,6 +27,10 @@ fn lookup() -> HashMap<String, lightamer_iop_traits::SharedModule> {
             "crop".to_owned(),
             lightamer_iop_geom::lookup_implemented("crop").expect("crop"),
         ),
+        (
+            "ashift".to_owned(),
+            lightamer_iop_geom::lookup_implemented("ashift").expect("ashift"),
+        ),
     ])
 }
 
@@ -39,6 +43,19 @@ fn flip_node(orientation: u32) -> PipeNode {
         id: "flip".to_owned(),
         multi: 0,
         params: json!({"orientation": {"type": "int", "value": orientation}})
+            .as_object()
+            .expect("obj")
+            .clone(),
+    }
+}
+
+/// A rotation-only `ashift` node; every other cell takes the commit
+/// default, so `rotation == 0.0` is the neutral identity.
+fn ashift_node(rotation: f32) -> PipeNode {
+    PipeNode {
+        id: "ashift".to_owned(),
+        multi: 0,
+        params: json!({"rotation": {"type": "float", "value": rotation}})
             .as_object()
             .expect("obj")
             .clone(),
@@ -64,14 +81,17 @@ fn crop_node() -> PipeNode {
 }
 
 fn plan(nodes: &[PipeNode]) -> Result<Vec<NodeGeometry>, RenderError> {
+    plan_kind(nodes, PipeKind::Full)
+}
+
+fn plan_kind(nodes: &[PipeNode], kind: PipeKind) -> Result<Vec<NodeGeometry>, RenderError> {
     let lookup = lookup();
     let image = image();
     let base = GeomRoi::new(0, 0, 64, 48, 1.0).expect("base");
-    let final_out =
-        lightamer_pipeline::final_frame_for(&lookup, nodes, &image, PipeKind::Full, &base)
-            .expect("final frame");
+    let final_out = lightamer_pipeline::final_frame_for(&lookup, nodes, &image, kind, &base)
+        .expect("final frame");
     let mut state = PipeState::from_image(&image);
-    let chain = lightamer_pipeline::build_chain(&lookup, nodes, &image, &mut state, PipeKind::Full)
+    let chain = lightamer_pipeline::build_chain(&lookup, nodes, &image, &mut state, kind)
         .expect("chain builds");
     let dims = lightamer_pipeline::dimensions(&chain, &base).expect("row walks");
     let geos = lightamer_pipeline::forward(&chain, &final_out, &dims).expect("forward threads");
@@ -129,4 +149,23 @@ fn swap_flip_attributes_before_crop() {
     // Chain order decides attribution: flip (16.0) refuses first.
     let err = plan(&[flip_node(5), crop_node()]).unwrap_err();
     assert_refused_as_geometry_change(err, "flip");
+}
+
+#[test]
+fn growing_ashift_refuses_streaming_for_preview_and_thumbnail() {
+    // A nonzero rotation grows the frame: the admit growth/contains arms
+    // refuse it. `plan_stream` is kind-independent (kind only reaches
+    // `build_chain`/commit), so both kinds must give the same typed result.
+    for kind in [PipeKind::Preview, PipeKind::Thumbnail] {
+        let err = plan_kind(&[ashift_node(4.0)], kind).unwrap_err();
+        assert_refused_as_geometry_change(err, "ashift");
+    }
+}
+
+#[test]
+fn neutral_ashift_admits_preview_streaming() {
+    // Pure lens shifts scale in place and may or may not pass the admit
+    // overlap rules; the neutral identity always does.
+    let geos = plan_kind(&[ashift_node(0.0)], PipeKind::Preview).expect("neutral plans");
+    assert_eq!(geos.len(), 1);
 }

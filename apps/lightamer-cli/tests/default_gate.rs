@@ -409,6 +409,7 @@ fn engine_geometry_export_matches_probe() {
             ratio_n: -1,
             ratio_d: -1,
         }),
+        ashift: None,
     })
     .expect("probe");
     assert_eq!(

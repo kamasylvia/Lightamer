@@ -63,7 +63,8 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      display-demo [--size N]                             B6 clipping indicator demo on synthetic pixels
      stream-demo [--mp N] [--only strip|block]           B1d streaming demo on synthetic pixels
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
-     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]   export chain -> 16-bit RGB PNG (dev tool)
+     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]
+                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB]   export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
      lens-demo --input RAW --out DIR               B8-4c lens distortion before/after evidence (dev tool)
@@ -564,6 +565,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--with-lens",
         "--flip",
         "--crop",
+        "--ashift",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -625,6 +627,10 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
             })
         }
     };
+    let ashift = match args.value("--ashift")? {
+        None => None,
+        Some(text) => Some(parse_ashift(&text)?),
+    };
     develop_probe::run(&develop_probe::ProbeRequest {
         input: PathBuf::from(input),
         out: PathBuf::from(out),
@@ -632,8 +638,57 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         with_lens: args.present("--with-lens"),
         flip,
         crop,
+        ashift,
     })?;
     Ok(())
+}
+
+/// Parses `--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB`.
+fn parse_ashift(text: &str) -> Result<xmp::AshiftParams, Failure> {
+    let usage = || {
+        Failure::Usage("--ashift wants R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB".to_owned())
+    };
+    let parts: Vec<&str> = text.split(',').collect();
+    if parts.len() != 13 {
+        return Err(usage());
+    }
+    let value =
+        |index: usize| -> Result<f32, Failure> { parts[index].parse::<f32>().map_err(|_| usage()) };
+    let mode = parts[8].parse::<i32>().map_err(|_| usage())?;
+    let params = xmp::AshiftParams {
+        rotation: value(0)?,
+        lensshift_v: value(1)?,
+        lensshift_h: value(2)?,
+        shear: value(3)?,
+        f_length: value(4)?,
+        crop_factor: value(5)?,
+        orthocorr: value(6)?,
+        aspect: value(7)?,
+        mode,
+        cl: value(9)?,
+        cr: value(10)?,
+        ct: value(11)?,
+        cb: value(12)?,
+    };
+    for cell in [
+        params.rotation,
+        params.lensshift_v,
+        params.lensshift_h,
+        params.shear,
+        params.f_length,
+        params.crop_factor,
+        params.orthocorr,
+        params.aspect,
+        params.cl,
+        params.cr,
+        params.ct,
+        params.cb,
+    ] {
+        if !cell.is_finite() {
+            return Err(usage());
+        }
+    }
+    Ok(params)
 }
 
 fn cmd_ca_demo(args: &Args) -> Result<(), Failure> {

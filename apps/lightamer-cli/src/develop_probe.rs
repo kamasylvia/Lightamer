@@ -45,6 +45,9 @@ pub struct ProbeRequest {
     /// Insert the `crop` stage after `flip` with this box (`None` omits
     /// the node, matching a baseline whose crop history is empty).
     pub crop: Option<crate::xmp::CropParams>,
+    /// Insert the `ashift` stage after `lens` with these manual cells
+    /// (`None` omits the node; the module is disabled by default).
+    pub ashift: Option<crate::xmp::AshiftParams>,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -95,14 +98,20 @@ pub(crate) fn rawprepare_params() -> Map<String, Value> {
 /// Export pipe sized for the frame: the 16%-of-RAM quota fits 61 MP but
 /// not 100 MP whole-frame nodes (demosaic in+out+scratch, lens in+out+tmp),
 /// so the budget grows to four RGBA f32 planes when the quota falls short.
-/// A cap, not an allocation; the gate's memory precheck still guards the run.
-pub(crate) fn export_pipe(width: u32, height: u32) -> Result<Pipe, Error> {
+/// Growing geometry (`ashift`) can make the output bigger than the input,
+/// so the budget takes the larger of the two frames. A cap, not an
+/// allocation; the gate's memory precheck still guards the run.
+pub(crate) fn export_pipe(
+    width: u32,
+    height: u32,
+    out_width: u32,
+    out_height: u32,
+) -> Result<Pipe, Error> {
     let total = lightamer_pipeline::kinds::system_physical_memory()
         .map_err(|err| Error(format!("develop-probe: cannot read memory: {err}")))?;
     let quota = lightamer_pipeline::kinds::quota_for(PipeKind::Export, total).memory_budget;
-    let frame = u64::from(width)
-        .saturating_mul(u64::from(height))
-        .saturating_mul(16);
+    let frame = |w: u32, h: u32| u64::from(w).saturating_mul(u64::from(h)).saturating_mul(16);
+    let frame = frame(width, height).max(frame(out_width, out_height));
     let budget = quota.max(frame.saturating_mul(4));
     let floor = lightamer_pipeline::kinds::singlebuffer_floor(PipeKind::Export, total);
     Ok(Pipe::with_budget_and_floor(PipeKind::Export, budget, floor))
@@ -117,9 +126,9 @@ fn node(id: &str, params: Map<String, Value>) -> PipeNode {
 }
 
 /// The forced export chain: rawprepare, temperature, highlights, demosaic,
-/// ([lens,] [flip,] [crop,] in that order,) colorin, colorout (+ gamma).
-/// Defaults carry upstream's chain defaults (highlights opposed, demosaic
-/// RCD, colorin enhanced matrix / linear Rec2020, colorout sRGB);
+/// ([lens,] [ashift,] [flip,] [crop,] in that order,) colorin, colorout
+/// (+ gamma). Defaults carry upstream's chain defaults (highlights opposed,
+/// demosaic RCD, colorin enhanced matrix / linear Rec2020, colorout sRGB);
 /// temperature gets the as-shot coefficients. One chain, one render: the
 /// shrinking legs ride `render()` like every other node (upstream runs no
 /// round-trip check either).
@@ -129,6 +138,7 @@ pub(crate) fn chain(
     with_gamma: bool,
     flip: Option<u32>,
     crop: Option<crate::xmp::CropParams>,
+    ashift: Option<crate::xmp::AshiftParams>,
 ) -> Vec<PipeNode> {
     let mut nodes = vec![
         node("rawprepare", rawprepare_params()),
@@ -138,6 +148,9 @@ pub(crate) fn chain(
     ];
     if with_lens {
         nodes.push(node("lens", lens_params()));
+    }
+    if let Some(params) = ashift {
+        nodes.push(node("ashift", ashift_params(&params)));
     }
     if let Some(orientation) = flip {
         nodes.push(node("flip", flip_params(orientation)));
@@ -150,6 +163,34 @@ pub(crate) fn chain(
         nodes.push(node("gamma", Map::new()));
     }
     nodes
+}
+
+/// `ashift` params: the thirteen manual cells (the commit defaults any
+/// missing key, and `cropmode` never enters the param table).
+#[must_use]
+pub fn ashift_params(params: &crate::xmp::AshiftParams) -> Map<String, Value> {
+    let mut map = Map::new();
+    for (name, value) in [
+        ("rotation", params.rotation),
+        ("lensshift_v", params.lensshift_v),
+        ("lensshift_h", params.lensshift_h),
+        ("shear", params.shear),
+        ("f_length", params.f_length),
+        ("crop_factor", params.crop_factor),
+        ("orthocorr", params.orthocorr),
+        ("aspect", params.aspect),
+        ("cl", params.cl),
+        ("cr", params.cr),
+        ("ct", params.ct),
+        ("cb", params.cb),
+    ] {
+        map.insert(name.to_owned(), json!({"type": "float", "value": value}));
+    }
+    map.insert(
+        "mode".to_owned(),
+        json!({"type": "int", "value": params.mode}),
+    );
+    map
 }
 
 /// `flip` params: the single orientation cell (the commit maps it through).
@@ -229,7 +270,12 @@ pub(crate) fn render_chain(
     final_out: lightamer_geom::Roi,
     tag: &str,
 ) -> Result<ChainOutput, Error> {
-    let mut pipe = export_pipe(image.width, image.height)?;
+    let mut pipe = export_pipe(
+        image.width,
+        image.height,
+        u32::try_from(final_out.width).unwrap_or(u32::MAX),
+        u32::try_from(final_out.height).unwrap_or(u32::MAX),
+    )?;
     let cancel = || false;
     let request = RenderRequest {
         nodes,
@@ -319,7 +365,14 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         1.0,
     )
     .map_err(|err| Error(format!("develop-probe: bad output region: {err}")))?;
-    let nodes = chain(&image, req.with_lens, req.with_gamma, req.flip, req.crop);
+    let nodes = chain(
+        &image,
+        req.with_lens,
+        req.with_gamma,
+        req.flip,
+        req.crop,
+        req.ashift,
+    );
     // The wanted frame comes from the dimensions row (a flip swaps it, a
     // crop truncates it); the probe always renders the Export kind.
     let final_out = lightamer_pipeline::final_frame_for(
@@ -488,12 +541,31 @@ mod tests {
         nodes.iter().map(|n| n.id.as_str()).collect()
     }
 
+    fn geometry_sample() -> crate::xmp::AshiftParams {
+        crate::xmp::AshiftParams {
+            rotation: 3.0,
+            lensshift_v: 0.2,
+            lensshift_h: -0.1,
+            shear: 0.05,
+            f_length: 50.0,
+            crop_factor: 1.5,
+            orthocorr: 80.0,
+            aspect: 1.25,
+            mode: 1,
+            cl: 0.05,
+            cr: 0.95,
+            ct: 0.1,
+            cb: 0.9,
+        }
+    }
+
     #[test]
-    fn single_chain_table_orders_lens_between_demosaic_and_colorin() {
+    #[allow(clippy::too_many_lines)] // One table of chain orders.
+    fn single_chain_table_orders_geometry_between_demosaic_and_colorin() {
         use lightamer_iop_traits::{ColorSpace, ImageInfo};
         let image = ImageInfo::new(64, 64, ColorSpace::Raw);
         assert_eq!(
-            ids(&super::chain(&image, false, false, None, None)),
+            ids(&super::chain(&image, false, false, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -504,7 +576,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, false, None, None)),
+            ids(&super::chain(&image, true, false, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -516,7 +588,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, false, true, None, None)),
+            ids(&super::chain(&image, false, true, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -528,7 +600,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, true, None, None)),
+            ids(&super::chain(&image, true, true, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -554,6 +626,7 @@ mod tests {
                     ratio_n: -1,
                     ratio_d: -1,
                 }),
+                None,
             )),
             [
                 "rawprepare",
@@ -561,6 +634,55 @@ mod tests {
                 "highlights",
                 "demosaic",
                 "lens",
+                "flip",
+                "crop",
+                "colorin",
+                "colorout"
+            ]
+        );
+        assert_eq!(
+            ids(&super::chain(
+                &image,
+                true,
+                false,
+                None,
+                None,
+                Some(geometry_sample()),
+            )),
+            [
+                "rawprepare",
+                "temperature",
+                "highlights",
+                "demosaic",
+                "lens",
+                "ashift",
+                "colorin",
+                "colorout"
+            ]
+        );
+        assert_eq!(
+            ids(&super::chain(
+                &image,
+                true,
+                false,
+                Some(5),
+                Some(crate::xmp::CropParams {
+                    cx: 0.25,
+                    cy: 0.25,
+                    cw: 0.75,
+                    ch: 0.75,
+                    ratio_n: -1,
+                    ratio_d: -1,
+                }),
+                Some(geometry_sample()),
+            )),
+            [
+                "rawprepare",
+                "temperature",
+                "highlights",
+                "demosaic",
+                "lens",
+                "ashift",
                 "flip",
                 "crop",
                 "colorin",
