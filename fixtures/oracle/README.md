@@ -112,6 +112,10 @@ crop_factor 1.5, orthocorr 80.0, aspect 1.25, mode 1, cl 0.05, cr 0.95, ct 0.1, 
 `params_size`）在 xmp 单测里钉 892——长度/版本与基线不符时基线会静默回落默认（模块默认
 禁用），由 B10-2 的像素门兜底。
 
+B10-3 演示（`apps/lightamer-cli/src/ashift_demo.rs`）只用 13 个手动 cell、generic 模式
+（`mode=0`；commit 把焦距/正交/纵横比清零），走同一 892 B 布局写 XMP 的只有 B10-2 的门，
+演示本身不落 XMP。
+
 ## 加新模块（以后每移植一波）
 
 在 `apps/lightamer-cli/src/xmp.rs` 给该模块加一个 `DtParamsEncoder`（strongly typed

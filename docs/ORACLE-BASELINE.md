@@ -224,3 +224,13 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `modified roi IN` 行：闭世界 op 集 = `{rawprepare, highlights, demosaic, finalscale, ashift}`，
    与我方 `forward()` 的 ashift `{output,input}` 五字段逐字段相等，终帧三方（helper / 我方 PNG /
    基线 PNG）尺寸相等。XMP 布局（892B、`cropmode` 0、modversion 5）见 `fixtures/oracle/README.md`。
+
+5. 重门与演示（B10-3）：`apps/lightamer-cli/tests/ashift_gate.rs` 追加 A7R5 61 MP 旋转+竖移整链门、
+   A7R IV 61 MP 竖拍（EXIF 8）翻转+整链门、以及 22 MP 引擎实例对探针出图的逐字节门；61 MP 两门按
+   内存线（`memory_pressure` 空闲 ≥55% 且 `vm.swapusage` 已用 <8.5 GB）择机跑，未跑按读数登记。
+   上报的残差里落在变形后黑边交界的单像素离群，按上游逐像素插值在画幅外直接写 0 的分支归因
+   （两侧坐标差远小于 1 px，最佳偏移仍 (0,0)）。演示 `ashift-demo` 用 24 MP CC0 Panasonic DC-S9
+   RW2（raw.pixls.us 7702，CC0，sha256 钉在 `Scripts/rust-b10-ashift-demo.sh` 头注）：四变体尺寸
+   由 `_homography` + `modify_roi_out` + crop 盒手算并由脚本断言，整幅 16 位 PNG 只留在临时目录，
+   入库的只有 8 位缩略图与局部裁切。分块口径：产品 22/24 MP 走整幅，基线同尺寸导出也不 tiling；
+   上游整幅与分块路径在重采样区边界自身不等，因此没有「分块 = 不分块逐位」可验。

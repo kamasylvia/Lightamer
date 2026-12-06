@@ -18,7 +18,7 @@ polish and remaining iops continue to land. Watch the repo for releases.
   order and math ported 1:1 from Darktable's v50 order (exposure,
   temperature, filmic rgb, agx, sigmoid, tone equalizer, color balance
   rgb, denoise (profiled NL-Means), bilateral, lens correction (Lensfun
-  data), crop/flip, liquify, retouch, sharpen, LUT 3D, and more)
+  data), crop/flip/perspective, liquify, retouch, sharpen, LUT 3D, and more)
 - **Adjustment layers** — per-layer iop stacks with blend modes,
   parametric/drawn/raster masks, and AI-assisted subject/skin masks
   (Vision framework, on-device)
