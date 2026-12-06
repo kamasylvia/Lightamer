@@ -207,7 +207,7 @@ fi
 MB=$(( KB / 1024 ))
 echo "rust-budget: target/ = ${MB}MB (${KB}KB, gate <=20GB)"
 if [ "$KB" -gt 20971520 ]; then
-  echo "rust-budget: target/ exceeds 20GB: run cleanup FAIL"
+  echo "rust-budget: target/ exceeds 20GB: run Scripts/rust-target-gc.sh --delete FAIL"
   FAIL=1
 fi
 
