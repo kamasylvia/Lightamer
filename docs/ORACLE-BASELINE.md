@@ -238,3 +238,6 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    factor = 1 + 出/入面积比，本波三个变体是 2.11–2.16，落在上游的「无增益」门内（factor < 2.2
    且 overhead < 0.2 × 输入平面，`src/develop/tiling.c:876-882`），与分辨率无关。面积比 ≥ 1.2
    且超出预算的参数才会进分块算法；基线按可用内存算预算、探针按 4 × 最大帧算，那条路径没有门。
+   基线 61 MP 导出实读过（A7R5，旋转 2° + 竖移 0.2，`-d pipe -d tiling`）：`ashift` 只有一行
+   整幅 `process`，ROI 行全在 `[export]` 下，没有 `process tiles`。上游只在「装不下且模块允许
+   分块」时才进分块机制（`src/develop/pixelpipe_hb.c:1873`），本机 61 MP 装得下。
