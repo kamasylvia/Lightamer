@@ -1501,5 +1501,29 @@
   - 流式：带非中性 `ashift` 的链走子窗流式入口会被类型化拒绝；要给它真流式支持得把 `RoiCtx` 加进 `roi_out` 钩子（管线签名变更，不立项）。
 - **状态**：**B10-1 通过；派 B10-2。**
 
+## B10-2 接线：XMP / 探针 / 整链门 / ROI 日志门（2026-12-06；lane 提交 `52242698` 工具与门、`46dbe86b` 报告与评审日志；17:44 → 19:18）
+
+- **结论**：**通过**。22 MP 六变体整链门对自建基线：最佳偏移全 (0,0)，均值 0.002–0.21 LSB，尺寸两边全等；ROI 日志门五字段逐字段相等。61 MP 主变体两边都没跑（内存线），归 B10-3。
+- **交付**：
+  - XMP：`AshiftParams`（13 个手动字段，`cropmode` 固定 0），892 字节钉到逐字 TU 的 `sizeof`（对照架加了一个薄封 `ashift_params_size()`），偏移表 clang 实测；golden `expected-g4-ashift.xmp`；往返测试。
+  - 探针：`develop-probe --ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB`（段数错、非数、非有限 → 退出 2、不出文件）；链序 `lens` → `ashift` → `flip` → `crop`；导出预算改取 `max(输入, 终帧)`，增长的变形不会再假红。
+  - 门：`apps/lightamer-cli/tests/ashift_gate.rs`——22 MP 六变体整链门（九组 ±1 px 搜索，重叠矩形与覆盖率规则写死；四条硬门；rot3 的开关交叉判据）、ROI 日志门（基线 `-d pipe` 的 ashift 行对我方前推的五字段，终帧三方）、会话库往返（快测）、61 MP 主变体（`#[ignore]`，代码在位、没跑过）。`-d pipe` 解析器抽到 `tests/common/roi_log.rs`，`flip_crop_gate` 的测试数不变。
+- **评审**：设计评审 `GO / 10`，处置表与日志 1:1；自审 `FAIL / 2 error + 6 minor`，8 条 1:1，全处置。两条 error 值得记：通道均值按样本数（三倍像素数）归一，第四条硬门实际被放宽到 3/255；README 把压缩阈值的方向写反。
+- **塔台独立重跑（19:24 → 20:00，cargo 一律 `CI=1`）**：
+  - 全套 **1374 / 0 / 35**（基线 1368 / 0 / 32；+9 = `xmp.rs` 3 + `geom_stream.rs` 2 + `ashift_gate.rs` 4〔1 常跑 + 3 ignored〕），fmt / clippy 过。
+  - 新门与受波及的门各三遍：`ashift_oracle` 10/0、`ashift_crop_chain` 3/0、`ashift_gate` 1/0、`geom_stream` 6/0、`flip_crop_gate` 2/0；`lightamer-cli` / `lightamer-engine` / `lightamer-pipeline` 的 lib 单测过。
+  - 整链门 ×2（release，106.6 秒 / 88.7 秒）：六变体读数与 lane 报告逐位相同，两遍之间也逐位相同。ROI 日志门 ×1（67.6 秒）六变体五字段全等。`rust-b9-crop-demo.sh`、`rust-b8-lens-demo.sh` 各一遍 ALL GREEN，证据图逐字节未变。
+  - 静态门全绿：rustdoc、layers、order-sync、no-iop-names、ashift-manual、deny、对照架 22 个用例 `--check`、pincheck、budget（`target/` 12.4 GB）。
+  - 偏好：两轮重跑前后 `org.darktable` 都逐字节相同。
+  - 内存线：第一次重活机会空闲 45–48%，全部跳过；19:50 线开（67%）跑了诊断与整链门；ROI 日志门在 54% 被跳过，19:58 补跑。**61 MP 主变体塔台也没跑**（swap 已用 8.6 GB → 12.0 GB，线是 < 8.5 GB）。
+- **单像素离群（lane 的报告只有推测，塔台定位过）**：rot3 / both-shift / near-soft 各有 11 / 1 / 4 个像素差到 1.8 万–4 万 LSB，全部在变形后画幅的黑边交界上——一侧恰为 0，另一侧是镜像外推的内容。机制：上游的逐像素插值函数分三支，采样坐标落在 `[−1, 画幅)` 之外时**直接写 0**，所以黑边是一步跳变的；我方单应与逐字对照架逐位相同（编译时关了乘加融合），基线二进制按默认优化编（clang 融合乘加），采样坐标差在最后几位，交界处偶尔有一个像素落到不同侧。结论：同一份源码两种编译在间断点上的噪声，不是转写错误。另有 near-soft 的一个饱和像素绿通道差 445 LSB（过冲处）。
+- **报告勘误（`B102-REPORT.md` §11，原文保留加标注）**：「A7R IV 样张不存在」写错了，`ColorChecker.ARW` 就是 ILCE-7RM4；离群像素的成因原写「bicubic 溢出」。
+- **挂账**：
+  - 61 MP 主变体（`ashift_61mp_matches_baseline`，代码在位、从未跑过）与 A7R IV 竖拍带 `flip` 的门 → **B10-3**。
+  - 整链门只对基线的整幅路径；61 MP 上基线导出分不分块、与我方分块是否同缝 → **B10-3**。
+  - 纯镜头位移的流式行为没断言（可能 `OverlapMismatch`，也可能放行）；要给 `ashift` 真流式支持得改 `roi_out` 钩子的签名，不立项。
+  - 交叉判据只做了 rot3。
+- **状态**：**B10-2 通过；派 B10-3。**
+
 
 
