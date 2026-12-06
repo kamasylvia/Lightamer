@@ -2,6 +2,9 @@
 # Rust 并行度上限 6；脚本里同时显式传 -j6，本文件是兜底。
 [build]
 jobs = 6
+# 增量编译写死为开（2026-12-07 用户裁决）。这里显式写的优先于 CI 环境变量：
+# lane 的 shell 带 CI、手工终端不带，写死后两边是同一种形态，不会每换一次手就全量重编。
+incremental = true
 
 [alias]
 xtask = "run --package xtask --"
