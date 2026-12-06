@@ -191,3 +191,27 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    子窗对 `run_flip_crop`）。
 3. 已知偏离：focus + basic 臂恒走主臂；`usercrop` 预载恒全幅；机内画幅自动启用不转写（归 C-0）；
    导出分支的长边比值 locals 上游只喂调试打印、roi 只被 aligner 余数修剪——照抄此行为。
+
+## §12 ashift 对照面（B10-1，手动路径）
+
+1. 逐字面：`src/iop/ashift.c` 十段（常量/枚举/参数/提交数据、`_mat3mulv_fma`、`_homography`、
+   `_isneutral`、distort 对、roi 对、`process` 的 CPU 臂、`commit`、`reload_defaults` 默认值前半、
+   pipe 对，共十段）+ `src/common/math.h` 一段（`mat3mulv`/`mat3mul`/`deg2radf`），合计十一段，清单见
+   `crates/lightamer-oracle/tools/extract.sh` 的 `ashift` case（11 行）与 `upstream/MANIFEST.md`
+   的 `ashift` 节。求解器（LSD/NMS）与自动裁剪、`distort_mask`、GUI 预览缓存块、OpenCL、
+   legacy、GUI 不抽。`mat3inv`/插值两入口只经 `extern` 声明复用既有定义；`feqf`、`dt_isnan`、
+   `DT_ALIGNED_*`、方向枚举、pipe 谓词复用已在册片段。
+2. 门（全逐位）：`crates/lightamer-iop-geom/tests/ashift_oracle.rs`——`_homography` 显式角点
+   （三种画幅，含 `shear=1` 奇异回单位阵）+ 240 组伪随机（每组随机取一种画幅）× 正反两向；`commit` 11 单元
+   （GENERIC/SPECIFIC/越界码/四 NaN 盒经 `resolve_crop_box`）；`image_defaults` 焦距/裁切边界；
+   roi 对全幅/子窗/三缩放 + insane 旁路（roi_out 整帧/子窗 echo、roi_in 恒等、distort 不动、
+   process 拷贝四断言）；distort 对；
+   `process` 八组参数 × 两尺寸 + 子窗封存锚点；负测（单通道、roi 失配、padding stride、
+   外来提交、奇数点）。链门在 `apps/lightamer-cli/tests/ashift_crop_chain.rs`：identity-crop
+   整链对 `run_ashift_crop` 逐位；0.25 裁剪盒对上游**分块**路径（`ashift_process` + crop 拷贝）
+   整幅/子窗逐位；流式探针实测非中性被 `StreamRefusal::GeometryChange` 拒、中性放行。
+3. 已知偏离：`width<4` 上游置 `piece->enabled = FALSE`，我方封 `bypass` 并让 roi/distort/process
+   走跳过语义；`process` 无钩子上下文，提交期封存 `buf_in`（解码帧）与 `buf_out = roi_out(buf_in)`，
+   前提是 `ashift` 之前无改画幅节点（产品链 `lens` 恒等）；`commit` 的焦点快捷键恒走主臂；
+   流式探针的子窗 `roi_out` 用封存整帧锚点（上游尺寸行只喂整帧，本形态上游不存在，行为为
+   类型化拒绝）。上游整幅与分块路径在重采样区边界处自身不等（本批实测），链门按分块路径比。

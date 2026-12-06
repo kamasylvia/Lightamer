@@ -516,3 +516,23 @@ zero-initialize by construction.
   gains `oracle_dims_row` and the probe declarations. The crop TU reuses
   `pipe_predicates.inc` + `pipe_canvas_pred.inc` + `highlights_simd.inc`
   (no new lines).
+
+## B10-1 additions (ashift, manual path)
+
+- `csrc/ashift_tu.c` compiles the verbatim ashift fragments (constants/enums/params,
+  commit data, `_mat3mulv_fma`, `_homography`, `_isneutral`, the distort pair, the roi pair,
+  the CPU `process` without its GUI preview block, `commit_params`, the default-value half
+  of `reload_defaults`, and the pipe pair) plus the `mat3mulv`/`mat3mul`/`deg2radf` helpers.
+  `extract.sh` gains the `ashift` module (11 lines), manifest 330 → 341.
+- Probe entries live in the TU (the highlights segmentize-probe precedent):
+  `oracle_ashift_homography`, `oracle_ashift_commit`, `oracle_ashift_defaults`,
+  `oracle_ashift_roi`, `oracle_ashift_distort`, `oracle_ashift_process`; the chain row is
+  `"ashift"` (full-frame `run_ashift` / `run_ashift_crop` entries).
+- `chain.c` now writes `piece.buf_in` before `modify_roi_out` and `piece.buf_out` after it
+  (upstream's dimensions row, `pixelpipe_hb.c:4073/4094`), and mirrors both into the process
+  phase. No earlier module reads `buf_in` in `modify_roi_out`, so their behavior is unchanged.
+- New shim surface: `dt_iop_module_t.name` (`self->name()` in ashift's insane-data log) plus
+  `oracle_module_name`, `dt_conf_get_int` (autocrop preference, GUI-only).
+  `mat3inv` and the interpolation entry points are declared `extern` in the TU and link the
+  existing colorspaces/finalscale definitions; `feqf`, `dt_isnan`, `DT_ALIGNED_*`, the
+  orientation enum, and pipe predicates reuse carried fragments.

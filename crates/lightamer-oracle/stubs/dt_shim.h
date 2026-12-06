@@ -754,6 +754,9 @@ typedef struct dt_iop_module_t
   struct dt_develop_t *dev;
   void *default_params;
   const char *op; // operation name for log gates (`dt_ioppr_transform_image_colorspace`)
+  // Module display-name callback (`dt_iop_module_so_t::name`); the ashift
+  // roi_out insane branch calls `self->name()` for its log line.
+  const char *(*name)(void);
   const char *multi_name; // instance name for log gates
   int multi_priority; // instance index (`dt_iop_get_instance_id`)
   void *params; // stored params (colorout's `output_colorspace` without a piece)
@@ -949,6 +952,12 @@ void dt_dev_clear_scharr_mask(dt_dev_pixelpipe_t *pipe);
 dt_mipmap_size_t dt_mipmap_cache_get_matching_size(const int32_t width, const int32_t height);
 dt_mipmap_size_t dt_mipmap_cache_get_min_mip_from_pref(const char *value);
 const char *dt_conf_get_string_const(const char *name);
+// Integer preference (`src/control/conf.h`): ashift's reload_defaults reads
+// the autocrop combo value; only the GUI honors it, so a constant is enough.
+int dt_conf_get_int(const char *name);
+// The display name every oracle module reports (`self->name()` in log-gated
+// branches). GUI-free, constant.
+const char *oracle_module_name(void);
 // AMaZE entry (`src/iop/demosaic.c:335-340`, defined in `amaze.cc`):
 // unreachable (the AMAZE arm is never selected here).
 void amaze_demosaic(const float *const in, float *out, const int width, const int height,

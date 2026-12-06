@@ -329,6 +329,21 @@ const char *dt_conf_get_string_const(const char *name)
   return "";
 }
 
+// ashift's reload_defaults reads the autocrop combo (a GUI preference); the
+// oracle chain never crops automatically, so 1 ("largest area") is enough.
+int dt_conf_get_int(const char *name)
+{
+  if(!strcmp(name, "plugins/darkroom/ashift/autocrop_value")) return 1;
+  return 0;
+}
+
+// Display name for log-gated branches (`self->name()`); silent logs never
+// show it.
+const char *oracle_module_name(void)
+{
+  return "oracle";
+}
+
 // Interpolator preference (`dt_interpolation_new` reads it): set per call
 // by the resample entry points, so each test picks its filter explicitly.
 const char *oracle_interpolator_pref = "lanczos3";

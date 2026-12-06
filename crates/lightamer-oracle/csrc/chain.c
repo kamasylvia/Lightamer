@@ -299,6 +299,26 @@ size_t oracle_cropgeom_params_size(void);
 dt_iop_colorspace_type_t cropgeom_default_colorspace(dt_iop_module_t *self,
                             dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
 
+// --- ashift row (renamed in ashift_tu.c; the LSD/NMS solver, automatic
+// cropping, and the GUI stay out — this row is the manual path only) ---
+void ashift_init_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                      dt_dev_pixelpipe_iop_t *piece);
+void ashift_cleanup_pipe(dt_iop_module_t *self, dt_dev_pixelpipe_t *pipe,
+                         dt_dev_pixelpipe_iop_t *piece);
+void ashift_reload_defaults(dt_iop_module_t *self);
+void ashift_commit_params(dt_iop_module_t *self, dt_iop_params_t *params,
+                          dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+void ashift_process(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                    const void *const ivoid, void *const ovoid,
+                    const dt_iop_roi_t *const roi_in, const dt_iop_roi_t *const roi_out);
+void ashift_modify_roi_out(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                           dt_iop_roi_t *roi_out, const dt_iop_roi_t *const roi_in);
+void ashift_modify_roi_in(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *piece,
+                          const dt_iop_roi_t *const roi_out, dt_iop_roi_t *roi_in);
+size_t oracle_ashift_params_size(void);
+dt_iop_colorspace_type_t ashift_default_colorspace(dt_iop_module_t *self,
+                            dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece);
+
 // rawprepare always emits mono float (the u16 leg converts on the way out).
 static void rawprepare_output_dsc(unsigned int *channels, dt_iop_buffer_type_t *datatype)
 {
@@ -459,6 +479,10 @@ static const oracle_vtab_t MODULES[] = {
     cropgeom_reload_defaults, cropgeom_commit_params, cropgeom_process,
     cropgeom_modify_roi_out, cropgeom_modify_roi_in, colorin_output_dsc, -1,
     cropgeom_default_colorspace, cropgeom_default_colorspace },
+  { "ashift", oracle_ashift_params_size, ashift_init_pipe, ashift_cleanup_pipe,
+    ashift_reload_defaults, ashift_commit_params, ashift_process,
+    ashift_modify_roi_out, ashift_modify_roi_in, colorin_output_dsc, -1,
+    ashift_default_colorspace, ashift_default_colorspace },
   { NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, -1, NULL, NULL },
 };
 
@@ -574,6 +598,7 @@ static void stack_init(oracle_stack_t *s, const oracle_vtab_t *vtab, const oracl
   memcpy(s->pipe.dsc.xtrans, facts->xtrans, sizeof(s->pipe.dsc.xtrans));
   for(int k = 0; k < 4; k++) s->pipe.dsc.processed_maximum[k] = 1.0f;
   s->module.dev = &s->dev;
+  s->module.name = oracle_module_name;
   s->module.widget = NULL;
   s->default_params = calloc(1, vtab->params_size());
   s->module.default_params = s->default_params;
@@ -827,6 +852,7 @@ static int run_impl_display(const char **names, const void **params_list, int co
   {
     oracle_stage_t *st = &stages[i];
     st->module.dev = &dev;
+    st->module.name = oracle_module_name;
     st->module.op = names[i];
     st->module.multi_priority = 0;
     st->module.params = (void *)st->params;
@@ -852,11 +878,15 @@ static int run_impl_display(const char **names, const void **params_list, int co
   for(int i = 0; i < count; i++)
   {
     stages[i].rin = cur;
+    // The dimensions row writes piece->buf_in before roi_out and
+    // piece->buf_out after (pixelpipe_hb.c:4073/4094); ashift reads buf_in.
+    stages[i].piece.buf_in = cur;
     if(!stages[i].piece.enabled)
       stages[i].rout = cur;
     else
       stages[i].vtab->modify_roi_out(&stages[i].module, &stages[i].piece, &stages[i].rout,
                                      &cur);
+    stages[i].piece.buf_out = stages[i].rout;
     cur = stages[i].rout;
   }
 
@@ -908,6 +938,7 @@ static int run_impl_display(const char **names, const void **params_list, int co
       oracle_stage_t *st = &stages[i];
       st->piece.dsc_in = pipe.dsc;
       st->piece.buf_in = st->rin;
+      st->piece.buf_out = st->rout;
       all_enabled = all_enabled && st->piece.enabled;
       if(!st->piece.enabled)
       {

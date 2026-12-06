@@ -1027,6 +1027,73 @@ unsafe extern "C" {
         out_ran: *mut c_int,
     ) -> c_int;
     #[allow(clippy::too_many_arguments)]
+    fn oracle_ashift_fill(
+        out: *mut c_void,
+        rotation: f32,
+        lensshift_v: f32,
+        lensshift_h: f32,
+        shear: f32,
+        f_length: f32,
+        crop_factor: f32,
+        orthocorr: f32,
+        aspect: f32,
+        mode: c_int,
+        cl: f32,
+        cr: f32,
+        ct: f32,
+        cb: f32,
+    );
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_ashift_homography(
+        out9: *mut f32,
+        angle: f32,
+        shift_v: f32,
+        shift_h: f32,
+        shear: f32,
+        f_length_kb: f32,
+        orthocorr: f32,
+        aspect: f32,
+        width: i32,
+        height: i32,
+        dir: c_int,
+    ) -> c_int;
+    fn oracle_ashift_commit(params: *const c_void, out11: *mut f32) -> c_int;
+    fn oracle_ashift_defaults(
+        focal: f32,
+        crop: f32,
+        orientation: c_int,
+        out_f_length: *mut f32,
+        out_crop_factor: *mut f32,
+        out_enabled: *mut c_int,
+    ) -> c_int;
+    fn oracle_ashift_roi(
+        want_out: c_int,
+        params: *const c_void,
+        buf_in: *const CRoi,
+        buf_out: *const CRoi,
+        input: *const CRoi,
+        output: *mut CRoi,
+        out_enabled: *mut c_int,
+    ) -> c_int;
+    fn oracle_ashift_distort(
+        params: *const c_void,
+        buf_in: *const CRoi,
+        buf_out: *const CRoi,
+        back: c_int,
+        pts: *mut f32,
+        n: c_int,
+        out_ran: *mut c_int,
+    ) -> c_int;
+    fn oracle_ashift_process(
+        params: *const c_void,
+        buf_in: *const CRoi,
+        buf_out: *const CRoi,
+        rin: *const CRoi,
+        rout: *const CRoi,
+        input: *const f32,
+        out: *mut f32,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
     fn oracle_dimensions(
         names: *const *const c_char,
         blobs: *const *const c_void,
@@ -6281,6 +6348,9 @@ pub const FLIP: &CStr = c"flip";
 /// Module table name of `crop`.
 pub const CROP: &CStr = c"crop";
 
+/// Module table name of `ashift`.
+pub const ASHIFT: &CStr = c"ashift";
+
 /// flip parameters: the orientation value (`-1` autodetects from the
 /// image, else upstream flip bits `0..=7`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -6304,6 +6374,66 @@ pub struct CropParams {
     pub ratio_n: i32,
     /// Ratio denominator.
     pub ratio_d: i32,
+}
+
+/// ashift manual-path parameters: the eight adjustment scalars, the mode
+/// code, and the four crop-box edges (`ashift.c:272-291`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AshiftParams {
+    /// Rotation in degrees.
+    pub rotation: f32,
+    /// Vertical lens shift.
+    pub lensshift_v: f32,
+    /// Horizontal lens shift.
+    pub lensshift_h: f32,
+    /// Shear.
+    pub shear: f32,
+    /// Focal length (`f_length`).
+    pub f_length: f32,
+    /// Crop factor.
+    pub crop_factor: f32,
+    /// Lens dependence (`orthocorr`, 0..=100).
+    pub orthocorr: f32,
+    /// Aspect adjust.
+    pub aspect: f32,
+    /// Lens model: 0 = generic, anything else = specific.
+    pub mode: i32,
+    /// Crop-box left.
+    pub cl: f32,
+    /// Crop-box right.
+    pub cr: f32,
+    /// Crop-box top.
+    pub ct: f32,
+    /// Crop-box bottom.
+    pub cb: f32,
+}
+
+/// The eleven committed ashift cells (`ashift.c:431-444`), read back from
+/// the verbatim commit.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AshiftData {
+    /// Rotation in degrees.
+    pub rotation: f32,
+    /// Vertical lens shift.
+    pub lensshift_v: f32,
+    /// Horizontal lens shift.
+    pub lensshift_h: f32,
+    /// Shear.
+    pub shear: f32,
+    /// Resolved focal length (`f_length_kb`).
+    pub f_length_kb: f32,
+    /// Resolved lens dependence.
+    pub orthocorr: f32,
+    /// Resolved aspect.
+    pub aspect: f32,
+    /// Crop-box left.
+    pub cl: f32,
+    /// Crop-box right.
+    pub cr: f32,
+    /// Crop-box top.
+    pub ct: f32,
+    /// Crop-box bottom.
+    pub cb: f32,
 }
 
 /// One dimensions-row record: a stage's full-frame input/output anchors.
@@ -6364,6 +6494,39 @@ fn fill_cropparams(params: &CropParams) -> Result<Vec<u8>, OracleError> {
             params.ch,
             params.ratio_n,
             params.ratio_d,
+        );
+    }
+    Ok(blob)
+}
+
+/// Fills one ashift params blob through the C helper.
+#[expect(unsafe_code)]
+// The blob is exactly `oracle_params_size` bytes; the fill helper writes
+// that struct and nothing else.
+#[allow(clippy::too_many_arguments)] // The C struct carries every cell.
+fn fill_ashiftparams(params: &AshiftParams) -> Result<Vec<u8>, OracleError> {
+    let size = unsafe { oracle_params_size(ASHIFT.as_ptr()) };
+    let size = usize::try_from(size).map_err(|_| OracleError::Chain(1))?;
+    if size == 0 {
+        return Err(OracleError::Chain(1));
+    }
+    let mut blob = vec![0u8; size];
+    unsafe {
+        oracle_ashift_fill(
+            blob.as_mut_ptr().cast::<c_void>(),
+            params.rotation,
+            params.lensshift_v,
+            params.lensshift_h,
+            params.shear,
+            params.f_length,
+            params.crop_factor,
+            params.orthocorr,
+            params.aspect,
+            params.mode,
+            params.cl,
+            params.cr,
+            params.ct,
+            params.cb,
         );
     }
     Ok(blob)
@@ -6679,6 +6842,330 @@ pub fn crop_distort(
         return Err(OracleError::Chain(rc));
     }
     Ok(ran != 0)
+}
+
+/// Runs the verbatim ashift `_homography` (file-static, TU probe) and
+/// returns the 9 floats row-major. `dir` 0 = forward, nonzero = inverted.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the probe refuses.
+#[must_use = "the oracle ran for its matrix"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)] // Probe signature mirrors the C entry.
+// `out9` is a live nine-float array and every input is a scalar.
+pub fn ashift_homography(
+    angle: f32,
+    shift_v: f32,
+    shift_h: f32,
+    shear: f32,
+    f_length_kb: f32,
+    orthocorr: f32,
+    aspect: f32,
+    width: i32,
+    height: i32,
+    dir: i32,
+) -> Result<[f32; 9], OracleError> {
+    let mut out = [0.0f32; 9];
+    // SAFETY: `out` is live and covers the nine cells the probe writes.
+    let rc = unsafe {
+        oracle_ashift_homography(
+            out.as_mut_ptr(),
+            angle,
+            shift_v,
+            shift_h,
+            shear,
+            f_length_kb,
+            orthocorr,
+            aspect,
+            width,
+            height,
+            c_int::try_from(dir).map_err(|_| OracleError::BadInput("dir overflows"))?,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(out)
+}
+
+/// Commits verbatim ashift params and reads the eleven data cells back.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the probe refuses.
+#[must_use = "the oracle ran for its data"]
+#[expect(unsafe_code)]
+// The blob is params-sized and owned; `out` is a live eleven-float array.
+pub fn ashift_commit(params: &AshiftParams) -> Result<AshiftData, OracleError> {
+    let blob = fill_ashiftparams(params)?;
+    let mut out = [0.0f32; 11];
+    // SAFETY: `blob` is at least params-sized; `out` covers eleven floats.
+    let rc = unsafe { oracle_ashift_commit(blob.as_ptr().cast::<c_void>(), out.as_mut_ptr()) };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(AshiftData {
+        rotation: out[0],
+        lensshift_v: out[1],
+        lensshift_h: out[2],
+        shear: out[3],
+        f_length_kb: out[4],
+        orthocorr: out[5],
+        aspect: out[6],
+        cl: out[7],
+        cr: out[8],
+        ct: out[9],
+        cb: out[10],
+    })
+}
+
+/// Runs verbatim ashift `reload_defaults` over explicit EXIF facts: returns
+/// `(f_length, crop_factor, enabled)`.
+///
+/// # Errors
+///
+/// [`OracleError::Chain`] when the probe refuses.
+#[must_use = "the oracle ran for its defaults"]
+#[expect(unsafe_code)]
+// Three output slots stay live across the call; the inputs are scalars.
+pub fn ashift_defaults(
+    focal: f32,
+    crop: f32,
+    orientation: i32,
+) -> Result<(f32, f32, bool), OracleError> {
+    let mut f_length = 0.0f32;
+    let mut crop_factor = 0.0f32;
+    let mut enabled = 0 as c_int;
+    // SAFETY: every pointer names a live local; all inputs are scalars.
+    let rc = unsafe {
+        oracle_ashift_defaults(
+            focal,
+            crop,
+            orientation,
+            &raw mut f_length,
+            &raw mut crop_factor,
+            &raw mut enabled,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok((f_length, crop_factor, enabled != 0))
+}
+
+/// Runs verbatim ashift `modify_roi_out` (`want_out`) or `modify_roi_in`
+/// over one roi at explicit params and both buf anchors. Returns the roi
+/// plus the piece-enabled flag (the insane branch clears it).
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] for a malformed input roi;
+/// [`OracleError::Chain`] when the probe refuses.
+#[must_use = "the oracle ran for its roi"]
+#[expect(unsafe_code)]
+// Four rois and the enabled slot stay live; the probe writes only `output`.
+pub fn ashift_roi_map(
+    params: &AshiftParams,
+    buf_in: Roi,
+    buf_out: Roi,
+    want_out: bool,
+    input: Roi,
+) -> Result<(Roi, bool), OracleError> {
+    if input.width <= 0 || input.height <= 0 || !input.scale.is_finite() || input.scale <= 0.0 {
+        return Err(OracleError::BadInput("malformed input roi"));
+    }
+    let blob = fill_ashiftparams(params)?;
+    let c_buf_in = buf_in.abi();
+    let c_buf_out = buf_out.abi();
+    let c_in = input.abi();
+    let mut c_out = ZERO_ROI;
+    let mut enabled = 0 as c_int;
+    // SAFETY: every roi is a live stack value and the blob is owned; the
+    // probe only reads its inputs and writes `c_out`/`enabled`.
+    let rc = unsafe {
+        oracle_ashift_roi(
+            c_int::from(want_out),
+            blob.as_ptr().cast::<c_void>(),
+            &raw const c_buf_in,
+            &raw const c_buf_out,
+            &raw const c_in,
+            &raw mut c_out,
+            &raw mut enabled,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok((Roi::from_abi(&c_out), enabled != 0))
+}
+
+/// Runs verbatim ashift `distort_transform` (`back` false) or
+/// `distort_backtransform` over `pts` at explicit buf anchors. Returns
+/// whether the transform ran.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the point count is odd or overflows;
+/// [`OracleError::Chain`] when the probe refuses.
+#[must_use = "the oracle ran for its points"]
+#[expect(unsafe_code)]
+// `pts` covers exactly `n` pairs; the blob and rois are live; the ran flag
+// is a live stack slot.
+pub fn ashift_distort(
+    params: &AshiftParams,
+    buf_in: Roi,
+    buf_out: Roi,
+    back: bool,
+    pts: &mut [f32],
+) -> Result<bool, OracleError> {
+    if !pts.len().is_multiple_of(2) {
+        return Err(OracleError::BadInput("odd point count"));
+    }
+    let blob = fill_ashiftparams(params)?;
+    let n = c_int::try_from(pts.len() / 2).map_err(|_| OracleError::BadInput("too many points"))?;
+    let c_buf_in = buf_in.abi();
+    let c_buf_out = buf_out.abi();
+    let mut ran = 0 as c_int;
+    // SAFETY: `pts` is live and covers exactly `n` pairs; the roi copies
+    // and blob outlive the call.
+    let rc = unsafe {
+        oracle_ashift_distort(
+            blob.as_ptr().cast::<c_void>(),
+            &raw const c_buf_in,
+            &raw const c_buf_out,
+            c_int::from(back),
+            pts.as_mut_ptr(),
+            n,
+            &raw mut ran,
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(ran != 0)
+}
+
+/// Runs verbatim ashift `process` over one RGBA tile at explicit params,
+/// both buf anchors, and both regions.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or the input is
+/// short; [`OracleError::Chain`] when the probe refuses.
+#[must_use = "the oracle ran for its pixels"]
+#[expect(unsafe_code)]
+// Fixed shapes: rois and input borrow the caller, output is owned and sized
+// from `rout`; every pointer stays inside its allocation for the call.
+pub fn ashift_process(
+    params: &AshiftParams,
+    buf_in: Roi,
+    buf_out: Roi,
+    rin: Roi,
+    rout: Roi,
+    input: &[f32],
+) -> Result<Vec<f32>, OracleError> {
+    let need_in = area_of(rin.width, rin.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    if input.len() < need_in {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let need_out = area_of(rout.width, rout.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("output area overflows"))?;
+    let blob = fill_ashiftparams(params)?;
+    let c_buf_in = buf_in.abi();
+    let c_buf_out = buf_out.abi();
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let mut output = vec![0.0f32; need_out];
+    // SAFETY: input has `rin` area * 4 floats, output covers `rout` area * 4;
+    // the rois and blob are live.
+    let rc = unsafe {
+        oracle_ashift_process(
+            blob.as_ptr().cast::<c_void>(),
+            &raw const c_buf_in,
+            &raw const c_buf_out,
+            &raw const c_rin,
+            &raw const c_rout,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(output)
+}
+
+/// Runs verbatim `ashift` over one RGBA tile at explicit params: commit,
+/// geometry, then process. Full-frame inputs only: the chain ties
+/// `piece->buf_in` to `rin`, which is the product's shape.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or the buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_ashift(
+    facts: &Facts,
+    params: &AshiftParams,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let blob = fill_ashiftparams(params)?;
+    let names = [ASHIFT.as_ptr()];
+    let blobs = [blob.as_ptr().cast::<c_void>()];
+    run_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        PipeType::Full,
+        4,
+    )
+}
+
+/// Runs verbatim `ashift` into verbatim `crop` over one RGBA tile: the
+/// geometry-chain entry. Both stages derive their output regions from
+/// `rin`; the caller passes `rout` matching the final crop region.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region is malformed or the buffer is
+/// short; [`OracleError::Chain`] when the C chain refuses the run.
+#[must_use = "the oracle ran for its output"]
+pub fn run_ashift_crop(
+    facts: &Facts,
+    ashift: &AshiftParams,
+    crop: &CropParams,
+    input: &[f32],
+    rin: Roi,
+    rout: Roi,
+) -> Result<(Vec<f32>, StateOut), OracleError> {
+    let ashift_blob = fill_ashiftparams(ashift)?;
+    let crop_blob = fill_cropparams(crop)?;
+    let names = [ASHIFT.as_ptr(), CROP.as_ptr()];
+    let blobs = [
+        ashift_blob.as_ptr().cast::<c_void>(),
+        crop_blob.as_ptr().cast::<c_void>(),
+    ];
+    run_chain(
+        &names,
+        &blobs,
+        facts,
+        TileInput::F32(input),
+        4,
+        rin,
+        rout,
+        PipeType::Full,
+        4,
+    )
 }
 
 /// Runs the verbatim dimensions row over `stages` at `width_in` by

@@ -441,6 +441,21 @@ dt|0217b5f1d5|src/iop/crop.c|d13376a799faaea9c1ce26e967e2840a7d257503|716-729|cr
 dt|0217b5f1d5|src/common/image.c|f6f2e34e379f45d0eccab22d346e06e535433206|1505-1510|cropgeom_sensor.inc
 EOF
       ;;
+    ashift)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|87-87,94-94,169-173,242-253,272-291,431-444|ashift_types.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|244-257,258-277,842-845|ashift_math.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|652-662|ashift_fma.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|806-1032|ashift_homography.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|1037-1051|ashift_neutral.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|1054-1127|ashift_distort.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|1194-1337|ashift_roi.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|3491-3498,3501-3502,3569-3623|ashift_process.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|5668-5706|ashift_commit.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|5737-5770|ashift_defaults.inc
+dt|0217b5f1d5|src/iop/ashift.c|1bb51b411643cf56a1cf42cfe4d83eff04eeee3a|5708-5722|ashift_pipe.inc
+EOF
+      ;;
     dims)
       cat <<'EOF'
 dt|0217b5f1d5|src/develop/pixelpipe_hb.c|ed901b838e58fff462469f20f2ca8bb064914d87|4053-4103|dims_get.inc
@@ -467,7 +482,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "330" ]; then echo "extract.sh: manifest has $n lines, want 330" >&2; exit 1; fi
+  if [ "$n" != "341" ]; then echo "extract.sh: manifest has $n lines, want 341" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

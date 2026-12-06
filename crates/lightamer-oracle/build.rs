@@ -44,6 +44,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/tiling_tu.c",
     "csrc/flip_tu.c",
     "csrc/cropgeom_tu.c",
+    "csrc/ashift_tu.c",
     "csrc/dims_tu.c",
 ];
 
@@ -367,6 +368,17 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/cropgeom_commit.inc",
     "upstream/cropgeom_pipe.inc",
     "upstream/cropgeom_sensor.inc",
+    "upstream/ashift_types.inc",
+    "upstream/ashift_math.inc",
+    "upstream/ashift_fma.inc",
+    "upstream/ashift_homography.inc",
+    "upstream/ashift_neutral.inc",
+    "upstream/ashift_distort.inc",
+    "upstream/ashift_roi.inc",
+    "upstream/ashift_process.inc",
+    "upstream/ashift_commit.inc",
+    "upstream/ashift_defaults.inc",
+    "upstream/ashift_pipe.inc",
     "upstream/dims_get.inc",
     "upstream/dims_skip.inc",
 ];

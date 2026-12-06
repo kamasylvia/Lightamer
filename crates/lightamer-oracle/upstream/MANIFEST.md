@@ -608,3 +608,35 @@ declaration; pipe predicates and `DT_CACHELINE_BYTES` reuse
 
 Not extracted: anything else in `pixelpipe_hb.c`. `dt_pipe_is_basic` reuses
 `pipe_canvas_pred.inc` (381-388, already carried).
+
+## ashift (manual path)
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `ashift_types.inc` | `src/iop/ashift.c` | `1bb51b41` | 87 (`DEFAULT_F_LENGTH`), 94 (`MAX_SAVED_LINES`), 169-173 (`homodir`), 242-253 (`mode`/`crop` enums), 272-291 (params), 431-444 (commit data) |
+| `ashift_math.inc` | `src/common/math.h` | `dea92cbe` | 244-257 (`mat3mulv`), 258-277 (`mat3mul`), 842-845 (`deg2radf`) |
+| `ashift_fma.inc` | `src/iop/ashift.c` | `1bb51b41` | 652-662 (`_mat3mulv_fma`) |
+| `ashift_homography.inc` | `src/iop/ashift.c` | `1bb51b41` | 806-1032 (`MAT3SWAP`, `_homography`, `#undef`) |
+| `ashift_neutral.inc` | `src/iop/ashift.c` | `1bb51b41` | 1037-1051 (`_isneutral`) |
+| `ashift_distort.inc` | `src/iop/ashift.c` | `1bb51b41` | 1054-1127 (`distort_transform` / `distort_backtransform`) |
+| `ashift_roi.inc` | `src/iop/ashift.c` | `1bb51b41` | 1194-1337 (`modify_roi_out` / `modify_roi_in`) |
+| `ashift_process.inc` | `src/iop/ashift.c` | `1bb51b41` | 3491-3498, 3501-3502, 3569-3623 (`process`, CPU path minus the GUI preview cache block) |
+| `ashift_commit.inc` | `src/iop/ashift.c` | `1bb51b41` | 5668-5706 (`commit_params`) |
+| `ashift_defaults.inc` | `src/iop/ashift.c` | `1bb51b41` | 5737-5770 (`reload_defaults`, default-value half) |
+| `ashift_pipe.inc` | `src/iop/ashift.c` | `1bb51b41` | 5708-5722 (`init_pipe` / `cleanup_pipe`) |
+
+Not extracted: the LSD/NMS solver and automatic cropping (`:1342-2997`),
+`distort_mask` (`:1129-1191`, no chain/trait slot), the GUI preview cache
+block inside `process` (`:3504-3567`, gui_data is NULL in every oracle
+run) and its GUI pointer (`:3499`), the OpenCL path, `legacy_params`, the
+GUI reset tail of `reload_defaults` (`:5771+`, the TU closes the function
+after the default fill), and the module metadata. `mat3inv` reuses
+`mat3inverse.inc`'s definition through an `extern` declaration (that file
+also defines `mat3SSEinv`/`mat3inv_float`, so including it here would
+duplicate symbols); `feqf`, `dt_isnan`, `DT_ALIGNED_*`, the orientation
+enum, pipe predicates, and the interpolation types come from already
+carried fragments. `dt_interpolation_new` / `dt_interpolation_compute_pixel4c`
+are declared in the TU and link to the single finalscale definitions.
+`process` runs upstream's `USERPREF_WARP` lookup, whose preference stub
+answers empty for the warp key and therefore falls back to
+`DEFAULT_WARP = BICUBIC`, the same filter the Rust module pins.
