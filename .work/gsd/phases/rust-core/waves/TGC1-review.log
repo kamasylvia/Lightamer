@@ -1,0 +1,35 @@
+PASS / 0 er写完 `.work/gsd/phases/rust-core/waves/TGC1-review.log`。
+
+**结论：`PASS / 0 error + 6 minor`**
+
+核验要点（文件:行）：
+- 删除面：只有 `:58` 临时目录 `rm` 与 `:307` `rm -rf -- "${DEL[@]}"`；`DEL` 仅来自 `$BUILD/$rel`、`$INCR/$b`，守卫 `:280-289` + `[ ! -L ]` `:299/:303`。`target/release` 全脚本仅 `:14` 注释，`grep -c release`=1。
+- 三类活跃规则齐：JSON `:123-124`、空/缺 `out/` `:135-158`、顶层副本（先大小后 `cmp`）`:172-196`；另有 bin 规则 `:159-167`。
+- 两坑已避：clippy `--message-format=json` 在 `--` 前 `:95`；成员只取 `.packages[].name` `:116`。
+- 中止在删除前：`:110-121` 失败即 `fail`；删除分支 `:291` 起，`:292` 二次 `lsof` 锁检查，无 `pgrep`。
+- `--verify` `:317-328`：重跑同批命令，命中三关键字或命令失败均非零退出。
+- 红线：本 lane 仅 ` M Scripts/rust-budget.sh`（恰 1 行，`:210`）+ `?? Scripts/rust-target-gc.sh`；无 `.rs`/`Cargo.*` 改动；无提交、无 push；子模块钉点相符。
+
+6 条 minor 全是加固/文档精度：顶层产物枚举失败 fail-open、活跃集空集无断言、删除计数用预计算值、报告 `:44` 交叉引用错、`:62` 的 `git diff --stat` 说法、`:38` 符号链接检查归属。报告 §5 是复审后填写位，未计。
+
+验证：写完日志后跑 `head -3`/`wc -l`（首行结论正确、32 行）与 `git status --porcelain`（只新增该日志）。
+
+跳过/未验：未复跑真树 `--delete --verify`（禁令且会删数据）；报告数值用只读计数交叉核对（1678 单元 / 0 增量 / 7 bin 单元，与报告相符）。风险：minor 1-2 属 fail-open 加固，当前树未触发。
+ain`，措辞改为「仅本 lane 交付物待提交；无 target/ 假目录、pid、/tmp 残留」。
+6. `TGC1-REPORT.md:38` — 「`guard_incr`（…非符号链接）」归属错：符号链接过滤在 DEL 追加处（脚本 `:299`、`:303`），`guard_incr` 只查形状。修法：把「非符号链接」移到「DEL 追加时」。
+
+## 逐项核验
+
+1. **删除路径**。`:58` 的 `trap 'rm -rf "$TMP"'` 只删 `mktemp -d /tmp/tgc1-gc.XXXXXX` 自建临时目录（任务书要求清 `/tmp`，非 target）。target 的唯一删除是 `:307` `rm -rf -- "${DEL[@]}"`；`DEL` 只在 `:296-304` 构造：`$BUILD/$rel`（BUILD=`target/debug/build`）与 `$INCR/$b`（INCR=`target/debug/incremental`）。`guard_unit`（`:280-286`）拒 ≥2 斜杠、`./`、`../`、`*/..`、`*/.`、`.`，哈希必须 16 位小写 hex；`guard_incr`（`:287-289`）拒空、含 `/`、`.`、`..`；追加时另查 `[ -d ] && [ ! -L ]`（`:299`、`:303`）。`target/release` 全脚本唯一字面量是 `:14` 注释（`grep -c release` = 1）；`target/debug` 顶层文件不在任何 rm 参数构造内。
+2. **三类活跃规则**。JSON 并集 `:123-124`；空/缺 `out/` 的指纹目录 `:135-136`、`:153-158`；顶层副本 `:172-196`（先按大小建索引 `:172-178`，同大小才 `cmp` `:186-194`）。另有 bin 单元规则 `:159-167`（报告 `:24-26` 已交代，属额外保守规则）。只读计数与报告相符：单元 1678、incremental 0、bin 指纹单元 7（其中 4 个不被 JSON 集覆盖，即报告 `:54` 的 `bin-unit=4`）。
+3. **两个已知坑**。clippy 的 `--message-format=json` 在 `--` 之前（`:94-97`，flag 在 `:95`）；成员名只取 `cargo metadata` 的 `.packages[].name`（`:116`），全脚本没有 grep 所有 `"name"`。
+4. **中止路径**。metadata 失败 `:110-114`；jq 失败/成员为空 `:115-118`；七组命令失败由 `:88` 记 `COLLECT_FAILED`，`:120-121` 统一 `fail`。这些都在 `:291` 进入删除分支之前。删除分支内先 `:292` 二次 `check_lock`，再逐条过 `:298`/`:302` 守卫（失败即 `fail`），最后才 `:307` rm；无路径绕过这些前置条件。
+5. **构建锁**。`:63-69` 用 `lsof -t "$LOCK"` 查 `target/debug/.cargo-build-lock`，有持有人即 `fail`；`:292` 删除前再查一次。全脚本无 `pgrep`（grep 零命中）。
+6. **`--verify`**。`:317-328`：同一 `run_all` 重跑；`:321` 抓 `Compiling|Checking|Documenting`；命中即 `:324` `fail`（退出 1）；命令失败由 `:326` `fail`；零重编才打 `:327`。报告 `:54` 声称真树零重编，`:60` 用 stub cargo 打印 `Compiling bogus` 验证闸门会 FAIL；代码路径支持，未复跑（禁令）。
+7. **报告与代码**。四步、头注不变量（`:1-25`）、输出前缀与退出码与报告一致；`Scripts/rust-budget.sh:210` 与报告 `:58` 的引用一致（提示多带 `--delete`，与「超门即清理」语义一致）。不一致仅见 minor 4-6。
+8. **硬红线**。`git status --porcelain` 本 lane 仅 ` M Scripts/rust-budget.sh`、`?? Scripts/rust-target-gc.sh`；`.rs`/`Cargo.*` 过滤零命中；HEAD 仍是基线 `e6f9f3e3`，无 lane 提交、无 push；预算脚本 diff 恰 1 行（`:210`）。子模块钉点与报告 `:62` 一致：`external/lensfun 101c745e`、`external/rawspeed b94b92bf`。脚本 mode 755；`bash -n` 退出 0；`--help` 退出 0；`--verify` 无 `--delete` 退出 2；`--bogus` 退出 2。
+
+## 说明与未验
+
+- 报告 `:80-82` §5「自审处置」尚为空；按任务书 §4.4 这是本复审判定后的填写位，不计 finding，处置后填满。
+- 真树 `--delete --verify` 未复跑（禁令且会删数据）；报告数值以只读计数交叉核对：1678 单元 / 0 增量 / 7 bin 单元与 §2 第 4 项、§1.2 相符。
