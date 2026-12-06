@@ -54,7 +54,7 @@ if [ "$VERIFY" -eq 1 ] && [ "$DELETE" -eq 0 ]; then
   exit 2
 fi
 
-TMP="$(mktemp -d /tmp/tgc1-gc.XXXXXX)" || exit 1
+TMP="$(mktemp -d /tmp/rust-target-gc.XXXXXX)" || exit 1
 trap 'rm -rf "$TMP"' EXIT
 
 NL=$'\n'

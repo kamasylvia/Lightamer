@@ -27,13 +27,16 @@ mod common;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use common::roi_log::{Roi5, parse_roi_lines};
 use lightamer_cli::bench;
 use lightamer_cli::cmp;
 use lightamer_cli::develop_probe::{self, ProbeRequest};
-use lightamer_cli::xmp::{self, AshiftParams};
-use lightamer_engine::Engine;
+use lightamer_cli::raw_input::RawFileSource;
+use lightamer_cli::xmp::{self, AshiftParams, FlipParams};
+use lightamer_engine::{Engine, RenderKind, SharedModuleSource};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeKind, PipeState};
 use lightamer_pipeline::{Pipe, PipeNode, RenderRequest};
@@ -59,11 +62,21 @@ const A7R5: Sample = Sample {
     height: 6376,
 };
 
+/// A7R IV portrait capture, EXIF orientation 8 (the sample file name is
+/// `ColorChecker.ARW`; the body is ILCE-7RM4).
+const CHECKER: Sample = Sample {
+    file: "ColorChecker.ARW",
+    width: 9568,
+    height: 6376,
+};
+
 /// One pixel variant: the manual ashift cells both sides share.
 #[derive(Clone, Copy)]
 struct Variant {
     name: &'static str,
     ashift: AshiftParams,
+    /// Explicit flip bits, written to both the probe and the baseline XMP.
+    flip: Option<u32>,
 }
 
 #[allow(clippy::too_many_arguments)] // Mirrors the C params table.
@@ -106,38 +119,56 @@ fn variants_22mp() -> [Variant; 6] {
             ashift: ashift_cells(
                 3.0, 0.0, 0.0, 0.0, 28.0, 1.0, 100.0, 1.0, 0, 0.0, 1.0, 0.0, 1.0,
             ),
+            flip: None,
         },
         Variant {
             name: "vshift",
             ashift: ashift_cells(
                 0.0, 0.2, 0.0, 0.0, 28.0, 1.0, 100.0, 1.0, 0, 0.0, 1.0, 0.0, 1.0,
             ),
+            flip: None,
         },
         Variant {
             name: "both-shift",
             ashift: ashift_cells(
                 0.0, 0.15, -0.2, 0.0, 28.0, 1.0, 100.0, 1.0, 0, 0.0, 1.0, 0.0, 1.0,
             ),
+            flip: None,
         },
         Variant {
             name: "shear",
             ashift: ashift_cells(
                 0.0, 0.0, 0.0, 0.1, 28.0, 1.0, 100.0, 1.0, 0, 0.0, 1.0, 0.0, 1.0,
             ),
+            flip: None,
         },
         Variant {
             name: "specific-box",
             ashift: ashift_cells(
                 0.0, 0.0, 0.0, 0.0, 50.0, 1.5, 80.0, 1.25, 1, 0.05, 0.95, 0.1, 0.9,
             ),
+            flip: None,
         },
         Variant {
             name: "near-soft",
             ashift: ashift_cells(
                 15.0, 1.0, -0.8, 0.4, 24.0, 1.6, 60.0, 1.4, 1, 0.0, 1.0, 0.0, 1.0,
             ),
+            flip: None,
         },
     ]
+}
+
+/// The 61 MP compound variant: 2-degree rotation plus the vertical shift,
+/// generic mode (the same cells as the 22 MP rot3/vshift variants combined).
+fn rotation_and_shift(flip: Option<u32>, name: &'static str) -> Variant {
+    Variant {
+        name,
+        ashift: ashift_cells(
+            2.0, 0.2, 0.0, 0.0, 28.0, 1.0, 100.0, 1.0, 0, 0.0, 1.0, 0.0, 1.0,
+        ),
+        flip,
+    }
 }
 
 fn repo_root() -> PathBuf {
@@ -194,9 +225,16 @@ fn export_prefs(path: &Path) {
     );
 }
 
-/// Writes one variant's XMP beside the work dir (the single ashift entry).
+/// Writes one variant's XMP beside the work dir: the ashift entry plus an
+/// explicit flip entry when the variant uses one (no reliance on the
+/// baseline's EXIF auto-orientation while an ashift XMP is present).
 fn write_variant_xmp(sample: &Sample, variant: &Variant, work: &Path) -> PathBuf {
-    let doc = xmp::emit_xmp(sample.file, &[&variant.ashift]);
+    let flip = variant.flip.map(FlipParams::from_bits);
+    let mut entries: Vec<&dyn xmp::DtParamsEncoder> = vec![&variant.ashift];
+    if let Some(flip) = flip.as_ref() {
+        entries.push(flip);
+    }
+    let doc = xmp::emit_xmp(sample.file, &entries);
     let path = work.join(format!("{}-{}.xmp", sample.file, variant.name));
     std::fs::write(&path, &doc).expect("write variant xmp");
     path
@@ -495,7 +533,7 @@ fn run_pixel_variant(
         out: ours.clone(),
         with_gamma: false,
         with_lens: false,
-        flip: None,
+        flip: variant.flip,
         crop: None,
         ashift: Some(variant.ashift),
     })
@@ -888,6 +926,185 @@ fn ashift_61mp_matches_baseline() {
         std::fs::read(&prefs_after).expect("read prefs after"),
         "org.darktable preferences changed"
     );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+// ---------------------------------------------------------------------------
+// 61 MP compound gates (memory line: free >= 55%, swap used < 8.5 GB).
+// ---------------------------------------------------------------------------
+
+/// The A7R5 frame with rotation and vertical shift, both sides.
+#[test]
+#[ignore = "needs the pinned binary, the CC0 A7R5 sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and minutes of rendering"]
+fn ashift_61mp_chain_matches_baseline() {
+    let binary = baseline_binary();
+    assert!(
+        binary.is_some(),
+        "Scripts/oracle-baseline.lock names no existing binary"
+    );
+    let Some(binary) = binary else {
+        return;
+    };
+    let sample = sample_path(&A7R5);
+    assert!(sample.is_some(), "missing CC0 sample {}", A7R5.file);
+    let Some(sample) = sample else {
+        return;
+    };
+    assert_sample_meta(&sample, &A7R5, 1, "61mp-chain");
+    let work = temp_dir("61mp-chain");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+    let variant = rotation_and_shift(None, "rot2-shift");
+    let _ = run_pixel_variant(&binary, &sample, &A7R5, &variant, &work);
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("read prefs before"),
+        std::fs::read(&prefs_after).expect("read prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// The A7R IV portrait frame (EXIF 8) with the default flip plus ashift:
+/// ours takes the explicit direction, the baseline autodetects it.
+#[test]
+#[ignore = "needs the pinned binary, the CC0 ColorChecker sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and minutes of rendering"]
+fn ashift_61mp_flip_matches_baseline() {
+    let binary = baseline_binary();
+    assert!(
+        binary.is_some(),
+        "Scripts/oracle-baseline.lock names no existing binary"
+    );
+    let Some(binary) = binary else {
+        return;
+    };
+    let sample = sample_path(&CHECKER);
+    assert!(sample.is_some(), "missing CC0 sample {}", CHECKER.file);
+    let Some(sample) = sample else {
+        return;
+    };
+    assert_sample_meta(&sample, &CHECKER, 8, "61mp-flip");
+    let work = temp_dir("61mp-flip");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+    // EXIF 8 resolves to dt orientation bits 6 (see flip_crop_gate); the
+    // gate writes the same explicit entry to both sides.
+    let variant = rotation_and_shift(Some(6), "flip8-rot2-shift");
+    let _ = run_pixel_variant(&binary, &sample, &CHECKER, &variant, &work);
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("read prefs before"),
+        std::fs::read(&prefs_after).expect("read prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+// ---------------------------------------------------------------------------
+// Engine path: the settings instance through the engine vs the probe chain.
+// ---------------------------------------------------------------------------
+
+fn registry_source() -> SharedModuleSource {
+    Arc::new(|id: &str| lightamer_registry::lookup_implemented(id))
+}
+
+/// One Export render through the engine over a real file, written with the
+/// probe's own 16-bit writer so the two files compare byte for byte.
+fn run_engine_export(sample: &Path, setup: impl FnOnce(&mut Engine), out: &Path) -> (u32, u32) {
+    let photo = sample.to_string_lossy().into_owned();
+    let mut engine = Engine::open_draft([photo.clone()]);
+    engine.set_input_source(Arc::new(RawFileSource::new()));
+    engine.set_module_source(registry_source());
+    setup(&mut engine);
+    let ret = engine
+        .execute("render.request", &json!({"photo": photo, "kind": "export"}))
+        .expect("request");
+    let job = ret
+        .get("job")
+        .and_then(serde_json::Value::as_u64)
+        .expect("job");
+    let start = Instant::now();
+    loop {
+        engine.collect();
+        if engine
+            .job(job)
+            .is_some_and(|info| info.status.is_terminal())
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_mins(30),
+            "render timed out"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let image = engine
+        .rendered_image(&photo, RenderKind::Export)
+        .expect("pixels");
+    let (width, height) = (image.width, image.height);
+    let frame = lightamer_raster::Frame::from_parts(
+        image.to_vec(),
+        FrameExtent::new(0, 0, width, height),
+        PixelFormat::RgbaF32Premul,
+    )
+    .expect("reframe");
+    develop_probe::write_rgb16_png(out, &frame).expect("write png");
+    (width, height)
+}
+
+/// The settings instance through the engine and the probe chain, same 13
+/// cells, on the 22 MP DNG: sizes and file bytes must agree.
+#[test]
+#[ignore = "needs the CC0 22 MP DNG and two 22 MP renders (engine + probe)"]
+fn ashift_engine_export_matches_probe() {
+    let sample = sample_path(&DNG22);
+    assert!(sample.is_some(), "missing CC0 sample {}", DNG22.file);
+    let Some(sample) = sample else {
+        return;
+    };
+    assert_sample_meta(&sample, &DNG22, 1, "engine");
+    let work = temp_dir("engine");
+    let ours = work.join("ours-engine.png");
+    let probed = work.join("probe-engine.png");
+    let variant = rotation_and_shift(None, "engine");
+    let patch = develop_probe::ashift_params(&variant.ashift);
+    let photo = sample.to_string_lossy().into_owned();
+    let (width, height) = run_engine_export(
+        &sample,
+        |engine| {
+            engine
+                .execute(
+                    "develop.set",
+                    &json!({"ids": [photo], "module": "ashift", "multi": 0,
+                             "patch": patch}),
+                )
+                .expect("set ashift");
+        },
+        &ours,
+    );
+    let report = develop_probe::run(&ProbeRequest {
+        input: sample.clone(),
+        out: probed.clone(),
+        with_gamma: false,
+        with_lens: false,
+        flip: None,
+        crop: None,
+        ashift: Some(variant.ashift),
+    })
+    .expect("probe");
+    assert_eq!(
+        (width, height),
+        (report.width, report.height),
+        "engine and probe sizes"
+    );
+    assert_eq!(
+        std::fs::read(&ours).expect("read engine png"),
+        std::fs::read(&probed).expect("read probe png"),
+        "engine export and probe are not byte-identical"
+    );
+    eprintln!("ashift-gate: engine == probe at {width}x{height}");
     std::fs::remove_dir_all(&work).ok();
 }
 

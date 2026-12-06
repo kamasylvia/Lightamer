@@ -22,6 +22,7 @@ macro_rules! println {
     };
 }
 
+pub mod ashift_demo;
 pub mod bench;
 pub mod ca_demo;
 pub mod capabilities;
