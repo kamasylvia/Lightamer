@@ -1447,5 +1447,27 @@
 - **omp 默认路由**：不用重新登录。用户问「现在有 magpie 统一管理路由，还要重新登录吗」——塔台核对：omp 的默认路由已是 `opencode-go/muse-spark-1.3-contributor:max`（不再是 `magpie/workbuddy/…`），magpie 里 WorkBuddy 这个 provider 是关着的，探针 10 秒回 `OK`。想用回 WorkBuddy 的路由组时才需要登录。omp 在 magpie 的 Agents 页显示未连接，模型字段取自 omp 自己的配置、不能从那里改。B8 收口欠账里的「omp 默认路由需重新登录」结清。
 - **状态**：**B10 开工，先派 `target/` 回收脚本这条短 lane。**
 
+## TGC-1 `target/` 回收脚本（2026-12-06；lane 提交 `f7ed537d` 脚本 + 预算提示、`52b0c13d` 报告 + 自审；13:08 → 14:44）
+
+- **结论**：`Scripts/rust-target-gc.sh` 落地并经塔台独立重跑通过。lane 自审 `PASS / 0 error + 6 minor`（3 条脚本加固 + 3 条报告措辞，全处置）。零 Rust 改动。
+- **交付**：
+  - `Scripts/rust-target-gc.sh`（339 行）：默认只报告；`--delete` 删分类出的过期目录；`--delete --verify` 删后重跑同一批命令并断言零重编。四步 = 取活跃集（`cargo metadata` + 六组命令 + 31 个逐包测试，全带 `--message-format=json`；任一失败继续跑完再统一中止、不删）→ 分类（活跃 = JSON 并集 ∪ `out/` 为空或不存在 ∪ 指纹 `bin-<名>` 且顶层有同名产物 ∪ `out/` 里有与顶层产物逐字节相同的文件；增量目录按 crate 名 + `out/` mtime 六秒内）→ 报告 → 删除（删前再 `lsof` 查构建锁一次；逐条路径守卫；`rm -rf -- "${DEL[@]}"` 是 `target/` 下唯一的删除出口）。`target/release` 全脚本只在头注出现一次。
+  - `Scripts/rust-budget.sh` 第 ⑥ 项超门提示改为 `run Scripts/rust-target-gc.sh --delete`（恰 1 行）。
+  - 文档一行（任务书 C 项）：仓内没有列脚本的清单（`README.md`、`docs/`、`crates/README.md` 都不列 `rust-budget.sh`；`docs/SESSION.md` 与 `PLAN-B.md` 只是行文里提到它），按任务书「没有这种清单就不加」。
+- **lane 的一处补强**：第 ③ 类「bin 单元」是它第一轮 `--verify` 失败后补的——同一个 bin 在不同特性解析下会有多个内容略异的单元（`lightamer-cli` 两个，29,951,680 对 29,950,128 字节），逐字节副本规则只认得出最近那个。bin 单元有界（本机 7 个、195 MB），全留。
+- **塔台独立重跑（14:48–15:11，`/tmp/tw-tgc1-verify.sh`）**：
+  - `bash -n` 过；`--help` 打印头注；未知参数退 2；`--verify` 不带 `--delete` 退 2。
+  - 人造过期：把 `ref-cast/342effa3f5baa501` 拷成同包 `0000000000000000`，另造 `incremental/twfake-0000000000000`。
+  - 报告模式：`overall PASS`、退出 0，两个假目录原样在。报告读数 `unit dirs: 2049 total; active 1643 (json) + 31 (fingerprint-only) + 8 (bin-unit) + 0 (top-level-copy); stale 367 (3014MB)`、`incremental: 356 total; active 327; stale 29 (156MB)`、`target/debug = 14948MB`——这组数和 lane 收口时的「1678 单元 / 0 增量 / 9923 MB」对不上，原因见下一条。
+  - 中止路径两条，都退出 1、零删除、假目录原样在：`CARGO=/usr/bin/false … --delete` → `cargo metadata failed; active set incomplete, nothing deleted`；`CARGO=<只让 clippy 失败的包装脚本> … --delete` → `collect: clippy FAILED (exit 101)` + `active-set collection failed; nothing deleted`。
+  - 真 `--delete --verify`（lane 自审后改过三处脚本、只跑了报告模式，这一步它没再跑）：`deleting 396 directories (3246880KB)` → `deleted 367 unit dirs + 29 incremental dirs; target/debug = 11832MB` → 37 条命令零重编 → `overall PASS`，37 秒。两个假目录消失。
+  - `Scripts/rust-budget.sh --timing-status` 退出 0；提示行在 `:210`。`target/` 13 GB。
+  - 全套 `rust-test.sh` 没有单独跑：本 lane 零 Rust 改动，B10-1 开工的基线核数覆盖。
+- **重跑抓到的现象（比脚本本身更要紧）：塔台与 omp lane 的构建形态不同。** 塔台这次跑收集命令时，工作区的 **370 个编译单元被重编了一遍**（全是 `lightamer-*` / `xtask` 成员 crate，约 20 分钟），另新建 355 个增量目录；lane 编的单元于是成了「过期」，被这一轮 `--delete` 回收掉。根因（直接证据）：**omp 的 shell 环境带着 `CI`**（另有 `AGENT` 等；只比了变量名，没看值），cargo 一见 `CI` 就默认关增量编译；塔台的 shell 没有 `CI`，增量是开的。两边的 cargo / rustc 同为 1.100.0。同一份源码在 `/tmp` 新建工程里对照：omp 下 `cargo build -v` 零行含 `incremental`、零个增量目录；塔台下各 1。工作区成员的单元哈希含增量开关，所以每换一次手，成员 crate 就全量重编一次——lane 报告里的「本机 cargo 1.100 默认不产增量会话」是它那个环境的事实，不是通用结论；B9 以来每次收割重跑要二三十分钟，也有一部分是它。
+  - **处置**：塔台跑 cargo 一律带 `CI=1`（与 lane 同形态），写进派遣纪律。树的形态转换与另一形态残留的回收读数见本节追记。
+  - **留给用户定（不挡路）**：要不要在仓库 `.cargo/config.toml` 钉 `[build] incremental`，让终端、塔台、lane 三方一致——不钉的话，终端里手跑 `Scripts/rust-ci-lite.sh` 仍会翻一次形态（约 20 分钟 + 几个 GB）。
+- **小欠账**：脚本 `:57` 的临时目录前缀是 `tgc1-gc.XXXXXX`（lane 名），该是 `rust-target-gc.XXXXXX`；纯 cosmetic，归 B10-3 顺手改。
+- **状态**：**TGC-1 收割完。派 B10-1。**
+
 
 
