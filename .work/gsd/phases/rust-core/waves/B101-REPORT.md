@@ -1,7 +1,8 @@
 # B10-1 报告：`ashift` 手动路径（旋转 / 镜头位移 / 错切 + 单应 + 重采样）
 
-> 结论头：设计已过评审（`B101-design-review.log` 首行 `NO-GO / 26 issue`，逐条处置后
-> 全部收口；其中 1 条为评审误判，有实证反驳）。实现与门结果见 §3–§6。
+> 结论头：设计已过评审（`B101-design-review.log` 首行 `NO-GO / 26 issue`〔塔台勘误 2026-12-06：日志与
+> 评审实例的原始输出首行都是 `NO-GO / 23 issue`，见 §12〕，逐条处置后
+> 全部收口；其中 1 条为评审误判，有实证反驳〔塔台勘误：「链门应放 pipeline crate」在评审日志里没有对应项，见 §12〕）。实现与门结果见 §3–§6。
 
 ## 1 设计（先行；Q1–Q6）
 
@@ -78,7 +79,7 @@ trait 无钩子），在模块文档与 §7 登记。
 13 个字段：`rotation`/`lensshift_v`/`lensshift_h`/`shear`/`f_length`/`crop_factor`/
 `orthocorr`/`aspect`/`cl`/`cr`/`ct`/`cb`（`Float`）+ `mode`（`Int`）。`cropmode`、
 找线取点、`last_drawn_lines` 不入描述表。缺格默认 = 上游 struct 默认
-（0/0/0/0/28/1/100/1/0/0/1/0/1）。`mode` 判法照上游 `p->mode == GENERIC(0)`：
+（0/0/0/0/28/1/100/1/0/0/1/0/1）〔塔台勘误：这串的顺序写错了。代码与门用的是 `rotation`/`lensshift_v`/`lensshift_h`/`shear` 0、`f_length` 28、`crop_factor` 1、`orthocorr` 100、`aspect` 1、`cl` 0、`cr` 1、`ct` 0、`cb` 1、`mode` 0（`mod.rs` 的 `commit` 缺格值；评审日志第 12 条指出过）〕。`mode` 判法照上游 `p->mode == GENERIC(0)`：
 0 → generic；其余任何码 → specific。`commit` 不做范围钳制（上游也不钳）。
 `commit` 的 `dt_iop_has_focus` 首判：对照架桩恒 FALSE，我方无焦点概念，恒走主臂
 （crop D-C1 同款偏离，§7 登记）。`image_defaults` 照 `reload_defaults` 前半：
@@ -136,7 +137,7 @@ trait 无钩子），在模块文档与 §7 登记。
 
 ## 2 评审意见 → 处置
 
-`B101-design-review.log` 首行：`NO-GO / 26 issue`。逐条处置（A = 收，R = 驳回）：
+`B101-design-review.log` 首行：`NO-GO / 26 issue`〔塔台勘误：实为 23〕。逐条处置（A = 收，R = 驳回）〔塔台勘误：下表是 lane 合并重排后的清单，编号与评审日志不 1:1；标「非评审意见」的四行在日志里没有对应项，逐条对照见 §12〕：
 
 | # | 意见 | 处置 |
 |---|---|---|
@@ -162,10 +163,10 @@ trait 无钩子），在模块文档与 §7 登记。
 | 20 | commit focus 臂未登记 | A：Q3/§7 登记恒主臂 |
 | 21 | xtask 解析法不严 | A：只扫 mod.rs、跳注释空行、按次数、五样例 |
 | 22 | 扫描域含 tests | A：缩到 `mod.rs` |
-| 23 | 链门应放 pipeline crate | **R**：`apps/lightamer-cli` 已有 oracle 开发依赖且 B9-2 先例在彼；`lightamer-pipeline` 受 `check-no-iop-names` 禁模块名字面量（任务书第 6 条）。原位不变 |
-| 24 | 流式必然拒绝论证不足 | A：改为实测报告 + 纯收缩参数另测，不预设必然 |
-| 25 | chain.c 写入序未定 | A：Q7 三写入点位 + disabled 支 |
-| 26 | 未提 extract 守卫/build.rs 增量 | A：Q7（330→341） |
+| 23 | 链门应放 pipeline crate〔非评审意见〕 | **R**：`apps/lightamer-cli` 已有 oracle 开发依赖且 B9-2 先例在彼；`lightamer-pipeline` 受 `check-no-iop-names` 禁模块名字面量（任务书第 6 条）。原位不变 |
+| 24 | 流式必然拒绝论证不足〔非评审意见〕 | A：改为实测报告 + 纯收缩参数另测，不预设必然 |
+| 25 | chain.c 写入序未定〔非评审意见；评审日志第 15 条说的是同一处锚点落位〕 | A：Q7 三写入点位 + disabled 支 |
+| 26 | 未提 extract 守卫/build.rs 增量〔非评审意见；评审日志第 22 条已含〕 | A：Q7（330→341） |
 
 ## 3 对照架新增
 
@@ -250,7 +251,7 @@ trait 无钩子），在模块文档与 §7 登记。
 |---|---|
 | `Scripts/machine-guard.sh` | `GUARD PASS (heavy=0 free=43%)` |
 | `cargo build --workspace --all-targets --locked` | 绿（3m08s） |
-| `Scripts/rust-test.sh`（fmt + clippy + 全量测试） | 绿：passed **1368** / failed **0** / ignored **32**（基线 1348/0/32；+10 单应/参数/roi/distort/process 门 +3 链门/流式 +1 xtask 块注释负测，另 `default_chain` 的实现模块计数 17→18 同步） |
+| `Scripts/rust-test.sh`（fmt + clippy + 全量测试） | 绿：passed **1368** / failed **0** / ignored **32**（基线 1348/0/32；+10 单应/参数/roi/distort/process 门 +3 链门/流式 +1 xtask 块注释负测〔塔台勘误：xtask 新增的是 7 个单元测试（新模块 `ashift_manual.rs`），10 + 3 + 7 = 20，1348 + 20 = 1368〕，另 `default_chain` 的实现模块计数 17→18 同步） |
 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | 绿（2m11s） |
 | `cargo xtask layers` | `OK: 31 crates, no layering violations` |
 | `cargo xtask check-order-sync --upstream …/refs/dt-master` | `OK (97 modules, fixture dt-order-679d594f5d.json)` |
@@ -324,3 +325,17 @@ trait 无钩子），在模块文档与 §7 登记。
 - [x] `Cargo.lock` 零 diff；四个根 crate 零新模块名字面量；既有片段/入口零改。
 - [x] 设计评审 + 自审各一份独立只读 omp 日志。
 - [x] 全套校验（build/test/doc/layers/order-sync/no-names/ashift-manual/deny/extract/pincheck）。
+
+## 12 塔台勘误（收割时，2026-12-06）
+
+1. **设计评审的条数与出处**：`B101-design-review.log` 与评审实例的原始输出 `B101-design-review-omp.log`（15:57 写入，只有一次评审）首行都是 `NO-GO / 23 issue`。本报告写 26 条，§2 的表是 lane 合并重排后的清单，编号与日志不 1:1。日志里没有对应项的四行已在表中标「非评审意见」——其中「链门应放 pipeline crate」那条「驳回」没有评审出处；处置本身不受影响（链门本来就在任务书指定的 `apps/lightamer-cli`）。
+2. **评审日志里有、§2 表里没有显式行的意见**，塔台读代码逐条核过，都已处置：
+   - 日志 12（缺格默认表错位）：代码的缺格值是对的，见 Q3 的勘误。
+   - 日志 13（默认值门没有事实源）：加了 `ashift_defaults` 探针，`image_defaults_matches_oracle_bitwise` 对它逐位比。
+   - 日志 15（`chain.c` 只在 process 阶段写 `buf_in`）：几何阶段补了 `buf_in`/`buf_out` 锚点，diff 是纯追加。
+   - 日志 16（子窗链门不能按字面做）：子窗改为对上游分块路径（`ashift_process` + crop 拷贝），见 §5 的「链门 0.25 crop」。
+   - 日志 20（1 像素画幅时角点循环死循环）：三处角点循环都走 `corners()`（`extent > 1` 才取两端），不会死循环。
+   - 日志 23（`ModuleDesc` 未落）：`DESC` = `TILING | TILING_FULL_ROI | DISTORT`、Correction 组、RGB 进出、单实例。`DISTORT` 在本仓对应上游的 `IOP_TAG_DISTORT`（操作标签，不是上游的 `IOP_FLAGS_DISTORT`），仓内没有消费点。
+3. **自审 m2 只改了一半**：`process` 已改成整数先相加，`compute_roi_in` 里仍是 `rout.x as f32 + x as f32 + cx`。坐标小于 2²⁴ 时两种写法逐位相同，不影响任何现实画幅；留给后续批次顺手统一。
+4. **测试增量**：1348 → 1368 是 +20 = `ashift_oracle` 10 + `ashift_crop_chain` 3 + xtask 7，见 §6 的勘误。
+5. 提交 `a385fad8` 的 message 里写的「26 issues」不改写历史，以本节为准。

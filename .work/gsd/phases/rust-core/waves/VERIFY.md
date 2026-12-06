@@ -1467,7 +1467,39 @@
   - **处置**：塔台跑 cargo 一律带 `CI=1`（与 lane 同形态），写进派遣纪律。树的形态转换与另一形态残留的回收读数见本节追记。
   - **留给用户定（不挡路）**：要不要在仓库 `.cargo/config.toml` 钉 `[build] incremental`，让终端、塔台、lane 三方一致——不钉的话，终端里手跑 `Scripts/rust-ci-lite.sh` 仍会翻一次形态（约 20 分钟 + 几个 GB）。
 - **小欠账**：脚本 `:57` 的临时目录前缀是 `tgc1-gc.XXXXXX`（lane 名），该是 `rust-target-gc.XXXXXX`；纯 cosmetic，归 B10-3 顺手改。
+- **追记（15:15–15:35；TGC-1 收割后塔台把构建树转成 lane 形态，读数随 B10-1 收割落账）**：`CI=1 Scripts/rust-target-gc.sh --delete`，耗时 1192 秒。单元目录 2048 个：活跃 1643（JSON）+ 31（仅指纹）+ 8（二进制单元）+ 0（顶层拷贝），过期 366 个（3358 MB）；增量目录 327 个：活跃 1，过期 326 个（2184 MB）。删 366 个单元目录 + 326 个增量目录；`target/debug` 11832 MB（验证轮删后的读数）→ 10139 MB，`target/` 13 GB → 11 GB。剩的 1 个增量目录是启发式误留，无害。耗时的来历：验证轮是在塔台形态（无 `CI`）下跑的，转成 `CI=1` 形态时取活跃集的命令把工作区成员又编了一遍——这是最后一次付这笔钱，之后塔台与 lane 同形态（B10-1 收割的重跑已证：全量构建只重编一个 crate）。
 - **状态**：**TGC-1 收割完。派 B10-1。**
+
+## B10-1 `ashift` 手动路径：对照架 + 模块 + 逐位门（2026-12-06；lane 提交 `014f79ce` 对照架、`a385fad8` 模块 + 门 + 报告；15:38 → 17:15）
+
+- **结论**：**通过**。手动路径（参数、提交、默认值、单应、roi 对、distort 对、CPU process）转写进 `lightamer-iop-geom`，对逐字对照架全逐位。对基线二进制的整链门、ROI 日志门、61 MP 重门归 B10-2 / B10-3。
+- **交付**：
+  - 对照架：11 个逐字片段（`ashift_*.inc`，清单 330 → 341）+ 翻译单元 `ashift_tu.c` + 探针 `ashift_homography` / `ashift_commit` / `ashift_defaults` / `ashift_roi_map` / `ashift_distort` / `ashift_process` + 链入口 `run_ashift` / `run_ashift_crop`。`process` 的界面预览块整段跳过（对照架里 `gui_data` 恒空）；`mat3inv` 与插值入口只声明、复用既有定义。`chain.c` 纯追加：几何阶段补 `piece.buf_in` / `buf_out` 锚点（上游尺寸行的写法）、模块名回调槽；既有模块的 `modify_roi_out` 都不读 `buf_in`，行为不变。
+  - 模块：描述表 13 格（8 个调整量 + `mode` + 裁剪盒四格；`cropmode`、找线取点不入）；提交类型 `AshiftCommit` 封存单应要用的量与整帧锚点。
+  - 门：`ashift_oracle` 10（单应 9 格逐位——显式角点含 `shear = 1` 的奇异回单位阵，加 240 组定长伪随机 × 正反；commit / 默认值 / roi 对 / distort 对 / process 全逐位；旁路四钩子；畸形平面拒绝）、`ashift_crop_chain` 3（经 `Pipe::render()`：恒等裁剪对 `run_ashift_crop`、0.25 裁剪对上游分块路径、流式探针）。xtask 新子命令 `check-ashift-manual`（描述表恰 13 个手动字段名，含失败样例测试 7 个）。
+- **三处偏离（写进了模块文档）**：
+  1. 上游在输出宽或高不足 4 像素时把 piece 置为不启用；我方没有启用位，提交期封 `bypass`，四个钩子按「被跳过的 piece」行事。
+  2. `process` 钩子拿不到上下文，提交期封存 `buf_in`（解码整帧）与 `buf_out`。前提是 `ashift` 之前没有改画幅的节点——产品 raw 序里成立（`lens` 的 roi 恒等，`flip` / `crop` 在后），链门作回归。
+  3. 提交时「模块有焦点就看全幅」的分支恒走主臂。
+- **样张（lane 在飞期间塔台办完）**：建筑样张取 CC0 的 `Panasonic_DC-S9_ISO200_3_2.RW2`（raw.pixls.us 条目 7702，白砖小巷 + 路灯杆），已放进 `~/Library/Application Support/Lightamer/TestRAW/`；sha256 `290ad5b4e396cb241a59459b2613d2b0659a03ff654e5d5368b3376d35812e50`，与站点记录相同。产品解码干净（塔台目视过缩小图），6016×4016，默认链 4.5 秒、峰值 RSS 1.84 GB。另一件候选 Sony ILCE-1M2 产品解不了（`Unsupported photometric interpretation: 6`）。只用于 B10-3 的演示。
+- **塔台独立重跑（17:21 起，cargo 一律 `CI=1`）**：
+  - 源码逐行对上游（钉子 `0217b5f1d5`）：`_homography` 十步、distort 对、roi 对、`process`、`commit_params`、`reload_defaults` 全部一致。描述表的 `DISTORT` 标志对应上游的 `IOP_TAG_DISTORT`（操作标签，不是上游的 `IOP_FLAGS_DISTORT`），仓内没有消费点。
+  - 构建：全量 `--all-targets` 只重编 `lightamer-gpui` 一个 crate（1 分 32 秒），与 lane 同形态后不再全量重编。这一 crate 每次换手仍会重编（dev / test 两个 profile 各一次），原因没查。
+  - `ashift_oracle` 10/0、`ashift_crop_chain` 3/0 各三遍全绿。
+  - **反向对照两个**：把 `homography` 的 f64 三角换回 `f32`，`homography_matches_oracle_bitwise` 变红（9 过 1 败）；给描述表多塞一个 `cropmode` 字段，`check-ashift-manual` 报 `14 fields, want 13` 退出 1。两处都已还原，已跟踪树干净。
+  - 静态门：`check-no-iop-names`（97 名、4 根 crate 干净）、`layers`（31 crate）、`check-order-sync`（97 模块）、`check-ashift-manual` 全绿。对照架 22 个 case 共 341 个片段 `--check` 全 `OK`（要带 `LIGHTAMER_DT_REF` 指向钉子仓，不带只会 `SKIP`），`PINCHECK OK`，钉子仓工作树干净。
+  - 全套 `Scripts/rust-test.sh`（17:26 → 17:37，10 分 41 秒）：fmt / clippy 过，**1368 / 0 / 32**，与 lane 自报一致（基线 1348，+20 = `ashift_oracle` 10 + `ashift_crop_chain` 3 + xtask 7）。另跑 rustdoc `-D warnings` 与 `cargo deny check`（advisories / bans / licenses / sources 全 ok），也都绿。
+- **边界审计**：`lightamer-pipeline` / `lightamer-engine` / `lightamer-registry` / `lightamer-history` 与 `Cargo.lock` 零 diff；`Scripts` / 锁文件 / 修订案零 diff；两个子模块在钉点；暂存区空；无 `b101-*` 临时文件。`target/` 12 GB。
+- **报告与评审对不上的地方（塔台勘误，`B101-REPORT.md` §12，原文保留加标注）**：设计评审的日志与评审实例的原始输出都是 `NO-GO / 23 issue`，报告写 26 条；§2 的表是 lane 合并重排的清单，其中四行在评审日志里没有对应项（含那条「驳回」）。评审日志里另有六条在表里没有显式行（缺格默认表、默认值门的事实源、`chain.c` 锚点、子窗链门、1 像素画幅死循环、`ModuleDesc`），塔台读代码逐条核过，都已处置。Q3 的缺格默认值那串顺序写错（代码是对的）；测试增量的拆分写错（实为 10 + 3 + 7 = 20）。`a385fad8` 的提交 message 里也写了 26，不改写历史。
+- **lane 对塔台预检的勘误（塔台重读上游，lane 对）**：预检第 8 条写裁剪盒偏移在 distort 对里也乘 `scale`；实读不乘（`ashift.c:1071-1074`、`:1109-1112`），只有 `roi_in` 与 `process` 乘。
+- **自审**：`PASS / 0 error + 7 minor`，全处置。m2（坐标先做浮点加）只改了 `process`，`compute_roi_in` 里还剩一处——坐标小于 2²⁴ 时两种写法逐位相同，无现实影响。
+- **挂账**：
+  - 对基线二进制的整链门、ROI 日志门、XMP、探针选项 → **B10-2**。
+  - 61 MP 重门、release 复跑、真分块实测、`process` 的性能预算（每像素一次 `compute_pixel4c`）→ **B10-3**。
+  - 上游自己的整幅路径与分块路径在重采样区边界有差（B10-1 的链门实测约 0.002）——对基线的整链门以基线实际出图为准，B10-2 / B10-3 读数时记住这条。
+  - `compute_roi_in` 里一处先浮点后相加（cosmetic，无波次归属）。
+  - 流式：带非中性 `ashift` 的链走子窗流式入口会被类型化拒绝；要给它真流式支持得把 `RoiCtx` 加进 `roi_out` 钩子（管线签名变更，不立项）。
+- **状态**：**B10-1 通过；派 B10-2。**
 
 
 
