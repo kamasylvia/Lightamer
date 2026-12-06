@@ -18,7 +18,7 @@
 | L0 | `lightamer-iop-traits` | ModuleDesc/OrderKeys/ModuleGroup/ParamsDesc（自有设置模型）/ModuleFlags/ColorSpace/Control/HistoryKeys（A3）+ 对象安全 `IopModule`（commit/roi 对/tiling/process，JSON 参数 + 不透明提交）+ `PipeError` + 参数取值五 helper + `TilingReq`/`ImageInfo`/像素视图（含整片访问器）+ 按行并行 `par_map_rows`（rayon，与串行逐位相同）+ B1d-a 流式声明（`stats` 默认 `Local` + `check_overlap_covers`）+ B8-1 按图默认值钩子（`image_defaults`，默认空表 + 不启用）与常在 `ExifFacts` | A3 已填 / B1-a 接口已填 / B1-b 并行工具 / B1d-a 流式声明 / B8-1 钩子与事实已填 |
 | L0 | `lightamer-sysmem` | 硬上限字节预算：`Budget`（超限是错）+ RAII `Grant`（drop 归还）+ 共享 `SharedGrant`（`Arc` 授权，随画面走）+ 余量可问，线程共享 | B1-a 已填 / B1-b 共享授权 |
 | L1 | `lightamer-iop-raw` | raw 段模块桩 8 个（rawprepare/demosaic/…；`build.rs` 扫 `src/modules/*/mod.rs` 自动发现） | A3 桩 / B3 起填像素 |
-| L1 | `lightamer-iop-geom` | 几何模块 21 个（lens/crop/…；`lens`/`cacorrect`/`cacorrectrgb`/`flip`/`crop` 已填像素，其余桩） | A3 桩 / B7 起填像素（B7-2 首填 `cacorrect`，B7-3 填 `cacorrectrgb`，B8-4 填 `lens`，B9-1 填 `flip`/`crop`） |
+| L1 | `lightamer-iop-geom` | 几何模块 21 个（lens/crop/…；`lens`/`cacorrect`/`cacorrectrgb`/`flip`/`crop`/`ashift` 已填像素，其余桩） | A3 桩 / B7 起填像素（B7-2 首填 `cacorrect`，B7-3 填 `cacorrectrgb`，B8-4 填 `lens`，B9-1 填 `flip`/`crop`，B10-1 填 `ashift` 手动路径） |
 | L1 | `lightamer-iop-color` | 颜色模块桩 22 个（temperature/colorin/colorout/…；temperature 与 colorin 已填像素，其余桩） | A3 桩 / B3-2a 起填像素 |
 | L1 | `lightamer-iop-display` | 显示段模块桩 46 个（exposure/曲线/finalscale/gamma/…） | A3 桩 / B3 起填像素（highlights 首用） |
 | L1 | `lightamer-meta` | 内嵌元数据解码与 sidecar helper | B2 |

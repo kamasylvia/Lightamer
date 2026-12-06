@@ -366,7 +366,7 @@ fn full_registry_ask_all_counts_answers() {
         }
     }
     eprintln!("ask-all: {asked} asks in {:?}", start.elapsed());
-    assert_eq!(asked, 17 * 4);
+    assert_eq!(asked, 18 * 4);
     assert_eq!(
         counts,
         [

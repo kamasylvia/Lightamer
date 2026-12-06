@@ -1,0 +1,24 @@
+NO-GO / 23 issue
+[1] Q1 ashift_types.inc 170-173 | 缺 169 行 typedef enum dt_iop_ashift_homodir_t，片段只有枚举体、无类型名，不可编译 | 改 169-173
+[2] Q1 ashift_math.inc mat3mul 262-276 | 漏 277 行函数收尾 }，片段大括号不配对 | 改 262-277
+[3] Q1 ashift_neutral.inc 1037-1050 | 漏 1051 行 _isneutral 收尾 }，片段不配对 | 改 1037-1051
+[4] Q1 ashift_distort.inc 1054-1126 | 漏 1127 行 distort_backtransform 收尾 }，片段不配对 | 改 1054-1127
+[5] Q1 ashift_commit.inc 5668-5705 | 漏 5706 行 commit_params 收尾 }，片段不配对 | 改 5668-5706
+[6] Q1 ashift_defaults.inc 5737-5770 | 函数中段截断未给闭合 }；且 5770 的 d->cropmode = dt_conf_get_int(...) 与 Q3「cropmode 不转写」矛盾 | 截到 5769 + TU 补 return; }（lens_defaults 先例），或抽 5708-5770 并补 dt_conf_get_int 桩；二选一写死
+[7] Q1 ashift_process.inc 3491-3502 | 3499 行 dt_iop_ashift_gui_data_t *g = self->gui_data 仍在片段内，跳过 3504-3567 并未避开 GUI 类型，缺类型不可编译 | 改 3491-3498,3501-3502,3569-3623，或在 TU 前置 typedef struct dt_iop_ashift_gui_data_t dt_iop_ashift_gui_data_t
+[8] Q1 复用 mat3inverse.inc | mat3inv/mat3inv_float 为非 static 定义（matrices.c:53-88），colorspaces_tu.c 已含；ashift TU 再含即重复符号 | 不 include，仅 extern int mat3inv(float*, const float*) 并链接 colorspaces TU，或做 static 改名片段
+[9] Q1/Q7 片段与声明缺口 | DEFAULT_F_LENGTH（ashift.c:87）未抽；dt_isnan 未含 dither_math.inc；FLT_MAX 需 <float.h>；dt_interpolation_new/compute_pixel4c 由 finalscale TU 定义但 shim 无原型（隐式 int 会截断指针） | 补 87 行片段/常量、dither_math.inc、float.h，并在 TU 按 interpolation.h 写 extern 原型
+[10] §7 dt_image_t/orientation 表述 | dt_shim.h:582 已有 orientation 字段，§7 称「缺 orientation」会诱导重复添加；ORIENTATION_* 已在 flip_orientation.inc:1-17，写进 shim 会与 flip TU 的同名枚举冲突 | 改 §7：复用现有字段；ashift TU 只含 flip_orientation.inc（或常量仅放 TU）
+[11] Q1/Q6 chain.c MODULES 行缺口 | 只提「参数填充 oracle_ashift_fill」；vtab 还缺 init_pipe/cleanup_pipe（上游 5708-5722）、oracle_ashift_params_size、output_dsc、RGB colorspace 回调，缺 init 则 commit 对 piece->data=NULL 写入 | 抽出或 glue init/cleanup，补 params_size 与完整 MODULES 行（output_dsc 可复用 colorin_output_dsc，colorspace 复用 RGB 回调）
+[12] Q3 缺格默认表错误 | 0/0/0/0/28/1/100/1/0/0/1/0/1 对齐 12 float+mode 后为 cr=0、ct=1、cb=0、mode=1；上游应为 cl=0、cr=1、ct=0、cb=1、mode=0 | 改为 0/0/0/0/28/1/100/1/0/1/0/1/0，并明确 commit 对缺格回落到该表
+[13] Q3/Q4 image_defaults 门无事实源 | oracle_facts 无 exif_focal_length/exif_crop/orientation，fill_image 将其清零；门 #3 的焦距/裁切网格无法驱动 reload_defaults 两个分支，enabled=false 也无读出口 | 加专用 oracle_ashift_defaults(focal,crop,orientation,enabled_out) 或 ashift extras 结构，保持 Facts 冻结
+[14] Q2 width<4 bypass 不等价 | 上游 disabled piece 在递归与 distort 行走中整体跳过（pixelpipe_hb.c:2360-2365、4463）；设计只封 roi_out/process，roi_in 仍算逆单应、distort 对仍动点 | bypass 时 roi_in 原样返回 rout、distort_transform/backtransform 返回 true 不动点；补机检
+[15] Q2/Q6 chain.c buf 锚点落位错误 | chain.c:910 只在 process 阶段写 piece.buf_in=st->rin；几何阶段先调 modify_roi_out，ashift 读到零 buf_in。且 buf_out 必须是尺寸行全幅输出，不是渲染 rout | 几何循环每节点前写 piece.buf_in=stages[i].rin、调后写 piece.buf_out=stages[i].rout；注明仅全幅 rin 时等于尺寸行，并登记 B9-1 §9 预裁剪分叉
+[16] Q6 子窗链门不可按字面实现 | run_ashift_crop 的 geometry 由传入 rin 推导 rout，并断言 cur==rout；传渲染子窗会拒绝或得到不同 rout，不能与 Pipe::render 子窗逐位 | 按 flip_crop_chain 先例：全幅 oracle 跑一次、子窗结果切片比对；或新增分离「尺寸行锚点/process 区域」的 oracle 入口
+[17] Q4 INVERTED 奇异分支未覆盖 | _homography INVERTED 在 mat3inv 失败时回单位阵（ashift.c:1021-1029），门 #1 只列 FORWARD/INVERTED，无参数保证 det<1e-7 | 加直接 9-float 矩阵入参的奇异探针，或明确该分支在合法参数域不可达并从「覆盖」措辞移除
+[18] Q4 浮点契约未点名 | process 用 _mat3mulv_fma（fmaf 单次舍入），homography 用 mat3mul/mat3mulv（普通乘加）；Rust 若统一写法，逐位门必红 | 明确 process 坐标变换用 f32::mul_add、_homography 用普通 a*b+c；两套门各自钉
+[19] Q4 bypass process 无对照 | 上游 disabled piece 不调 process；C 直调 process 仍走单应，无法验「bypass 整块拷贝」 | 加 3xN（宽<4）ashift→crop 链门，断言下游逐位等于输入；或登记该分支无 oracle
+[20] Q4 极小画幅风险 | 上游 corner 循环 for(y=0;y<h;y+=h-1)/for(x=0;x<w;x+=w-1) 在 h 或 w=1 时死循环；「极小画幅」「流式探针」未排除 1px | 门/探针强制宽高≥2，并在 roi_out/stream probe 入口拒绝 1px 或明确产品输入约束
+[21] Q5 xtask 解析法 | 裸文本扫 ParamField 后 name 会命中注释/文档/测试样例；扫 ashift 下全部 .rs 可能把测试夹具重复计数；失败样例只覆盖多/缺/重复，未覆盖注释与跨行 | 去注释/字符串或锚定 FIELDS 数组、限定源文件；补「注释掉的 ParamField」「单行/跨行」「测试夹具同名」三类失败样例
+[22] Q1 对照架登记缺口 | 设计未写 build.rs 的 VERBATIM_TUS +1、UPSTREAM_SOURCES +10、GLUE_SOURCES（若加 glue）、extract.sh ashift manifest 行，以及 MANIFEST/README/ORACLE-BASELINE §10/§11 追加 | 在 Q1/§3 明列；实现后跑 extract.sh ashift --check 与 --pincheck
+[23] Q3 ModuleDesc 未定义 | ashift.c:131-159 的 flags（TILING|TILING_FULL_ROI|ONE_INSTANCE|ALLOW_FAST_PIPE）、default_group（CORRECT|TECHNICAL）、operation_tags（DISTORT）、default_colorspace（RGB）均未落到 Rust desc；现 stub 只有 order | 按上游写 DESC：flags 取 TILING|TILING_FULL_ROI|DISTORT，group 取 Correction，history.multi_instance=false，colorspaces RGB/RGB

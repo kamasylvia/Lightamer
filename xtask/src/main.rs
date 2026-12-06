@@ -12,6 +12,7 @@
 )]
 
 mod apple_boundary;
+mod ashift_manual;
 mod gen_stubs;
 mod iop_order;
 mod layers;
@@ -186,7 +187,7 @@ fn cmd_layers() -> Result<(), String> {
 /// Prints usage; always exits 2.
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: cargo xtask <check-i18n [DIR] | gen-iop-stubs [--upstream PATH] | check-order-sync [--upstream PATH] | check-no-iop-names | layers | check-apple-boundary>"
+        "usage: cargo xtask <check-i18n [DIR] | gen-iop-stubs [--upstream PATH] | check-order-sync [--upstream PATH] | check-no-iop-names | check-ashift-manual | layers | check-apple-boundary>"
     );
     ExitCode::from(2)
 }
@@ -203,6 +204,13 @@ fn main() -> ExitCode {
         }
         "gen-iop-stubs" => run_with_upstream(&args[1..], gen_stubs::run),
         "check-order-sync" => run_with_upstream(&args[1..], sync::run),
+        "check-ashift-manual" => {
+            if args.len() != 1 {
+                eprintln!("usage: cargo xtask check-ashift-manual");
+                return ExitCode::from(2);
+            }
+            exit_from(ashift_manual::run())
+        }
         "check-no-iop-names" => {
             if args.len() != 1 {
                 eprintln!("usage: cargo xtask check-no-iop-names");

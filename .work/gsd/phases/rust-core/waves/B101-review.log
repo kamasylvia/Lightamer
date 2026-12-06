@@ -1,0 +1,8 @@
+PASS / 0 error + 7 minor
+[m1] crates/lightamer-iop-geom/src/modules/ashift/mod.rs:916-923 | roi_out 无 bypass 显式短路：旁路提交+子窗 rin 返回重算 warp 框而非 echo，与 mod.rs:22 文档及跳过件语义不符（整帧正确，测试仅覆盖整帧） | 依据 compute_roi_out:518-564 + 测试 437-488；处置：加 bypass echo（roi_in:929-931 同款）或文档收窄
+[m2] crates/lightamer-iop-geom/src/modules/ashift/mod.rs:589,770-774 | roi_in/process 用两次 float 加，上游 int 先加再一次 float 加，>2^24 坐标可差 1ulp（roi_out:543 与上游一致，风格不统一） | 实测帧远小于该域；处置：统一为整型先加
+[m3] crates/lightamer-iop-geom/src/modules/ashift/mod.rs:331-335 | cosi/sini 用 f64 sin/cos 窄化而非字面 cosf/sinf，依赖 oracle TU 融合成 __sincosf_stret 的工具链断言 | 逐位门 188-226 覆盖；处置：换工具链门红即重审
+[m4] xtask/src/ashift_manual.rs:44 | field_names 只剥 // 行注释，/* */ 块内 ParamField 会被误解析 | 现 FIELDS 区无块注释；处置：加块注释剥离或负测钉死
+[m5] crates/lightamer-iop-geom/tests/ashift_oracle.rs:296-302,394,728 | 稀疏提交 float 用 assert_eq 非 to_bits，commit.buf_out/foreign echo 用 Roi PartialEq 非逐位 | 对照皆小常数实际等价；处置：改 to_bits/assert_roi_bits
+[m6] docs/ORACLE-BASELINE.md:197 | "ashift.c 十一段"与列举 10 项+math.h 一段矛盾（实为 10+1=11） | 依据 extract.sh ashift case + MANIFEST ashift 节；处置：改"十段+math.h 一段（共十一段）"
+[m7] docs/ORACLE-BASELINE.md:205,207 | 门描述不符：240 随机每组只抽 1 画幅（非×3）；insane 实为四钩子断言（非三断言） | 依据测试 213-225、437-488；处置：改述
