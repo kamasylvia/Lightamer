@@ -1,0 +1,11 @@
+GO / 10 issue
+#1 Q2补偿方向反了：管线建表用的是反补偿uncompensate（Lab→RGB，_generate_curve_lut），设计却让compensate=1节点先过正向compensate（RGB→Lab），该路径像素语义与上游相反。
+#2 Q1常驻态无对照：curve_changed按类型变化置位、type_work/filename_work按piece缓存早退在Rust无常驻curve对象下是恒重建还是键控缓存，设计未写。
+#3 Q1浮点表除数未钉：float表=u16采样经smaple_values除65536，设计只写Curve::sample未写除数，误除65535即逐位错。
+#4 Q1/Q5取下标语义未写：xm_L四点与process查表都是(int)(x*0x10000)向零截断+钳制0..0xffff，设计未点名截断与钳制。
+#5 Q3 golden缺补偿=1：两组golden的COMP都缺席=0，compensate=1的XMP路径无覆盖，应加一组或把②改COMP=1。
+#6 Q3偏移表缺失：516总长与字段顺序对，但§1无逐字段数值偏移（num 480/types 492/autoscale 504/compensate 508/preserve 512），“按§1偏移”无法执行。
+#7 Q5范数覆盖不全：逐位只到NONE/LUMINANCE/MAX/AVERAGE，Q2允许的SUM/NORM/POWER（4/5/6）无逐位门。
+#8 Q5负测roi不等无上游对照：rgbcurve process只查4通道格式、无roi相等门（那是gamma的），roi不等项应删或改断言为直通。
+#9 Q5 alpha直通未点名：分支列了lum>0与</>=，但out[3]==in[3]的逐位断言设计未写。
+#10 Q6/Q4不一致：Q4承诺HELP+apps/lightamer-cli/README.md探针行同步，Q6清单漏了该README（另display README真路径是crates/下）。
