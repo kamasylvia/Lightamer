@@ -163,3 +163,25 @@ B10-3 演示（`apps/lightamer-cli/src/ashift_demo.rs`）只用 13 个手动 cel
 - `expected-g7-rgblevels.xmp`：全默认单条（三通道 `0/0.5/1`，联动，LUMINANCE）。
 - `expected-g8-rgblevels.xmp`：独立三通道单条（三通道三元组各不同，独立，
   AVERAGE；与默认值每字节都不同）。
+
+## tonecurve：`dt_iop_tonecurve_params_t`，modversion 5，520 字节 LE
+
+出自上游 `src/iop/tonecurve.c` @ 钉点 `0217b5f1d5`（三通道 × 20 节点对 +
+三计数 + 三类型码 + 联动/预设/unbound/保持色；`sizeof`/`offsetof`
+经 clang 实测：通道步幅 160；num 480，types 492，autoscale 504，
+preset 508，unbound 512，preserve 516）。
+
+| 偏移 | 字段 | C 类型 | 字节 | g9（默认）/ g10（独立三通道） |
+|---|---|---|---:|---|
+| ch×160+k×8 | `tonecurve[ch][k]` | float ×2 | 480 | L 2 点恒等 / L 3 点 S 曲线；a/b 3 点恒等 / a 4 点 b 2 点 |
+| 480+ch×4 | `tonecurve_nodes[ch]` | int ×3 | 12 | 2,3,3 / 3,4,2 |
+| 492+ch×4 | `tonecurve_type[ch]` | int ×3 | 12 | 2,2,2 / 0,1,2 |
+| 504 | `tonecurve_autoscale_ab` | enum（int32） | 4 | 3 RGB / 0 独立 |
+| 508 | `tonecurve_preset` | int32 | 4 | 0 / 0（只存不用） |
+| 512 | `tonecurve_unbound_ab` | int32 | 4 | 1 / 0 |
+| 516 | `preserve_colors` | enum（int32） | 4 | 3 AVERAGE / 0 NONE |
+
+- `expected-g9-tonecurve.xmp`：全默认单条（L 两点恒等 + a/b 三点恒等，
+  type 2，RGB 联动，unbound 开，AVERAGE）。
+- `expected-g10-tonecurve.xmp`：独立三通道单条（三通道三插值各不同，
+  独立，unbound 关，NONE；与默认值每字节都不同）。

@@ -355,3 +355,46 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    不是新 shim；in/out 腿分离只适用于有 TRC 的模块，本模块只有单一输入腿；
    `levels` 是每通道 3 个 float 的平铺三元组，不是交替对；`pow`/`powf` 必须
    双钉（commit 端 f64、process 端 f32）。
+
+## §17 tonecurve 对照面（B11-3，提交期 16 位表 + Lab 放缩 + 四臂 + 右侧/双侧幂律外推）
+
+1. 逐字面：`src/iop/tonecurve.c` 八段（参数结构 `73-112`：通道枚举 +
+   20 节点结构 + 联动枚举 + `preserve_colors`；管线数据 `137-148`：
+   三曲线/三表/15 系数；`legacy_params` `191-305` v1/v3/v4→v5；
+   `process` `384-506` 四臂 + 第 4 通道直通；`_tonecurve_nodes` `727-731`；
+   `commit_params` `733-852`：重建/`set_point` 双路径 + 16 位采样 +
+   Lab 放缩 + XYZ/RGB 改写 + 15 系数；`init_pipe` `861-887` 未钳制节点数
+   恒等表；`init` `932-949` 默认 2/3/3 节点），清单见 `extract.sh` 的
+   `tonecurve` case（9 行）与 `upstream/MANIFEST.md` 的 `tonecurve` 节。
+   不抽：机身预设表、OpenCL 核、GUI。复用：11 曲线符号只声明
+   （`curve_tools_header.inc` + `curves_decls.h`，B111F 规则，八段 body 禁含）、
+   `draw_curve_*` 四段（`static inline`）、`estimate_exp`（B11-1 在册）、
+   prophoto Lab 往返（`tonecurve_prophoto.inc` 新抽两 wrapper，
+   逐像素矩阵复用在册 `colorspaces_prophoto.inc`）、`rgb_norms` +
+   `iopprofile_luminance` + `colorspaces_luminance.inc`（RGB 臂）、
+   `dt_ioppr_*` getter 声明走 `stubs/dt_shim.h`（定义唯一在
+   `overexposed_tu.c`）。回调重名经 `tonecurve_*` 宏改名（含 `init_pipe`：
+   rawprepare TU 已占该全局名），`.inc` 零触。两直接探针
+   （`oracle_tonecurve_commit`：栈 params + verbatim `init_pipe` 建曲线 +
+   verbatim `commit_params` → 三表 + L 系数 3 + ab 系数 12；
+   `oracle_tonecurve_process`：同形 commit 后 verbatim `process` 跑整图，
+   RGB 臂 profile 经 TU 内注入、可空腿只配 `preserve == NONE`）。
+   修补史：初版探针预 malloc 的 `data` 被 verbatim `init_pipe` 覆盖
+   （它恒新 malloc 并改写 `piece->data`），commit 拷了陈旧零块——
+   全零表即此坑；修为 `piece.data` 回读（process 探针同坑同修，像素碰巧
+   对因它读的是 `piece`）。
+2. 门：`crates/lightamer-iop-display/tests/tonecurve_oracle.rs`（全逐位）——
+   默认门（verbatim `init` 2/3/3 节点 + 恒等锚；shipped 开关走 `$DEFAULT`
+   注释：type 2、RGB 联动、unbound、AVERAGE）+ 表门（4 模式 × 4 类型组 ×
+   4 节点组，全表逐项 + 15 系数；XYZ/RGB 改写表单独覆盖）+ process 门
+   （合成双尺寸 Lab 浮点图 × 独立双 unbound 档/Lab/XYZ/RGB×{NONE,AVERAGE,
+   LUMINANCE} 四通道逐位；默认恒等逐位；`commit` 表函数 `pub` 直比，
+   测试内不另抄公式）+ 负测。整链门
+   `apps/lightamer-cli/tests/tonecurve_gate.rs`（22 MP 双变体：独立三通道 /
+   RGB 联动默认保持；四硬门 + 最佳偏移 + prefs 前后对；61 MP 主变体内存线
+   另跑）。逐位门教训：XYZ/RGB 臂的 L 必须被 Lab 重转换覆盖
+   （初版只写 a/b 留了改写后 G/Y 表查出的 L，RGB 恒等即现形）。
+3. 已知偏离（模块文档注释亦登记）：无状态管线恒重建三曲线（无
+   `curve_nodes` 缓存）；不可采样通道落恒等（verbatim 返错）；表下标
+   `as` 饱和（C 未定义在值域内一致）；不可达 prophoto 回线性 Rec2020；
+   旧版本 XMP 按长度拒（只认 v5 520 字节，temperature/highlights 同例）。
