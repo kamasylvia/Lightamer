@@ -8042,6 +8042,9 @@ pub const TONECURVE_MAX_NODES: usize = CURVE_MAX_NODES;
 /// The node pairs the tonecurve probes exchange
 /// (`[channel][slot][x, y]`).
 pub type ToneNodes = [[[f32; 2]; TONECURVE_MAX_NODES]; TONECURVE_CHANNELS];
+/// Committed tonecurve tables plus the fifteen extrapolation fits: three
+/// 65536-float tables back to back, three L-fit values, twelve ab-fit values.
+pub type ToneCommitTables = (Vec<f32>, [f32; 3], [f32; 12]);
 
 /// Verbatim tonecurve `init`: the shipped defaults the Rust module must
 /// match (L two nodes, a/b three with the midpoint, monotone-Hermite,
@@ -8093,7 +8096,7 @@ pub fn probe_tonecurve_commit(
     autoscale: i32,
     unbound: i32,
     preserve: i32,
-) -> Result<(Vec<f32>, [f32; 3], [f32; 12]), OracleError> {
+) -> Result<ToneCommitTables, OracleError> {
     for &n in num {
         if n < 1 || usize::try_from(n).is_ok_and(|u| u > TONECURVE_MAX_NODES) {
             return Err(OracleError::BadInput("tonecurve nodes exceed 1..=20"));

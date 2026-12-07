@@ -170,14 +170,13 @@ void oracle_tonecurve_commit(const float nodes[3][20][2], const int num[3], cons
   self.default_params = &params;
   dt_dev_pixelpipe_t pipe;
   memset(&pipe, 0, sizeof(pipe));
-  dt_iop_tonecurve_data_t *data = malloc(sizeof(*data));
   dt_dev_pixelpipe_iop_t piece;
   memset(&piece, 0, sizeof(piece));
-  piece.data = data;
   piece.pipe = &pipe;
   piece.colors = 4;
   tonecurve_init_pipe(&self, &pipe, &piece);
   tonecurve_commit_params(&self, (dt_iop_params_t *)&params, &pipe, &piece);
+  dt_iop_tonecurve_data_t *data = piece.data;
   for(int ch = 0; ch < ch_max; ch++)
     memcpy(tables[ch], data->table[ch], sizeof(data->table[ch]));
   memcpy(coeffs_L, data->unbounded_coeffs_L, sizeof(data->unbounded_coeffs_L));
@@ -185,6 +184,7 @@ void oracle_tonecurve_commit(const float nodes[3][20][2], const int num[3], cons
   for(int ch = 0; ch < ch_max; ch++)
     if(data->curve[ch]) dt_draw_curve_destroy(data->curve[ch]);
   free(data);
+  piece.data = NULL;
 }
 
 // Verbatim `commit_params` then verbatim `process` over one tight Lab plane:
@@ -209,10 +209,9 @@ void oracle_tonecurve_process(const float nodes[3][20][2], const int num[3], con
   self.default_params = &params;
   dt_dev_pixelpipe_t pipe;
   memset(&pipe, 0, sizeof(pipe));
-  dt_iop_tonecurve_data_t *data = malloc(sizeof(*data));
+  dt_iop_tonecurve_data_t *data = NULL;
   dt_dev_pixelpipe_iop_t piece;
   memset(&piece, 0, sizeof(piece));
-  piece.data = data;
   piece.pipe = &pipe;
   piece.colors = 4;
   tonecurve_init_pipe(&self, &pipe, &piece);
@@ -223,8 +222,10 @@ void oracle_tonecurve_process(const float nodes[3][20][2], const int num[3], con
   roi.height = h;
   roi.scale = 1.0f;
   tonecurve_process(&self, &piece, in, out, &roi, &roi);
+  data = piece.data;
   for(int ch = 0; ch < ch_max; ch++)
     if(data->curve[ch]) dt_draw_curve_destroy(data->curve[ch]);
   free(data);
+  piece.data = NULL;
   tonecurve_test_profile = NULL;
 }
