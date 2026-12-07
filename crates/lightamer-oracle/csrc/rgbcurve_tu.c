@@ -23,7 +23,6 @@
 #include "highlights_simd.inc"
 #include "pipe_type_enum.inc"
 #include "temperature_preview_pred.inc"
-#include "iopprofile_pipeget.inc"
 #include "copy_pixel.inc"
 #include "mixf.inc"
 #include "colorspaces_apply.inc"

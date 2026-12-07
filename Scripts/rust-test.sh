@@ -16,6 +16,8 @@ esac
 echo "rust-test: fmt OK"
 (cd "$ROOT" && CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets --locked -j6 -- -D warnings -D clippy::perf -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented)
 echo "rust-test: clippy OK"
+(cd "$ROOT" && cargo xtask check-oracle-symbols)
+echo "rust-test: oracle-symbols OK"
 
 OUT="$(mktemp -t rust-test.XXXXXX)"
 trap 'rm -f "$OUT"' EXIT

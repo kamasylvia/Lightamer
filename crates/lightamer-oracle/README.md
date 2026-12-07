@@ -595,3 +595,7 @@ zero-initialize by construction.
   `rgb_norms.h`, the TRC legs) compile per TU by design and may be
   included wherever needed (the B7-1 `interpolate_bilinear` precedent).
 - New TUs land with `cargo xtask check-oracle-symbols` green (B111F gate).
+- Same rule, second family (found by the gate itself): `iopprofile_pipeget.inc`
+  (3 verbatim getters) is defined once in `csrc/overexposed_tu.c`;
+  `csrc/rgbcurve_tu.c` dropped the include and declares via `stubs/dt_shim.h`
+  (the B7-2 `dt_iop_image_copy` precedent).

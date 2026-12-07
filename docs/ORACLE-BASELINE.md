@@ -312,5 +312,8 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
   （定义单元在 verbatim 之后含入，签名错即编译错）；后来者
    （B11-3 `tonecurve`）只含 `curve_tools_header.inc` + `curves_decls.h`，
    禁含 body 段。`static inline` 族可按需直含。
-2. 门：`cargo xtask check-oracle-symbols`（B111F 立）：对照架静态库内跨目标
+2. 同规则第二族（门自查发现）：`iopprofile_pipeget.inc` 3 个 verbatim getter
+   定义唯一在 `overexposed_tu.c`，`rgbcurve_tu.c` 删含入、声明走 `dt_shim.h`
+  （B7-2 `dt_iop_image_copy` 先例）。
+3. 门：`cargo xtask check-oracle-symbols`（B111F 立）：对照架静态库内跨目标
    文件重复定义即失败，接进 `Scripts/rust-test.sh`，每条 lane 全套自动过门。

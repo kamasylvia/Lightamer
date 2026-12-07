@@ -1136,6 +1136,15 @@ dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_output_profile_info(
     dt_develop_t *dev, struct dt_dev_pixelpipe_t *pipe,
     dt_colorspaces_color_profile_type_t type, const char *filename,
     cmsHPROFILE profile, const int intent);
+// The per-position pipe getters (`src/common/iop_profile.h`, verbatim in
+// overexposed_tu.c via `iopprofile_pipeget.inc`): other TUs declare, one
+// TU defines (B111F: same single-definition rule as `curves_decls.h`).
+dt_iop_order_iccprofile_info_t *dt_ioppr_get_pipe_work_profile_info(
+    const struct dt_dev_pixelpipe_t *pipe);
+dt_iop_order_iccprofile_info_t *dt_ioppr_get_pipe_input_profile_info(
+    const struct dt_dev_pixelpipe_t *pipe);
+dt_iop_order_iccprofile_info_t *dt_ioppr_get_pipe_output_profile_info(
+    const struct dt_dev_pixelpipe_t *pipe);
 void dt_ioppr_transform_image_colorspace_rgb(const float *const image_in,
                                              float *const image_out,
                                              const int width, const int height,

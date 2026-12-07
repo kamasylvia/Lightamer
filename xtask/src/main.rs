@@ -17,6 +17,7 @@ mod gen_stubs;
 mod iop_order;
 mod layers;
 mod no_names;
+mod oracle_symbols;
 mod sync;
 
 use std::path::{Path, PathBuf};
@@ -187,7 +188,7 @@ fn cmd_layers() -> Result<(), String> {
 /// Prints usage; always exits 2.
 fn usage() -> ExitCode {
     eprintln!(
-        "usage: cargo xtask <check-i18n [DIR] | gen-iop-stubs [--upstream PATH] | check-order-sync [--upstream PATH] | check-no-iop-names | check-ashift-manual | layers | check-apple-boundary>"
+        "usage: cargo xtask <check-i18n [DIR] | gen-iop-stubs [--upstream PATH] | check-order-sync [--upstream PATH] | check-no-iop-names | check-ashift-manual | layers | check-apple-boundary | check-oracle-symbols>"
     );
     ExitCode::from(2)
 }
@@ -231,6 +232,13 @@ fn main() -> ExitCode {
                 return ExitCode::from(2);
             }
             exit_from(apple_boundary::run())
+        }
+        "check-oracle-symbols" => {
+            if args.len() != 1 {
+                eprintln!("usage: cargo xtask check-oracle-symbols");
+                return ExitCode::from(2);
+            }
+            exit_from(oracle_symbols::run())
         }
         _ => usage(),
     }
