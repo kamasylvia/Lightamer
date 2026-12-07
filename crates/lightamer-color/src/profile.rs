@@ -588,6 +588,7 @@ pub fn decode_rgb(input: [f32; 4], info: &ProfileInfo) -> [f32; 4] {
 
 /// What colorin's process reads from a working profile
 /// (`dt_iop_order_iccprofile_info_t`, `iop_profile.h:38-58`).
+#[derive(Debug, Clone)]
 pub struct ProfileInfo {
     /// RGB-to-XYZ (input direction).
     pub matrix_in: Mat3,
@@ -674,6 +675,116 @@ pub fn is_rgb(profile: &Profile) -> bool {
 #[must_use]
 pub fn is_xyz(profile: &Profile) -> bool {
     profile.color_space() == lcms2::ColorSpaceSignature::XYZData
+}
+
+/// RGB norm selector (`dt_iop_rgb_norms_t`, `rgb_norms.h:22-31`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RgbNorm {
+    /// `DT_RGB_NORM_NONE`.
+    None = 0,
+    /// `DT_RGB_NORM_LUMINANCE`.
+    Luminance = 1,
+    /// `DT_RGB_NORM_MAX`.
+    Max = 2,
+    /// `DT_RGB_NORM_AVERAGE`.
+    Average = 3,
+    /// `DT_RGB_NORM_SUM`.
+    Sum = 4,
+    /// `DT_RGB_NORM_NORM`.
+    Norm = 5,
+    /// `DT_RGB_NORM_POWER`.
+    Power = 6,
+}
+
+impl RgbNorm {
+    /// Maps a stored norm code; unknown codes read as average, like
+    /// upstream's trailing `else` leg (`rgb_norms.h:70`).
+    #[must_use]
+    pub fn from_code(code: i32) -> Self {
+        match code {
+            0 => Self::None,
+            1 => Self::Luminance,
+            2 => Self::Max,
+            4 => Self::Sum,
+            5 => Self::Norm,
+            6 => Self::Power,
+            // 3 and unknown codes read as average, like upstream's
+            // trailing `else` leg (`rgb_norms.h:70`).
+            _ => Self::Average,
+        }
+    }
+}
+
+/// Luminance with constant camera coefficients
+/// (`dt_camera_rgb_luminance`, `colorspaces_inline_conversions.h:827-830`):
+/// the `LUMINANCE` leg when no work profile is attached.
+#[must_use]
+pub fn camera_luminance(pixel: [f32; 4]) -> f32 {
+    pixel[0] * 0.222_504_5 + pixel[1] * 0.716_878_6 + pixel[2] * 0.060_616_9
+}
+
+/// Matrix luminance with an optional TRC decode
+/// (`dt_ioppr_get_rgb_matrix_luminance`, `iop_profile.h:430-453`): the
+/// `LUMINANCE` leg when a work profile is attached. A `None` channel reads
+/// as linear, which is upstream's `lut[c][0] < 0` marker leg (`apply_trc`
+/// passes the channel through; `curve_luts` stores `None` exactly for
+/// linear TRCs).
+#[must_use]
+pub fn matrix_luminance(pixel: [f32; 4], info: &ProfileInfo) -> f32 {
+    if info.nonlinearlut {
+        let linear = apply_trc(pixel, &info.lut_in, &info.unbounded_in, info.lutsize);
+        info.matrix_in[1][0] * linear[0]
+            + info.matrix_in[1][1] * linear[1]
+            + info.matrix_in[1][2] * linear[2]
+    } else {
+        info.matrix_in[1][0] * pixel[0]
+            + info.matrix_in[1][1] * pixel[1]
+            + info.matrix_in[1][2] * pixel[2]
+    }
+}
+
+/// Pixel norm (`dt_rgb_norm`, `rgb_norms.h:33-72`). `MAX` reads through
+/// `f32::max` twice: same maxNum semantics as upstream's `fmaxf` nesting
+/// (a NaN input picks the other lane on both sides; NaN payload bits may
+/// still differ, so gates keep NaN out).
+#[must_use]
+pub fn rgb_norm(pixel: [f32; 4], norm: RgbNorm, profile: Option<&ProfileInfo>) -> f32 {
+    match norm {
+        RgbNorm::None | RgbNorm::Average => (pixel[0] + pixel[1] + pixel[2]) / 3.0,
+        RgbNorm::Luminance => match profile {
+            Some(info) => matrix_luminance(pixel, info),
+            None => camera_luminance(pixel),
+        },
+        RgbNorm::Max => pixel[0].max(pixel[1]).max(pixel[2]),
+        RgbNorm::Sum => pixel[0] + pixel[1] + pixel[2],
+        RgbNorm::Norm => (pixel[0] * pixel[0] + pixel[1] * pixel[1] + pixel[2] * pixel[2]).sqrt(),
+        RgbNorm::Power => {
+            let r = pixel[0] * pixel[0];
+            let g = pixel[1] * pixel[1];
+            let b = pixel[2] * pixel[2];
+            let sum = r + g + b;
+            if sum == 0.0 {
+                0.0
+            } else {
+                (pixel[0] * r + pixel[1] * g + pixel[2] * b) / sum
+            }
+        }
+    }
+}
+
+/// Middle-grey uncompensation (`dt_ioppr_uncompensate_middle_grey`,
+/// `iop_profile.h:584-598`): the rgbcurve `compensate_middle_grey` leg.
+/// `Lab(x * 100, 0, 0)` through XYZ, the transposed output matrix, and the
+/// output TRC, returning the red channel. The HDR transfer leg is dead
+/// here: the oracle's `dt_colorspaces_hdr_transfer` answers NONE and
+/// product work profiles are never HDR.
+#[must_use]
+pub fn uncompensate_middle_grey(x: f32, info: &ProfileInfo) -> f32 {
+    use crate::lab::lab_to_xyz;
+    let xyz = lab_to_xyz([x * 100.0, 0.0, 0.0, 0.0]);
+    let mut linear = crate::lab::apply_transposed(xyz, &info.matrix_out_transposed);
+    linear[3] = 0.0;
+    encode_rgb(linear, info)[0]
 }
 
 #[cfg(test)]

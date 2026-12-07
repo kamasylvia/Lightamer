@@ -5,7 +5,7 @@
 //! [`profile`] and [`matrix`] carry colorin's profile machinery (built-in
 //! ICC profiles, the matrix/TRC extraction, and the padded 3x3 helpers);
 //! [`lab`] holds the Lab/XYZ/ProPhoto/HSV conversions the Lab-output and
-//! DNG-look legs need.
+//! DNG-look legs need; [`curve`] holds the shared tone-curve sampler.
 #![deny(
     clippy::indexing_slicing,
     clippy::unwrap_used,
@@ -25,6 +25,8 @@ pub mod profile;
 /// and RGB <-> RGB conversion (`dt_ioppr_transform_image_colorspace_rgb`).
 pub mod transform;
 
+/// Shared tone-curve sampler (`curve_tools.c` + `draw.h` `dt_draw_curve_*`).
+pub mod curve;
 /// CIE xy white point of a daylight source at `temp_kelvin`: thin wrapper
 /// over lcms2's `cmsWhitePointFromTemp` (what upstream's `_spd_daylight`
 /// calls at `src/iop/temperature.c:329`).

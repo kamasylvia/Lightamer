@@ -5,3 +5,4 @@
 - 层：L1（见 `crates/README.md` 总表 `lightamer-color` 一行；依赖方向由 `cargo xtask layers` 强制）。
 - 主要入口：`white_point_from_temp`（工作区唯一的 lcms2 调用：日光色温的 CIE xy 白点，色温模块用）。
 - 单独跑测试：`cargo test -p lightamer-color`。
+- 共享曲线求值器与色度范数（B11-0）：`curve::{Curve, SplineType, CurveError}`（`curve_tools.c` + `draw.h` 求值链逐行转写，盒恒 `[0,1]`）、`profile::{RgbNorm, rgb_norm, matrix_luminance, camera_luminance, uncompensate_middle_grey}`（`rgb_norms.h` + `iop_profile.h` 相关段）。
