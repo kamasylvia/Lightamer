@@ -214,12 +214,18 @@ fn resolve_work(state: &PipeState) -> Option<ProfileInfo> {
 
 /// Samples one channel: the nodes, optionally middle-grey-compensated,
 /// through the shared sampler, then the float table and the fit.
+///
+/// # Errors
+///
+/// [`PipeError::Backend`] when the node list escapes the params layer or
+/// even the identity curve refuses to sample (both unreachable: the commit
+/// checks 1..=20 pairs first, and two nodes always solve).
 fn sample_channel(
     kind: SplineType,
     nodes: &[(f32, f32)],
     compensate: bool,
     work: Option<&ProfileInfo>,
-) -> (Vec<f32>, [f32; 3]) {
+) -> Result<(Vec<f32>, [f32; 3]), PipeError> {
     let adjusted: Vec<(f32, f32)>;
     let source: &[(f32, f32)] = if compensate {
         if let Some(info) = work {
@@ -241,15 +247,17 @@ fn sample_channel(
     };
     // `_rgbcurve_nodes` clamps to [1, 20]; the params layer already holds
     // 1..=20, so the clamp is the identity here.
-    let curve = Curve::new(kind, source).expect("params layer holds 1..=20 nodes");
-    let samples = curve.sample().unwrap_or_else(|_| {
+    let budgeted = Curve::new(kind, source)
+        .map_err(|err| PipeError::Backend(format!("rgbcurve tables refused: {err}")))?;
+    let samples = match budgeted.sample() {
+        Ok(samples) => samples,
         // Stateless pipe: no previous table exists, so an unsamplable
         // channel renders identity (see the module docs).
-        Curve::new(SplineType::MonotoneHermite, &[(0.0f32, 0.0), (1.0, 1.0)])
-            .expect("identity builds")
+        Err(_) => Curve::new(SplineType::MonotoneHermite, &[(0.0f32, 0.0), (1.0, 1.0)])
+            .map_err(|err| PipeError::Backend(format!("rgbcurve identity refused: {err}")))?
             .sample()
-            .expect("identity samples")
-    });
+            .map_err(|err| PipeError::Backend(format!("rgbcurve identity failed: {err}")))?,
+    };
     // `_smaple_values`: `y = samples * (1 / 0x10000)`.
     let table: Vec<f32> = samples
         .iter()
@@ -263,7 +271,7 @@ fn sample_channel(
     let sample = |f: f32| table[table_index(f * xm)];
     let xs = [0.7 * xm, 0.8 * xm, 0.9 * xm, xm];
     let ys = [sample(0.7), sample(0.8), sample(0.9), sample(1.0)];
-    (table, estimate_exp(&xs, &ys))
+    Ok((table, estimate_exp(&xs, &ys)))
 }
 
 /// Table index (`rgbcurve.c:1739-1742`, `:1891`): `(int)(x * 0x10000)`
@@ -317,7 +325,8 @@ impl IopModule for RgbCurveModule {
         let mut tables: [Vec<f32>; 3] = [Vec::new(), Vec::new(), Vec::new()];
         let mut coeffs = [[0.0f32; 3]; 3];
         for ch in 0..3 {
-            let (table, fit) = sample_channel(kinds[ch], &nodes[ch], compensate, work.as_ref());
+            let (table, fit) =
+                sample_channel(kinds[ch], &nodes[ch], compensate, work.as_ref())?;
             tables[ch] = table;
             coeffs[ch] = fit;
         }
@@ -338,6 +347,9 @@ impl IopModule for RgbCurveModule {
     ) -> ImageDefaults {
         // `init` (`rgbcurve.c:1640-1653`): two identity nodes per channel,
         // monotone-Hermite, linked, no compensation, luminance preservation.
+        // Disabled by default: upstream never assigns `default_enabled`
+        // (it stays FALSE from `imageop.c:404`), unlike the always-on
+        // colorin/colorout pair.
         fn floats(pairs: &[(f64, f64)]) -> Value {
             Value::from_iter(pairs.iter().flat_map(|&(x, y)| {
                 [
@@ -372,7 +384,7 @@ impl IopModule for RgbCurveModule {
         );
         ImageDefaults {
             params,
-            enabled: true,
+            enabled: false,
         }
     }
 
@@ -431,6 +443,8 @@ impl IopModule for RgbCurveModule {
         ];
         let tables = &commit.tables;
         let coeffs = &commit.coeffs;
+        // `independent`/`None` exhaust `autoscale`: commit rejects any other
+        // code, so this matches `== MANUAL` / `== AUTOMATIC` upstream.
         let independent = commit.independent;
         let norm = commit.norm;
         let work = commit.work.as_ref();

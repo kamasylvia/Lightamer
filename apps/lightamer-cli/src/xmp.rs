@@ -257,7 +257,7 @@ impl RgbCurveParams {
     #[must_use]
     pub fn defaults() -> Self {
         let mut nodes = [[[0.0f32; 2]; 20]; 3];
-        for ch in nodes.iter_mut() {
+        for ch in &mut nodes {
             ch[1] = [1.0, 1.0];
         }
         Self {
@@ -817,16 +817,16 @@ mod tests {
             ))
         };
         let mut nodes = [[[0.0f32; 2]; 20]; 3];
-        for ch in 0..3 {
-            for k in 0..20 {
-                nodes[ch][k] = pair(ch * 160 + k * 8)?;
+        for (ch, channel) in nodes.iter_mut().enumerate() {
+            for (k, slot) in channel.iter_mut().enumerate() {
+                *slot = pair(ch * 160 + k * 8)?;
             }
         }
         let mut num = [0i32; 3];
         let mut types = [0i32; 3];
-        for ch in 0..3 {
-            num[ch] = int(480 + ch * 4)?;
-            types[ch] = int(492 + ch * 4)?;
+        for (ch, (n, t)) in num.iter_mut().zip(types.iter_mut()).enumerate() {
+            *n = int(480 + ch * 4)?;
+            *t = int(492 + ch * 4)?;
         }
         Some(RgbCurveParams {
             nodes,
@@ -848,28 +848,24 @@ mod tests {
             assert_eq!(params.modversion(), 1);
             let bytes = params.encode_le();
             assert_eq!(bytes.len(), 516);
-            for ch in 0..3 {
-                for k in 0..20 {
+            for (ch, channel) in params.nodes.iter().enumerate() {
+                for (k, pair) in channel.iter().enumerate() {
                     let offset = ch * 160 + k * 8;
                     assert_eq!(
                         &bytes[offset..offset + 4],
-                        &params.nodes[ch][k][0].to_le_bytes(),
+                        &pair[0].to_le_bytes(),
                         "node x at {offset}"
                     );
                     assert_eq!(
                         &bytes[offset + 4..offset + 8],
-                        &params.nodes[ch][k][1].to_le_bytes(),
+                        &pair[1].to_le_bytes(),
                         "node y at {offset}"
                     );
                 }
-                assert_eq!(
-                    &bytes[480 + ch * 4..484 + ch * 4],
-                    &params.num[ch].to_le_bytes()
-                );
-                assert_eq!(
-                    &bytes[492 + ch * 4..496 + ch * 4],
-                    &params.types[ch].to_le_bytes()
-                );
+            }
+            for (ch, (&n, &t)) in params.num.iter().zip(params.types.iter()).enumerate() {
+                assert_eq!(&bytes[480 + ch * 4..484 + ch * 4], &n.to_le_bytes());
+                assert_eq!(&bytes[492 + ch * 4..496 + ch * 4], &t.to_le_bytes());
             }
             assert_eq!(&bytes[504..508], &params.autoscale.to_le_bytes());
             assert_eq!(&bytes[508..512], &params.compensate.to_le_bytes());
@@ -879,6 +875,14 @@ mod tests {
         }
         assert_eq!(decode_rgbcurve(&[0u8; 515]), None, "short blob refused");
         assert_eq!(decode_rgbcurve(&[0u8; 517]), None, "long blob refused");
+        // A single-field tamper decodes to an isolated change: flipping the
+        // first channel's type code moves only that field.
+        let mut tampered = RgbCurveParams::defaults().encode_le();
+        tampered[492] = 0;
+        let decoded = decode_rgbcurve(&tampered).expect("tampered layout decodes");
+        assert_eq!(decoded.types, [0, 2, 2]);
+        assert_eq!(decoded.num, [2, 2, 2]);
+        assert_eq!(decoded.autoscale, 0);
     }
 
     #[test]

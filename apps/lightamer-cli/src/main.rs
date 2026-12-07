@@ -684,7 +684,7 @@ fn parse_rgbcurve(text: &str) -> Result<xmp::RgbCurveParams, Failure> {
         if count == 0 {
             return Err(usage());
         }
-        num[ch] = count as i32;
+        num[ch] = i32::try_from(count).map_err(|_| usage())?;
     }
     let mut types = [0i32; 3];
     let codes: Vec<&str> = parts[3].split(',').collect();

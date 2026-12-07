@@ -142,7 +142,7 @@ pub(crate) fn chain(
     flip: Option<u32>,
     crop: Option<crate::xmp::CropParams>,
     ashift: Option<crate::xmp::AshiftParams>,
-    rgbcurve: Option<crate::xmp::RgbCurveParams>,
+    rgbcurve: Option<&crate::xmp::RgbCurveParams>,
 ) -> Vec<PipeNode> {
     let mut nodes = vec![
         node("rawprepare", rawprepare_params()),
@@ -164,7 +164,7 @@ pub(crate) fn chain(
     }
     nodes.push(node("colorin", Map::new()));
     if let Some(params) = rgbcurve {
-        nodes.push(node("rgbcurve", rgbcurve_params(&params)));
+        nodes.push(node("rgbcurve", rgbcurve_params(params)));
     }
     nodes.push(node("colorout", Map::new()));
     if with_gamma {
@@ -207,9 +207,10 @@ pub fn ashift_params(params: &crate::xmp::AshiftParams) -> Map<String, Value> {
 #[must_use]
 pub fn rgbcurve_params(params: &crate::xmp::RgbCurveParams) -> Map<String, Value> {
     fn floats(nodes: &[[f32; 2]; 20], num: i32) -> Value {
-        let end = (num.max(0) as usize).min(20);
-        let flat: Vec<Value> = nodes[..end]
+        let end = usize::try_from(num.max(0)).unwrap_or(0).min(20);
+        let flat: Vec<Value> = nodes
             .iter()
+            .take(end)
             .flat_map(|pair| [Value::from(pair[0]), Value::from(pair[1])])
             .collect();
         json!({"type": "floats", "value": flat})
@@ -417,7 +418,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         req.flip,
         req.crop,
         req.ashift,
-        req.rgbcurve,
+        req.rgbcurve.as_ref(),
     );
     // The wanted frame comes from the dimensions row (a flip swaps it, a
     // crop truncates it); the probe always renders the Export kind.
@@ -746,7 +747,7 @@ mod tests {
                 None,
                 None,
                 None,
-                Some(crate::xmp::RgbCurveParams::defaults()),
+                Some(&crate::xmp::RgbCurveParams::defaults()),
             )),
             [
                 "rawprepare",
