@@ -1624,7 +1624,7 @@
 - **B11 曲线三件**：用户裁「开工」（2026-12-07）。
   - 预检 `B11-preflight.md`（不进 git）：卡片三处与源码不符，以源码为准——插值只有 3 种（三次样条 / Catmull-Rom / 单调 Hermite），不是 6 种；输入是钉子 `0217b5f1d5`，不是 `release-5.7.0`（三个参数结构的字节数没变，516 / 44 / 520）；计划里写的 `common/curves.c` 不存在，曲线代码是 `common/curve_tools.{c,h}` + `gui/draw.h` 的内联 `dt_draw_curve_*`。
   - 拆五条 lane 串行：B11-0 共享求值器 → B11-1 `rgbcurve` → B11-2 `rgblevels` → B11-3 `tonecurve` → B11-4 收口（三件同链门、引擎路门、61 MP 重门、全门三遍、性能读数）。每条收割 = 塔台独立重跑 + 边界审计；波后停下等用户。
-- **状态**：**B10 收口，四项留问全部落账；B11 已开工——B11-0、B11-1、B111F 已过，派 B11-2（见下节）。**
+- **状态**：**B10 收口，四项留问全部落账；B11 已开工——B11-0、B11-1、B111F、B11-2 已过，派 B11-3（见下节）。**
 
 ## B11-0 共享曲线求值器 + 色度范数 + 对照架逐位门（2026-12-07；lane 07:38 → 09:25；塔台重切后的提交 `448fa6dc` 对照架、`18009a0a` 求值器、`d89420a9` 门、`0a248d4e` 报告与评审日志）
 
@@ -1700,6 +1700,43 @@
   - 后续每份任务书：对照架里别处已定义的外部链接函数只声明不重定义；动了对照架翻译单元，`check-oracle-symbols` 必须绿（B112 / B113 已写）。
 - **挂账**：`nm` 的输出格式只在 Apple LLVM 上验过（本仓 macOS 专属，不算缺口）；门取 mtime 最新的包，并发构建下可能读到别人的包（本仓机器级单重活，不发生）。
 - **状态**：**B11-1 与 B111F 关闭；派 B11-2。**
+
+## B11-2 `rgblevels`（2026-12-07；lane 14:43 → 16:47；提交 `9a32f7ec` 对照架、`4d0a70aa` 模块 + XMP、`b1d0d088` 门 + 探针 + 文档、`9f261ab8` 报告与评审日志）
+
+- **结论**：**模块、XMP、探针、门通过**。一处门的覆盖缺口（塔台反向对照抓出）转 B11-4 补；`cargo deny` 的 advisories 因当天新发的公告变红，与本 lane 无关（见「挂账」）。
+- **交付**：
+  - 对照架：模块 `rgblevels` 6 段（params、data、compute、commit、init、process；总行数守卫 366 → 372）；翻译单元 `csrc/rgblevels_tu.c`（曲线函数照 B111F 规矩只声明不重定义）；探针 `oracle_rgblevels_defaults` / `_commit` / `_process`。清单 24 → **25 个模块**、366 → **372 段**。
+  - 模块 `crates/lightamer-iop-display/src/modules/rgblevels/mod.rs` 桩转真：描述表 5 格（`levels_r` / `levels_g` / `levels_b` 各存黑 / 灰 / 白三个数，`autoscale` 联动 / 独立，`preserve_colors`）；默认关闭；顺序 43.0。`commit` 建三张 65536 项的表（f32 运算，两处 `pow` 在 f64 里算再收窄）；`process` 三臂（独立、联动 + 色度范数、联动 + NONE），第 4 通道显式直通。
+  - XMP：`RgbLevelsParams` 44 字节；golden `expected-g7-rgblevels.xmp` / `expected-g8-rgblevels.xmp`；`xmp.rs` 单测 17 → 20。
+  - 探针：`develop-probe --rgblevels LINK|IND;Blk,Gry,Wht[;…;…];PRESERVE`，插在 `--rgbcurve` 之后。
+  - 门：`crates/lightamer-iop-display/tests/rgblevels_oracle.rs` 5 法（默认值、默认渲染恒等、非法参数、表、像素）+ `apps/lightamer-cli/tests/rgblevels_gate.rs` 2 法（22 MP / 61 MP，都 ignored）。
+- **评审**：设计评审初评 `NO-GO / 11 issue`，复评 `GO / 0 issue`（11 / 11 核过已改）；自审 `PASS / 0 error + 2 minor`（两处注释里的行号）。自审的条数、编号与报告 1:1；设计评审 11 条的处置表在报告里，**初评原文没留**（见「lane 流程问题」）。
+- **模块偏离（文档注释 + 报告双登记）**：退化参数在设置层拒收、`commit` 不拒收；联动折叠发生在 `commit`（设置面保留三通道九值）；表下标 `as` 饱和（C 里未定义，值域内一致）；独立臂第 4 通道直通；没有工作配置时走 NULL 腿；工作配置建不出来时回 Rec2020。
+- **塔台独立收割（16:48 → 17:25，cargo 一律 `CI=1`）**：
+  - 边界：37 个文件 = CLI 15（`xmp.rs`、`develop_probe.rs`、`main.rs`、三个演示、七个既有门的调用点、`rgblevels_gate.rs`、README）+ 显示域 crate 3（模块、逐位门、README）+ 对照架 12（6 段、翻译单元、`build.rs`、`lib.rs`、`extract.sh` 的守卫与新条目、清单、README）+ `docs/ORACLE-BASELINE.md` + `fixtures/oracle/` 3（README、两个 golden）+ 报告与两份评审日志 3。既有门的改动只是调用点补 `rgblevels: None`、`chain()` 多一个参数、`default_chain.rs` 的模块数 19 → 20。管线 / 引擎 / 注册表 / 历史 crate、`lightamer-color`、`Cargo.lock` 零 diff；工作区与暂存区干净。
+  - 源码通读模块（443 行）；翻译单元的含入清单逐段核过：每个片段只在一处定义。
+  - 强制重编一个链接对照架的目标（`cargo rustc -p lightamer-iop-display --test rgblevels_oracle --locked -- -C debuginfo=0`；按产物时刻 16:50 / 16:51 核过是真重链）：0 警告、0 链接器输出。`check-oracle-symbols`：3 个静态库 447 个全局符号，无重复（B111F 时 441）。
+  - `rgblevels_oracle` 5 法三遍全绿；XMP 20 个全过；探针 4 个全过。
+  - **反向对照两个**：① 模块 `compute_lut` 里表的 `powf` 改坏 → **`tables_match_oracle` 没红**，只有 `process_matches_oracle` 红（覆盖缺口，见「缺陷」）；② 独立臂「≥ 白」那一支的 `percentage.powf(inv_gamma[c])` 改成 `percentage * 0.5f32` → `process_matches_oracle` 红（`rgblevels_oracle.rs:312`）。两处都已还原，已跟踪树干净，门回 5 / 5。
+  - 22 MP 整链门 `rgblevels_22mp_matches_baseline` 通过（42.65 秒）：独立臂均值 0.001944 LSB、最大 34；联动 + 亮度 0.003996 / 212；联动 + NONE 0.001824 / 22；最佳偏移三变体都在 (0,0)；容差内比例 1.0；覆盖 1.0。读数与 lane 自报逐位相同。
+  - 测试清点（塔台自己数）：+10 个 `#[test]`（逐位门 5、整链门 2、`xmp.rs` 3），+2 个 ignored。
+  - 全套 `Scripts/rust-test.sh`：fmt / clippy / oracle-symbols 过，**1401 / 0 / 42**（169 个测试目标）；整份日志没有警告汇总行、没有 `linker stderr`。rustdoc 零输出、layers（31）、order-sync（97）、no-iop-names（97 / 4）、ashift-manual、oracle-symbols 全绿；对照架 25 个模块 372 段 `--check` 全 `OK`，`--pincheck` OK；预算门 `target/` 17.1 GB（门 ≤ 20 GB）。
+  - **`cargo deny check`：advisories 红，bans / licenses / sources 绿。** RUSTSEC-2026-0649（`serde_json`，12-07 发布：`RawValue` 从 `Map` 反序列化时跳过校验；受影响 1.0.131 ≤ v < 1.0.157）。锁文件里是 1.0.154；B11-2 的四个提交里 `Cargo.lock` 零变化；塔台 14:35（B111F 收割）跑时四项全绿，lane 报告也是绿；我方源码没有 `RawValue` 用法。属外部公告，不是本波引入。
+- **缺陷（塔台发现）**：`tables_match_oracle` 比的是对照架的表与测试文件里另抄的一份公式（`rust_lut`），不是模块自己的 `compute_lut`——模块的表只靠像素门间接钉住。B11-1 没有这个问题（它的表由 `lightamer-color` 的公开函数建）。→ **B11-4 Q0 补直接表门**（`compute_lut` 改 `pub`，函数体不动）；B11-3 任务书已写明表门必须直接比模块自己的输出。
+- **lane 流程问题**：
+  - 设计评审初评 `NO-GO / 11` 的日志被复评覆盖。
+  - 报告写「24 模块」，实为 25（清单里 `## ` 小节 27 个，其中 2 个是 Shared）。
+  - 任务书硬红线 1 要求的 `ohmyrust audit` 没在报告里记。塔台自己对改过的 crate 扫了一遍：新代码没有可处置项。
+  - lane 自报：有一次不带测试名跑了 `--ignored`，在内存线关着的情况下起了 61 MP 探针，自己杀掉了；塔台核过无残留进程。
+  - 处置：B11-3 / B11-4 任务书已补——评审各轮日志分文件存、模块数自己数、报告加「技能与扫描」节、跑 ignored 带完整测试名、测试输出不接 `| head`。
+- **未跑**：61 MP `rgblevels_61mp_matches_baseline`（塔台 17:15 量：空闲 71%，交换区已用 12.3 GB，高于 8.5 GB 线）。B11-4 兜底。
+- **挂账**：
+  - `cargo deny` advisories（见上）。修法已用 `--dry-run` 核过：`cargo update -p serde_json` 只动锁文件一条（1.0.154 → 1.0.157）。**升不升请用户裁**；裁之前各 lane 的任务书写明这是已知项、不许动 `Cargo.lock`。
+  - `ParamType` 没有数值组单元格，三个色阶值借的是 `Curve` 格（lane 称这是控制点的既有惯例）——界面波（#33）要不要加一种单元格，**波收口时请用户裁**。
+  - 探针 `chain()` 累到 8 个参数（B11-3 后 9 个）；要不要收成一个结构体，**波收口时请用户裁**。
+  - 22 MP 联动 + 亮度变体有一个像素差 212 LSB（lane 归因于重采样边界，塔台没逐点核）——并入「61 MP 离群像素逐点核」那项挂账。
+  - 61 MP 门（见上）。
+- **状态**：**B11-2 通过（附一处门的覆盖缺口转 B11-4）；派 B11-3。**
 
 
 
