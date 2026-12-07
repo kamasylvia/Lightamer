@@ -1625,6 +1625,7 @@
   - 预检 `B11-preflight.md`（不进 git）：卡片三处与源码不符，以源码为准——插值只有 3 种（三次样条 / Catmull-Rom / 单调 Hermite），不是 6 种；输入是钉子 `0217b5f1d5`，不是 `release-5.7.0`（三个参数结构的字节数没变，516 / 44 / 520）；计划里写的 `common/curves.c` 不存在，曲线代码是 `common/curve_tools.{c,h}` + `gui/draw.h` 的内联 `dt_draw_curve_*`。
   - 拆五条 lane 串行：B11-0 共享求值器 → B11-1 `rgbcurve` → B11-2 `rgblevels` → B11-3 `tonecurve` → B11-4 收口（三件同链门、引擎路门、61 MP 重门、全门三遍、性能读数）。每条收割 = 塔台独立重跑 + 边界审计；波后停下等用户。
 - **状态**：**B10 收口，四项留问全部落账；B11 已开工——B11-0、B11-1、B111F、B11-2、B11-3 已过，派 B11-4 收口（见下节）。**
+- **状态（2026-12-08 追记）**：**B11 曲线三件整波收口，停下等用户（B11-4 与整波收口见文末两节）。**
 
 ## B11-0 共享曲线求值器 + 色度范数 + 对照架逐位门（2026-12-07；lane 07:38 → 09:25；塔台重切后的提交 `448fa6dc` 对照架、`18009a0a` 求值器、`d89420a9` 门、`0a248d4e` 报告与评审日志）
 
@@ -1722,7 +1723,7 @@
   - 测试清点（塔台自己数）：+10 个 `#[test]`（逐位门 5、整链门 2、`xmp.rs` 3），+2 个 ignored。
   - 全套 `Scripts/rust-test.sh`：fmt / clippy / oracle-symbols 过，**1401 / 0 / 42**（169 个测试目标）；整份日志没有警告汇总行、没有 `linker stderr`。rustdoc 零输出、layers（31）、order-sync（97）、no-iop-names（97 / 4）、ashift-manual、oracle-symbols 全绿；对照架 25 个模块 372 段 `--check` 全 `OK`，`--pincheck` OK；预算门 `target/` 17.1 GB（门 ≤ 20 GB）。
   - **`cargo deny check`：advisories 红，bans / licenses / sources 绿。** RUSTSEC-2026-0649（`serde_json`，12-07 发布：`RawValue` 从 `Map` 反序列化时跳过校验；受影响 1.0.131 ≤ v < 1.0.157）。锁文件里是 1.0.154；B11-2 的四个提交里 `Cargo.lock` 零变化；塔台 14:35（B111F 收割）跑时四项全绿，lane 报告也是绿；我方源码没有 `RawValue` 用法。属外部公告，不是本波引入。
-- **缺陷（塔台发现）**：`tables_match_oracle` 比的是对照架的表与测试文件里另抄的一份公式（`rust_lut`），不是模块自己的 `compute_lut`——模块的表只靠像素门间接钉住。B11-1 没有这个问题（它的表由 `lightamer-color` 的公开函数建）。→ **B11-4 Q0 补直接表门**（`compute_lut` 改 `pub`，函数体不动）；B11-3 任务书已写明表门必须直接比模块自己的输出。
+- **缺陷（塔台发现）**：`tables_match_oracle` 比的是对照架的表与测试文件里另抄的一份公式（`rust_lut`），不是模块自己的 `compute_lut`——模块的表只靠像素门间接钉住。B11-1 没有这个问题（它的表由 `lightamer-color` 的公开函数建）。→ **B11-4 Q0 补直接表门**（`compute_lut` 改 `pub`，函数体不动）；B11-3 任务书已写明表门必须直接比模块自己的输出。（**勘误（12-08，见 B11-4 节）**：「B11-1 没有这个问题」写错了，`rgbcurve` 的表门同样是间接比。）
 - **lane 流程问题**：
   - 设计评审初评 `NO-GO / 11` 的日志被复评覆盖。
   - 报告写「24 模块」，实为 25（清单里 `## ` 小节 27 个，其中 2 个是 Shared）。
@@ -1776,6 +1777,84 @@
   - 机身曲线预设、OpenCL 核不转（卡片外）。
   - 61 MP 门（见上）。
 - **状态**：**B11-3 通过（Lab / XYZ 两臂整链门转 B11-4）；派 B11-4。**
+
+## B11-4 收口（2026-12-08；lane 00:17 → 02:06；塔台重切后的提交 `8d6e7ed3` 直接表门、`d75feb5d` tonecurve 两臂、`7a8a6f28` 引擎门、`94eb2ef4` 同链门、`bc7b301f` 文档、`199ecd58` 报告与两份评审日志）
+
+- **结论**：**通过，曲线三件整波收口。** `rgblevels` 的直接表门、三件同链门、`tonecurve` 的 Lab / XYZ 两臂、引擎路门都到位；61 MP 四道整链门（`rgbcurve` / `rgblevels` / `tonecurve` / 同链）仍然没跑成（内存线整波没开）。
+- **交付**：
+  - 直接表门：`compute_lut` 改 `pub`，函数体不动；另加 `#[must_use]`（clippy 对公开函数的要求，设计里原本写不加）。`rgblevels_oracle` 5 → 6 法，新用例把模块自己建的表与反伽马逐项对对照架 `commit` 的输出。
+  - 同链门 `apps/lightamer-cli/tests/curves_chain_gate.rs`（新建 763 行）：三件按管线序各渲染一次（`colorin` → `rgbcurve` → `rgblevels` → `tonecurve` → `colorout`），对钉住的 `darktable-cli`；两个变体（typical / mixed），三件都不在恒等上；九偏移搜对齐 + 四道硬门；基线侧丢一判别（三条历史任去其一，基线帧必须过不了硬门）；61 MP 变体在位；删工作目录前打印每张 PNG 的 sha256。
+  - `tonecurve_gate.rs` 纯追加 Lab 联动 / XYZ 联动两臂（22 MP 变体 2 → 4）。
+  - 引擎路门 `apps/lightamer-cli/tests/curves_engine_gate.rs`（新建）：引擎 Export 渲染（`develop.set` 三个模块）对探针链逐字节（22 MP，ignored）；会话库回读常跑测试（关库重开后规范设置相等、参数逐值相等、读回的参数渲染出同一张 PNG）。
+  - 文档三处：显示域 README「已填像素」补三件；`lightamer-color` README 补 `compensate_middle_grey` 与改公开的 `estimate_exp`；`docs/ORACLE-BASELINE.md` §17 的 `legacy_params` 行范围 191-305 → 191-303（上游钉子上核过，函数在 303 行收尾）。
+  - 测试数：1410 / 0 / 44 → **1412 / 0 / 47**。
+- **评审**：设计评审 `GO / 9 issue`（九条全 MINOR，全收）；自审 `PASS / 0 error + 2 minor`（两条都改了）。两份的条数、编号与报告 1:1。日志头两行是 omp 的 `Working...` 与一行 `400 … settings/privacy` 重试，结论头在第三行。
+- **塔台独立收割（02:06 → 02:40，cargo 一律 `CI=1`）**：
+  - 边界：11 个文件 = 显示域 crate 3（`rgblevels/mod.rs`、`rgblevels_oracle.rs`、README）+ CLI 3（`tonecurve_gate.rs`、两个新建门）+ `lightamer-color` README + `docs/ORACLE-BASELINE.md` + 报告与两份评审日志 3。硬红线 3 的两处例外如实：`rgblevels/mod.rs` 只多一行文档、`#[must_use]`、`pub`；`tonecurve_gate.rs` 删掉的两行是数组长度 2 → 4 的签名。管线 / 引擎 / 注册表 / 历史 crate、`rgbcurve` / `tonecurve` 模块、对照架、XMP、CLI 源码、`Scripts/`、`Cargo.lock` 零 diff。
+  - 清点（自己数）：+5 个 `#[test]`（直接表门 1、同链门 2、引擎门 2）、+3 个 ignored、0 删，与全套数对得上。
+  - **反向对照两个**：① 模块 `compute_lut` 里 `10f64.powf` → `11f64.powf` → **新的直接表门红**（`rgblevels_oracle.rs:429`），像素门也红，旧的间接表门 `tables_match_oracle` 仍绿——正是 B11-2 那个缺口的形状；② 引擎门里把引擎侧的 `tonecurve` 设置换成默认值 → 两张 PNG 不同、门红（`curves_engine_gate.rs:270`）。两处都已还原，已跟踪树干净。
+  - 四道逐位门各三遍全绿（`rgblevels_oracle` 6、`tonecurve_oracle` 5、`rgbcurve_oracle` 7、`curves_oracle` 5）；XMP 23 个、探针单测 5 个全过。
+  - 22 MP 同链门通过（54.5 秒）：typical 最佳偏移 (0,0)、均值 0.005957 LSB、最大 284、容差内 0.999999985；mixed (0,0)、0.010832 / 41；丢一判别去 `rgbcurve` 均值 3915.33、去 `rgblevels` 5553.71、去 `tonecurve` 1443.59，三组硬门都是 0 / 0 / 0。我方两张 PNG 的 sha 与 lane 的相同，基线侧的每遍不同。
+  - `tonecurve_22mp_matches_baseline` 四臂通过（48.7 秒）：独立 0.035105 / 5、RGB 联动 0.005510 / 24（与 B11-3 逐位相同）、Lab 联动 0.004080 / 3、XYZ 联动 0.008697 / 36，最佳偏移都在 (0,0)。引擎门通过。以上读数与 lane 自报逐位相同。
+  - 全套 `Scripts/rust-test.sh`：fmt / clippy / oracle-symbols 过，**1412 / 0 / 47**（173 个测试目标）；整份日志没有警告汇总行、没有 `linker stderr`。
+  - rustdoc 零输出、layers（31）、order-sync（97）、no-iop-names（97 / 4）、ashift-manual（13）、oracle-symbols（455）全绿；deny 四项 ok；对照架 26 个模块 `--check` 全 `OK`、`--pincheck` OK；预算门 `target/` 16.6 GB（门 ≤ 20 GB）PASS。
+  - 技能扫描（塔台自己跑）：CLI 45 文件 13 / 13、显示域 67 文件 4 / 80，与 lane 读数逐位相同，新文件零条目。
+  - 强制重链这轮没做：本 lane 对照架零改动，符号数 455 不变。
+- **lane 流程**：
+  - lane 的六个提交主题混了（`commit.draft()` 把工作区里所有本人改动一起卷进去：标题写文档的提交里有门文件，标题写 style 的提交里有报告终版），报告里自己请塔台重切。已重切成上面六个，新旧 HEAD 的树逐字节相同；lane 的原提交号只留在报告 §2 里。
+  - 设计预测的 1415 是总数，按通过 / 失败 / 忽略口径应是 1412，lane 自己改正了。
+  - omp 日志里各有一次 `400`，重试后成功。
+- **lane 的发现（记一笔）**：
+  - 基线 PNG 的元数据不确定（sha 每遍不同），只有像素读数能当判据；我方探针的输出是确定的。
+  - `rgblevels` 的性能批总时长约 6.4 秒，是其余批的两倍左右，节点时间正常、sha 稳；原因没定位，那一列仅供参考。
+  - 同链 typical 变体最大差 284 LSB（单模块最大是 `rgblevels` 的 212），容差内比例仍过门——并入离群像素逐点核那项。
+- **塔台勘误两处**：
+  - B11-4 任务书写「现有 3 个 Shared 小节」，实为 2 个（第三个匹配是 curves 模块小节标题里的 shared 一词）；模块数 26 不受影响。
+  - **B11-2 一节写「B11-1 没有这个问题」不准确**：`rgbcurve_oracle.rs` 的 `tables_and_coeffs_match_oracle` 比的是测试里另抄的 `rust_channel`，不是模块私有的 `sample_channel`（lane 核出来，塔台复核）。三个模块里只有 `tonecurve` 的表门是直接比。`rgbcurve` 的修法超出本批硬红线 3 的例外，没补，列入波收口的裁决清单。
+- **未跑**：61 MP 四道整链门与 61 MP 性能读数。lane 01:45 量：空闲 59%，交换区已用 10.18 GB；塔台 02:10 量：空闲 60%、11.3 GB，02:36 再量：空闲 64%、11.3 GB——空闲过线，交换区都没过线（线是 < 8.5 GB）。
+- **挂账**：`rgbcurve` 直接表门（见勘误）；61 MP 门（见上）；离群像素逐点核。
+- **状态**：**B11-4 通过；曲线三件整波收口，停下等用户（裁决清单见下节）。**
+
+## B11 整波收口（2026-12-08；停下等用户）
+
+- **结论**：B11「曲线三件」六条 lane（B11-0 / B11-1 / B111F / B11-2 / B11-3 / B11-4）全部收口，每条都经塔台独立重跑。套件 1374（B10 收口）→ **1412**（+38；忽略 38 → 47）。对照架清单 341 → **381** 段（22 → **26** 个模块）。
+- **计划书 B11 的验收逐条**（`PLAN-B.md` §5 B11 卡）：
+  - 「六 oracle 过门」——三个模块各有一道逐位门（`rgbcurve_oracle` 7 法、`rgblevels_oracle` 6 法、`tonecurve_oracle` 5 法），加共享求值器的 `curves_oracle` 5 法；每道塔台都做过反向对照，改坏模块必红。表门直接比模块自己输出的：`tonecurve` 与 `rgblevels`；**`rgbcurve` 的还是间接比**（裁决清单第 7 条）。
+  - 「tonecurve 三通道 + 单色各一例」——独立臂（三通道各一条曲线）与 RGB 联动臂（只拉 L 一条）。上游 `tonecurve.c` 里没有针对单色图的分支，卡片那句话按「只拉一条 L 曲线」读的。
+  - 「rgbcurve 六种插值各一例」——预检核过上游只有三种插值（三次样条 / Catmull-Rom / 单调 Hermite），逐位门与 22 MP 门三种都覆盖。
+  - 「边界不 panic」——三个模块的非法参数在设置层拒收；退化曲线渲染恒等，都有测试。
+  - 「各两组手写夹具」——XMP golden 六份（`expected-g5` 到 `g10`）。
+  - 22 MP 整链门 12 个变体（`rgbcurve` 3、`rgblevels` 3、`tonecurve` 4、三件同链 2）对钉住的 `darktable-cli` 全过；另有两道引擎路门（Export 对探针逐字节、会话库回读）。
+  - **没做的一项：「向用户汇报 S 曲线前后对比」。** 四条模块 lane 的任务书都写着「本批只跑数值门，不产出对比图」，演示命令没排进任何一条 lane——塔台排任务书时漏的。要补的话是一条小 lane（照 `lens-demo` 的样子做 `curve-demo`），样张按 B10 的裁决取实拍 `旅行` 目录、只在塔台本机跑。**补不补请用户裁**（裁决清单第 8 条）。
+- **交付**：
+  1. **共享件（B11-0）**：`lightamer-color` 的曲线求值器 `curve::{Curve, SplineType, CurveError}`（三种插值）与色度范数 `profile::{RgbNorm, rgb_norm, …}`；对照架逐位门。
+  2. **三个模块**（`lightamer-iop-display`，桩转真，都默认关闭）：`rgbcurve`（独立 / 联动两臂、保持颜色七种、幂律外推）、`rgblevels`（三色阶、联动 / 独立）、`tonecurve`（Lab 进出、四臂）。
+  3. **对照架**：4 个模块 40 段逐字片段 + 翻译单元 + 探针；`check-oracle-symbols` 门（B111F，抓重复符号）。
+  4. **接线**：三个 XMP 参数结构（516 / 44 / 520 字节）；`develop-probe` 的 `--rgbcurve` / `--rgblevels` / `--tonecurve`。
+  5. **门**：逐位四道 23 法；22 MP 整链门四道 12 个变体 + 61 MP 变体在位（都没跑成）；引擎路门；会话库回读。
+  6. **依赖**：`serde_json` 升到 1.0.157（用户裁；两条 RustSec 公告）。
+- **对基线的残差**：22 MP 12 个变体均值 0.0018–0.0351 LSB，最佳偏移全在 (0,0)，尺寸两边全等。单像素离群：`rgblevels` 联动 + 亮度 212 LSB、三件同链 typical 284 LSB、`tonecurve` XYZ 联动 36 LSB——lane 归因于重采样边界，没逐点核过。
+- **性能读数**（22 MP，release，lane 量的，只记不设门）：节点耗时中位 `rgbcurve` 19.6 ms、`rgblevels` 19.5 ms、`tonecurve` 96.7 ms（独立）/ 137.4 ms（链内 RGB 联动）；解码到写完 PNG 全程 2.7–3.3 秒。61 MP 没量。
+- **用时**：lane 侧 B11-0 1 小时 47 分、B11-1 2 小时 35 分、B111F 1 小时 10 分、B11-2 2 小时 04 分、B11-3 5 小时 07 分（超时间盒 67 分钟）、B11-4 1 小时 49 分，共 14 小时 32 分（计划估 6 lane × 2 小时 = 12 小时）；不含 `serde_json` 升级、`target/` 回收与塔台收割。
+- **塔台裁决清单（待用户过目，可翻）**：
+  1. `lightamer_color::profile::compensate_middle_grey`（B11-1 加的正向补偿）只有对照架门在用，产品里没有调用点——留不留（塔台倾向留：小，且有门）。
+  2. `Curve::sample()` 每次提交堆分配 128 KB 的表——提交期一次，不在逐像素路径上，读数里看不出来——留不留（塔台倾向留）。
+  3. `ParamType` 没有数值组单元格，`rgblevels` 的三个色阶值借的是 `Curve` 格——拖到界面波（#33）还是现在加（塔台倾向拖）。
+  4. 探针 `chain()` 已经 9 个参数——要不要收成一个结构体（塔台倾向：下次动探针链时顺手）。
+  5. `tonecurve` 的旧版本 XMP（v1 / v3 / v4）按长度拒收、`num = 0` 拒收、`legacy_params` 迁移链不实现——与 temperature / highlights 的先例一致，过目即可。
+  6. 61 MP 整链门的离群像素逐点核（连同 22 MP 的 212 / 284 两个点）——做不做、排在哪。
+  7. **`rgbcurve` 的直接表门**：把私有的 `sample_channel` 改 `pub`、加一道直接比的小 lane（产品行为不变）——塔台建议下一波之前先做。
+  8. **「S 曲线前后对比」补不补**（见上）——塔台倾向补：这是曲线模块唯一能让你亲眼看到效果的东西。
+  9. ohmyrust 在本仓的七条边界（AGENTS「ohmyrust 在本仓的边界」节）——本波是带着它跑完的第一整波，没出过偏差；边界继续有效还是要改。
+  10. omp 起跑时的 `400 OpenCode Go … settings/privacy`（B11-3、B11-4 及它们的评审实例都各出现过一次，重试即恢复）——模型端的地区 / 隐私设置，只在用户的控制台能改，塔台不碰。
+- **仍欠**：
+  - 61 MP 四道整链门（`rgbcurve` / `rgblevels` / `tonecurve` / 三件同链）与 61 MP 性能读数：整波一天内存线没开过（交换区已用一直在 8.85–13.8 GB，线是 < 8.5 GB）。要跑得先让交换区降下来（重启，或关掉占内存的程序），之后塔台择窗跑。
+  - `rgbcurve` 直接表门（裁决清单第 7 条）；「S 曲线前后对比」（第 8 条）。
+  - `rgblevels` 性能批总时长约 6.4 秒的异常没定位。
+  - B9 / B10 带下来的：`finalscale` 缩放等价（B15 前置门）；几何腿的流式渲染；预裁剪缺口 B；`clip&zoom` 缺口；对 C 的窗口门的对照架入口；参数 NULL + 方向非平凡的 `flip` `process` 无对照架门；单色 / S_RAW 的事实贯通；`dither` 的导出位深门；两处手工镜像无编译期约束；`check-no-iop-names` 只扫带引号的字面量；门中断时留下临时目录（本波又一例：引擎门失败时工作目录留在临时目录里，109 MB）。
+  - 缺口 B / C / E / F / G 的归属（用户裁决过：不影响 A7R5 的初版不做、往后拖）。
+  - Mimosa 完整审计重跑（需用户明确要求；本波每次提交钩子都报 `scanner_enbufs`）；Dependabot 一条 moderate。
+- **状态**：**B11 曲线三件整波收口，停下等用户。按计划序下一波是 B12′ 会话包与库（阶段 B 每波停）。**
 
 
 
