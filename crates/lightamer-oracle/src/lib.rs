@@ -1143,6 +1143,63 @@ unsafe extern "C" {
         coeffs9: *const f32,
         lutsize: c_int,
     ) -> f32;
+    fn oracle_rgbcurve_defaults(
+        nodes_out: *mut f32,
+        num_out: *mut c_int,
+        type_out: *mut c_int,
+        autoscale: *mut c_int,
+        comp: *mut c_int,
+        preserve: *mut c_int,
+    );
+    fn oracle_rgbcurve_commit(
+        nodes: *const f32,
+        num: *const c_int,
+        types: *const c_int,
+        autoscale: c_int,
+        comp: c_int,
+        preserve: c_int,
+        matrix_out_t16: *const f32,
+        lut0: *const f32,
+        lut1: *const f32,
+        lut2: *const f32,
+        coeffs9: *const f32,
+        lutsize: c_int,
+        tables: *mut f32,
+        coeffs: *mut f32,
+    );
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_rgbcurve_process(
+        tables: *const f32,
+        coeffs: *const f32,
+        nodes: *const f32,
+        num: *const c_int,
+        types: *const c_int,
+        autoscale: c_int,
+        comp: c_int,
+        preserve: c_int,
+        matrix_in9: *const f32,
+        matrix_out_t16: *const f32,
+        lut0: *const f32,
+        lut1: *const f32,
+        lut2: *const f32,
+        coeffs9: *const f32,
+        lutsize: c_int,
+        nonlinear: c_int,
+        input: *const f32,
+        output: *mut f32,
+        width: c_int,
+        height: c_int,
+    );
+    fn oracle_estimate_exp(x: *const f32, y: *const f32, coeff_out: *mut f32);
+    fn oracle_compensate(
+        x: f32,
+        matrix_in_t16: *const f32,
+        lut0: *const f32,
+        lut1: *const f32,
+        lut2: *const f32,
+        coeffs9: *const f32,
+        lutsize: c_int,
+    ) -> f32;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -7507,6 +7564,248 @@ pub fn probe_uncompensate(x: f32, profile: &CurveProfile) -> f32 {
         oracle_uncompensate(
             x,
             profile.matrix_out_t16.as_ptr(),
+            lut_ptrs[0],
+            lut_ptrs[1],
+            lut_ptrs[2],
+            coeffs.as_ptr(),
+            profile.lutsize,
+        )
+    }
+}
+/// Node layout the rgbcurve probes share: three channels of twenty
+/// `(x, y)` pairs (only the first `num[ch]` entries are read).
+pub const RGBCURVE_CHANNELS: usize = 3;
+/// Node slots per channel (`DT_IOP_RGBCURVE_MAXNODES`).
+pub const RGBCURVE_MAX_NODES: usize = 20;
+
+/// Verbatim rgbcurve `init`: the shipped defaults the Rust module must
+/// match (two nodes `(0,0)` then `(1,1)`, monotone-Hermite, linked,
+/// no compensation, luminance preservation).
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_rgbcurve_defaults() -> (
+    [[[f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS],
+    [i32; RGBCURVE_CHANNELS],
+    [i32; RGBCURVE_CHANNELS],
+    i32,
+    i32,
+    i32,
+) {
+    let mut nodes = [[[0.0f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS];
+    let mut num = [0i32; RGBCURVE_CHANNELS];
+    let mut types = [0i32; RGBCURVE_CHANNELS];
+    let mut autoscale = 0i32;
+    let mut comp = 0i32;
+    let mut preserve = 0i32;
+    unsafe {
+        // SAFETY: fixed-size stack buffers; the TU writes exactly
+        // 3x20x2 floats, 3 + 3 ints, and three ints.
+        oracle_rgbcurve_defaults(
+            nodes.as_mut_ptr().cast(),
+            num.as_mut_ptr(),
+            types.as_mut_ptr(),
+            &mut autoscale,
+            &mut comp,
+            &mut preserve,
+        );
+    }
+    (nodes, num, types, autoscale, comp, preserve)
+}
+
+/// Verbatim rgbcurve `commit_params` + `_generate_curve_lut` over a fresh
+/// piece: three 65536-float tables plus three fit triples. `profile`
+/// supplies the output leg when `Some` (the `compensate_middle_grey` path);
+/// `None` selects the memcpy path.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a channel exceeds [`RGBCURVE_MAX_NODES`].
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_rgbcurve_commit(
+    nodes: &[[[f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS],
+    num: &[i32; RGBCURVE_CHANNELS],
+    types: &[i32; RGBCURVE_CHANNELS],
+    autoscale: i32,
+    comp: i32,
+    preserve: i32,
+    profile: Option<&CurveProfile>,
+) -> Result<(Vec<f32>, [[f32; 3]; RGBCURVE_CHANNELS]), OracleError> {
+    for &n in num.iter() {
+        if n < 0 || n as usize > RGBCURVE_MAX_NODES {
+            return Err(OracleError::BadInput("rgbcurve nodes exceed MAXNODES"));
+        }
+    }
+    let mut tables = vec![0.0f32; RGBCURVE_CHANNELS * CURVE_TABLE_LEN];
+    let mut coeffs = [[0.0f32; 3]; RGBCURVE_CHANNELS];
+    let flat: Vec<f32> = nodes
+        .iter()
+        .flat_map(|ch| ch.iter().flat_map(|pair| [pair[0], pair[1]]))
+        .collect();
+    if let Some(profile) = profile {
+        let lut_ptrs = profile_lut_ptrs(&profile.luts);
+        let fit = flatten_coeffs(&profile.coeffs);
+        unsafe {
+            // SAFETY: lengths checked above; the TU reads 3x20x2 floats and
+            // writes 3x65536 floats plus 3x3 fits.
+            oracle_rgbcurve_commit(
+                flat.as_ptr(),
+                num.as_ptr(),
+                types.as_ptr(),
+                autoscale,
+                comp,
+                preserve,
+                profile.matrix_out_t16.as_ptr(),
+                lut_ptrs[0],
+                lut_ptrs[1],
+                lut_ptrs[2],
+                fit.as_ptr(),
+                profile.lutsize,
+                tables.as_mut_ptr(),
+                coeffs.as_mut_ptr().cast(),
+            );
+        }
+    } else {
+        unsafe {
+            // SAFETY: as above; NULL selects the memcpy path.
+            oracle_rgbcurve_commit(
+                flat.as_ptr(),
+                num.as_ptr(),
+                types.as_ptr(),
+                autoscale,
+                comp,
+                preserve,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                tables.as_mut_ptr(),
+                coeffs.as_mut_ptr().cast(),
+            );
+        }
+    }
+    Ok((tables, coeffs))
+}
+
+/// Verbatim rgbcurve `process` over caller-supplied tables and fits: the
+/// data struct is fresh, so the LUT derivation re-runs deterministically
+/// and the pixel arms read the caller's bytes. `profile` supplies both
+/// legs when `Some` (the linked-arm `dt_rgb_norm` input leg); `None`
+/// selects the memcpy/NULL legs.
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_rgbcurve_process(
+    tables: &[f32],
+    coeffs: &[[f32; 3]; RGBCURVE_CHANNELS],
+    nodes: &[[[f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS],
+    num: &[i32; RGBCURVE_CHANNELS],
+    types: &[i32; RGBCURVE_CHANNELS],
+    autoscale: i32,
+    comp: i32,
+    preserve: i32,
+    profile: Option<&CurveProfile>,
+    input: &[f32],
+    output: &mut [f32],
+    width: usize,
+    height: usize,
+) {
+    let flat: Vec<f32> = nodes
+        .iter()
+        .flat_map(|ch| ch.iter().flat_map(|pair| [pair[0], pair[1]]))
+        .collect();
+    let flat_coeffs: Vec<f32> = coeffs.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
+    let width_c = c_int::try_from(width).unwrap_or(0);
+    let height_c = c_int::try_from(height).unwrap_or(0);
+    if let Some(profile) = profile {
+        let lut_ptrs = profile_lut_ptrs(&profile.luts);
+        let fit = flatten_coeffs(&profile.coeffs);
+        unsafe {
+            // SAFETY: the caller sizes input/output at 4*w*h; the TU reads
+            // and writes exactly that window.
+            oracle_rgbcurve_process(
+                tables.as_ptr(),
+                flat_coeffs.as_ptr(),
+                flat.as_ptr(),
+                num.as_ptr(),
+                types.as_ptr(),
+                autoscale,
+                comp,
+                preserve,
+                profile.matrix_in.as_ptr(),
+                profile.matrix_out_t16.as_ptr(),
+                lut_ptrs[0],
+                lut_ptrs[1],
+                lut_ptrs[2],
+                fit.as_ptr(),
+                profile.lutsize,
+                c_int::from(profile.nonlinear),
+                input.as_ptr(),
+                output.as_mut_ptr(),
+                width_c,
+                height_c,
+            );
+        }
+    } else {
+        unsafe {
+            // SAFETY: as above; NULL selects the memcpy/NULL legs.
+            oracle_rgbcurve_process(
+                tables.as_ptr(),
+                flat_coeffs.as_ptr(),
+                flat.as_ptr(),
+                num.as_ptr(),
+                types.as_ptr(),
+                autoscale,
+                comp,
+                preserve,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                0,
+                input.as_ptr(),
+                output.as_mut_ptr(),
+                width_c,
+                height_c,
+            );
+        }
+    }
+}
+
+/// Verbatim `dt_iop_estimate_exp`: four sample pairs in, one fit triple out.
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
+    let mut coeff = [0.0f32; 3];
+    unsafe {
+        // SAFETY: fixed 4-in, 3-out buffers.
+        oracle_estimate_exp(x.as_ptr(), y.as_ptr(), coeff.as_mut_ptr());
+    }
+    coeff
+}
+
+/// Verbatim `dt_ioppr_compensate_middle_grey` against the input leg of
+/// `profile`: the GUI-histogram direction the Rust forward function mirrors.
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_compensate(x: f32, profile: &CurveProfile) -> f32 {
+    let lut_ptrs = profile_lut_ptrs(&profile.luts);
+    let coeffs = flatten_coeffs(&profile.coeffs);
+    let mut matrix_in_t16 = [0.0f32; 16];
+    for r in 0..3 {
+        for c in 0..3 {
+            matrix_in_t16[r * 4 + c] = profile.matrix_in[r * 3 + c];
+        }
+    }
+    unsafe {
+        // SAFETY: LUT slices outlive the call; the marker is 'static.
+        oracle_compensate(
+            x,
+            matrix_in_t16.as_ptr(),
             lut_ptrs[0],
             lut_ptrs[1],
             lut_ptrs[2],

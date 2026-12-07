@@ -672,3 +672,25 @@ transposed-matrix helper (`colorspaces_apply.inc`), TRC decode/encode
 (`iopprofile_inline.inc`), `CLAMPS` (shim). The `curves` TU defines four
 direct-entry probes and no chain stage: sampling and norms are pure
 functions, so `chain.c` and the Rust `run_*` vocabulary are untouched.
+
+## rgbcurve (verbatim commit/lut/process, direct probes only)
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `rgbcurve_params.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 43-72 (channel/autoscale enums, node struct, params struct) |
+| `rgbcurve_data.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 98-110 (pipe data struct plus the table/coeff pointer types) |
+| `rgbcurve_nodes.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 358-362 (`_rgbcurve_nodes` clamp) |
+| `rgbcurve_init.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 1640-1653 (`init` shipped defaults) |
+| `rgbcurve_lut.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 1673-1744 (`_generate_curve_lut`, middle-grey uncompensation, 0x10000 tables, right-side extrapolation) |
+| `rgbcurve_commit.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 1746-1774 (`commit_params`, preview-histogram legs, type-change flags, node clamp, work-profile reset) |
+| `rgbcurve_process.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 1872-1946 (`process`, independent/linked arms, ratio, alpha passthrough) |
+| `iopprofile_compensate.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 569-581 (`dt_ioppr_compensate_middle_grey`) |
+
+Not extracted: `init_presets` (body-specific presets), the OpenCL kernel,
+and the GUI. Reused from already carried fragments: `dt_draw_curve_*`
+(`curves` TU includes, same link), `dt_rgb_norm`, `dt_iop_estimate_exp` /
+`dt_iop_eval_exp` (`estimate_exp.inc`), the pipe predicates
+(`temperature_preview_pred.inc`, `iopprofile_pipeget.inc`). The `rgbcurve`
+TU defines five direct-entry probes and no chain stage: `process` always
+calls the verbatim `_generate_curve_lut` first, so the LUT derivation
+re-runs deterministically inside the pixel probe.

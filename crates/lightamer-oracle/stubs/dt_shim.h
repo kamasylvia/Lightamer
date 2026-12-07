@@ -695,6 +695,10 @@ typedef struct dt_dev_pixelpipe_iop_t
   uint8_t xtrans[6][6]; // same, X-Trans table
   gboolean process_cl_ready; // cleared for 4Bayer (temperature commit)
   dt_dev_pixelpipe_linear_t linear; // published linear pass (exposure commit writes it)
+  // Histogram request bits (`imageop.h:193` @ 0217b5f1d5): the rgbcurve
+  // commit sets/clears `DT_REQUEST_ON`; only the bits matter here (GUI-only
+  // bookkeeping), so the field is a plain int, not the upstream enum.
+  int request_histogram;
 } dt_dev_pixelpipe_iop_t;
 
 // White-balance summary: the old `dev->chroma` fields 5.7.0 highlights'
@@ -790,7 +794,25 @@ typedef struct dt_iop_module_t
   void (*output_format)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_t *,
                         struct dt_dev_pixelpipe_iop_t *, dt_iop_buffer_dsc_t *);
   int (*flags)(void);
+  // Middle-grey switch (`imageop.h:217` @ 0217b5f1d5): the rgbcurve commit
+  // and init write it; only the stored bit matters here (GUI-only).
+  gboolean histogram_middle_grey;
+  // Histogram request bits (`imageop.h:193` @ 0217b5f1d5): the rgbcurve init
+  // sets them on the module; like the piece field, a plain int.
+  int request_histogram;
 } dt_iop_module_t;
+
+// Histogram request bits (`pixelpipe.h:63-69` @ 0217b5f1d5): the rgbcurve
+// commit/init set them; only the bits matter here (GUI-only bookkeeping).
+#define DT_REQUEST_ON (1 << 0)
+#define DT_REQUEST_EXPANDED (1 << 2)
+// Module default init (`imageop.c` @ 0217b5f1d5): allocates blendop
+// defaults upstream; here a no-op (the rgbcurve probe pre-points
+// `default_params` at its own stack struct, which is the only state `init`
+// reads). The pipe predicates come from their verbatim fragments
+// (`temperature_preview_pred.inc`, `iopprofile_pipeget.inc`), included by
+// the rgbcurve TU, not redeclared here.
+void dt_iop_default_init(dt_iop_module_t *self);
 
 // --- verbatim-logic functions, defined in their own translation units ---
 gboolean dt_image_is_raw(const dt_image_t *img);

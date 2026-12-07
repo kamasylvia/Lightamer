@@ -47,6 +47,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/ashift_tu.c",
     "csrc/dims_tu.c",
     "csrc/curves_tu.c",
+    "csrc/rgbcurve_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -399,6 +400,14 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/iopprofile_luminance.inc",
     "upstream/colorspaces_luminance.inc",
     "upstream/iopprofile_uncompensate.inc",
+    "upstream/iopprofile_compensate.inc",
+    "upstream/rgbcurve_params.inc",
+    "upstream/rgbcurve_data.inc",
+    "upstream/rgbcurve_nodes.inc",
+    "upstream/rgbcurve_init.inc",
+    "upstream/rgbcurve_lut.inc",
+    "upstream/rgbcurve_commit.inc",
+    "upstream/rgbcurve_process.inc",
 ];
 
 fn main() {

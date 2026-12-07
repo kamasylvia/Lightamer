@@ -483,6 +483,18 @@ dt|0217b5f1d5|src/common/colorspaces_inline_conversions.h|450cfcf9bc176f192daf67
 dt|0217b5f1d5|src/common/iop_profile.h|bcbb22ad0d8f6da3d17f1f9ae5fdabace3d98518|583-598|iopprofile_uncompensate.inc
 EOF
       ;;
+    rgbcurve)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|43-72|rgbcurve_params.inc
+dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|98-110|rgbcurve_data.inc
+dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|358-362|rgbcurve_nodes.inc
+dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|1640-1653|rgbcurve_init.inc
+dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|1673-1744|rgbcurve_lut.inc
+dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|1746-1774|rgbcurve_commit.inc
+dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|1872-1946|rgbcurve_process.inc
+dt|0217b5f1d5|src/common/iop_profile.h|bcbb22ad0d8f6da3d17f1f9ae5fdabace3d98518|569-581|iopprofile_compensate.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -503,7 +515,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "358" ]; then echo "extract.sh: manifest has $n lines, want 358" >&2; exit 1; fi
+  if [ "$n" != "366" ]; then echo "extract.sh: manifest has $n lines, want 366" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

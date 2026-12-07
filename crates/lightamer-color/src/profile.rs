@@ -516,7 +516,7 @@ pub fn extrapolate_lut(lut: &[f32], v: f32, lutsize: usize) -> f32 {
 }
 
 /// `dt_iop_estimate_exp` (`imageop_math.h:106-138`).
-fn estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
+pub fn estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
     let x0 = x[3];
     let y0 = y[3];
     let mut g = 0.0f32;
@@ -785,6 +785,19 @@ pub fn uncompensate_middle_grey(x: f32, info: &ProfileInfo) -> f32 {
     let mut linear = crate::lab::apply_transposed(xyz, &info.matrix_out_transposed);
     linear[3] = 0.0;
     encode_rgb(linear, info)[0]
+}
+/// Middle-grey compensation (`dt_ioppr_compensate_middle_grey`,
+/// `iop_profile.h:569-581`): the GUI-histogram direction of rgbcurve's
+/// `compensate_middle_grey` switch. The pipe direction uses the reverse leg
+/// above; this forward function only feeds the oracle gate. Grey `x`
+/// through the input TRC, the transposed input matrix, and XYZ-to-Lab,
+/// returning `L * 0.01`.
+#[must_use]
+pub fn compensate_middle_grey(x: f32, info: &ProfileInfo) -> f32 {
+    use crate::lab::xyz_to_lab;
+    let linear = decode_rgb([x, x, x, 0.0], info);
+    let xyz = crate::lab::apply_transposed(linear, &info.matrix_in_transposed);
+    xyz_to_lab(xyz)[0] * 0.01
 }
 
 #[cfg(test)]

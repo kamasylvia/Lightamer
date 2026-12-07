@@ -554,3 +554,29 @@ zero-initialize by construction.
   file, no `run_*` entry: sampling and norms are pure functions, so the
   direct probes are the whole module surface.
 - No new stub surface.
+
+## B11-1 additions (rgbcurve, direct probes only)
+
+- `csrc/rgbcurve_tu.c` compiles the verbatim rgbcurve fragments (params /
+  data / nodes / init / lut / commit / process) plus the forward middle-grey
+  compensation, with reused carried fragments (`highlights_simd`,
+  `pipe_type_enum`, `temperature_preview_pred`, `iopprofile_pipeget`,
+  `copy_pixel`, `mixf`, `colorspaces_apply`, `iopprofile_inline`,
+  `estimate_exp`, the `curve_tools` / `draw.h` set, the luminance pair,
+  `rgb_norms`, both middle-grey legs); `extract.sh` gains the `rgbcurve`
+  module (8 lines), manifest 358 → 366. Upstream callback names collide
+  across modules, so `process` / `commit_params` / `init` ride
+  `rgbcurve_*`-renaming macros; the `.inc` bytes stay untouched.
+- Probe entries live in the TU: `oracle_rgbcurve_defaults` (verbatim `init`
+  over a stack module, shipped defaults out), `oracle_rgbcurve_commit`
+  (verbatim commit + LUT generation over a fresh piece, three float tables
+  plus three fit triples out), `oracle_rgbcurve_process` (verbatim process
+  over caller-supplied tables and fits, pixels in/out), `oracle_estimate_exp`
+  (verbatim fit, four pairs in, triple out), and `oracle_compensate`
+  (verbatim forward compensation against the input leg). No chain row, no
+  glue file, no `run_*` entry.
+- Shared glue (additive): `request_histogram` on the piece and module
+  structs, `histogram_middle_grey` on the module struct, `DT_REQUEST_ON` /
+  `DT_REQUEST_EXPANDED` bits, and a no-op `dt_iop_default_init` (the probe
+  pre-points `default_params`); the pipe predicates come from their verbatim
+  fragments, not stubs.

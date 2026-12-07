@@ -713,3 +713,11 @@ gboolean dt_iop_module_modifies_roi_out(const struct dt_iop_module_t *module)
   (void)module;
   return FALSE;
 }
+
+// Module default init (`imageop.c` @ 0217b5f1d5): allocates blendop defaults
+// upstream; here a no-op (the rgbcurve probe pre-points `default_params` at
+// its own stack struct, the only state `init` reads).
+void dt_iop_default_init(dt_iop_module_t *self)
+{
+  (void)self;
+}
