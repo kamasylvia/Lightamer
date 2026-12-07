@@ -10,6 +10,7 @@
 use std::ffi::c_int;
 
 use lightamer_color::profile::{self, BuiltinProfile, ProfileInfo, builtin_profile, profile_info};
+use lightamer_iop_display::modules::rgblevels::compute_lut;
 use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeKind, PipeState, Plane, PlaneMut, Roi};
 use lightamer_oracle as oracle;
 use serde_json::{Map, Value};
@@ -406,4 +407,38 @@ fn invalid_params_are_rejected() {
             )
             .is_err()
     );
+}
+
+#[test]
+fn module_tables_match_oracle_directly() {
+    // B11-4: the module's own `compute_lut` against the verbatim commit
+    // tables. `tables_match_oracle` pins oracle == re-derived formula; this
+    // one pins module == oracle, so a broken module table turns red here.
+    for autoscale in [0, 1] {
+        for levels in triplet_groups() {
+            // The linked fold reads channel 0 on both sides: the oracle
+            // folds in `commit_params`, the module folds by construction.
+            let folded = if autoscale == 0 {
+                [levels[0], levels[0], levels[0]]
+            } else {
+                levels
+            };
+            let (tables, inv_gamma) = oracle::probe_rgblevels_commit(autoscale, 1, &levels);
+            for ch in 0..3 {
+                let (want_table, want_gamma) = compute_lut(folded[ch]);
+                assert!(
+                    want_gamma.to_bits() == inv_gamma[ch].to_bits()
+                        || (want_gamma.is_nan() && inv_gamma[ch].is_nan()),
+                    "autoscale {autoscale} channel {ch}"
+                );
+                let got_table = &tables[ch * 65536..(ch + 1) * 65536];
+                for (k, (&got, &want)) in got_table.iter().zip(&want_table).enumerate() {
+                    assert!(
+                        got.to_bits() == want.to_bits() || (got.is_nan() && want.is_nan()),
+                        "autoscale {autoscale} channel {ch} entry {k}"
+                    );
+                }
+            }
+        }
+    }
 }

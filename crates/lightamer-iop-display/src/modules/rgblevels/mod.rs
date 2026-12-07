@@ -188,7 +188,9 @@ fn resolve_work(state: &PipeState) -> Option<ProfileInfo> {
 /// Commit-time table build (`_compute_lut`, `rgblevels.c:181-216`): the two
 /// `pow` calls run in `f64` (unsuffixed `10` and the `percentage` quotient
 /// narrow from `float`), everything else in `f32`, like upstream.
-fn compute_lut(triplet: [f32; 3]) -> (Vec<f32>, f32) {
+/// Public so the oracle gate compares the module's own tables directly.
+#[must_use]
+pub fn compute_lut(triplet: [f32; 3]) -> (Vec<f32>, f32) {
     let delta = (triplet[2] - triplet[0]) / 2.0f32;
     let mid = triplet[0] + delta;
     // Upstream `tmp` is `float`; only `pow(10, tmp)` widens to `double`.
