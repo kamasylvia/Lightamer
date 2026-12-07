@@ -323,6 +323,67 @@ impl DtParamsEncoder for RgbCurveParams {
     }
 }
 
+/// Strongly-typed `rgblevels` params (`dt_iop_rgblevels_params_t`, v1, 44 bytes).
+///
+/// One `[black, grey, white]` triplet per channel, the linked/independent
+/// switch, and the color preservation code. Upstream reads no other field.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RgbLevelsParams {
+    /// 0 = linked, 1 = independent (`autoscale`).
+    pub autoscale: i32,
+    /// Color preservation (`preserve_colors`): 0 none, 1 luminance, 2 max,
+    /// 3 average, 4 sum, 5 norm, 6 power.
+    pub preserve: i32,
+    /// Level triplets per channel (`levels[3][3]`, `[black, grey, white]`).
+    pub levels: [[f32; 3]; 3],
+}
+
+impl RgbLevelsParams {
+    /// Shipped defaults: every channel `0 / 0.5 / 1`, linked, luminance
+    /// preservation (`init`, v1).
+    #[must_use]
+    pub fn defaults() -> Self {
+        Self {
+            autoscale: 0,
+            preserve: 1,
+            levels: [[0.0, 0.5, 1.0], [0.0, 0.5, 1.0], [0.0, 0.5, 1.0]],
+        }
+    }
+
+    /// Independent-arms sample: three distinct triplets, average
+    /// preservation (every byte differs from [`Self::defaults`]).
+    #[must_use]
+    pub fn independent_sample() -> Self {
+        Self {
+            autoscale: 1,
+            preserve: 3,
+            levels: [[0.05, 0.4, 0.95], [0.1, 0.55, 0.9], [0.0, 0.6, 1.0]],
+        }
+    }
+}
+
+impl DtParamsEncoder for RgbLevelsParams {
+    fn operation(&self) -> &'static str {
+        "rgblevels"
+    }
+
+    fn modversion(&self) -> u32 {
+        1
+    }
+
+    fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(44);
+        out.extend_from_slice(&self.autoscale.to_le_bytes());
+        out.extend_from_slice(&self.preserve.to_le_bytes());
+        for ch in &self.levels {
+            for lane in ch {
+                out.extend_from_slice(&lane.to_le_bytes());
+            }
+        }
+        out
+    }
+}
+
 /// Strongly-typed `lens` params (`dt_iop_lens_params_t`, v10, 356 bytes).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensParams {
@@ -897,5 +958,117 @@ mod tests {
         let rgbcurve = RgbCurveParams::s_curve_sample();
         let doc = emit_xmp(GOLDEN_NAME, &[&rgbcurve]);
         assert_eq!(doc, fixture("expected-g6-rgbcurve.xmp"));
+    }
+
+    /// Test-only decoder for the documented layout: the two switches at
+    /// their clang-measured offsets, then the three triplets.
+    fn decode_rgblevels(bytes: &[u8]) -> Option<RgbLevelsParams> {
+        if bytes.len() != 44 {
+            return None;
+        }
+        // Degenerate triplets never encode: black must sit strictly below
+        // white, grey inside the closed range, every lane finite.
+        let lane = |offset: usize| -> Option<f32> {
+            let value = f32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?);
+            value.is_finite().then_some(value)
+        };
+        let int = |offset: usize| -> Option<i32> {
+            Some(i32::from_le_bytes(
+                bytes.get(offset..offset + 4)?.try_into().ok()?,
+            ))
+        };
+        let autoscale = int(0)?;
+        if autoscale != 0 && autoscale != 1 {
+            return None;
+        }
+        let preserve = int(4)?;
+        if !(0..=6).contains(&preserve) {
+            return None;
+        }
+        let mut levels = [[0.0f32; 3]; 3];
+        for (ch, channel) in levels.iter_mut().enumerate() {
+            for (k, slot) in channel.iter_mut().enumerate() {
+                *slot = lane(8 + ch * 12 + k * 4)?;
+            }
+            if !(slot_ok(channel)) {
+                return None;
+            }
+        }
+        Some(RgbLevelsParams {
+            autoscale,
+            preserve,
+            levels,
+        })
+    }
+
+    /// One decoded triplet is encodable: black below white, grey inside.
+    fn slot_ok(triplet: &[f32; 3]) -> bool {
+        triplet[0].is_finite()
+            && triplet[1].is_finite()
+            && triplet[2].is_finite()
+            && triplet[0] < triplet[2]
+            && triplet[1] >= triplet[0]
+            && triplet[1] <= triplet[2]
+    }
+
+    #[test]
+    fn rgblevels_blob_layout_matches_the_verbatim_struct() {
+        // clang-measured `sizeof`/`offsetof` (`dt_iop_rgblevels_params_t` @
+        // 0217b5f1d5: 44 bytes; autoscale 0, preserve 4, triplets from 8,
+        // channel stride 12).
+        let samples = [
+            RgbLevelsParams::defaults(),
+            RgbLevelsParams::independent_sample(),
+        ];
+        assert_ne!(samples[0].encode_le(), samples[1].encode_le());
+        for params in samples {
+            assert_eq!(params.operation(), "rgblevels");
+            assert_eq!(params.modversion(), 1);
+            let bytes = params.encode_le();
+            assert_eq!(bytes.len(), 44);
+            assert_eq!(&bytes[0..4], &params.autoscale.to_le_bytes());
+            assert_eq!(&bytes[4..8], &params.preserve.to_le_bytes());
+            for (ch, channel) in params.levels.iter().enumerate() {
+                for (k, lane) in channel.iter().enumerate() {
+                    let offset = 8 + ch * 12 + k * 4;
+                    assert_eq!(&bytes[offset..offset + 4], &lane.to_le_bytes());
+                }
+            }
+            let decoded = decode_rgblevels(&bytes).expect("layout decodes");
+            assert_eq!(decoded, params);
+        }
+        assert_eq!(decode_rgblevels(&[0u8; 43]), None, "short blob refused");
+        assert_eq!(decode_rgblevels(&[0u8; 45]), None, "long blob refused");
+        // All-zero bytes decode the switch but refuse the triplets (black
+        // is not below white), so only the length legs accept.
+        assert_eq!(decode_rgblevels(&[0u8; 44]), None, "degenerate refused");
+        // A single-field tamper decodes to an isolated change: bumping the
+        // green grey moves only that lane.
+        let mut tampered = RgbLevelsParams::defaults().encode_le();
+        tampered[24..28].copy_from_slice(&0.75f32.to_le_bytes());
+        let decoded = decode_rgblevels(&tampered).expect("tampered layout decodes");
+        assert_eq!(decoded.levels[1], [0.0, 0.75, 1.0]);
+        assert_eq!(decoded.levels[0], [0.0, 0.5, 1.0]);
+        // Illegal switch codes refuse.
+        let mut bad_switch = RgbLevelsParams::defaults().encode_le();
+        bad_switch[0] = 2;
+        assert_eq!(decode_rgblevels(&bad_switch), None, "autoscale refused");
+        let mut bad_norm = RgbLevelsParams::defaults().encode_le();
+        bad_norm[4] = 7;
+        assert_eq!(decode_rgblevels(&bad_norm), None, "preserve refused");
+    }
+
+    #[test]
+    fn g7_matches_golden_byte_for_byte() {
+        let rgblevels = RgbLevelsParams::defaults();
+        let doc = emit_xmp(GOLDEN_NAME, &[&rgblevels]);
+        assert_eq!(doc, fixture("expected-g7-rgblevels.xmp"));
+    }
+
+    #[test]
+    fn g8_matches_golden_byte_for_byte() {
+        let rgblevels = RgbLevelsParams::independent_sample();
+        let doc = emit_xmp(GOLDEN_NAME, &[&rgblevels]);
+        assert_eq!(doc, fixture("expected-g8-rgblevels.xmp"));
     }
 }
