@@ -107,8 +107,56 @@ fn variant_rgb_linked() -> Variant {
     }
 }
 
-fn variants_22mp() -> [Variant; 2] {
-    [variant_independent(), variant_rgb_linked()]
+/// Lab-linked arm: the same L curve as the RGB-linked arm, saturation rides
+/// the Lab ratio leg.
+fn variant_lab_linked() -> Variant {
+    let mut tonecurve = ToneCurveParams::defaults();
+    set_nodes(
+        &mut tonecurve,
+        [
+            &[(0.0, 0.0), (0.35, 0.28), (0.7, 0.72), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)],
+        ],
+    );
+    tonecurve.types = [2, 2, 2];
+    tonecurve.autoscale = 1;
+    tonecurve.unbound = 1;
+    tonecurve.preserve = 3;
+    Variant {
+        name: "lab-linked",
+        tonecurve,
+    }
+}
+
+/// XYZ-linked arm: the same L curve, saturation rides the XYZ leg.
+fn variant_xyz_linked() -> Variant {
+    let mut tonecurve = ToneCurveParams::defaults();
+    set_nodes(
+        &mut tonecurve,
+        [
+            &[(0.0, 0.0), (0.35, 0.28), (0.7, 0.72), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)],
+        ],
+    );
+    tonecurve.types = [2, 2, 2];
+    tonecurve.autoscale = 2;
+    tonecurve.unbound = 1;
+    tonecurve.preserve = 3;
+    Variant {
+        name: "xyz-linked",
+        tonecurve,
+    }
+}
+
+fn variants_22mp() -> [Variant; 4] {
+    [
+        variant_independent(),
+        variant_rgb_linked(),
+        variant_lab_linked(),
+        variant_xyz_linked(),
+    ]
 }
 
 fn repo_root() -> PathBuf {
