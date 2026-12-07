@@ -1624,7 +1624,7 @@
 - **B11 曲线三件**：用户裁「开工」（2026-12-07）。
   - 预检 `B11-preflight.md`（不进 git）：卡片三处与源码不符，以源码为准——插值只有 3 种（三次样条 / Catmull-Rom / 单调 Hermite），不是 6 种；输入是钉子 `0217b5f1d5`，不是 `release-5.7.0`（三个参数结构的字节数没变，516 / 44 / 520）；计划里写的 `common/curves.c` 不存在，曲线代码是 `common/curve_tools.{c,h}` + `gui/draw.h` 的内联 `dt_draw_curve_*`。
   - 拆五条 lane 串行：B11-0 共享求值器 → B11-1 `rgbcurve` → B11-2 `rgblevels` → B11-3 `tonecurve` → B11-4 收口（三件同链门、引擎路门、61 MP 重门、全门三遍、性能读数）。每条收割 = 塔台独立重跑 + 边界审计；波后停下等用户。
-- **状态**：**B10 收口，四项留问全部落账；B11 已开工（见下节）。**
+- **状态**：**B10 收口，四项留问全部落账；B11 已开工——B11-0、B11-1、B111F 已过，派 B11-2（见下节）。**
 
 ## B11-0 共享曲线求值器 + 色度范数 + 对照架逐位门（2026-12-07；lane 07:38 → 09:25；塔台重切后的提交 `448fa6dc` 对照架、`18009a0a` 求值器、`d89420a9` 门、`0a248d4e` 报告与评审日志）
 
@@ -1654,6 +1654,52 @@
   - `sample()` 每次堆分配 128 KB（提交期调用）——B11-4 重门若显慢再改复用缓冲。
   - 本批没有 61 MP 级与 release 重门（任务书明确不跑）。
 - **状态**：**B11-0 通过；派 B11-1。**
+
+## B11-1 `rgbcurve`（2026-12-07；lane 10:01 → 12:36；提交 `33f329a4` 对照架、`05236c5e` 模块 + XMP + 探针、`a2098c07` 门、`35a3e091` 默认关闭等修正、`34a00291` 报告、`e552e6ef` 设计评审日志）
+
+- **结论**：**模块、XMP、探针、门通过**；对照架翻译单元有一处缺陷（lane 没发现，塔台从构建输出里挖出），转修复 lane **B111F**（见下节）。
+- **交付**：
+  - 模块 `crates/lightamer-iop-display/src/modules/rgbcurve/mod.rs` 桩转真：三种插值（B11-0 求值器）、独立 / 联动两臂、保持颜色七种、幂律外推；**默认关闭**（上游 `imageop.c:404` 全模块默认 FALSE；`35a3e091` 修正）。
+  - XMP：`RgbCurveParams` 516 字节（`encode_le`），golden `expected-g5-rgbcurve.xmp` / `expected-g6-rgbcurve.xmp`；探针 `develop-probe --rgbcurve`（插在 `colorin` 之后）。
+  - `lightamer-color`：`estimate_exp` 改公开（幂律系数）；`compensate_middle_grey` 纯新增（见「挂账」）。
+  - 门：`crates/lightamer-iop-display/tests/rgbcurve_oracle.rs` 7 法（默认值、表与系数、幂律系数、正向补偿、像素、中性恒等、非法参数与坏曲线渲染恒等）+ `apps/lightamer-cli/tests/rgbcurve_gate.rs` 2 法（22 MP / 61 MP，都 ignored）+ `xmp.rs` 单测 14 → 17。对照架 +8 段（清单 358 → 366；翻译单元 `csrc/rgbcurve_tu.c`、五个探针）。
+- **评审**：设计评审 `GO / 10 issue`；自审 `PASS / 0 error + 7 minor`。两份日志的条数、编号与报告 1:1。设计评审 #1 是方向性的：**塔台任务书把「正向补偿」写成管线在用——写错了**，管线（`_generate_curve_lut`）走的是反补偿 `dt_ioppr_uncompensate_middle_grey`，正向 `dt_ioppr_compensate_middle_grey` 只供界面直方图；lane 初版设计跟着写反，评审纠正。详见 `B111-REPORT.md`。
+- **模块偏离（写进了文档注释，详见报告）**：提交期恒重建表；采不出表的通道渲染恒等（上游行为是沿用旧表）；下标 `as` 饱和（上游是未定义）；开了补偿而没有工作配置文件时用原始节点；工作配置文件建不出来时落 Rec2020。
+- **塔台独立重跑（12:40 → 13:02，cargo 一律 `CI=1`）**：
+  - 边界：模块、XMP、探针、门、对照架、`lightamer-color` 的两处公开面、文档与报告；管线 / 引擎 / 注册表 / 历史 crate、`Cargo.lock` 零 diff。
+  - `rgbcurve_oracle` 7 法三遍全绿；XMP 17 个全过。
+  - **反向对照两个**：查表下标倍率 65536 改 65535 → 中性门与像素门变红；联动臂 `lum > 0.0` 改 `>= 0.0` → 像素门变红。两处都已还原，已跟踪树干净。
+  - 22 MP 整链门两遍通过（36.8 秒 / 33.3 秒）：独立臂均值 0.002884 LSB、最大 22；联动 + 亮度 0.003349 / 17；联动 + NONE 0.002551 / 29；最佳偏移三变体都在 (0,0)，其余八组 264–424 LSB（判别力成立）；读数与 lane 自报逐位相同。
+  - 全套 **1389 / 0 / 40**（167 个测试目标）；rustdoc、layers、order-sync、no-iop-names、ashift-manual、deny 全绿；对照架 24 个模块 366 段 `--check` 与 `--pincheck` 过。
+- **缺陷（塔台发现）**：`crates/lightamer-oracle/csrc/rgbcurve_tu.c` 把 `curves_tu.c` 已编的同一组曲线片段又整组包含，`curve_tools.c` 的外部函数在两个目标文件里各一份定义。rustc 以 `linker_messages` 转发 `ld: duplicate symbol`（9 行），本机链接器照样链接，所以门全绿；clippy 与 rustdoc 不链接，`cargo test` 不拒 rustc 警告——**全套脚本结构上抓不到**。→ B111F。
+- **未跑**：61 MP `rgbcurve_61mp_matches_baseline`（lane 与塔台都没跑；交换区已用 10.2 GB，高于 8.5 GB 线）。B11-4 兜底。
+- **挂账**：
+  - `lightamer_color::profile::compensate_middle_grey`（B11-1 新增）只有对照架门在用，产品里没有调用点——留不留，**波收口时请用户裁**（塔台倾向留：小，且有门）。
+  - 61 MP 门（见上）。
+- **状态**：**B11-1 通过（附一处对照架缺陷转 B111F）。**
+
+## B111F 对照架重复符号修复 + `check-oracle-symbols` 门（2026-12-07；lane 13:03 → 14:13；提交 `4c0ff81b` 修复、`c45ead6c` 门、`8067f110` 报告与评审日志）
+
+- **结论**：**通过**。重复定义清零，新门接进全套脚本，像素零变化。
+- **交付**：
+  - 修：新胶水头 `crates/lightamer-oracle/csrc/curves_decls.h`（11 个曲线外部符号的原型 + 两个函数指针数组的 `extern`）；`curves_tu.c` 在逐字定义**之后**含入它（手写原型与定义不符即编译错误）；`rgbcurve_tu.c` 删八段 body 含入，只留 `curve_tools_header.inc` + `curves_decls.h`；`build.rs` 的 rerun 链加一行。
+  - 门：`cargo xtask check-oracle-symbols`（xtask 新子命令，317 行 + 4 个单测）——重建对照架后对三个静态库跑 `nm -g --defined-only`，同一外部符号在两个目标文件里都有定义即退出 1（未定义、弱符号、common、单元内符号跳过；同名多份取 mtime 最新）；接进 `Scripts/rust-test.sh`（clippy 之后、测试之前）。
+  - 文档：`crates/lightamer-oracle/README.md` B111F 节、`docs/ORACLE-BASELINE.md` §15——后来的翻译单元要曲线函数时只含类型头 + 声明头，禁含 body。
+- **评审**：设计评审 `GO / 3 issue`（#1 数错：9 行含入 = 1 个类型头 + 8 段 body；#2 全套脚本的插入点与退出码；#3 多个指纹目录并存时取哪份包），处置与日志逐条对应；自审 `PASS / 0 error + 0 minor`（四条核过注记）。
+- **门的额外发现（lane 自报，属实）**：`iopprofile_pipeget.inc` 的 3 个 getter 在 `overexposed_tu.o` 与 `rgbcurve_tu.o` 各一份（B11-1 加第二处含入时引入，链接器没告警）。同缺陷类同修：定义留 `overexposed_tu.c`，`rgbcurve_tu.c` 删含入，声明走 `stubs/dt_shim.h`。
+- **塔台独立收割（14:14 → 14:40，cargo 一律 `CI=1`）**：
+  - 边界：13 个文件 = 对照架胶水 5（声明头、两个翻译单元、`build.rs`、`dt_shim.h`）+ README、xtask 2、`Scripts/rust-test.sh`、`docs/ORACLE-BASELINE.md`、报告与两份评审日志。模块数学、`lightamer-color`、管线 / 引擎 / 注册表 / 历史 crate、`apps`、`Cargo.lock`、`Cargo.toml`、`deny.toml`、`.cargo/` 零 diff；工作区与暂存区干净。
+  - 源码通读 `oracle_symbols.rs` 与 `curves_decls.h`。塔台怀疑的一个漏判路径——归档路径含空格时 `nm` 的目标文件头行认不出、两个目标文件的符号并到一处——**实测否定**：路径含空格时 `nm` 打印的头行仍只有目标文件名。
+  - 强制重编一个链接对照架的目标（`cargo rustc -p lightamer-iop-display --test curves_oracle --locked -- -C debuginfo=0`，修前这条命令出 9 行重复符号）：0 警告、0 链接器输出。
+  - 门绿（`3 archives, 441 global symbols, no duplicates`，1 秒）；**反向对照**：`rgbcurve_tu.c` 末尾放回一段 body 含入 → 门红（退出 1，点名 `_CurveDataSample` 与两个目标文件）→ `git checkout --` 还原 → 门绿，已跟踪树干净。
+  - `rgbcurve_oracle` 7、`curves_oracle` 5、XMP 17、xtask 43 全过。
+  - 22 MP 整链门通过（37.4 秒），读数与去重前逐位相同——像素零变化。
+  - 全套 `Scripts/rust-test.sh`：fmt / clippy / **oracle-symbols** 过，**1393 / 0 / 40**（+4 = xtask 单测；167 个测试目标）；整份日志没有警告汇总行、没有 `linker stderr`。rustdoc 零输出、layers（31）、order-sync（97）、no-iop-names（97 / 4）、ashift-manual、deny（advisories / bans / licenses / sources ok）全绿；对照架 24 个模块 366 段 `--check` 全 `OK`，`--pincheck` OK；预算门 `target/` 16.6 GB（门 ≤ 20 GB）。
+- **新规矩**：
+  - 塔台构建与全套的输出看完整的警告汇总（`warning` / `generated N warning` / `linker stderr`），出现即查清原文再走。
+  - 后续每份任务书：对照架里别处已定义的外部链接函数只声明不重定义；动了对照架翻译单元，`check-oracle-symbols` 必须绿（B112 / B113 已写）。
+- **挂账**：`nm` 的输出格式只在 Apple LLVM 上验过（本仓 macOS 专属，不算缺口）；门取 mtime 最新的包，并发构建下可能读到别人的包（本仓机器级单重活，不发生）。
+- **状态**：**B11-1 与 B111F 关闭；派 B11-2。**
 
 
 
