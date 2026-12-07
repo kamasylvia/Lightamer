@@ -712,3 +712,29 @@ already carried fragments: `for_each_channel` (`highlights_simd.inc`),
 `dt_rgb_norm` plus its two luminance helpers, TRC inline legs, `mixf`,
 Lab/XYZ helpers, `copy_pixel`. The `rgblevels` TU defines three direct-entry
 probes and no chain stage.
+
+## tonecurve (verbatim init-pipe/commit/process, direct probes only)
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `tonecurve_params.inc` | `src/iop/tonecurve.c` | `66bade6d` | 73-112 (channel/node/autoscale enums, params struct) |
+| `tonecurve_data.inc` | `src/iop/tonecurve.c` | `66bade6d` | 137-148 (pipe data struct: curves, tables, 15 extrapolation fits) |
+| `tonecurve_legacy.inc` | `src/iop/tonecurve.c` | `66bade6d` | 191-303 (`legacy_params` v1/v3/v4, singly included, no probe) |
+| `tonecurve_process.inc` | `src/iop/tonecurve.c` | `66bade6d` | 384-506 (`process`, four autoscale arms, alpha passthrough) |
+| `tonecurve_nodes.inc` | `src/iop/tonecurve.c` | `66bade6d` | 727-731 (`_tonecurve_nodes` clamp) |
+| `tonecurve_commit.inc` | `src/iop/tonecurve.c` | `66bade6d` | 733-852 (`commit_params`, 16-bit tables, Lab scaling, XYZ/RGB L-table rewrite, fits) |
+| `tonecurve_initpipe.inc` | `src/iop/tonecurve.c` | `66bade6d` | 861-887 (`init_pipe` malloc plus identity tables) |
+| `tonecurve_init.inc` | `src/iop/tonecurve.c` | `66bade6d` | 932-949 (`init` shipped defaults) |
+| `tonecurve_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 602-617 (`dt_Lab_to_prophotorgb` + `dt_prophotorgb_to_Lab` wrappers) |
+
+Not extracted: machine presets (`preset_camera_curves`/`init_presets`), the
+OpenCL kernel (`process_cl`), and the GUI. Reused from already carried
+fragments: `for_each_channel` (`highlights_simd.inc`), the curve evaluator
+declarations (`curves_decls.h`, defined once in `curves_tu.c`), `draw_curve_*`,
+Lab/XYZ helpers (`colorspaces_apply.inc`), prophoto matrices
+(`colorspaces_prophoto.inc`), TRC inline legs, `mixf`, `dt_rgb_norm` plus its
+`tonecurve` TU defines three direct-entry probes and no chain stage; the
+`process` RGB arm reads its profile through a TU-local injector returning the
+caller's stack profile (the rgbcurve `pipe.work_profile_info` injection
+precedent), so upstream-leg equality is pinned by the 22 MP end-to-end gate
+against the real baseline binary, not by the oracle.

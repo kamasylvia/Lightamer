@@ -49,6 +49,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/curves_tu.c",
     "csrc/rgbcurve_tu.c",
     "csrc/rgblevels_tu.c",
+    "csrc/tonecurve_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -415,6 +416,15 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/rgblevels_commit.inc",
     "upstream/rgblevels_init.inc",
     "upstream/rgblevels_process.inc",
+    "upstream/tonecurve_params.inc",
+    "upstream/tonecurve_data.inc",
+    "upstream/tonecurve_legacy.inc",
+    "upstream/tonecurve_process.inc",
+    "upstream/tonecurve_nodes.inc",
+    "upstream/tonecurve_commit.inc",
+    "upstream/tonecurve_initpipe.inc",
+    "upstream/tonecurve_init.inc",
+    "upstream/tonecurve_prophoto.inc",
 ];
 
 fn main() {

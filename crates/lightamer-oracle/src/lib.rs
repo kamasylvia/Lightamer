@@ -1230,6 +1230,45 @@ unsafe extern "C" {
         width: c_int,
         height: c_int,
     );
+    fn oracle_tonecurve_defaults(
+        nodes_out: *mut f32,
+        num_out: *mut c_int,
+        type_out: *mut c_int,
+        autoscale: *mut c_int,
+        unbound: *mut c_int,
+        preserve: *mut c_int,
+    );
+    fn oracle_tonecurve_commit(
+        nodes: *const f32,
+        num: *const c_int,
+        types: *const c_int,
+        autoscale: c_int,
+        unbound: c_int,
+        preserve: c_int,
+        tables: *mut f32,
+        coeffs_l: *mut f32,
+        coeffs_ab: *mut f32,
+    );
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_tonecurve_process(
+        nodes: *const f32,
+        num: *const c_int,
+        types: *const c_int,
+        autoscale: c_int,
+        unbound: c_int,
+        preserve: c_int,
+        matrix_in9: *const f32,
+        lut_in0: *const f32,
+        lut_in1: *const f32,
+        lut_in2: *const f32,
+        coeffs_in9: *const f32,
+        lutsize_in: c_int,
+        nonlinear: c_int,
+        input: *const f32,
+        output: *mut f32,
+        width: c_int,
+        height: c_int,
+    );
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -7981,6 +8020,171 @@ pub fn probe_rgblevels_process(
             autoscale,
             preserve,
             levels.as_ptr().cast(),
+            matrix,
+            lut0,
+            lut1,
+            lut2,
+            fit,
+            size,
+            nonlinear,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width_c,
+            height_c,
+        );
+    }
+}
+
+/// Tone-curve channels (L, a, b).
+pub const TONECURVE_CHANNELS: usize = 3;
+/// Node slots per channel (`MAX_ANCHORS`, shared with the curve sampler).
+pub const TONECURVE_MAX_NODES: usize = CURVE_MAX_NODES;
+/// The node pairs the tonecurve probes exchange
+/// (`[channel][slot][x, y]`).
+pub type ToneNodes = [[[f32; 2]; TONECURVE_MAX_NODES]; TONECURVE_CHANNELS];
+
+/// Verbatim tonecurve `init`: the shipped defaults the Rust module must
+/// match (L two nodes, a/b three with the midpoint, monotone-Hermite,
+/// RGB-linked, unbound a/b, average preservation).
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_tonecurve_defaults() -> (
+    ToneNodes,
+    [i32; TONECURVE_CHANNELS],
+    [i32; TONECURVE_CHANNELS],
+    i32,
+    i32,
+    i32,
+) {
+    let mut nodes = [[[0.0f32; 2]; TONECURVE_MAX_NODES]; TONECURVE_CHANNELS];
+    let mut num = [0i32; TONECURVE_CHANNELS];
+    let mut types = [0i32; TONECURVE_CHANNELS];
+    let mut autoscale = 0i32;
+    let mut unbound = 0i32;
+    let mut preserve = 0i32;
+    unsafe {
+        // SAFETY: fixed-size stack buffers; the TU writes exactly
+        // 3x20x2 floats, 3 + 3 ints, and three ints.
+        oracle_tonecurve_defaults(
+            nodes.as_mut_ptr().cast(),
+            num.as_mut_ptr(),
+            types.as_mut_ptr(),
+            &raw mut autoscale,
+            &raw mut unbound,
+            &raw mut preserve,
+        );
+    }
+    (nodes, num, types, autoscale, unbound, preserve)
+}
+
+/// Verbatim tonecurve `init` + `init_pipe` + `commit_params` over a fresh
+/// data struct (malloc'd, like the pipe): three 65536-float tables, three
+/// L-fit values, twelve ab-fit values.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a channel count is outside 1..=20.
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_tonecurve_commit(
+    nodes: &ToneNodes,
+    num: &[i32; TONECURVE_CHANNELS],
+    types: &[i32; TONECURVE_CHANNELS],
+    autoscale: i32,
+    unbound: i32,
+    preserve: i32,
+) -> Result<(Vec<f32>, [f32; 3], [f32; 12]), OracleError> {
+    for &n in num {
+        if n < 1 || usize::try_from(n).is_ok_and(|u| u > TONECURVE_MAX_NODES) {
+            return Err(OracleError::BadInput("tonecurve nodes exceed 1..=20"));
+        }
+    }
+    let mut tables = vec![0.0f32; TONECURVE_CHANNELS * CURVE_TABLE_LEN];
+    let mut coeffs_l = [0.0f32; 3];
+    let mut coeffs_ab = [0.0f32; 12];
+    let flat: Vec<f32> = nodes
+        .iter()
+        .flat_map(|ch| ch.iter().flat_map(|pair| [pair[0], pair[1]]))
+        .collect();
+    unsafe {
+        // SAFETY: lengths checked above; the TU reads 3x20x2 floats and
+        // writes 3x65536 floats plus 3 + 12 fits.
+        oracle_tonecurve_commit(
+            flat.as_ptr(),
+            num.as_ptr(),
+            types.as_ptr(),
+            autoscale,
+            unbound,
+            preserve,
+            tables.as_mut_ptr(),
+            coeffs_l.as_mut_ptr(),
+            coeffs_ab.as_mut_ptr(),
+        );
+    }
+    Ok((tables, coeffs_l, coeffs_ab))
+}
+
+/// Verbatim tonecurve `commit_params` then verbatim `process` over one
+/// tight Lab plane: the pixel arms always read the commit's own tables.
+/// `profile` feeds the RGB-arm `dt_rgb_norm` prophoto leg; `None` selects
+/// the null leg (only valid with `preserve == NONE`, which never reads it).
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)]
+pub fn probe_tonecurve_process(
+    nodes: &ToneNodes,
+    num: &[i32; TONECURVE_CHANNELS],
+    types: &[i32; TONECURVE_CHANNELS],
+    autoscale: i32,
+    unbound: i32,
+    preserve: i32,
+    profile: Option<&CurveProfile>,
+    input: &[f32],
+    output: &mut [f32],
+    width: usize,
+    height: usize,
+) {
+    let flat: Vec<f32> = nodes
+        .iter()
+        .flat_map(|ch| ch.iter().flat_map(|pair| [pair[0], pair[1]]))
+        .collect();
+    let width_c = c_int::try_from(width).unwrap_or(0);
+    let height_c = c_int::try_from(height).unwrap_or(0);
+    let owned;
+    let (matrix, lut0, lut1, lut2, fit, size, nonlinear) = match profile {
+        Some(selected) => {
+            let ptrs = profile_lut_ptrs(&selected.luts);
+            owned = flatten_coeffs(&selected.coeffs);
+            (
+                selected.matrix_in.as_ptr(),
+                ptrs[0],
+                ptrs[1],
+                ptrs[2],
+                owned.as_ptr(),
+                selected.lutsize,
+                c_int::from(selected.nonlinear),
+            )
+        }
+        None => (
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            0,
+        ),
+    };
+    unsafe {
+        // SAFETY: the caller sizes input/output at 4*w*h; the TU reads and
+        // writes exactly that window. The LUT slices and the owned fit
+        // outlive the call; the linear marker is 'static.
+        oracle_tonecurve_process(
+            flat.as_ptr(),
+            num.as_ptr(),
+            types.as_ptr(),
+            autoscale,
+            unbound,
+            preserve,
             matrix,
             lut0,
             lut1,

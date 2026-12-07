@@ -505,6 +505,19 @@ dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|909-9
 dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|1239-1369|rgblevels_process.inc
 EOF
       ;;
+    tonecurve)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|73-112|tonecurve_params.inc
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|137-148|tonecurve_data.inc
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|191-303|tonecurve_legacy.inc
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|384-506|tonecurve_process.inc
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|727-731|tonecurve_nodes.inc
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|733-852|tonecurve_commit.inc
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|861-887|tonecurve_initpipe.inc
+dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|932-949|tonecurve_init.inc
+dt|0217b5f1d5|src/common/colorspaces_inline_conversions.h|450cfcf9bc176f192daf67dd5838c1183dc5ee5f|602-617|tonecurve_prophoto.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -525,7 +538,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "372" ]; then echo "extract.sh: manifest has $n lines, want 372" >&2; exit 1; fi
+  if [ "$n" != "381" ]; then echo "extract.sh: manifest has $n lines, want 381" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

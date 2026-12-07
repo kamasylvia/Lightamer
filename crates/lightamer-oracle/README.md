@@ -626,3 +626,37 @@ zero-initialize by construction.
   `RGBLEVELS_TRIPLE`, `RgbLevels`, and the three `probe_rgblevels_*`
   wrappers (independent arm leaves alpha unwritten upstream: the caller
   pre-fills `output` for in-place equivalence).
+
+## B11-3 additions (tonecurve, direct probes only)
+
+- `csrc/tonecurve_tu.c` compiles the verbatim tonecurve fragments (params /
+  data / legacy / process / nodes / commit / init-pipe / init) plus the two
+  prophoto Lab wrappers (`tonecurve_prophoto.inc`), with reused carried
+  fragments (`highlights_simd`, `pipe_type_enum`, `temperature_preview_pred`,
+  `copy_pixel`, `curve_tools_header` + `curves_decls.h` (declarations only,
+  B111F rule), the `draw_curve_*` quartet, `mixf`, `colorspaces_apply`,
+  `colorspaces_prophoto`, `iopprofile_inline`, the luminance pair,
+  `rgb_norms`, `estimate_exp`); `extract.sh` gains the `tonecurve` module
+  (9 lines), manifest 372 -> 381. Upstream callback names collide across
+  modules, so `process` / `commit_params` / `init` / `init_pipe` ride
+  `tonecurve_*`-renaming macros (the `init_pipe` rename is load-bearing:
+  `chain.c` declares a raw `init_pipe` for rawprepare); the `.inc` bytes stay
+  untouched. `legacy_params` rides along singly with no rename (no other TU
+  defines that symbol) and no probe. `DT_IOP_TONECURVE_MAXNODES` is
+  `MAX_ANCHORS` (TU-local define, the rgbcurve precedent).
+- Probe entries live in the TU: `oracle_tonecurve_defaults` (verbatim `init`
+  over a stack module), `oracle_tonecurve_commit` (verbatim `init` +
+  `init_pipe` + `commit_params` over a malloc'd data struct like the pipe,
+  three float tables plus 3 + 12 fits out; `init_pipe` must run verbatim
+  first because `dt_draw_curve_destroy(NULL)` dereferences NULL), and
+  `oracle_tonecurve_process` (verbatim commit then verbatim process over one
+  tight Lab plane, single optional prophoto-profile leg for the RGB-arm
+  `dt_rgb_norm`). No chain row, no glue file, no `run_*` entry. The verbatim
+  `process` resolves its RGB-arm profile through
+  `dt_ioppr_add_profile_info_to_list(self->dev, PROPHOTO_RGB, ...)`; the TU
+  redirects that call to a TU-local injector returning the caller's stack
+  profile (the rgbcurve `pipe.work_profile_info` injection precedent), so the
+  pixel math stays verbatim while upstream-leg equality is pinned by the
+  22 MP end-to-end gate instead. `src/lib.rs` gains `TONECURVE_CHANNELS` /
+  `TONECURVE_MAX_NODES`, `ToneNodes`, and the three `probe_tonecurve_*`
+  wrappers.
