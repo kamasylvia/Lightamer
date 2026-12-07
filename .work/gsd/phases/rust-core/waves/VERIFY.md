@@ -1615,13 +1615,45 @@
   - **照片库零写入**：前后文件数相同（40,215），开始之后没有文件被改动。带文件名清单的临时文件跑完即删。
   - **演示命令不读 EXIF 方向**：竖拍照片出来是横的（`flip` 是显式模块，演示不挂），所以只挑横构图。
   - **挑片的局限**：塔台看不了图，「矩形多」不等于「有会聚的竖线」，哪张不合适由用户看后指名。自己跑的命令：`target/release/lightamer-cli ashift-demo --input <RAW> --out <临时目录> --evidence <输出目录>`；`--out` 是四张整幅 PNG，每张约 1 GB，看完可删。
-- **`[build] incremental`**：用户问是什么，已解释，还没裁。默认不钉。
-  - **实测**（2026-12-07，`/tmp` 里的玩具工程，不碰仓库 `target/`）：`CI` 只改增量编译的默认值，配置里显式写的优先。无配置 + `CI=1` → 关；无配置不带 `CI` → 开；配置 `incremental = false` → 关，与 `CI=1` 同形态、切换零重编；配置 `true` + `CI=1` → 照样开，连 release 也开。去掉配置后不带 `CI` 再编，玩具工程立刻整包重编；工作区上的版本是 370 个单元约 20 分钟。所以钉 `false` = 谁来都同形态、引入时不触发重编，代价是你自己在本机改代码后没有增量；钉 `true` = lane 和 release 也换形态，先全量重编一次，盘上多几 GB。塔台建议钉 `false`。
+- **`[build] incremental`**：用户问是什么，已解释；**用户裁「写 true」（2026-12-07），已钉，提交 `fdb7a1bf`**。
+  - **实测**（2026-12-07，`/tmp` 里的玩具工程，不碰仓库 `target/`）：`CI` 只改增量编译的默认值，配置里显式写的优先。无配置 + `CI=1` → 关；无配置不带 `CI` → 开；配置 `incremental = false` → 关，与 `CI=1` 同形态、切换零重编；配置 `true` + `CI=1` → 照样开，连 release 也开。去掉配置后不带 `CI` 再编，玩具工程立刻整包重编；工作区上的版本是 370 个单元约 20 分钟。所以钉 `false` = 谁来都同形态、引入时不触发重编，代价是你自己在本机改代码后没有增量；钉 `true` = lane 和 release 也换形态，先全量重编一次，盘上多几 GB。（塔台当时建议钉 `false`，用户裁 `true`。）
+  - **钉 `true` 之后的实测**（2026-12-07，仓库工作区）：换形态一次性重编——`CI=1 cargo build --workspace --locked` 180 秒 / 31 个 crate，`CI=1 cargo test --workspace --no-run --locked` 150 秒 / 31 个；之后带不带 `CI` 都是零重编（23 秒 / 36 秒）。`target/` 12,316 → 14,628 MB，增量目录 179 个。全套脚本的 clippy 那条本来就带 `CARGO_INCREMENTAL=0`（环境变量优先于配置），漏报的防护还在。
 - **两条挂账的排期**（用户批「按塔台建议」）：
   - 61 MP 引擎路的 `ashift` 门，并入 B12′（下一个范围含 `lightamer-engine` 的波）的任务书。
   - `ashift` 分块路径的门，等出现面积比 ≥ 1.2 的用例再补（大角度透视校正才会触发）。
-- **B11 曲线三件**：等用户指令，不开工。
-- **状态**：**B10 收口，四项留问已落账；B11 等用户指令。**
+- **B11 曲线三件**：用户裁「开工」（2026-12-07）。
+  - 预检 `B11-preflight.md`（不进 git）：卡片三处与源码不符，以源码为准——插值只有 3 种（三次样条 / Catmull-Rom / 单调 Hermite），不是 6 种；输入是钉子 `0217b5f1d5`，不是 `release-5.7.0`（三个参数结构的字节数没变，516 / 44 / 520）；计划里写的 `common/curves.c` 不存在，曲线代码是 `common/curve_tools.{c,h}` + `gui/draw.h` 的内联 `dt_draw_curve_*`。
+  - 拆五条 lane 串行：B11-0 共享求值器 → B11-1 `rgbcurve` → B11-2 `rgblevels` → B11-3 `tonecurve` → B11-4 收口（三件同链门、引擎路门、61 MP 重门、全门三遍、性能读数）。每条收割 = 塔台独立重跑 + 边界审计；波后停下等用户。
+- **状态**：**B10 收口，四项留问全部落账；B11 已开工（见下节）。**
+
+## B11-0 共享曲线求值器 + 色度范数 + 对照架逐位门（2026-12-07；lane 07:38 → 09:25；塔台重切后的提交 `448fa6dc` 对照架、`18009a0a` 求值器、`d89420a9` 门、`0a248d4e` 报告与评审日志）
+
+- **结论**：**通过**。曲线求值器（三种样条、16 位量化采样、直接求值）与色度范数七种、亮度两支、中灰反补偿转写进 `lightamer-color`，对逐字对照架全逐位。
+- **交付**：
+  - 对照架：新模块 `curves`，17 个逐字片段（清单 341 → 358，模块 22 → 23）+ 翻译单元 `csrc/curves_tu.c` + 四个探针（表全链 / 直接求值 / 色度范数 / 反补偿），没有链级入口。
+  - Rust：`lightamer_color::curve`（`SplineType` / `Curve` / `CurveError`；`Curve::new` 只查节点数，`sample()` 出 65536 项 `u16` 表，`evaluate()` 是不带界面钳制的直接求值）+ `profile.rs` 追加（`RgbNorm`、`rgb_norm`、`matrix_luminance`、`camera_luminance`、`uncompensate_middle_grey`）。错误类型手写，零新依赖，`Cargo.lock` 零 diff。
+  - 门：`crates/lightamer-iop-display/tests/curves_oracle.rs` 5 法——表（3 样条 × 8 节点组，全表逐位）、直接求值、范数（8 码 × 4 像素 × 4 种配置）、反补偿、负测。
+  - 文档：`docs/ORACLE-BASELINE.md` §13、两个 crate 的 README、`upstream/MANIFEST.md` 的 `curves` 节。
+- **三处偏离（写进了文档注释）**：盒恒 `[0, 1]`；`double→int` 溢出时 Rust 饱和（上游未定义，模块节点范围到不了）；HDR 传递支恒 NONE。
+- **评审**：设计评审 `GO / 4 issues`，处置 1–4 与日志逐条对应（[1] 是本批逐位的关键：无后缀浮点字面量的位点是先按 double 算、存回时收窄一次，Rust 照做）；自审 `PASS / 0 error + 1 minor`（m1：门文档说有「重复 y」组而实际没有 → 补第 8 组真平段与混合 TRC 配置）。两份日志的条数、编号与报告 1:1。
+- **逐位门抓到的两个真 bug（lane 自己修的）**：`f × 65535` 误放在 f64 里乘；`ypp` 的差误放在 double 里减。
+- **lane 对塔台预检的勘误（lane 对，塔台重读片段确认）**：预检 §3.1 写 `d3_np_fs` 与 `spline_cubic_set_internal` 是 double 运算——实读全程 float，double 只在无后缀字面量的位点。预检同节还写「三次样条不查 x 是否递增」——实读查（`spline_cubic_set_internal` 开头），门里三次样条的平 x 负测也返回错。预检文件已就地标注。
+- **塔台独立重跑（09:26 → 09:50，cargo 一律 `CI=1`）**：
+  - 边界：32 个文件 = 对照架 23、`lightamer-color` 4、`lightamer-iop-display/tests/` 1、`docs/ORACLE-BASELINE.md` 1、波次报告与评审日志 3。`Cargo.lock`、管线 / 引擎 / 注册表 / 历史 crate、`apps`、三个桩、两份 `Cargo.toml`、`Scripts` 零 diff；子模块在钉点；参考克隆工作树干净。
+  - 源码通读：`curve.rs` 与 `profile.rs` 新增段逐支对对照架里的逐字片段（截断、`+ 0.5`、两端平线不钳位、区间内钳位、`double` 中间值位点、未知码 → 平均、`POWER` 的零守卫）。
+  - 构建 2 分 21 秒；`curves_oracle` 5/0 三遍全绿，还原后再两遍全绿。
+  - **反向对照两个**：`curve.rs` 取整项 `+ 0.5` 改 `+ 0.6` → `curve_tables_match_oracle_bitwise` 变红（4 过 1 败）；`profile.rs` 亮度系数末位改一位 → `rgb_norm_matches_oracle_bitwise` 变红（4 过 1 败）。两处都已还原，已跟踪树干净。
+  - 全套 `Scripts/rust-test.sh`（约 15 分钟）：fmt / clippy 过，**1379 / 0 / 38**（基线 1374，+5 = `curves_oracle` 5；165 个测试目标），与 lane 自报一致。
+  - 静态门全绿：rustdoc（`-D warnings`）零输出、`layers`（31 crate）、`check-order-sync`（97 模块）、`check-no-iop-names`（97 名、4 根 crate 干净）、`check-ashift-manual`、`cargo deny check`。对照架 23 个模块共 358 个片段 `--check` 全 `OK`，`--pincheck` OK。预算门：`target/` 15.3 GB（门 ≤ 20 GB），overall PASS；计时项标「不可靠、仅供参考」。
+- **流程瑕疵（lane 自报，属实）与处置**：lane 把 32 个文件合成一个提交，subject 被 amend 成 `docs(b11-0)`（内容是代码），理由是「`git reset` 禁区」——任务书没有这条禁令，是它自己读出来的；第一次提交还把两份评审 prompt 误加了进去，第二个提交才摘除。两个提交都没推送，塔台推送前重切成上面四个主题提交，prompt 不进历史；重切前后 `crates/`、`docs/`、`apps/` 逐字节相同（`git diff 838b114b 0a248d4e -- crates docs apps` 为空）。后续三条任务书各补了一句提交做法：`git add` 写显式路径、每做完一块提交一块、不靠事后改历史。
+- **报告勘误（`B110-REPORT.md` §11，原文保留）**：§4 的门用例表没跟上 m1 的处置（还写 7 节点组、三配置，实为 8 组、四配置）。
+- **挂账**：
+  - 三个模块本体 + XMP + 探针 + 整链门 → **B11-1**（`rgbcurve`）、**B11-2**（`rgblevels`）、**B11-3**（`tonecurve`）。
+  - 正向补偿 `dt_ioppr_compensate_middle_grey` 没转（本批只转了反补偿）→ **B11-1 补**（参数入档，旧编辑可能带着 1）。
+  - `dt_draw_curve_calc_value` 的界面钳制不转（三个模块都走表）。
+  - `sample()` 每次堆分配 128 KB（提交期调用）——B11-4 重门若显慢再改复用缓冲。
+  - 本批没有 61 MP 级与 release 重门（任务书明确不跑）。
+- **状态**：**B11-0 通过；派 B11-1。**
 
 
 
