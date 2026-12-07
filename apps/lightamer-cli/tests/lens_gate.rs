@@ -294,6 +294,7 @@ fn gate_one_sample(sample: &Sample, tag: &str) {
         crop: None,
         ashift: None,
         rgbcurve: None,
+        rgblevels: None,
     })
     .expect("probe with lens");
     assert_eq!(
@@ -316,6 +317,7 @@ fn gate_one_sample(sample: &Sample, tag: &str) {
         crop: None,
         ashift: None,
         rgbcurve: None,
+        rgblevels: None,
     })
     .expect("probe without lens");
     develop_probe::run(&ProbeRequest {
@@ -327,6 +329,7 @@ fn gate_one_sample(sample: &Sample, tag: &str) {
         crop: None,
         ashift: None,
         rgbcurve: None,
+        rgblevels: None,
     })
     .expect("probe rerun");
     let bytes = |path: &Path| std::fs::read(path).expect("read png");

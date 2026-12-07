@@ -317,3 +317,41 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
   （B7-2 `dt_iop_image_copy` 先例）。
 3. 门：`cargo xtask check-oracle-symbols`（B111F 立）：对照架静态库内跨目标
    文件重复定义即失败，接进 `Scripts/rust-test.sh`，每条 lane 全套自动过门。
+
+## §16 rgblevels 对照面（B11-2，提交期查表 + 右侧 `powf` 外推 + 双臂）
+
+1. 逐字面：`src/iop/rgblevels.c` 六段（枚举/参数结构 `40-59`、管线数据结构
+   `86-91`、`_compute_lut` `181-216`、`commit_params` `834-863`、`init`
+   默认值 `909-923`、`process` `1239-1369`），清单见 `extract.sh` 的
+   `rgblevels` case（6 行）与 `upstream/MANIFEST.md` 的 `rgblevels` 节。不抽：
+   `legacy_params`（不存在）、OpenCL 核、GUI（自动色阶、区域拾取、绘制控件）。
+   复用：`for_each_channel`（`highlights_simd.inc`）、`dt_rgb_norm` 与两个
+   亮度帮手、TRC 内联腿、`mixf`、Lab/XYZ 帮手、`copy_pixel`。
+   `init_pipe` 只有 malloc（默认拷贝与建表都在 `commit_params` 里）；提交期
+   联动折叠（三通道全取第 0 通道）是 `commit_params` 原文。上游回调重名
+   （`process`/`commit_params`/`init`）经 `rgblevels_*` 宏改名，`.inc` 字节
+   零触。TU 三个直接入口探针、无链级（`process` 恒先跑 verbatim commit，
+   LUT 派生在像素探针内确定性重跑）；唯一与 rgbcurve 不同的设计是
+   work-profile 只有单一可选输入腿（`_compute_lut` 不读 profile）。
+2. 门：`crates/lightamer-iop-display/tests/rgblevels_oracle.rs`（全逐位）——
+   默认门（`init` 建立的三元组值；autoscale/preserve 在 verbatim `init` 里
+   不写，门按零值断言，`$DEFAULT` 注释给余下 shipped 默认）+
+   表门（独立重算公式对 oracle commit 全表 3×65536 + 三 `inv_gamma`；联动/
+   独立 × 多组三元组，退化零宽/灰越界在内）+ process 门（合成双尺寸浮点图 ×
+   独立/联动+NONE/联动+全七范数+未知码 × 线性/sRGB/无 profile；独立臂 alpha
+   直通按就地等价断言；零宽三元组排除在像素门外，`(int)` 上溢在 C 未定义，
+   Rust 侧饱和——值域内逐位一致）+ 默认恒等门 + 负测（坏码/短表拒收，未知
+   范数码接受，退化提交不 panic，roi 不等拒收）。整链门
+   `apps/lightamer-cli/tests/rgblevels_gate.rs`（22 MP 三变体：独立三通道 /
+   联动 LUMINANCE / 联动 NONE；四硬门 + 最佳偏移 + prefs 前后对；另有
+   rgbcurve+rgblevels 双模块探针序门；61 MP 主变体内存线另跑）。
+3. 已知偏离（模块文档注释亦登记）：`commit` 恒重建（无 `curve_changed` 式
+   缓存）；独立臂 alpha 直通（上游原地处理等价）；表下标 `as` 饱和（C 未定
+   义，在值域内一致）；无 work 配置恒走 NULL 腿；不可构建的 work 配置回
+   线性 Rec2020（colorin 同款回落）；退化参数在设置层拒绝、`commit` 永不
+   拒绝（verbatim 行为）。
+4. 评审级教训：`commit` 关括号是 863（不是 864），`process` 开头是 1239
+   （不是 1238）；`for_each_channel` 的家是已在册的 `highlights_simd.inc`，
+   不是新 shim；in/out 腿分离只适用于有 TRC 的模块，本模块只有单一输入腿；
+   `levels` 是每通道 3 个 float 的平铺三元组，不是交替对；`pow`/`powf` 必须
+   双钉（commit 端 f64、process 端 f32）。

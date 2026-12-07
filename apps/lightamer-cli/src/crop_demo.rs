@@ -104,7 +104,16 @@ pub fn run(req: &CropRequest) -> Result<CropReport, Error> {
         files: Vec::with_capacity(4),
     };
     for (name, box_params) in variants() {
-        let nodes = develop_probe::chain(&image, false, false, None, Some(box_params), None, None);
+        let nodes = develop_probe::chain(
+            &image,
+            false,
+            false,
+            None,
+            Some(box_params),
+            None,
+            None,
+            None,
+        );
         let final_out = lightamer_pipeline::final_frame_for(
             &develop_probe::lookup,
             &nodes,

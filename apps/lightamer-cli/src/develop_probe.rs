@@ -51,6 +51,10 @@ pub struct ProbeRequest {
     /// Insert the `rgbcurve` stage after `colorin` with these typed params
     /// (`None` omits the node; the module is disabled by default).
     pub rgbcurve: Option<crate::xmp::RgbCurveParams>,
+    /// Insert the `rgblevels` stage after `rgbcurve` (or right after
+    /// `colorin` without one) with these typed params (`None` omits the
+    /// node; the module is disabled by default).
+    pub rgblevels: Option<crate::xmp::RgbLevelsParams>,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -130,11 +134,12 @@ fn node(id: &str, params: Map<String, Value>) -> PipeNode {
 
 /// The forced export chain: rawprepare, temperature, highlights, demosaic,
 /// ([lens,] [ashift,] [flip,] [crop,] in that order,) colorin, [rgbcurve,]
-/// colorout (+ gamma). Defaults carry upstream's chain defaults (highlights
-/// demosaic RCD, colorin enhanced matrix / linear Rec2020, colorout sRGB);
-/// temperature gets the as-shot coefficients. One chain, one render: the
-/// shrinking legs ride `render()` like every other node (upstream runs no
-/// round-trip check either).
+/// [rgblevels,] colorout (+ gamma). Defaults carry upstream's chain defaults
+/// (highlights demosaic RCD, colorin enhanced matrix / linear Rec2020,
+/// colorout sRGB); temperature gets the as-shot coefficients. One chain, one
+/// render: the shrinking legs ride `render()` like every other node (upstream
+/// runs no round-trip check either).
+#[expect(clippy::too_many_arguments)]
 pub(crate) fn chain(
     image: &ImageInfo,
     with_lens: bool,
@@ -143,6 +148,7 @@ pub(crate) fn chain(
     crop: Option<crate::xmp::CropParams>,
     ashift: Option<crate::xmp::AshiftParams>,
     rgbcurve: Option<&crate::xmp::RgbCurveParams>,
+    rgblevels: Option<&crate::xmp::RgbLevelsParams>,
 ) -> Vec<PipeNode> {
     let mut nodes = vec![
         node("rawprepare", rawprepare_params()),
@@ -165,6 +171,9 @@ pub(crate) fn chain(
     nodes.push(node("colorin", Map::new()));
     if let Some(params) = rgbcurve {
         nodes.push(node("rgbcurve", rgbcurve_params(params)));
+    }
+    if let Some(params) = rgblevels {
+        nodes.push(node("rgblevels", rgblevels_params(params)));
     }
     nodes.push(node("colorout", Map::new()));
     if with_gamma {
@@ -235,6 +244,33 @@ pub fn rgbcurve_params(params: &crate::xmp::RgbCurveParams) -> Map<String, Value
     map.insert(
         "compensate_middle_grey".to_owned(),
         json!({"type": "bool", "value": params.compensate != 0}),
+    );
+    map
+}
+
+/// `rgblevels` params: three flat `[black, grey, white]` triplets, the
+/// linked/independent switch, and the preservation code (the commit
+/// validates; degenerate triplets are refused at the parse layer).
+#[must_use]
+pub fn rgblevels_params(params: &crate::xmp::RgbLevelsParams) -> Map<String, Value> {
+    fn triple(triplet: &[f32; 3]) -> Value {
+        json!({"type": "floats", "value": [triplet[0], triplet[1], triplet[2]]})
+    }
+    let mut map = Map::new();
+    for (name, triplet) in [
+        ("levels_r", &params.levels[0]),
+        ("levels_g", &params.levels[1]),
+        ("levels_b", &params.levels[2]),
+    ] {
+        map.insert(name.to_owned(), triple(triplet));
+    }
+    map.insert(
+        "autoscale".to_owned(),
+        json!({"type": "int", "value": params.autoscale}),
+    );
+    map.insert(
+        "preserve_colors".to_owned(),
+        json!({"type": "int", "value": params.preserve}),
     );
     map
 }
@@ -419,6 +455,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         req.crop,
         req.ashift,
         req.rgbcurve.as_ref(),
+        req.rgblevels.as_ref(),
     );
     // The wanted frame comes from the dimensions row (a flip swaps it, a
     // crop truncates it); the probe always renders the Export kind.
@@ -612,7 +649,9 @@ mod tests {
         use lightamer_iop_traits::{ColorSpace, ImageInfo};
         let image = ImageInfo::new(64, 64, ColorSpace::Raw);
         assert_eq!(
-            ids(&super::chain(&image, false, false, None, None, None, None)),
+            ids(&super::chain(
+                &image, false, false, None, None, None, None, None
+            )),
             [
                 "rawprepare",
                 "temperature",
@@ -623,7 +662,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, false, None, None, None, None)),
+            ids(&super::chain(
+                &image, true, false, None, None, None, None, None
+            )),
             [
                 "rawprepare",
                 "temperature",
@@ -635,7 +676,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, false, true, None, None, None, None)),
+            ids(&super::chain(
+                &image, false, true, None, None, None, None, None
+            )),
             [
                 "rawprepare",
                 "temperature",
@@ -647,7 +690,9 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, true, None, None, None, None)),
+            ids(&super::chain(
+                &image, true, true, None, None, None, None, None
+            )),
             [
                 "rawprepare",
                 "temperature",
@@ -675,6 +720,7 @@ mod tests {
                 }),
                 None,
                 None,
+                None,
             )),
             [
                 "rawprepare",
@@ -696,6 +742,7 @@ mod tests {
                 None,
                 None,
                 Some(geometry_sample()),
+                None,
                 None,
             )),
             [
@@ -724,6 +771,7 @@ mod tests {
                     ratio_d: -1,
                 }),
                 Some(geometry_sample()),
+                None,
                 None,
             )),
             [
@@ -748,6 +796,7 @@ mod tests {
                 None,
                 None,
                 Some(&crate::xmp::RgbCurveParams::defaults()),
+                None,
             )),
             [
                 "rawprepare",
@@ -756,6 +805,27 @@ mod tests {
                 "demosaic",
                 "colorin",
                 "rgbcurve",
+                "colorout"
+            ]
+        );
+        assert_eq!(
+            ids(&super::chain(
+                &image,
+                false,
+                false,
+                None,
+                None,
+                None,
+                None,
+                Some(&crate::xmp::RgbLevelsParams::defaults()),
+            )),
+            [
+                "rawprepare",
+                "temperature",
+                "highlights",
+                "demosaic",
+                "colorin",
+                "rgblevels",
                 "colorout"
             ]
         );

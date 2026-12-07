@@ -145,3 +145,21 @@ B10-3 演示（`apps/lightamer-cli/src/ashift_demo.rs`）只用 13 个手动 cel
 - `expected-g5-rgbcurve.xmp`：全默认单条（恒等 ×3，type 2，联动，补偿关，LUMINANCE）。
 - `expected-g6-rgbcurve.xmp`：S 曲线单条（三通道三插值各不同、不等距 3 节点，
   独立，补偿开，MAX；覆盖补偿开的 XMP 路径）。
+
+## rgblevels：`dt_iop_rgblevels_params_t`，modversion 1，44 字节 LE
+
+出自上游 `src/iop/rgblevels.c` @ 钉点 `0217b5f1d5`（两开关 + 三通道 ×
+`[black, grey, white]` 三元组，全 4 字节对齐无填充）；`sizeof`/`offsetof`
+经 clang 实测（枚举按 int；LP64）。
+
+| 偏移 | 字段 | C 类型 | 字节 | g7（默认）/ g8（独立三通道） |
+|---|---|---|---:|---|
+| 0 | `autoscale` | enum（int32） | 4 | 0 联动 / 1 独立 |
+| 4 | `preserve_colors` | enum（int32） | 4 | 1 LUMINANCE / 3 AVERAGE |
+| 8 | `levels[0]` | float ×3 | 12 | 0, 0.5, 1 / 0.05, 0.4, 0.95 |
+| 20 | `levels[1]` | float ×3 | 12 | 0, 0.5, 1 / 0.1, 0.55, 0.9 |
+| 32 | `levels[2]` | float ×3 | 12 | 0, 0.5, 1 / 0, 0.6, 1 |
+
+- `expected-g7-rgblevels.xmp`：全默认单条（三通道 `0/0.5/1`，联动，LUMINANCE）。
+- `expected-g8-rgblevels.xmp`：独立三通道单条（三通道三元组各不同，独立，
+  AVERAGE；与默认值每字节都不同）。

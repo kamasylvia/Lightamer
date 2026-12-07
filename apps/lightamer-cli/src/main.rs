@@ -63,8 +63,9 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      display-demo [--size N]                             B6 clipping indicator demo on synthetic pixels
      stream-demo [--mp N] [--only strip|block]           B1d streaming demo on synthetic pixels
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
-     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]
-                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB] [--rgbcurve R;G;B;T;A;P[;C]]
+    develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]
+                    [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB] [--rgbcurve R;G;B;T;A;P[;C]]
+                    [--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P]
                      export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
@@ -570,6 +571,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--crop",
         "--ashift",
         "--rgbcurve",
+        "--rgblevels",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -639,6 +641,10 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         None => None,
         Some(text) => Some(parse_rgbcurve(&text)?),
     };
+    let rgblevels = match args.value("--rgblevels")? {
+        None => None,
+        Some(text) => Some(parse_rgblevels(&text)?),
+    };
     develop_probe::run(&develop_probe::ProbeRequest {
         input: PathBuf::from(input),
         out: PathBuf::from(out),
@@ -648,6 +654,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         crop,
         ashift,
         rgbcurve,
+        rgblevels,
     })?;
     Ok(())
 }
@@ -722,6 +729,59 @@ fn parse_rgbcurve(text: &str) -> Result<xmp::RgbCurveParams, Failure> {
         autoscale,
         compensate,
         preserve,
+    })
+}
+
+/// Parses `--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P`: `LINK` (one
+/// `black,grey,white` triplet) or `IND` (three triplets), then the
+/// preservation code 0..=6. Every lane must be finite, black strictly below
+/// white, grey inside the closed range (the settings-layer refusal; the
+/// module commit itself never refuses, like upstream).
+fn parse_rgblevels(text: &str) -> Result<xmp::RgbLevelsParams, Failure> {
+    let usage = || Failure::Usage("--rgblevels wants MODE;TRIPLET[;TRIPLET;TRIPLET];P".to_owned());
+    let parts: Vec<&str> = text.split(';').collect();
+    let linked = match parts.first().map(|mode| mode.to_ascii_uppercase()) {
+        Some(mode) if mode == "LINK" => true,
+        Some(mode) if mode == "IND" => false,
+        _ => return Err(usage()),
+    };
+    let want = if linked { 3 } else { 5 };
+    if parts.len() != want {
+        return Err(usage());
+    }
+    let mut levels = [[0.0f32; 3]; 3];
+    let groups = if linked { 1 } else { 3 };
+    for (ch, group) in parts[1..=groups].iter().enumerate() {
+        let lanes: Vec<&str> = group.split(',').collect();
+        if lanes.len() != 3 {
+            return Err(usage());
+        }
+        for (k, lane) in lanes.iter().enumerate() {
+            let value: f32 = lane.parse().map_err(|_| usage())?;
+            if !value.is_finite() {
+                return Err(usage());
+            }
+            levels[ch][k] = value;
+        }
+        if !(levels[ch][0] < levels[ch][2]
+            && levels[ch][1] >= levels[ch][0]
+            && levels[ch][1] <= levels[ch][2])
+        {
+            return Err(usage());
+        }
+    }
+    if linked {
+        levels[1] = levels[0];
+        levels[2] = levels[0];
+    }
+    let preserve: i32 = parts[want - 1].parse().map_err(|_| usage())?;
+    if !(0..=6).contains(&preserve) {
+        return Err(usage());
+    }
+    Ok(xmp::RgbLevelsParams {
+        autoscale: i32::from(!linked),
+        preserve,
+        levels,
     })
 }
 
