@@ -1,0 +1,13 @@
+NO-GO / 11 issue
+
+1. Q2描述表称“8句”实为9个cell（nodes×3＋types×3＋autoscale＋unbound＋preserve），与B111 m1同类错数，修订时须改“9句”并逐cell列名。
+2. Q1宏改名清单漏了`init_pipe`（861–887 verbatim含全局名函数），须按ashift/cacorrect先例加`#define init_pipe tonecurve_init_pipe`，否则与chain.c:47声明形成隐性耦合且后模块必撞符号。
+3. Q1把prophoto依赖记在`colorspaces_apply.inc`名下是错的，`dt_XYZ_to_prophotorgb`/`dt_prophotorgb_to_XYZ`在`colorspaces_prophoto.inc`（rgbcurve_tu未含），设计须点名新含该文件，否则TU链接失败。
+4. Q1称pipe getter“定义唯一在overexposed_tu.c”不成立，该处只是调用点，真身是iop_profile_tu.c经iopprofile_list.inc一次性定义，设计只声明不定义的方向对但出处须更正。
+5. Q1称栈上prophoto信息“门逐位验证”等于上游legs不成立，process门双边共用同一调用方profile只能证Rust↔C一致，须补直接equality探针（caller构造 vs verbatim `add_profile_info_to_list(PROPHOTO_RGB)`逐项比）或降级主张。
+6. Q2/Q3缺num域处理：上游commit经`_tonecurve_nodes`钳制到1..20，num>20在Rust侧索引越界panic、num=0与上游发散，须补params层钳制复刻＋XMP层num非法判None。
+7. Q2缺process四臂逐字描述与IO声明：须补独立/unbound两式、Lab联动low_approx分支、XYZ/RGB两改写臂、alpha直通（B112 Q2先例），并声明Lab进出（negotiate插步依据，B111 Q2有“RGB进出”）。
+8. Q5整链缺“各三遍”与61MP内存线数值，须回填B112口径（free≥55%且swap<8.5G才跑一遍，否则“未跑＋读数”）。
+9. Q5 RGB联动只测{NONE,AVERAGE,LUMINANCE}且无未知码臂，须补未知码→平均一档，或书面复用论证（dt_rgb_norm全七已由rgbcurve门钉、本批只覆分支结构）。
+10. Q1守卫“372→待实测”未写死，须写372＋9＝381待clang实测确认，否则禁body的机检落点在实现前不存在。
+11. Q4“Lab紧跟colorin零转换步”只靠门日志打印证明不够，缺席不断言无法由渲染成功蕴含，须在探针链测试内断言negotiate零ColorStep。

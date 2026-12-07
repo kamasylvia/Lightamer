@@ -1,0 +1,18 @@
+GO / 0 issue
+
+范围：只核 B113-design-review.log（NO-GO / 11 issue）→ B113-REPORT.md 修订版处置表与 Q1–Q6 落点；上游经 refs/dt-master `git show 0217b5f1d5` 实核；未读 prompt/tmp/图片/凭据，未跑二进制。
+结论：11 条 1:1（同序同实质，无重排、无混入）；10 条“收”全部落在设计节正文且与承诺一致；#4“驳”证据链成立（实核无反证）；未发现新技术硬伤。
+
+1. #1（8句→9句）：通过。落点 Q2 L63-70：“描述表 9 句”+ curve_nodes×3/curve_type×3/autoscale/unbound/preserve 逐 cell 列名，3+3+1+1+1=9 与初评 cell 清单一致。
+2. #2（init_pipe 漏改名）：通过。落点 Q1 L42-45：process/commit_params/init/init_pipe 经 tonecurve_* 宏改名，点名 chain.c:47 与 ashift/cacorrect 先例。实核：上游 init_pipe 全局（861，无 static）确会撞 chain.c:47 声明；ashift_tu.c:53/cacorrect_tu.c:40 改名先例在位；chain.c:431 rawprepare 行用裸 init_pipe，“rawprepare 占名”表述属实（非混入新意见，是修复依据）。
+3. #3（prophoto 归属）：通过。落点 Q1 L21-25：新建 tonecurve_prophoto.inc 只含 602-617 两 wrapper，矩阵对复用已在册 colorspaces_prophoto.inc（458-489），守卫不动。实核行号逐字中：wrapper 602-617、矩阵 458-481+luma 483-488 全中；两段字节不交叠，无重复定义风险。
+4. #4（驳 pipe getter 出处）：驳成立，无反证。实核：`grep get_pipe upstream/iopprofile_list.inc` 零命中（该文件是 get_profile_info/new_profile 系，无 get_pipe 定义）；iop_profile_tu.c 存在但只含入 iopprofile_list.inc 等、不含 pipeget.inc；iopprofile_pipeget.inc（三 get_pipe 定义）全仓唯一含入点是 overexposed_tu.c:60；dt_shim.h:1140 同款“one TU defines”注释佐证。初评“iop_profile_tu.c 经 list 一次性定义”在内容层面不成立，设计 L31-33 维持“只声明不定义”方向正确。
+5. #5（栈上 profile 等价降级）：通过。落点 Q1 L34-41：oracle 门只断言 Rust↔C 一致，上游 legs 等价改由 22MP 整链门 RGB 联动臂钉（真基线用上游真 profile，矩阵错位即 mean_lsb<1.0 门红）+ 矩阵常数 verbatim 对照进 TU 注释。初评给的二选一中选了“降级主张”，机制自洽。
+6. #6（num 域）：通过。落点 Q2 L79-81（Floats 派生天然 1..=20，校验 2..=40 偶长，_tonecurve_nodes 钳制复刻恒等；XMP num 非 1..=20→None；params 取前 min(num,20)）+ Q3 L111-114（num 任通道非法→None）。实核上游 730 行 CLAMP(nodes,1,20)；num=0 发散拒收与“params 层严于上游”披露一致。
+7. #7（四臂逐字+IO）：通过。落点 Q2 L71-78：Lab 进出（L71，negotiate 插步依据）+ 独立（unbound 两式）/Lab 联动（L_in>0.01 否则 low_approx，阈值与取表位）/XYZ 改写臂/RGB 改写臂（NONE 三通道 else 分支 lum>0 才 ratio）+ alpha 直通。逐字对过上游 384-506，无偏差。
+8. #8（各三遍+61MP 内存线）：通过。落点 Q5 L140（逐位各三遍）、L143-144（61MP：memory_pressure 空闲≥55% 且 swap 已用<8.5G 才跑一遍，否则“未跑+读数”）、L148（门经得起重复：各三遍）。61MP 单遍与常规三遍分层清晰，与初评口径一致。
+9. #9（preserve 未知码）：通过。落点 Q5 L138（网格加未知码 99→平均一档）+ Q2 L68-69（未知码读平均）。实核 rgb_norms.h：未知码落 else 返回三通道平均，99 走该支正确。
+10. #10（守卫写死）：通过。落点 Q1 L11：守卫 372+9=381。8 段（params/data/legacy/process/nodes/commit/initpipe/init）+prophoto 1 段 =9，算术对；待 clang 实测是守卫机制语义，实现阶段生效。
+11. #11（零转换步断言）：通过。落点 Q4 L121-126：develop-probe 单测 commit 全链调 negotiate，断言 tonecurve-only 链 steps 为空 + rgbcurve 对照链非空（纯单测无渲染）。缺席断言 + 阳性对照双件齐，对子“渲染成功即证明”成立。
+
+S1. Q1 L59 legacy_params（上游 191 全局 `int legacy_params`）只写“对照架含入备查”，未列入 tonecurve_* 改名清单。若新 TU 单一含入则链接无碍；请执行方在实现时明确其改名或单一含入归属（一句话即可，ashift/cacorrect 只示范了 init_pipe）。本 lane 按“只读两文件+上游 show”未读本地 TU 现状，故记建议不记 issue。
