@@ -536,3 +536,21 @@ zero-initialize by construction.
   `mat3inv` and the interpolation entry points are declared `extern` in the TU and link the
   existing colorspaces/finalscale definitions; `feqf`, `dt_isnan`, `DT_ALIGNED_*`, the
   orientation enum, and pipe predicates reuse carried fragments.
+
+## B11-0 additions (curves, direct probes only)
+
+- `csrc/curves_tu.c` compiles the verbatim curve fragments (`curve_tools`
+  set/val/sample, `draw.h` new/destroy/add/set-point/calc-values, `dt_rgb_norm`
+  plus its two luminance helpers and the middle-grey uncompensation) plus
+  reused carried fragments (`highlights_simd`, `copy_pixel`, `mixf`,
+  `colorspaces_apply`, `iopprofile_inline`); `extract.sh` gains the `curves`
+  module (17 lines), manifest 341 → 358.
+- Probe entries live in the TU: `oracle_curve_table` (verbatim new + add +
+  `CurveDataSample` + smaple + destroy, `CT_*` code out, table only on
+  success), `oracle_curve_eval` (bare set + val, failed set reads 0.0),
+  `oracle_rgb_norm` (NULL or stack-built profile; linear channels ride a
+  `-1.0f`-marked LUT, upstream's `_clear_lut_curves` marker), and
+  `oracle_uncompensate` (stack-built output profile). No chain row, no glue
+  file, no `run_*` entry: sampling and norms are pure functions, so the
+  direct probes are the whole module surface.
+- No new stub surface.

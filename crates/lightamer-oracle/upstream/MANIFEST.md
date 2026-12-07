@@ -640,3 +640,35 @@ are declared in the TU and link to the single finalscale definitions.
 `process` runs upstream's `USERPREF_WARP` lookup, whose preference stub
 answers empty for the warp key and therefore falls back to
 `DEFAULT_WARP = BICUBIC`, the same filter the Rust module pins.
+
+## curves (shared sampler + norms, direct probes only)
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `curve_tools_header.inc` | `src/common/curve_tools.h` | `73d558c6` | 27-86 (spline type codes, `MAX_RESOLUTION`/`MAX_ANCHORS`, error codes, `CurveAnchorPoint`/`CurveData`/`CurveSample`) |
+| `curve_tools_solve.inc` | `src/common/curve_tools.c` | `5882231d` | 29-44 (`EPSILON`, anchor cap, set/val tables), 95-132 (`d3_np_fs`) |
+| `curve_tools_cubic.inc` | `src/common/curve_tools.c` | `5882231d` | 245-379 (`spline_cubic_set_internal`, `spline_cubic_set`) |
+| `curve_tools_monotone.inc` | `src/common/curve_tools.c` | `5882231d` | 393-452 (`monotone_hermite_set`, `n + 1` tangents) |
+| `curve_tools_catmull.inc` | `src/common/curve_tools.c` | `5882231d` | 467-499 (`catmull_rom_set`) |
+| `curve_tools_dispatch.inc` | `src/common/curve_tools.c` | `5882231d` | 501-512 (`interpolate_set` / `interpolate_val`) |
+| `curve_tools_hermite_val.inc` | `src/common/curve_tools.c` | `5882231d` | 527-561 (`catmull_rom_val`, both Hermite legs) |
+| `curve_tools_cubic_val.inc` | `src/common/curve_tools.c` | `5882231d` | 619-656 (`spline_cubic_val`) |
+| `curve_tools_sample.inc` | `src/common/curve_tools.c` | `5882231d` | 667-743 (`CurveDataSample`, u16 quantization + flat ends) |
+| `draw_curve_struct.inc` | `src/gui/draw.h` | `b493bade` | 41-46 (`dt_draw_curve_t`) |
+| `draw_curve_life.inc` | `src/gui/draw.h` | `b493bade` | 605-627 (`dt_draw_curve_new`, `dt_draw_curve_destroy`) |
+| `draw_curve_points.inc` | `src/gui/draw.h` | `b493bade` | 629-637 (`dt_draw_curve_set_point`), 736-744 (`dt_draw_curve_add_point`) |
+| `draw_curve_calc.inc` | `src/gui/draw.h` | `b493bade` | 639-671 (`dt_draw_curve_smaple_values`, `dt_draw_curve_calc_values`) |
+| `rgb_norms.inc` | `src/common/rgb_norms.h` | `d8f6afff` | 22-31 (norm enum), 33-72 (`dt_rgb_norm`) |
+| `iopprofile_luminance.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 426-453 (`dt_ioppr_get_rgb_matrix_luminance`) |
+| `colorspaces_luminance.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 827-830 (`dt_camera_rgb_luminance`) |
+| `iopprofile_uncompensate.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 583-598 (`dt_ioppr_uncompensate_middle_grey`) |
+
+Not extracted: `dt_draw_curve_calc_value` (`draw.h:713-734`, the GUI picker
+direct evaluation; `interpolate_set`/`interpolate_val` probes cover the same
+math without the clamp) and the `V2` curve API (`:673-711`, unused by the
+B11 modules). Reused from already carried fragments: `for_each_channel` /
+`max3f` (`highlights_simd.inc`), `mixf` (`mixf.inc`), Lab/XYZ + the
+transposed-matrix helper (`colorspaces_apply.inc`), TRC decode/encode
+(`iopprofile_inline.inc`), `CLAMPS` (shim). The `curves` TU defines four
+direct-entry probes and no chain stage: sampling and norms are pure
+functions, so `chain.c` and the Rust `run_*` vocabulary are untouched.

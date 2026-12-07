@@ -1,0 +1,50 @@
+ typedef enum dt_iop_rgb_norms_t
+ {
+   DT_RGB_NORM_NONE = 0,      // $DESCRIPTION: "none"
+   DT_RGB_NORM_LUMINANCE = 1, // $DESCRIPTION: "luminance"
+   DT_RGB_NORM_MAX = 2,       // $DESCRIPTION: "max RGB"
+   DT_RGB_NORM_AVERAGE = 3,   // $DESCRIPTION: "average RGB"
+   DT_RGB_NORM_SUM = 4,       // $DESCRIPTION: "sum RGB"
+   DT_RGB_NORM_NORM = 5,      // $DESCRIPTION: "norm RGB"
+   DT_RGB_NORM_POWER = 6,     // $DESCRIPTION: "basic power"
+ } dt_iop_rgb_norms_t;
+static inline float dt_rgb_norm(const float *in, const int norm, const dt_iop_order_iccprofile_info_t *const work_profile)
+{
+  if (norm == DT_RGB_NORM_LUMINANCE)
+  {
+    // TODO: unpack work_profile members higher, at loop level, to enable more optimizations
+    return (work_profile) ? dt_ioppr_get_rgb_matrix_luminance(in,
+                                                              work_profile->matrix_in,
+                                                              work_profile->lut_in,
+                                                              work_profile->unbounded_coeffs_in,
+                                                              work_profile->lutsize,
+                                                              work_profile->nonlinearlut)
+                          : dt_camera_rgb_luminance(in);
+  }
+  else if (norm == DT_RGB_NORM_MAX)
+  {
+    return max3f(in);
+  }
+  else if (norm == DT_RGB_NORM_AVERAGE)
+  {
+    return (in[0] + in[1] + in[2]) / 3.0f;
+  }
+  else if (norm == DT_RGB_NORM_SUM)
+  {
+    return in[0] + in[1] + in[2];
+  }
+  else if (norm == DT_RGB_NORM_NORM)
+  {
+    return sqrtf(in[0] * in[0] + in[1] * in[1] + in[2] * in[2]);
+  }
+  else if (norm == DT_RGB_NORM_POWER)
+  {
+    float R, G, B;
+    R = in[0] * in[0];
+    G = in[1] * in[1];
+    B = in[2] * in[2];
+    const float sum = R + G + B;
+    return sum != 0.0f ? (in[0] * R + in[1] * G + in[2] * B) / sum : 0.0f;
+  }
+  else return (in[0] + in[1] + in[2]) / 3.0f;
+}

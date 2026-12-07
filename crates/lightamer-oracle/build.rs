@@ -46,6 +46,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/cropgeom_tu.c",
     "csrc/ashift_tu.c",
     "csrc/dims_tu.c",
+    "csrc/curves_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -381,6 +382,23 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/ashift_pipe.inc",
     "upstream/dims_get.inc",
     "upstream/dims_skip.inc",
+    "upstream/curve_tools_header.inc",
+    "upstream/curve_tools_solve.inc",
+    "upstream/curve_tools_cubic.inc",
+    "upstream/curve_tools_monotone.inc",
+    "upstream/curve_tools_catmull.inc",
+    "upstream/curve_tools_dispatch.inc",
+    "upstream/curve_tools_hermite_val.inc",
+    "upstream/curve_tools_cubic_val.inc",
+    "upstream/curve_tools_sample.inc",
+    "upstream/draw_curve_struct.inc",
+    "upstream/draw_curve_life.inc",
+    "upstream/draw_curve_points.inc",
+    "upstream/draw_curve_calc.inc",
+    "upstream/rgb_norms.inc",
+    "upstream/iopprofile_luminance.inc",
+    "upstream/colorspaces_luminance.inc",
+    "upstream/iopprofile_uncompensate.inc",
 ];
 
 fn main() {

@@ -241,3 +241,33 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    基线 61 MP 导出实读过（A7R5，旋转 2° + 竖移 0.2，`-d pipe -d tiling`）：`ashift` 只有一行
    整幅 `process`，ROI 行全在 `[export]` 下，没有 `process tiles`。上游只在「装不下且模块允许
    分块」时才进分块机制（`src/develop/pixelpipe_hb.c:1873`），本机 61 MP 装得下。
+
+## §13 曲线求值器对照面（B11-0，共享求值器 + 色度范数）
+
+1. 逐字面：`src/common/curve_tools.c` 九段（求解器 `d3_np_fs`、三次样条 set/val、
+   单调 Hermite set、Catmull-Rom set、set/val 分发表、Hermite 求值、采样器
+   `CurveDataSample`，共九段）+ `src/common/curve_tools.h` 一段（类型码/常量/
+   结构体）+ `src/gui/draw.h` 四段（曲线结构体、new/destroy、set/add 点、
+   smaple/calc_values）+ `src/common/rgb_norms.h` 一段（枚举 + `dt_rgb_norm`）+
+   `src/common/iop_profile.h` 两段（`get_rgb_matrix_luminance`、反补偿）+
+   `src/common/colorspaces_inline_conversions.h` 一段（`dt_camera_rgb_luminance`），
+   合计十七段，清单见 `crates/lightamer-oracle/tools/extract.sh` 的 `curves`
+   case（17 行）与 `upstream/MANIFEST.md` 的 `curves` 节。不抽：
+   `dt_draw_curve_calc_value`（GUI 取色器直估；`interpolate_set`/`interpolate_val`
+   探针覆盖同款数学，不含钳制）与 V2 曲线 API（三模块不用）。复用已在册片段：
+   `for_each_channel`/`max3f`、Lab/XYZ + 转置矩阵、TRC 编解码、`mixf`、`CLAMPS`。
+   `curves` TU 只有四个直接入口探针、无链级（采样与范数是纯函数；`chain.c` 与
+   Rust `run_*` 不动）。
+2. 门（全逐位）：`crates/lightamer-iop-display/tests/curves_oracle.rs`——表门
+   （`sample` 经回浮点式 `to_bits` 对探针 `calc_values` 全表；3 样条 × 7 节点组
+   = 恒等/3 节点 S/20 节点密/x 不等距/首末不在 0·1/y 出界/重复 y）+ 直接求值门
+   （`evaluate` 对 `interpolate_val` 探针，网格 + 端点 + 落点）+ 范数门
+   （8 码 × 4 像素 × 无/线性/TRC 三配置；TRC 的 LUT 与系数由 Rust `ProfileInfo`
+   实拼逐 `f32` 拷进 C 栈结构，线性通道走 `-1.0f` 哑 LUT）+ 反补偿门
+   （`uncompensate_middle_grey` 对探针，线性/sRGB 双配置）+ 负测与 rc 门。
+3. 已知偏离：盒恒 `[0, 1]`（`dt_draw_curve_new(0, 1)` 的唯一形态）；`double` →
+   `int` 溢出时 Rust 饱和、C 未定义（模块节点范围到不了）；HDR 传递支恒 NONE
+   （oracle 桩与产品工作配置皆非 HDR）；`MAX` 用 `f32::max`（maxNum 语义同
+   `fmaxf`，NaN payload 除外，门避开 NaN）。`CurveDataSample` 返回 `CT_ERROR`
+   时上游调用方不看返回值（采样数组保持 malloc 旧内容）：oracle 探针此时不写
+   出表、只回码；Rust 侧为类型化错——该形态只由门 assert rc，不比像素。

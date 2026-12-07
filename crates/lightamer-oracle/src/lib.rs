@@ -16,7 +16,7 @@
     clippy::unimplemented
 )]
 
-use std::ffi::{CStr, CString, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::fmt;
 use std::sync::Mutex;
 
@@ -1109,6 +1109,40 @@ unsafe extern "C" {
         out_w: *mut c_int,
         out_h: *mut c_int,
     ) -> c_int;
+    fn oracle_curve_table(
+        spline: c_uint,
+        n: c_int,
+        xs: *const f32,
+        ys: *const f32,
+        y_out: *mut f32,
+    ) -> c_int;
+    fn oracle_curve_eval(
+        spline: c_uint,
+        n: c_int,
+        xs: *const f32,
+        ys: *const f32,
+        xval: f32,
+    ) -> f32;
+    fn oracle_rgb_norm(
+        input: *const f32,
+        norm: c_int,
+        matrix9: *const f32,
+        lut0: *const f32,
+        lut1: *const f32,
+        lut2: *const f32,
+        coeffs9: *const f32,
+        lutsize: c_int,
+        nonlinear: c_int,
+    ) -> f32;
+    fn oracle_uncompensate(
+        x: f32,
+        matrix_out_t16: *const f32,
+        lut0: *const f32,
+        lut1: *const f32,
+        lut2: *const f32,
+        coeffs9: *const f32,
+        lutsize: c_int,
+    ) -> f32;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -7288,6 +7322,198 @@ pub fn dimensions(
         })
         .collect();
     Ok((rows, (out_w, out_h)))
+}
+
+/// Curve-table probe length (`MAX_RESOLUTION`, `curve_tools.h:32`).
+pub const CURVE_TABLE_LEN: usize = 65536;
+/// Curve node cap (`MAX_ANCHORS`, `curve_tools.h:33`).
+pub const CURVE_MAX_NODES: usize = 20;
+/// `CurveDataSample` success (`CT_SUCCESS`, `curve_tools.h:37`).
+pub const CURVE_OK: i32 = 0;
+
+/// Upstream linear-channel marker (`_clear_lut_curves`, `iop_profile.c:50-51`):
+/// a non-null LUT whose first entry is negative tells the verbatim
+/// `apply_trc` leg to pass the channel through. The remaining entries are
+/// never read on that leg.
+static LINEAR_MARKER: [f32; 2] = [-1.0, -1.0];
+
+/// Samples one curve through the verbatim `dt_draw_curve_new` + `add_point` +
+/// `CurveDataSample` + `smaple_values` chain: `(code, table)`. The table
+/// (65536 floats) is only written when `code == CURVE_OK`; invalid inputs
+/// (too many nodes, failed set) surface as the verbatim `CT_*` code with
+/// the table left untouched.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the node slices disagree in length or
+/// exceed [`CURVE_MAX_NODES`].
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_curve_table(
+    spline: u32,
+    xs: &[f32],
+    ys: &[f32],
+) -> Result<(i32, Vec<f32>), OracleError> {
+    if xs.len() != ys.len() {
+        return Err(OracleError::BadInput("curve xs/ys length mismatch"));
+    }
+    if xs.len() > CURVE_MAX_NODES {
+        return Err(OracleError::BadInput("curve nodes exceed MAX_ANCHORS"));
+    }
+    let mut table = vec![0.0f32; CURVE_TABLE_LEN];
+    let rc = unsafe {
+        // SAFETY: same length checked above; the table fits 0x10000 floats.
+        oracle_curve_table(
+            spline,
+            count_c_int(xs.len())?,
+            xs.as_ptr(),
+            ys.as_ptr(),
+            table.as_mut_ptr(),
+        )
+    };
+    Ok((rc, table))
+}
+
+/// Node counts never exceed [`CURVE_MAX_NODES`]; the fallible conversion
+/// keeps clippy's `cast_possible_truncation` quiet without an `as`.
+fn count_c_int(len: usize) -> Result<c_int, OracleError> {
+    c_int::try_from(len).map_err(|_| OracleError::BadInput("curve count exceeds c_int"))
+}
+
+/// Maps profile TRCs to the C struct's raw pointers: `Some` channels pass
+/// their table through, `None` channels pass the `-1.0f` linear marker.
+fn profile_lut_ptrs(luts: &[Option<Vec<f32>>; 3]) -> [*const f32; 3] {
+    luts.each_ref()
+        .map(|lut| lut.as_ref().map_or(LINEAR_MARKER.as_ptr(), Vec::as_ptr))
+}
+
+/// Flattens per-channel unbounded fits for the C struct's `coeffs9`.
+fn flatten_coeffs(coeffs: &[[f32; 3]; 3]) -> [f32; 9] {
+    [
+        coeffs[0][0],
+        coeffs[0][1],
+        coeffs[0][2],
+        coeffs[1][0],
+        coeffs[1][1],
+        coeffs[1][2],
+        coeffs[2][0],
+        coeffs[2][1],
+        coeffs[2][2],
+    ]
+}
+
+/// Bare verbatim direct evaluation (`interpolate_set` + `interpolate_val`):
+/// a failed set reads as 0.0, like `dt_draw_curve_calc_value` without its
+/// GUI clamp.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when the node slices disagree in length or
+/// exceed [`CURVE_MAX_NODES`].
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_curve_eval(
+    spline: u32,
+    xs: &[f32],
+    ys: &[f32],
+    xval: f32,
+) -> Result<f32, OracleError> {
+    if xs.len() != ys.len() {
+        return Err(OracleError::BadInput("curve xs/ys length mismatch"));
+    }
+    if xs.len() > CURVE_MAX_NODES {
+        return Err(OracleError::BadInput("curve nodes exceed MAX_ANCHORS"));
+    }
+    Ok(unsafe {
+        // SAFETY: same length checked above; no output buffer involved.
+        oracle_curve_eval(
+            spline,
+            count_c_int(xs.len())?,
+            xs.as_ptr(),
+            ys.as_ptr(),
+            xval,
+        )
+    })
+}
+
+/// TRC profile leg for [`probe_rgb_norm`] and [`probe_uncompensate`]: the
+/// matrix plus per-channel LUTs, unbounded fits, size, and nonlinear flag,
+/// mirroring the `dt_iop_order_iccprofile_info_t` fields the two verbatim
+/// functions read. `None` is upstream's linear channel.
+#[derive(Debug, Clone)]
+pub struct CurveProfile {
+    /// Row-major 3x3 input matrix (`matrix_in`).
+    pub matrix_in: [f32; 9],
+    /// Row-major 4x4 transposed output matrix (`matrix_out_transposed`).
+    pub matrix_out_t16: [f32; 16],
+    /// Per-channel TRCs (`lut_in` / `lut_out`).
+    pub luts: [Option<Vec<f32>>; 3],
+    /// Per-channel unbounded fits.
+    pub coeffs: [[f32; 3]; 3],
+    /// TRC length (fits `c_int`; converted once at the gate).
+    pub lutsize: c_int,
+    /// Any channel nonlinear.
+    pub nonlinear: bool,
+}
+
+/// Verbatim `dt_rgb_norm`: `None` runs the NULL-profile leg, `Some` builds
+/// the stack profile (linear channels as the `-1.0f` marker LUT).
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_rgb_norm(pixel: [f32; 4], norm: i32, profile: Option<&CurveProfile>) -> f32 {
+    let Some(profile) = profile else {
+        return unsafe {
+            // SAFETY: no output buffer; NULL matrix selects the NULL leg.
+            oracle_rgb_norm(
+                pixel.as_ptr(),
+                norm,
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                0,
+                0,
+            )
+        };
+    };
+    let lut_ptrs = profile_lut_ptrs(&profile.luts);
+    let coeffs = flatten_coeffs(&profile.coeffs);
+    unsafe {
+        // SAFETY: LUT slices outlive the call; the marker is 'static.
+        oracle_rgb_norm(
+            pixel.as_ptr(),
+            norm,
+            profile.matrix_in.as_ptr(),
+            lut_ptrs[0],
+            lut_ptrs[1],
+            lut_ptrs[2],
+            coeffs.as_ptr(),
+            profile.lutsize,
+            c_int::from(profile.nonlinear),
+        )
+    }
+}
+
+/// Verbatim `dt_ioppr_uncompensate_middle_grey` against the output leg of
+/// `profile`.
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_uncompensate(x: f32, profile: &CurveProfile) -> f32 {
+    let lut_ptrs = profile_lut_ptrs(&profile.luts);
+    let coeffs = flatten_coeffs(&profile.coeffs);
+    unsafe {
+        // SAFETY: LUT slices outlive the call; the marker is 'static.
+        oracle_uncompensate(
+            x,
+            profile.matrix_out_t16.as_ptr(),
+            lut_ptrs[0],
+            lut_ptrs[1],
+            lut_ptrs[2],
+            coeffs.as_ptr(),
+            profile.lutsize,
+        )
+    }
 }
 
 #[cfg(test)]

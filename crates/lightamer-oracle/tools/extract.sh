@@ -462,6 +462,27 @@ dt|0217b5f1d5|src/develop/pixelpipe_hb.c|ed901b838e58fff462469f20f2ca8bb064914d8
 dt|0217b5f1d5|src/develop/pixelpipe_hb.c|ed901b838e58fff462469f20f2ca8bb064914d87|2300-2307|dims_skip.inc
 EOF
       ;;
+    curves)
+      cat <<'EOF'
+dt|0217b5f1d5|src/common/curve_tools.h|73d558c6121f45bb29e20df5b69ffe0428226c6d|27-86|curve_tools_header.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|29-44,95-132|curve_tools_solve.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|245-379|curve_tools_cubic.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|393-452|curve_tools_monotone.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|467-499|curve_tools_catmull.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|501-512|curve_tools_dispatch.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|527-561|curve_tools_hermite_val.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|619-656|curve_tools_cubic_val.inc
+dt|0217b5f1d5|src/common/curve_tools.c|5882231db56cc0ba493c608cb912988822920ca7|667-743|curve_tools_sample.inc
+dt|0217b5f1d5|src/gui/draw.h|b493bade2a5ed19e975eb7bd6bffb07925273af3|41-46|draw_curve_struct.inc
+dt|0217b5f1d5|src/gui/draw.h|b493bade2a5ed19e975eb7bd6bffb07925273af3|605-627|draw_curve_life.inc
+dt|0217b5f1d5|src/gui/draw.h|b493bade2a5ed19e975eb7bd6bffb07925273af3|629-637,736-744|draw_curve_points.inc
+dt|0217b5f1d5|src/gui/draw.h|b493bade2a5ed19e975eb7bd6bffb07925273af3|639-671|draw_curve_calc.inc
+dt|0217b5f1d5|src/common/rgb_norms.h|d8f6afff507c9205cd147a15c12b9e993daab2af|22-31,33-72|rgb_norms.inc
+dt|0217b5f1d5|src/common/iop_profile.h|bcbb22ad0d8f6da3d17f1f9ae5fdabace3d98518|426-453|iopprofile_luminance.inc
+dt|0217b5f1d5|src/common/colorspaces_inline_conversions.h|450cfcf9bc176f192daf67dd5838c1183dc5ee5f|827-830|colorspaces_luminance.inc
+dt|0217b5f1d5|src/common/iop_profile.h|bcbb22ad0d8f6da3d17f1f9ae5fdabace3d98518|583-598|iopprofile_uncompensate.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -482,7 +503,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "341" ]; then echo "extract.sh: manifest has $n lines, want 341" >&2; exit 1; fi
+  if [ "$n" != "358" ]; then echo "extract.sh: manifest has $n lines, want 358" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'
