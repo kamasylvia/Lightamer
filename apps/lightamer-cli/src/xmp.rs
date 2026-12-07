@@ -384,6 +384,110 @@ impl DtParamsEncoder for RgbLevelsParams {
     }
 }
 
+/// Strongly-typed `tonecurve` params (`dt_iop_tonecurve_params_t`, v5, 520 bytes).
+///
+/// Three channels of twenty `(x, y)` node pairs (only the first `num[ch]`
+/// entries are read upstream), node counts, spline type codes, the
+/// saturation-handling mode, the unused preset slot, the a/b unbinding
+/// switch, and the color preservation code. Node slots past `num[ch]`
+/// encode zero.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ToneCurveParams {
+    /// Node pairs per channel (`tonecurve`).
+    pub nodes: [[[f32; 2]; 20]; 3],
+    /// Node counts per channel (`tonecurve_nodes`).
+    pub num: [i32; 3],
+    /// Spline type codes per channel (`tonecurve_type`): 0 cubic,
+    /// 1 Catmull-Rom, 2 monotone Hermite.
+    pub types: [i32; 3],
+    /// Saturation arm (`tonecurve_autoscale_ab`): 0 independent, 1 Lab,
+    /// 2 XYZ, 3 RGB.
+    pub autoscale: i32,
+    /// Unused preset slot (`tonecurve_preset`): round-trips, never read.
+    pub preset: i32,
+    /// Two-sided a/b extrapolation (`tonecurve_unbound_ab`): 0 clamp, 1 fit.
+    pub unbound: i32,
+    /// Color preservation (`preserve_colors`): 0 none, 1 luminance, 2 max,
+    /// 3 average, 4 sum, 5 norm, 6 power.
+    pub preserve: i32,
+}
+
+impl ToneCurveParams {
+    /// Shipped defaults: L two identity nodes, a/b three identity nodes
+    /// with the midpoint, monotone-Hermite, RGB-linked, unbound a/b,
+    /// average preservation (`init`, v5).
+    #[must_use]
+    pub fn defaults() -> Self {
+        let mut nodes = [[[0.0f32; 2]; 20]; 3];
+        nodes[0][1] = [1.0, 1.0];
+        for channel in nodes.iter_mut().skip(1) {
+            channel[1] = [0.5, 0.5];
+            channel[2] = [1.0, 1.0];
+        }
+        Self {
+            nodes,
+            num: [2, 3, 3],
+            types: [2, 2, 2],
+            autoscale: 3,
+            preset: 0,
+            unbound: 1,
+            preserve: 3,
+        }
+    }
+
+    /// Independent-arms sample: three unequally spaced node groups, one
+    /// spline kind each (every byte differs from [`Self::defaults`]).
+    #[must_use]
+    pub fn independent_sample() -> Self {
+        let mut params = Self::defaults();
+        params.nodes[0][1] = [0.4, 0.3];
+        params.nodes[0][2] = [1.0, 1.0];
+        params.nodes[1][0] = [0.0, 0.0];
+        params.nodes[1][1] = [0.3, 0.35];
+        params.nodes[1][2] = [0.7, 0.65];
+        params.nodes[1][3] = [1.0, 1.0];
+        params.nodes[2][0] = [0.0, 0.0];
+        params.nodes[2][1] = [1.0, 1.0];
+        params.num = [3, 4, 2];
+        params.types = [0, 1, 2];
+        params.autoscale = 0;
+        params.unbound = 0;
+        params.preserve = 0;
+        params
+    }
+}
+
+impl DtParamsEncoder for ToneCurveParams {
+    fn operation(&self) -> &'static str {
+        "tonecurve"
+    }
+
+    fn modversion(&self) -> u32 {
+        5
+    }
+
+    fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(520);
+        for ch in &self.nodes {
+            for pair in ch {
+                out.extend_from_slice(&pair[0].to_le_bytes());
+                out.extend_from_slice(&pair[1].to_le_bytes());
+            }
+        }
+        for value in self.num {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in self.types {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.autoscale.to_le_bytes());
+        out.extend_from_slice(&self.preset.to_le_bytes());
+        out.extend_from_slice(&self.unbound.to_le_bytes());
+        out.extend_from_slice(&self.preserve.to_le_bytes());
+        out
+    }
+}
+
 /// Strongly-typed `lens` params (`dt_iop_lens_params_t`, v10, 356 bytes).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensParams {
@@ -1070,5 +1174,132 @@ mod tests {
         let rgblevels = RgbLevelsParams::independent_sample();
         let doc = emit_xmp(GOLDEN_NAME, &[&rgblevels]);
         assert_eq!(doc, fixture("expected-g8-rgblevels.xmp"));
+    }
+
+    /// Test-only decoder for the documented layout: three node blocks at
+    /// their clang-measured offsets, then counts, codes, and switches.
+    /// Node slots past the count still decode (they encode zero).
+    fn decode_tonecurve(bytes: &[u8]) -> Option<ToneCurveParams> {
+        if bytes.len() != 520 {
+            return None;
+        }
+        let pair = |offset: usize| -> Option<[f32; 2]> {
+            let x = f32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?);
+            let y = f32::from_le_bytes(bytes.get(offset + 4..offset + 8)?.try_into().ok()?);
+            if !x.is_finite() || !y.is_finite() {
+                return None;
+            }
+            Some([x, y])
+        };
+        let int = |offset: usize| -> Option<i32> {
+            Some(i32::from_le_bytes(
+                bytes.get(offset..offset + 4)?.try_into().ok()?,
+            ))
+        };
+        let mut nodes = [[[0.0f32; 2]; 20]; 3];
+        for (ch, channel) in nodes.iter_mut().enumerate() {
+            for (k, slot) in channel.iter_mut().enumerate() {
+                *slot = pair(ch * 160 + k * 8)?;
+            }
+        }
+        let mut num = [0i32; 3];
+        let mut types = [0i32; 3];
+        for (ch, (n, t)) in num.iter_mut().zip(types.iter_mut()).enumerate() {
+            *n = int(480 + ch * 4)?;
+            *t = int(492 + ch * 4)?;
+            if !(1..=20).contains(n) || !(0..=2).contains(t) {
+                return None;
+            }
+        }
+        let autoscale = int(504)?;
+        let preset = int(508)?;
+        let unbound = int(512)?;
+        let preserve = int(516)?;
+        if !(0..=3).contains(&autoscale)
+            || !(0..=1).contains(&unbound)
+            || !(0..=6).contains(&preserve)
+        {
+            return None;
+        }
+        Some(ToneCurveParams {
+            nodes,
+            num,
+            types,
+            autoscale,
+            preset,
+            unbound,
+            preserve,
+        })
+    }
+
+    #[test]
+    fn tonecurve_blob_layout_matches_the_verbatim_struct() {
+        // clang-measured `sizeof`/`offsetof` (`dt_iop_tonecurve_params_t` @
+        // 0217b5f1d5: 520 bytes; channels stride 160; num 480, types 492,
+        // autoscale 504, preset 508, unbound 512, preserve 516).
+        let samples = [
+            ToneCurveParams::defaults(),
+            ToneCurveParams::independent_sample(),
+        ];
+        assert_ne!(samples[0].encode_le(), samples[1].encode_le());
+        for params in samples {
+            assert_eq!(params.operation(), "tonecurve");
+            assert_eq!(params.modversion(), 5);
+            let bytes = params.encode_le();
+            assert_eq!(bytes.len(), 520);
+            for (ch, channel) in params.nodes.iter().enumerate() {
+                for (k, pair) in channel.iter().enumerate() {
+                    let offset = ch * 160 + k * 8;
+                    assert_eq!(&bytes[offset..offset + 4], &pair[0].to_le_bytes());
+                    assert_eq!(&bytes[offset + 4..offset + 8], &pair[1].to_le_bytes());
+                }
+            }
+            for (ch, (&n, &t)) in params.num.iter().zip(params.types.iter()).enumerate() {
+                assert_eq!(&bytes[480 + ch * 4..484 + ch * 4], &n.to_le_bytes());
+                assert_eq!(&bytes[492 + ch * 4..496 + ch * 4], &t.to_le_bytes());
+            }
+            assert_eq!(&bytes[504..508], &params.autoscale.to_le_bytes());
+            assert_eq!(&bytes[508..512], &params.preset.to_le_bytes());
+            assert_eq!(&bytes[512..516], &params.unbound.to_le_bytes());
+            assert_eq!(&bytes[516..520], &params.preserve.to_le_bytes());
+            let decoded = decode_tonecurve(&bytes).expect("layout decodes");
+            assert_eq!(decoded, params);
+        }
+        assert_eq!(decode_tonecurve(&[0u8; 519]), None, "short blob refused");
+        assert_eq!(decode_tonecurve(&[0u8; 521]), None, "long blob refused");
+        // All-zero bytes decode the switches but refuse the counts (zero is
+        // outside 1..=20), so only the length legs accept.
+        assert_eq!(decode_tonecurve(&[0u8; 520]), None, "zero counts refused");
+        // A single-field tamper decodes to an isolated change: flipping the
+        // L channel's type code moves only that field.
+        let mut tampered = ToneCurveParams::defaults().encode_le();
+        tampered[492] = 0;
+        let decoded = decode_tonecurve(&tampered).expect("tampered layout decodes");
+        assert_eq!(decoded.types, [0, 2, 2]);
+        assert_eq!(decoded.num, [2, 3, 3]);
+        // Illegal switch codes refuse.
+        let mut bad_mode = ToneCurveParams::defaults().encode_le();
+        bad_mode[504] = 4;
+        assert_eq!(decode_tonecurve(&bad_mode), None, "mode refused");
+        let mut bad_norm = ToneCurveParams::defaults().encode_le();
+        bad_norm[516] = 7;
+        assert_eq!(decode_tonecurve(&bad_norm), None, "preserve refused");
+        let mut bad_num = ToneCurveParams::defaults().encode_le();
+        bad_num[480] = 0;
+        assert_eq!(decode_tonecurve(&bad_num), None, "num refused");
+    }
+
+    #[test]
+    fn g9_matches_golden_byte_for_byte() {
+        let tonecurve = ToneCurveParams::defaults();
+        let doc = emit_xmp(GOLDEN_NAME, &[&tonecurve]);
+        assert_eq!(doc, fixture("expected-g9-tonecurve.xmp"));
+    }
+
+    #[test]
+    fn g10_matches_golden_byte_for_byte() {
+        let tonecurve = ToneCurveParams::independent_sample();
+        let doc = emit_xmp(GOLDEN_NAME, &[&tonecurve]);
+        assert_eq!(doc, fixture("expected-g10-tonecurve.xmp"));
     }
 }

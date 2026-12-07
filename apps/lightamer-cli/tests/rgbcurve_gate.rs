@@ -463,6 +463,7 @@ fn run_pixel_variant(
         ashift: None,
         rgbcurve: Some(variant.rgbcurve),
         rgblevels: None,
+        tonecurve: None,
     })
     .expect("probe");
     for (id, notices) in &report.notices {

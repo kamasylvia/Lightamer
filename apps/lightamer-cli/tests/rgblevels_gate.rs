@@ -439,6 +439,7 @@ fn run_pixel_variant(
         ashift: None,
         rgbcurve: None,
         rgblevels: Some(variant.rgblevels),
+        tonecurve: None,
     })
     .expect("probe");
     for (id, notices) in &report.notices {
@@ -522,6 +523,7 @@ fn run_order_probe(sample_file: &Path, work: &Path) {
         ashift: None,
         rgbcurve: Some(RgbCurveParams::defaults()),
         rgblevels: Some(variant_independent().rgblevels),
+        tonecurve: None,
     })
     .expect("order probe");
     for (id, notices) in &report.notices {

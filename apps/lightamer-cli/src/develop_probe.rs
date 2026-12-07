@@ -55,6 +55,10 @@ pub struct ProbeRequest {
     /// `colorin` without one) with these typed params (`None` omits the
     /// node; the module is disabled by default).
     pub rgblevels: Option<crate::xmp::RgbLevelsParams>,
+    /// Insert the `tonecurve` stage after `rgblevels` (or right after
+    /// `rgbcurve`/`colorin` without them) with these typed params (`None`
+    /// omits the node; the module is disabled by default).
+    pub tonecurve: Option<crate::xmp::ToneCurveParams>,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -134,11 +138,14 @@ fn node(id: &str, params: Map<String, Value>) -> PipeNode {
 
 /// The forced export chain: rawprepare, temperature, highlights, demosaic,
 /// ([lens,] [ashift,] [flip,] [crop,] in that order,) colorin, [rgbcurve,]
-/// [rgblevels,] colorout (+ gamma). Defaults carry upstream's chain defaults
-/// (highlights demosaic RCD, colorin enhanced matrix / linear Rec2020,
-/// colorout sRGB); temperature gets the as-shot coefficients. One chain, one
-/// render: the shrinking legs ride `render()` like every other node (upstream
-/// runs no round-trip check either).
+/// [rgblevels,] [tonecurve,] colorout (+ gamma). Defaults carry upstream's
+/// chain defaults (highlights demosaic RCD, colorin enhanced matrix / linear
+/// Rec2020, colorout sRGB); temperature gets the as-shot coefficients. One
+/// chain, one render: the shrinking legs ride `render()` like every other
+/// node (upstream runs no round-trip check either).
+// The parameter bundle grows per optional stage (one more per curve module);
+// a struct would touch all seven end-to-end gates' call sites, so the
+// bundle stays positional (the B11-2 `too_many_arguments` precedent).
 #[expect(clippy::too_many_arguments)]
 pub(crate) fn chain(
     image: &ImageInfo,
@@ -149,6 +156,7 @@ pub(crate) fn chain(
     ashift: Option<crate::xmp::AshiftParams>,
     rgbcurve: Option<&crate::xmp::RgbCurveParams>,
     rgblevels: Option<&crate::xmp::RgbLevelsParams>,
+    tonecurve: Option<&crate::xmp::ToneCurveParams>,
 ) -> Vec<PipeNode> {
     let mut nodes = vec![
         node("rawprepare", rawprepare_params()),
@@ -174,6 +182,9 @@ pub(crate) fn chain(
     }
     if let Some(params) = rgblevels {
         nodes.push(node("rgblevels", rgblevels_params(params)));
+    }
+    if let Some(params) = tonecurve {
+        nodes.push(node("tonecurve", tonecurve_params(params)));
     }
     nodes.push(node("colorout", Map::new()));
     if with_gamma {
@@ -272,6 +283,42 @@ pub fn rgblevels_params(params: &crate::xmp::RgbLevelsParams) -> Map<String, Val
         "preserve_colors".to_owned(),
         json!({"type": "int", "value": params.preserve}),
     );
+    map
+}
+
+/// `tonecurve` params: three node lists (only the first `num` pairs), the
+/// three spline codes, the mode, the unbound switch, and the preservation
+/// code (the commit validates and clamps; the preset slot never enters the
+/// map because the UI exposes no such control).
+#[must_use]
+pub fn tonecurve_params(params: &crate::xmp::ToneCurveParams) -> Map<String, Value> {
+    fn floats(nodes: &[[f32; 2]; 20], num: i32) -> Value {
+        let end = usize::try_from(num.max(0)).unwrap_or(0).min(20);
+        let flat: Vec<Value> = nodes
+            .iter()
+            .take(end)
+            .flat_map(|pair| [Value::from(pair[0]), Value::from(pair[1])])
+            .collect();
+        json!({"type": "floats", "value": flat})
+    }
+    let mut map = Map::new();
+    for (name, nodes, num) in [
+        ("curve_nodes_l", &params.nodes[0], params.num[0]),
+        ("curve_nodes_a", &params.nodes[1], params.num[1]),
+        ("curve_nodes_b", &params.nodes[2], params.num[2]),
+    ] {
+        map.insert(name.to_owned(), floats(nodes, num));
+    }
+    for (name, value) in [
+        ("curve_type_l", params.types[0]),
+        ("curve_type_a", params.types[1]),
+        ("curve_type_b", params.types[2]),
+        ("tonecurve_autoscale", params.autoscale),
+        ("unbound_ab", params.unbound),
+        ("preserve_colors", params.preserve),
+    ] {
+        map.insert(name.to_owned(), json!({"type": "int", "value": value}));
+    }
     map
 }
 
@@ -456,6 +503,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         req.ashift,
         req.rgbcurve.as_ref(),
         req.rgblevels.as_ref(),
+        req.tonecurve.as_ref(),
     );
     // The wanted frame comes from the dimensions row (a flip swaps it, a
     // crop truncates it); the probe always renders the Export kind.
@@ -650,7 +698,7 @@ mod tests {
         let image = ImageInfo::new(64, 64, ColorSpace::Raw);
         assert_eq!(
             ids(&super::chain(
-                &image, false, false, None, None, None, None, None
+                &image, false, false, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -663,7 +711,7 @@ mod tests {
         );
         assert_eq!(
             ids(&super::chain(
-                &image, true, false, None, None, None, None, None
+                &image, true, false, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -677,7 +725,7 @@ mod tests {
         );
         assert_eq!(
             ids(&super::chain(
-                &image, false, true, None, None, None, None, None
+                &image, false, true, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -691,7 +739,7 @@ mod tests {
         );
         assert_eq!(
             ids(&super::chain(
-                &image, true, true, None, None, None, None, None
+                &image, true, true, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -721,6 +769,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )),
             [
                 "rawprepare",
@@ -742,6 +791,7 @@ mod tests {
                 None,
                 None,
                 Some(geometry_sample()),
+                None,
                 None,
                 None,
             )),
@@ -771,6 +821,7 @@ mod tests {
                     ratio_d: -1,
                 }),
                 Some(geometry_sample()),
+                None,
                 None,
                 None,
             )),
@@ -797,6 +848,7 @@ mod tests {
                 None,
                 Some(&crate::xmp::RgbCurveParams::defaults()),
                 None,
+                None,
             )),
             [
                 "rawprepare",
@@ -818,6 +870,7 @@ mod tests {
                 None,
                 None,
                 Some(&crate::xmp::RgbLevelsParams::defaults()),
+                None,
             )),
             [
                 "rawprepare",
@@ -829,5 +882,76 @@ mod tests {
                 "colorout"
             ]
         );
+    }
+
+    /// `tonecurve` rides the Lab leg end to end: committing the chain and
+    /// running the negotiator must yield zero conversion steps, while the
+    /// RGB `rgbcurve` control yields some. Pure unit test: no rendering,
+    /// no sample files.
+    #[test]
+    fn tonecurve_chain_negotiates_zero_color_steps() {
+        use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeKind, PipeState};
+        use lightamer_pipeline::negotiate::negotiate;
+        fn steps(
+            nodes: &[lightamer_pipeline::PipeNode],
+            image: &ImageInfo,
+        ) -> Vec<lightamer_pipeline::negotiate::ColorStep> {
+            let mut state = PipeState::from_image(image);
+            let mut committed = Vec::with_capacity(nodes.len());
+            assert!(nodes.len() >= 3, "chain has stages to negotiate");
+            // Skip the RAW legs (rawprepare/temperature/highlights/demosaic
+            // refuse a bare `ImageInfo` without mosaic facts); the tail
+            // (colorin on) is what negotiates the RGB/Lab steps.
+            for node in nodes.iter().skip(4) {
+                let module = super::lookup(&node.id).expect("module implemented");
+                let data = module
+                    .commit(&node.params, image, &mut state, PipeKind::Full)
+                    .expect("commit");
+                committed.push(lightamer_pipeline::CommittedNode {
+                    id: node.id.clone(),
+                    multi: node.multi,
+                    module,
+                    data,
+                });
+            }
+            negotiate(&committed).steps
+        }
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw);
+        let tonecurve_nodes = super::chain(
+            &image,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&crate::xmp::ToneCurveParams::defaults()),
+        );
+        let tone_steps = steps(&tonecurve_nodes, &image);
+        assert_eq!(
+            tone_steps.len(),
+            1,
+            "tail is colorin..tonecurve..colorout: {tone_steps:?}"
+        );
+        assert_eq!(
+            (tone_steps[0].from, tone_steps[0].to),
+            (
+                lightamer_iop_traits::ColorSpace::Rgb,
+                lightamer_iop_traits::ColorSpace::Lab
+            )
+        );
+        let rgbcurve_nodes = super::chain(
+            &image,
+            false,
+            false,
+            None,
+            None,
+            None,
+            Some(&crate::xmp::RgbCurveParams::defaults()),
+            None,
+            None,
+        );
+        assert_ne!(steps(&rgbcurve_nodes, &image).len(), 0);
     }
 }

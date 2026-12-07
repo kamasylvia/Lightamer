@@ -65,7 +65,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]
                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB] [--rgbcurve R;G;B;T;A;P[;C]]
-                    [--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P]
+                    [--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P] [--tonecurve L;A;B;T;M;U;P]
                      export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
@@ -572,6 +572,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--ashift",
         "--rgbcurve",
         "--rgblevels",
+        "--tonecurve",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -645,6 +646,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         None => None,
         Some(text) => Some(parse_rgblevels(&text)?),
     };
+    let tonecurve = tonecurve_opt(args)?;
     develop_probe::run(&develop_probe::ProbeRequest {
         input: PathBuf::from(input),
         out: PathBuf::from(out),
@@ -655,6 +657,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         ashift,
         rgbcurve,
         rgblevels,
+        tonecurve,
     })?;
     Ok(())
 }
@@ -782,6 +785,87 @@ fn parse_rgblevels(text: &str) -> Result<xmp::RgbLevelsParams, Failure> {
         autoscale: i32::from(!linked),
         preserve,
         levels,
+    })
+}
+
+/// Reads the optional `--tonecurve` flag (split out so `cmd_develop_probe`
+/// stays under the line-count lint).
+fn tonecurve_opt(args: &Args) -> Result<Option<xmp::ToneCurveParams>, Failure> {
+    match args.value("--tonecurve")? {
+        None => Ok(None),
+        Some(text) => parse_tonecurve(&text).map(Some),
+    }
+}
+
+/// Parses `--tonecurve L;A;B;T;M;U;P`: three `x:y,...` node groups (one per
+/// channel), three comma-separated spline codes, the mode 0..=3, the unbound
+/// switch 0/1, and the preservation code 0..=6. Every lane must be finite;
+/// empty groups, bad codes, and non-finite lanes are usage errors (the
+/// commit layer maps unordered nodes to identity without failing, like
+/// rgbcurve).
+fn parse_tonecurve(text: &str) -> Result<xmp::ToneCurveParams, Failure> {
+    let usage = || Failure::Usage("--tonecurve wants L;A;B;T;M;U;P".to_owned());
+    let parts: Vec<&str> = text.split(';').collect();
+    if parts.len() != 7 {
+        return Err(usage());
+    }
+    let mut nodes = [[[0.0f32; 2]; 20]; 3];
+    let mut num = [0i32; 3];
+    for (ch, group) in parts[..3].iter().enumerate() {
+        let mut count = 0;
+        for pair in group.split(',') {
+            let xy: Vec<&str> = pair.split(':').collect();
+            if xy.len() != 2 {
+                return Err(usage());
+            }
+            let x: f32 = xy[0].parse().map_err(|_| usage())?;
+            let y: f32 = xy[1].parse().map_err(|_| usage())?;
+            if !x.is_finite() || !y.is_finite() {
+                return Err(usage());
+            }
+            if count >= 20 {
+                return Err(usage());
+            }
+            nodes[ch][count] = [x, y];
+            count += 1;
+        }
+        if count == 0 {
+            return Err(usage());
+        }
+        num[ch] = i32::try_from(count).map_err(|_| usage())?;
+    }
+    let mut types = [0i32; 3];
+    let codes: Vec<&str> = parts[3].split(',').collect();
+    if codes.len() != 3 {
+        return Err(usage());
+    }
+    for (ch, code) in codes.iter().enumerate() {
+        let parsed: i32 = code.parse().map_err(|_| usage())?;
+        if !(0..=2).contains(&parsed) {
+            return Err(usage());
+        }
+        types[ch] = parsed;
+    }
+    let mode: i32 = parts[4].parse().map_err(|_| usage())?;
+    if !(0..=3).contains(&mode) {
+        return Err(usage());
+    }
+    let unbound: i32 = parts[5].parse().map_err(|_| usage())?;
+    if unbound != 0 && unbound != 1 {
+        return Err(usage());
+    }
+    let preserve: i32 = parts[6].parse().map_err(|_| usage())?;
+    if !(0..=6).contains(&preserve) {
+        return Err(usage());
+    }
+    Ok(xmp::ToneCurveParams {
+        nodes,
+        num,
+        types,
+        autoscale: mode,
+        preset: 0,
+        unbound,
+        preserve,
     })
 }
 
