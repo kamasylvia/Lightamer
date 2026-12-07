@@ -1205,6 +1205,31 @@ unsafe extern "C" {
         coeffs9: *const f32,
         lutsize: c_int,
     ) -> f32;
+    fn oracle_rgblevels_defaults(levels_out: *mut f32, autoscale: *mut c_int, preserve: *mut c_int);
+    fn oracle_rgblevels_commit(
+        autoscale: c_int,
+        preserve: c_int,
+        levels: *const f32,
+        tables: *mut f32,
+        inv_gamma: *mut f32,
+    );
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_rgblevels_process(
+        autoscale: c_int,
+        preserve: c_int,
+        levels: *const f32,
+        matrix_in9: *const f32,
+        lut_in0: *const f32,
+        lut_in1: *const f32,
+        lut_in2: *const f32,
+        coeffs_in9: *const f32,
+        lutsize_in: c_int,
+        nonlinear: c_int,
+        input: *const f32,
+        output: *mut f32,
+        width: c_int,
+        height: c_int,
+    );
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -7848,6 +7873,126 @@ pub fn probe_compensate(x: f32, profile: &CurveProfile) -> f32 {
             coeffs.as_ptr(),
             profile.lutsize,
         )
+    }
+}
+
+/// Level triples the rgblevels probes share: `[channel][black, grey, white]`.
+pub const RGBLEVELS_CHANNELS: usize = 3;
+/// Entries per channel (`black, grey, white`).
+pub const RGBLEVELS_TRIPLE: usize = 3;
+/// The level triples the rgblevels probes exchange.
+pub type RgbLevels = [[f32; RGBLEVELS_TRIPLE]; RGBLEVELS_CHANNELS];
+
+/// Verbatim rgblevels `init`: the shipped defaults the Rust module must
+/// match (all three channels `0 / 0.5 / 1`, linked, luminance preservation).
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_rgblevels_defaults() -> (RgbLevels, i32, i32) {
+    let mut levels = [[0.0f32; RGBLEVELS_TRIPLE]; RGBLEVELS_CHANNELS];
+    let mut autoscale = 0i32;
+    let mut preserve = 0i32;
+    unsafe {
+        // SAFETY: fixed-size stack buffers; the TU writes 3x3 floats and
+        // two ints.
+        oracle_rgblevels_defaults(
+            levels.as_mut_ptr().cast(),
+            &raw mut autoscale,
+            &raw mut preserve,
+        );
+    }
+    (levels, autoscale, preserve)
+}
+
+/// Verbatim rgblevels `commit_params` over a malloc'd data struct (like
+/// `init_pipe`): three 65536-float tables plus three `inv_gamma` values.
+#[expect(unsafe_code)]
+#[must_use = "the oracle ran for its output"]
+pub fn probe_rgblevels_commit(
+    autoscale: i32,
+    preserve: i32,
+    levels: &RgbLevels,
+) -> (Vec<f32>, [f32; RGBLEVELS_CHANNELS]) {
+    let mut tables = vec![0.0f32; RGBLEVELS_CHANNELS * CURVE_TABLE_LEN];
+    let mut inv_gamma = [0.0f32; RGBLEVELS_CHANNELS];
+    unsafe {
+        // SAFETY: fixed 3x3 input, 3x65536 plus 3 outputs; the TU reads
+        // and writes exactly those windows.
+        oracle_rgblevels_commit(
+            autoscale,
+            preserve,
+            levels.as_ptr().cast(),
+            tables.as_mut_ptr(),
+            inv_gamma.as_mut_ptr(),
+        );
+    }
+    (tables, inv_gamma)
+}
+
+/// Verbatim rgblevels `commit_params` then verbatim `process` over one
+/// tight RGBA plane: the pixel arms always read the commit's own tables.
+/// `profile` feeds the linked-arm `dt_rgb_norm` input leg; `None` selects
+/// the NULL-profile leg. The independent arm leaves the fourth channel
+/// unwritten upstream, so the caller must pre-fill `output` (in-place
+/// equivalence) before comparing it.
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)]
+pub fn probe_rgblevels_process(
+    autoscale: i32,
+    preserve: i32,
+    levels: &RgbLevels,
+    profile: Option<&CurveProfile>,
+    input: &[f32],
+    output: &mut [f32],
+    width: usize,
+    height: usize,
+) {
+    let width_c = c_int::try_from(width).unwrap_or(0);
+    let height_c = c_int::try_from(height).unwrap_or(0);
+    let owned;
+    let (matrix, lut0, lut1, lut2, fit, size, nonlinear) = match profile {
+        Some(selected) => {
+            let ptrs = profile_lut_ptrs(&selected.luts);
+            owned = flatten_coeffs(&selected.coeffs);
+            (
+                selected.matrix_in.as_ptr(),
+                ptrs[0],
+                ptrs[1],
+                ptrs[2],
+                owned.as_ptr(),
+                selected.lutsize,
+                c_int::from(selected.nonlinear),
+            )
+        }
+        None => (
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            0,
+        ),
+    };
+    unsafe {
+        // SAFETY: the caller sizes input/output at 4*w*h; the TU reads and
+        // writes exactly that window. The LUT slices and the owned fit
+        // outlive the call; the linear marker is 'static.
+        oracle_rgblevels_process(
+            autoscale,
+            preserve,
+            levels.as_ptr().cast(),
+            matrix,
+            lut0,
+            lut1,
+            lut2,
+            fit,
+            size,
+            nonlinear,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width_c,
+            height_c,
+        );
     }
 }
 

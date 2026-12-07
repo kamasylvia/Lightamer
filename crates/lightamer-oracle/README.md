@@ -599,3 +599,30 @@ zero-initialize by construction.
   (3 verbatim getters) is defined once in `csrc/overexposed_tu.c`;
   `csrc/rgbcurve_tu.c` dropped the include and declares via `stubs/dt_shim.h`
   (the B7-2 `dt_iop_image_copy` precedent).
+
+## B11-2 additions (rgblevels, direct probes only)
+
+- `csrc/rgblevels_tu.c` compiles the verbatim rgblevels fragments (params /
+  data / compute / commit / init / process), with reused carried fragments
+  (`highlights_simd`, `pipe_type_enum`, `temperature_preview_pred`,
+  `copy_pixel`, `mixf`, `colorspaces_apply`, `iopprofile_inline`, the
+  luminance pair, `rgb_norms`); `extract.sh` gains the `rgblevels` module
+  (6 lines), manifest 366 -> 372. Upstream callback names collide across
+  modules, so `process` / `commit_params` / `init` ride `rgblevels_*`-renaming
+  macros; the `.inc` bytes stay untouched. `RGBLEVELS_MIN/MID/MAX` sit above
+  the extracted params range and ride TU-local defines (upstream values).
+- Probe entries live in the TU: `oracle_rgblevels_defaults` (verbatim `init`
+  over a stack module), `oracle_rgblevels_commit` (verbatim commit over a
+  malloc'd data struct like `init_pipe`, three float tables plus three
+  `inv_gamma` out), `oracle_rgblevels_process` (verbatim commit then verbatim
+  process over one tight RGBA plane, single optional work-profile leg for
+  the linked-arm `dt_rgb_norm`). No chain row, no glue file, no `run_*` entry.
+- Unreached with NULL `gui_data` (every probe passes NULL): the minimal
+  `dt_iop_rgblevels_gui_data_t` shape (`params` / `call_auto_levels` /
+  `channel`, the only fields the verbatim `process` names), TU-local
+  `_get_selected_area` / `_auto_levels` abort stubs (same signatures as
+  upstream, called only inside the `if(g && ...)` preview block), and
+  `DT_IN_GUI_UPDATE() 0`. `src/lib.rs` gains `RGBLEVELS_CHANNELS` /
+  `RGBLEVELS_TRIPLE`, `RgbLevels`, and the three `probe_rgblevels_*`
+  wrappers (independent arm leaves alpha unwritten upstream: the caller
+  pre-fills `output` for in-place equivalence).

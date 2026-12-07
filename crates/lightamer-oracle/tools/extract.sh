@@ -495,6 +495,16 @@ dt|0217b5f1d5|src/iop/rgbcurve.c|ab68ace1efdf168c94f472549791debd65322bfc|1872-1
 dt|0217b5f1d5|src/common/iop_profile.h|bcbb22ad0d8f6da3d17f1f9ae5fdabace3d98518|569-581|iopprofile_compensate.inc
 EOF
       ;;
+    rgblevels)
+      cat <<'EOF'
+dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|40-59|rgblevels_params.inc
+dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|86-91|rgblevels_data.inc
+dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|181-216|rgblevels_compute.inc
+dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|834-863|rgblevels_commit.inc
+dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|909-923|rgblevels_init.inc
+dt|0217b5f1d5|src/iop/rgblevels.c|ef3a8a2bb743b01b81a5ff5f3339df822ccf3329|1239-1369|rgblevels_process.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -515,7 +525,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "366" ]; then echo "extract.sh: manifest has $n lines, want 366" >&2; exit 1; fi
+  if [ "$n" != "372" ]; then echo "extract.sh: manifest has $n lines, want 372" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

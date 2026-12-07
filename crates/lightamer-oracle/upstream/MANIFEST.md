@@ -694,3 +694,21 @@ and the GUI. Reused from already carried fragments: `dt_draw_curve_*`
 TU defines five direct-entry probes and no chain stage: `process` always
 calls the verbatim `_generate_curve_lut` first, so the LUT derivation
 re-runs deterministically inside the pixel probe.
+
+## rgblevels (verbatim compute/commit/init/process, direct probes only)
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `rgblevels_params.inc` | `src/iop/rgblevels.c` | `ef3a8a2b` | 40-59 (channel/autoscale enums, params struct) |
+| `rgblevels_data.inc` | `src/iop/rgblevels.c` | `ef3a8a2b` | 86-91 (pipe data struct: params, inv_gamma, three LUTs) |
+| `rgblevels_compute.inc` | `src/iop/rgblevels.c` | `ef3a8a2b` | 181-216 (`_compute_lut`, double `pow`, linked fold on channel 0) |
+| `rgblevels_commit.inc` | `src/iop/rgblevels.c` | `ef3a8a2b` | 834-863 (`commit_params`, preview-histogram legs, linked fold, `_compute_lut`) |
+| `rgblevels_init.inc` | `src/iop/rgblevels.c` | `ef3a8a2b` | 909-923 (`init` shipped defaults) |
+| `rgblevels_process.inc` | `src/iop/rgblevels.c` | `ef3a8a2b` | 1239-1369 (`process`, independent/linked arms, `powf` above white, 4-lane linked ratio) |
+
+Not extracted: the OpenCL kernel, `legacy_params` (none exists upstream),
+and the GUI (auto levels, region picker, drawn controls). Reused from
+already carried fragments: `for_each_channel` (`highlights_simd.inc`),
+`dt_rgb_norm` plus its two luminance helpers, TRC inline legs, `mixf`,
+Lab/XYZ helpers, `copy_pixel`. The `rgblevels` TU defines three direct-entry
+probes and no chain stage.

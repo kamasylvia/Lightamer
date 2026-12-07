@@ -48,6 +48,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/dims_tu.c",
     "csrc/curves_tu.c",
     "csrc/rgbcurve_tu.c",
+    "csrc/rgblevels_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -408,6 +409,12 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/rgbcurve_lut.inc",
     "upstream/rgbcurve_commit.inc",
     "upstream/rgbcurve_process.inc",
+    "upstream/rgblevels_params.inc",
+    "upstream/rgblevels_data.inc",
+    "upstream/rgblevels_compute.inc",
+    "upstream/rgblevels_commit.inc",
+    "upstream/rgblevels_init.inc",
+    "upstream/rgblevels_process.inc",
 ];
 
 fn main() {
