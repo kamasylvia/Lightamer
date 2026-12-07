@@ -1624,7 +1624,7 @@
 - **B11 曲线三件**：用户裁「开工」（2026-12-07）。
   - 预检 `B11-preflight.md`（不进 git）：卡片三处与源码不符，以源码为准——插值只有 3 种（三次样条 / Catmull-Rom / 单调 Hermite），不是 6 种；输入是钉子 `0217b5f1d5`，不是 `release-5.7.0`（三个参数结构的字节数没变，516 / 44 / 520）；计划里写的 `common/curves.c` 不存在，曲线代码是 `common/curve_tools.{c,h}` + `gui/draw.h` 的内联 `dt_draw_curve_*`。
   - 拆五条 lane 串行：B11-0 共享求值器 → B11-1 `rgbcurve` → B11-2 `rgblevels` → B11-3 `tonecurve` → B11-4 收口（三件同链门、引擎路门、61 MP 重门、全门三遍、性能读数）。每条收割 = 塔台独立重跑 + 边界审计；波后停下等用户。
-- **状态**：**B10 收口，四项留问全部落账；B11 已开工——B11-0、B11-1、B111F、B11-2 已过，派 B11-3（见下节）。**
+- **状态**：**B10 收口，四项留问全部落账；B11 已开工——B11-0、B11-1、B111F、B11-2、B11-3 已过，派 B11-4 收口（见下节）。**
 
 ## B11-0 共享曲线求值器 + 色度范数 + 对照架逐位门（2026-12-07；lane 07:38 → 09:25；塔台重切后的提交 `448fa6dc` 对照架、`18009a0a` 求值器、`d89420a9` 门、`0a248d4e` 报告与评审日志）
 
@@ -1737,6 +1737,45 @@
   - 22 MP 联动 + 亮度变体有一个像素差 212 LSB（lane 归因于重采样边界，塔台没逐点核）——并入「61 MP 离群像素逐点核」那项挂账。
   - 61 MP 门（见上）。
 - **状态**：**B11-2 通过（附一处门的覆盖缺口转 B11-4）；派 B11-3。**
+
+## B11-3 `tonecurve`（2026-12-07；lane 17:23 → 22:30；提交 `5099bff6` 对照架、`505d0855` 对照架探针修、`479e3711` 模块 + XMP + 探针、`e82a50bc` 门 + golden、`3f2e2bf9` 文档、`e6b7fd11` 报告与三份评审日志）+ `serde_json` 升级（用户裁；`0bf2682f`）
+
+- **结论**：**模块、XMP、探针、门通过**；22 MP 整链只交了独立与 RGB 联动两臂（Lab / XYZ 联动两臂按取舍次序舍了，转 B11-4 补）；`serde_json` 按用户裁定升到 1.0.157，deny 四项转绿。
+- **交付**：
+  - 对照架：模块 `tonecurve` 9 段（params、data、`legacy_params`、process、nodes、commit、`init_pipe`、init、prophoto 两个 wrapper；总行数守卫 372 → 381）；翻译单元 `csrc/tonecurve_tu.c`（曲线函数只声明；四个回调经宏改名，`init_pipe` 不改会撞 `chain.c:47` 的同名声明；RGB 联动臂用的 prophoto 配置信息在单元内栈上造）；探针 `probe_tonecurve_defaults` / `_commit` / `_process`。清单 25 → **26 个模块**、372 → **381 段**。
+  - 模块 `crates/lightamer-iop-display/src/modules/tonecurve/mod.rs` 桩转真：描述表 9 格（三条节点表、三个插值码、模式、`unbound_ab`、`preserve_colors`；`tonecurve_preset` 只在 XMP 结构体里往返，不进描述表）；默认关闭；顺序 48.0；Lab 进出。`commit` 经共享求值器采三张 65536 项的表、放大到 Lab 单位（L ×100、a / b ×256 − 128）、XYZ / RGB 联动两档改写 L 表、估 15 个幂律系数；`process` 四臂。**建表函数 `build_commit_tables` 是公开的，表门直接比它的输出**（B11-2 的缺口没有重演）。
+  - XMP：`ToneCurveParams` 520 字节；golden `expected-g9-tonecurve.xmp` / `expected-g10-tonecurve.xmp`；`xmp.rs` 单测 20 → 23；旧版本 blob 按长度拒收。
+  - 探针：`develop-probe --tonecurve L;A;B;T;M;U;P`，插在 `--rgblevels` 之后；`chain()` 加到第 9 个参数（补了理由注释）；探针链单测 4 → 5（断言 Lab 模块前后不插转换步）。
+  - 门：`crates/lightamer-iop-display/tests/tonecurve_oracle.rs` 5 法（默认值、表与 15 系数〔4 组节点 × 4 组插值 × 模式 0 / 2 / 3〕、像素〔五种臂组合、两种尺寸〕、默认恒等、拒收）+ `apps/lightamer-cli/tests/tonecurve_gate.rs` 2 法（22 MP / 61 MP，都 ignored）。
+- **评审**：设计评审初评 `NO-GO / 11 issue`（17:32），复评 `GO / 0 issue`（17:43），**两轮日志分文件保存**（新规矩生效）；自审 `PASS / 0 error + 4 minor`。两份的条数、编号与报告 1:1。设计评审 #4 说管线 getter 的定义在 `iop_profile_tu.c`，lane 驳回——塔台核过，驳回成立：`iopprofile_pipeget.inc` 全仓只有 `overexposed_tu.c:60` 一处含入（自审日志第 2 条也写错了这一点，无实害）。自审日志自身不齐：首行写 4 个 minor，逐条里标 MINOR 的有 5 处（#9 与 M1–M4）。
+- **模块偏离（文档注释 + 报告双登记）**：无状态恒重建表（没有 `curve_changed` 缓存）；采不出表的通道落恒等；表下标 `as` 饱和；`legacy_params` 迁移链 Rust 侧不实现（旧版本 XMP 按长度拒）；XMP 的节点数不在 1..=20 就拒收（`num = 0` 与上游发散）。
+- **lane 自报的一处修补**：对照架两个探针初版把预先分配的 `piece->data` 指针传进去，逐字的 `init_pipe` 会重新分配并改写它，结果 `commit` 探针拷回的是陈旧的零块（表全零）；改成 `init_pipe` + `commit` 之后从 `piece.data` 回读（`505d0855`）。
+- **塔台独立收割（12-07 22:30 → 12-08 00:12，cargo 一律 `CI=1`）**：
+  - 边界：42 个文件 = CLI 16（`xmp.rs`、`develop_probe.rs`、`main.rs`、三个演示、七个既有门的调用点、`default_chain.rs`、`tonecurve_gate.rs`、README）+ 对照架 15（9 段、翻译单元、`build.rs`、`lib.rs`、`extract.sh` 的守卫与新条目、清单、README）+ 显示域 crate 3（模块、逐位门、README）+ `fixtures/oracle/` 3（README、两个 golden）+ `docs/ORACLE-BASELINE.md` + 报告与三份评审日志 4。既有门的改动只是调用点补 `tonecurve: None`、`chain()` 多一个参数、`default_chain.rs` 的模块数 20 → 21。管线 / 引擎 / 注册表 / 历史 crate、`lightamer-color`、`Cargo.lock`（lane 的六个提交里）零 diff；工作区与暂存区干净，无残留进程与临时目录。
+  - 测试清点（塔台自己数）：+11 个 `#[test]`（逐位门 5、整链门 2、`xmp.rs` 3、`develop_probe.rs` 1），+2 个 ignored。
+  - 源码逐行对上游钉子（`tonecurve.c:733-852` 与 `:384-506`）：四条臂的比较符、`L_in > 0.01f`、`low_approximation` 的下标 655、拟合取样点、改写在估系数之前，都对得上。
+  - **反向对照三个**：① 模块建表的 L 缩放 100 → 100.5 → 表门、像素门、恒等门都红；② Lab 联动阈值 0.01 → 0.02 → 只有像素门红；③ RGB 联动改写里的除数 100 → 101 → 表门、像素门、恒等门都红。三处都已还原，已跟踪树干净，门回 5 / 5。
+  - 四道逐位门各三遍全绿（`tonecurve_oracle` 5、`rgblevels_oracle` 5、`rgbcurve_oracle` 7、`curves_oracle` 5）；XMP 23 个、探针单测 5 个全过。
+  - 22 MP 整链门 `tonecurve_22mp_matches_baseline` 通过（47.6 秒）：独立臂 best (0,0)、均值 0.035105 LSB、最大 5；RGB 联动 best (0,0)、0.005510 / 24；其余八组偏移均值 285–418 LSB；读数与 lane 自报逐位相同。
+  - 全套 `Scripts/rust-test.sh`（**在升级之后跑，lane 提交与升级一起验**）：fmt / clippy / oracle-symbols 过，**1410 / 0 / 44**（171 个测试目标）；整份日志没有警告汇总行、没有 `linker stderr`——升级让全部测试目标新鲜重编了一遍，这次扫描覆盖了链接这一步。
+  - rustdoc 零输出、layers（31）、order-sync（97）、no-iop-names（97 / 4）、ashift-manual、oracle-symbols（455）全绿；deny **四项 ok**；对照架 26 个模块 381 段 `--check` 全 `OK`，`--pincheck` OK；预算门**先红后绿**：升级让全部 crate 在 debug、release 两个 profile 下重编、旧产物还在，`target/` 涨到 22.5 GB（门 ≤ 20 GB）；`Scripts/rust-target-gc.sh --delete --verify` 回收 884 个过期单元目录与 249 个过期增量目录（10.3 GB），验证零重编，`target/` 回到 15.3 GB，预算门 PASS。
+  - 技能扫描（塔台自己跑）：三个改过的 crate 里没有指向 tonecurve 的条目，报出的都是存量类（对照架探针的 `unsafe` 与 `unwrap`、测试文件的 `allow` 无理由）；lane 报告第 4 节有逐 crate 的处置。
+- **`serde_json` 升级（用户 2026-12-07 18:00 裁「升」；塔台 22:30 做，`0bf2682f`）**：
+  - 起因：B11-2 收割时 deny 的 advisories 变红（RUSTSEC-2026-0649）；B11-3 的 lane 当天又报了同一条依赖的新公告 RUSTSEC-2026-0650。两条都是 2026-12-07 发布、针对 `serde_json` 1.0.154、修于 1.0.157：0649 是 `RawValue` 从 `Map` 反序列化时跳过校验；0650 是特制载荷解析成 `Value` 时绕过 128 层嵌套限制、可耗尽栈。
+  - 判定：锁文件在本波零变化，不是哪条 lane 引入的；我方源码不直接用 `RawValue`，但 CLI / 引擎 / 历史 / 目录 / iop-traits 都把 JSON 解析成 `Value`，0650 原则上够得着。塔台先问、用户裁「升」，没自行升。
+  - 做法：`cargo update -p serde_json` 只动锁文件一条（版本与校验和）；单独一个提交；deny 四项转绿；全套重跑；升级后复跑 `rgblevels` 的 22 MP 整链门，三个变体的读数与升级前逐位相同（0.001944 / 34、0.003996 / 212、0.001824 / 22）——像素路没变。
+  - 时机：lane 在飞时不做（锁文件、工作区、构建目录与它共享，全套也不能和它的构建并行），等它退出后做。
+- **lane 流程**：
+  - 跑了 5 小时 07 分，超 4 小时时间盒 67 分钟（B11-4 任务书已写「从派出起算、到点按取舍次序收」）。
+  - 22 MP 整链只交两臂；Lab / XYZ 联动两臂按取舍次序舍了（像素门对这两种臂逐位，差的只是整链那一层证据）→ B11-4 Q1b 补。
+  - 报告的结论头写了两遍（第 1–13 行与第 187–197 行，第二份没写全套数）。
+  - omp 日志里有一次 `400`（模型端瞬时拒绝），重试后成功，不影响产物。
+- **未跑**：61 MP `tonecurve_61mp_matches_baseline`（塔台 23:10 量：空闲 47%、交换区已用 9.3 GB；12-08 00:12 再量：空闲 44%、8.85 GB——两项都不过线）。连同 `rgbcurve` / `rgblevels` 的 61 MP 门，B11-4 兜底。
+- **挂账**：
+  - `tonecurve` 的旧版本 XMP（v1 / v3 / v4）按长度拒收、`num = 0` 拒收、`legacy_params` 迁移链不实现——与 temperature / highlights 的先例一致，**波收口时请用户过目**。
+  - 机身曲线预设、OpenCL 核不转（卡片外）。
+  - 61 MP 门（见上）。
+- **状态**：**B11-3 通过（Lab / XYZ 两臂整链门转 B11-4）；派 B11-4。**
 
 
 
