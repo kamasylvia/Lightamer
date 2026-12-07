@@ -360,7 +360,7 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 
 1. 逐字面：`src/iop/tonecurve.c` 八段（参数结构 `73-112`：通道枚举 +
    20 节点结构 + 联动枚举 + `preserve_colors`；管线数据 `137-148`：
-   三曲线/三表/15 系数；`legacy_params` `191-305` v1/v3/v4→v5；
+   三曲线/三表/15 系数；`legacy_params` `191-303` v1/v3/v4→v5；
    `process` `384-506` 四臂 + 第 4 通道直通；`_tonecurve_nodes` `727-731`；
    `commit_params` `733-852`：重建/`set_point` 双路径 + 16 位采样 +
    Lab 放缩 + XYZ/RGB 改写 + 15 系数；`init_pipe` `861-887` 未钳制节点数
