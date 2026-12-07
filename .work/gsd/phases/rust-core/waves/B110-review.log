@@ -1,0 +1,2 @@
+PASS / 0 error + 1 minor
+[m1] crates/lightamer-iop-display/tests/curves_oracle.rs:23-45 | 门 docs 称 7 节点组含“重复 y”但 7 组 y 均互异、无显式重复 y 用例 | 依据 git show 0217b5f1d5:src/common/curve_tools.c:667-743 重复 y 为正常平段、无特殊支，extract.sh curves --check 17 件全 OK 且表/求值/范数/反补偿门均 to_bits 逐位，属文档措辞超前非正确性缺口；处置对齐 docs 或补重复 y 组二选一
