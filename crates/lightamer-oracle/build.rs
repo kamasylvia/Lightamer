@@ -517,6 +517,7 @@ fn main() {
                 "csrc/crop_tu.cpp",
                 "csrc/boxmean_tu.cpp",
                 "csrc/lens_tu.cpp",
+                "csrc/curves_decls.h",
                 "csrc/oracle_abi.h",
                 "stubs/dt_shim.h",
             ]

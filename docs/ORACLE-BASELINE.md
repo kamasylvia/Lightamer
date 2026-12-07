@@ -304,3 +304,13 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    TU 探针须复刻 `init_pipe` 建曲线（零化 struct 的 `curve_changed` 全 FALSE，
    `set_point(NULL)` 即崩）；正向补偿读 input 腿（曾误喂 output 腿，sRGB 下
    现形；线性配置两腿一致故首轮门没抓到）。
+
+## §15 对照架单一定义规则（B111F）
+
+1. 外部链接函数在对照架里只许一个翻译单元定义。`curve_tools.c` 的 11 个
+   外部符号定义唯一归 `csrc/curves_tu.c`，声明在 `csrc/curves_decls.h`
+  （定义单元在 verbatim 之后含入，签名错即编译错）；后来者
+   （B11-3 `tonecurve`）只含 `curve_tools_header.inc` + `curves_decls.h`，
+   禁含 body 段。`static inline` 族可按需直含。
+2. 门：`cargo xtask check-oracle-symbols`（B111F 立）：对照架静态库内跨目标
+   文件重复定义即失败，接进 `Scripts/rust-test.sh`，每条 lane 全套自动过门。

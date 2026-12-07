@@ -29,6 +29,9 @@
 #include "curve_tools_hermite_val.inc"
 #include "curve_tools_cubic_val.inc"
 #include "curve_tools_sample.inc"
+// Declarations of the verbatim externals above, checked against the
+// definitions: a mismatched hand-written prototype fails here.
+#include "curves_decls.h"
 
 #include "draw_curve_struct.inc"
 #include "draw_curve_life.inc"

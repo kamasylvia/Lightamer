@@ -580,3 +580,18 @@ zero-initialize by construction.
   `DT_REQUEST_EXPANDED` bits, and a no-op `dt_iop_default_init` (the probe
   pre-points `default_params`); the pipe predicates come from their verbatim
   fragments, not stubs.
+
+## B111F: one definition per external (the `curves_decls.h` rule)
+
+- Extern-linkage functions live in exactly one TU. The `curve_tools.c`
+  externals (11 symbols: `d3_np_fs`, the set/val pairs, `interpolate_*`,
+  `CurveDataSample`, `spline_val[]`/`spline_set[]`) are defined once in
+  `csrc/curves_tu.c`; `csrc/curves_decls.h` carries their hand-written
+  prototypes, and `curves_tu.c` includes it AFTER the verbatim bodies so
+  a wrong prototype fails at the definition site. Later TUs needing the
+  evaluator (`rgbcurve_tu.c`, next `tonecurve`) include
+  `curve_tools_header.inc` (types) + `curves_decls.h` (declarations) and
+  never the body fragments. `static inline` families (`draw.h`,
+  `rgb_norms.h`, the TRC legs) compile per TU by design and may be
+  included wherever needed (the B7-1 `interpolate_bilinear` precedent).
+- New TUs land with `cargo xtask check-oracle-symbols` green (B111F gate).
