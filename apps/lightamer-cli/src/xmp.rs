@@ -227,6 +227,102 @@ impl DtParamsEncoder for AshiftParams {
     }
 }
 
+/// Strongly-typed `rgbcurve` params (`dt_iop_rgbcurve_params_t`, v1, 516 bytes).
+///
+/// Three channels of twenty `(x, y)` node pairs (only the first `num[ch]`
+/// entries are read upstream), node counts, spline type codes, the
+/// linked/independent switch, the middle-grey switch, and the color
+/// preservation code. Node slots past `num[ch]` encode zero.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct RgbCurveParams {
+    /// Node pairs per channel (`curve_nodes`).
+    pub nodes: [[[f32; 2]; 20]; 3],
+    /// Node counts per channel (`curve_num_nodes`).
+    pub num: [i32; 3],
+    /// Spline type codes per channel (`curve_type`): 0 cubic, 1 Catmull-Rom,
+    /// 2 monotone Hermite.
+    pub types: [i32; 3],
+    /// 0 = linked, 1 = independent (`curve_autoscale`).
+    pub autoscale: i32,
+    /// Middle-grey compensation (`compensate_middle_grey`).
+    pub compensate: i32,
+    /// Color preservation (`preserve_colors`): 0 none, 1 luminance, 2 max,
+    /// 3 average, 4 sum, 5 norm, 6 power.
+    pub preserve: i32,
+}
+
+impl RgbCurveParams {
+    /// Shipped defaults: two identity nodes per channel, monotone-Hermite,
+    /// linked, no compensation, luminance preservation (`init`, v1).
+    #[must_use]
+    pub fn defaults() -> Self {
+        let mut nodes = [[[0.0f32; 2]; 20]; 3];
+        for ch in nodes.iter_mut() {
+            ch[1] = [1.0, 1.0];
+        }
+        Self {
+            nodes,
+            num: [2, 2, 2],
+            types: [2, 2, 2],
+            autoscale: 0,
+            compensate: 0,
+            preserve: 1,
+        }
+    }
+
+    /// S-curve sample: three unequally spaced nodes per channel, one spline
+    /// kind each, independent arms, compensation on, max preservation.
+    #[must_use]
+    pub fn s_curve_sample() -> Self {
+        let mut params = Self::defaults();
+        params.nodes[0][0] = [0.0, 0.0];
+        params.nodes[0][1] = [0.4, 0.3];
+        params.nodes[0][2] = [1.0, 1.0];
+        params.nodes[1][0] = [0.1, 0.05];
+        params.nodes[1][1] = [0.5, 0.55];
+        params.nodes[1][2] = [0.9, 0.95];
+        params.nodes[2][0] = [0.0, 0.0];
+        params.nodes[2][1] = [0.6, 0.5];
+        params.nodes[2][2] = [1.0, 1.0];
+        params.num = [3, 3, 3];
+        params.types = [0, 1, 2];
+        params.autoscale = 1;
+        params.compensate = 1;
+        params.preserve = 2;
+        params
+    }
+}
+
+impl DtParamsEncoder for RgbCurveParams {
+    fn operation(&self) -> &'static str {
+        "rgbcurve"
+    }
+
+    fn modversion(&self) -> u32 {
+        1
+    }
+
+    fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(516);
+        for ch in &self.nodes {
+            for pair in ch {
+                out.extend_from_slice(&pair[0].to_le_bytes());
+                out.extend_from_slice(&pair[1].to_le_bytes());
+            }
+        }
+        for value in self.num {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in self.types {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.autoscale.to_le_bytes());
+        out.extend_from_slice(&self.compensate.to_le_bytes());
+        out.extend_from_slice(&self.preserve.to_le_bytes());
+        out
+    }
+}
+
 /// Strongly-typed `lens` params (`dt_iop_lens_params_t`, v10, 356 bytes).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LensParams {
@@ -701,5 +797,101 @@ mod tests {
         let ashift = ashift_sample();
         let doc = emit_xmp(GOLDEN_NAME, &[&ashift]);
         assert_eq!(doc, fixture("expected-g4-ashift.xmp"));
+    }
+
+    /// Test-only decoder for the documented layout: node pairs, counts,
+    /// codes, and switches at their clang-measured offsets; node slots past
+    /// the count still decode (they encode zero).
+    fn decode_rgbcurve(bytes: &[u8]) -> Option<RgbCurveParams> {
+        if bytes.len() != 516 {
+            return None;
+        }
+        let pair = |offset: usize| -> Option<[f32; 2]> {
+            let x = f32::from_le_bytes(bytes.get(offset..offset + 4)?.try_into().ok()?);
+            let y = f32::from_le_bytes(bytes.get(offset + 4..offset + 8)?.try_into().ok()?);
+            Some([x, y])
+        };
+        let int = |offset: usize| -> Option<i32> {
+            Some(i32::from_le_bytes(
+                bytes.get(offset..offset + 4)?.try_into().ok()?,
+            ))
+        };
+        let mut nodes = [[[0.0f32; 2]; 20]; 3];
+        for ch in 0..3 {
+            for k in 0..20 {
+                nodes[ch][k] = pair(ch * 160 + k * 8)?;
+            }
+        }
+        let mut num = [0i32; 3];
+        let mut types = [0i32; 3];
+        for ch in 0..3 {
+            num[ch] = int(480 + ch * 4)?;
+            types[ch] = int(492 + ch * 4)?;
+        }
+        Some(RgbCurveParams {
+            nodes,
+            num,
+            types,
+            autoscale: int(504)?,
+            compensate: int(508)?,
+            preserve: int(512)?,
+        })
+    }
+
+    #[test]
+    fn rgbcurve_blob_layout_matches_the_verbatim_struct() {
+        // clang-measured `sizeof`/`offsetof` (`dt_iop_rgbcurve_params_t` @
+        // 0217b5f1d5: 516 bytes; channels stride 160; num 480, types 492,
+        // autoscale 504, compensate 508, preserve 512).
+        for params in [RgbCurveParams::defaults(), RgbCurveParams::s_curve_sample()] {
+            assert_eq!(params.operation(), "rgbcurve");
+            assert_eq!(params.modversion(), 1);
+            let bytes = params.encode_le();
+            assert_eq!(bytes.len(), 516);
+            for ch in 0..3 {
+                for k in 0..20 {
+                    let offset = ch * 160 + k * 8;
+                    assert_eq!(
+                        &bytes[offset..offset + 4],
+                        &params.nodes[ch][k][0].to_le_bytes(),
+                        "node x at {offset}"
+                    );
+                    assert_eq!(
+                        &bytes[offset + 4..offset + 8],
+                        &params.nodes[ch][k][1].to_le_bytes(),
+                        "node y at {offset}"
+                    );
+                }
+                assert_eq!(
+                    &bytes[480 + ch * 4..484 + ch * 4],
+                    &params.num[ch].to_le_bytes()
+                );
+                assert_eq!(
+                    &bytes[492 + ch * 4..496 + ch * 4],
+                    &params.types[ch].to_le_bytes()
+                );
+            }
+            assert_eq!(&bytes[504..508], &params.autoscale.to_le_bytes());
+            assert_eq!(&bytes[508..512], &params.compensate.to_le_bytes());
+            assert_eq!(&bytes[512..516], &params.preserve.to_le_bytes());
+            let decoded = decode_rgbcurve(&bytes).expect("layout decodes");
+            assert_eq!(decoded, params);
+        }
+        assert_eq!(decode_rgbcurve(&[0u8; 515]), None, "short blob refused");
+        assert_eq!(decode_rgbcurve(&[0u8; 517]), None, "long blob refused");
+    }
+
+    #[test]
+    fn g5_matches_golden_byte_for_byte() {
+        let rgbcurve = RgbCurveParams::defaults();
+        let doc = emit_xmp(GOLDEN_NAME, &[&rgbcurve]);
+        assert_eq!(doc, fixture("expected-g5-rgbcurve.xmp"));
+    }
+
+    #[test]
+    fn g6_matches_golden_byte_for_byte() {
+        let rgbcurve = RgbCurveParams::s_curve_sample();
+        let doc = emit_xmp(GOLDEN_NAME, &[&rgbcurve]);
+        assert_eq!(doc, fixture("expected-g6-rgbcurve.xmp"));
     }
 }

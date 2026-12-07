@@ -64,7 +64,8 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      stream-demo [--mp N] [--only strip|block]           B1d streaming demo on synthetic pixels
      decode --dump F [--thumb O] [--repeat N]         B2 decode probe: fields + timings + raster + thumb (dev tool)
      develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]
-                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB]   export chain -> 16-bit RGB PNG (dev tool)
+                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB] [--rgbcurve R;G;B;T;A;P[;C]]
+                     export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
      lens-demo --input RAW --out DIR               B8-4c lens distortion before/after evidence (dev tool)
@@ -568,6 +569,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--flip",
         "--crop",
         "--ashift",
+        "--rgbcurve",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -633,6 +635,10 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         None => None,
         Some(text) => Some(parse_ashift(&text)?),
     };
+    let rgbcurve = match args.value("--rgbcurve")? {
+        None => None,
+        Some(text) => Some(parse_rgbcurve(&text)?),
+    };
     develop_probe::run(&develop_probe::ProbeRequest {
         input: PathBuf::from(input),
         out: PathBuf::from(out),
@@ -641,8 +647,82 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         flip,
         crop,
         ashift,
+        rgbcurve,
     })?;
     Ok(())
+}
+
+/// Parses `--rgbcurve R;G;B;T;A;P[;C]`: three `x:y,...` node groups, three
+/// comma-separated spline codes, autoscale, preservation, and the optional
+/// middle-grey switch.
+fn parse_rgbcurve(text: &str) -> Result<xmp::RgbCurveParams, Failure> {
+    let usage = || Failure::Usage("--rgbcurve wants R;G;B;T;A;P[;C]".to_owned());
+    let parts: Vec<&str> = text.split(';').collect();
+    if parts.len() != 6 && parts.len() != 7 {
+        return Err(usage());
+    }
+    let mut nodes = [[[0.0f32; 2]; 20]; 3];
+    let mut num = [0i32; 3];
+    for (ch, group) in parts[..3].iter().enumerate() {
+        let mut count = 0;
+        for pair in group.split(',') {
+            let xy: Vec<&str> = pair.split(':').collect();
+            if xy.len() != 2 {
+                return Err(usage());
+            }
+            let x: f32 = xy[0].parse().map_err(|_| usage())?;
+            let y: f32 = xy[1].parse().map_err(|_| usage())?;
+            if !x.is_finite() || !y.is_finite() {
+                return Err(usage());
+            }
+            if count >= 20 {
+                return Err(usage());
+            }
+            nodes[ch][count] = [x, y];
+            count += 1;
+        }
+        if count == 0 {
+            return Err(usage());
+        }
+        num[ch] = count as i32;
+    }
+    let mut types = [0i32; 3];
+    let codes: Vec<&str> = parts[3].split(',').collect();
+    if codes.len() != 3 {
+        return Err(usage());
+    }
+    for (ch, code) in codes.iter().enumerate() {
+        let parsed: i32 = code.parse().map_err(|_| usage())?;
+        if !(0..=2).contains(&parsed) {
+            return Err(usage());
+        }
+        types[ch] = parsed;
+    }
+    let autoscale: i32 = parts[4].parse().map_err(|_| usage())?;
+    if autoscale != 0 && autoscale != 1 {
+        return Err(usage());
+    }
+    let preserve: i32 = parts[5].parse().map_err(|_| usage())?;
+    if !(0..=6).contains(&preserve) {
+        return Err(usage());
+    }
+    let compensate: i32 = if parts.len() == 7 {
+        let parsed: i32 = parts[6].parse().map_err(|_| usage())?;
+        if parsed != 0 && parsed != 1 {
+            return Err(usage());
+        }
+        parsed
+    } else {
+        0
+    };
+    Ok(xmp::RgbCurveParams {
+        nodes,
+        num,
+        types,
+        autoscale,
+        compensate,
+        preserve,
+    })
 }
 
 /// Parses `--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB`.

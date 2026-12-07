@@ -48,6 +48,9 @@ pub struct ProbeRequest {
     /// Insert the `ashift` stage after `lens` with these manual cells
     /// (`None` omits the node; the module is disabled by default).
     pub ashift: Option<crate::xmp::AshiftParams>,
+    /// Insert the `rgbcurve` stage after `colorin` with these typed params
+    /// (`None` omits the node; the module is disabled by default).
+    pub rgbcurve: Option<crate::xmp::RgbCurveParams>,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -126,8 +129,8 @@ fn node(id: &str, params: Map<String, Value>) -> PipeNode {
 }
 
 /// The forced export chain: rawprepare, temperature, highlights, demosaic,
-/// ([lens,] [ashift,] [flip,] [crop,] in that order,) colorin, colorout
-/// (+ gamma). Defaults carry upstream's chain defaults (highlights opposed,
+/// ([lens,] [ashift,] [flip,] [crop,] in that order,) colorin, [rgbcurve,]
+/// colorout (+ gamma). Defaults carry upstream's chain defaults (highlights
 /// demosaic RCD, colorin enhanced matrix / linear Rec2020, colorout sRGB);
 /// temperature gets the as-shot coefficients. One chain, one render: the
 /// shrinking legs ride `render()` like every other node (upstream runs no
@@ -139,6 +142,7 @@ pub(crate) fn chain(
     flip: Option<u32>,
     crop: Option<crate::xmp::CropParams>,
     ashift: Option<crate::xmp::AshiftParams>,
+    rgbcurve: Option<crate::xmp::RgbCurveParams>,
 ) -> Vec<PipeNode> {
     let mut nodes = vec![
         node("rawprepare", rawprepare_params()),
@@ -158,7 +162,11 @@ pub(crate) fn chain(
     if let Some(box_params) = crop {
         nodes.push(node("crop", crop_params(box_params)));
     }
-    nodes.extend([node("colorin", Map::new()), node("colorout", Map::new())]);
+    nodes.push(node("colorin", Map::new()));
+    if let Some(params) = rgbcurve {
+        nodes.push(node("rgbcurve", rgbcurve_params(&params)));
+    }
+    nodes.push(node("colorout", Map::new()));
     if with_gamma {
         nodes.push(node("gamma", Map::new()));
     }
@@ -189,6 +197,43 @@ pub fn ashift_params(params: &crate::xmp::AshiftParams) -> Map<String, Value> {
     map.insert(
         "mode".to_owned(),
         json!({"type": "int", "value": params.mode}),
+    );
+    map
+}
+
+/// `rgbcurve` params: three node lists (only the first `num` pairs), the
+/// three spline codes, the linked/independent switch, the middle-grey
+/// switch, and the preservation code (the commit validates and clamps).
+#[must_use]
+pub fn rgbcurve_params(params: &crate::xmp::RgbCurveParams) -> Map<String, Value> {
+    fn floats(nodes: &[[f32; 2]; 20], num: i32) -> Value {
+        let end = (num.max(0) as usize).min(20);
+        let flat: Vec<Value> = nodes[..end]
+            .iter()
+            .flat_map(|pair| [Value::from(pair[0]), Value::from(pair[1])])
+            .collect();
+        json!({"type": "floats", "value": flat})
+    }
+    let mut map = Map::new();
+    for (name, nodes, num) in [
+        ("curve_nodes_r", &params.nodes[0], params.num[0]),
+        ("curve_nodes_g", &params.nodes[1], params.num[1]),
+        ("curve_nodes_b", &params.nodes[2], params.num[2]),
+    ] {
+        map.insert(name.to_owned(), floats(nodes, num));
+    }
+    for (name, value) in [
+        ("curve_type_r", params.types[0]),
+        ("curve_type_g", params.types[1]),
+        ("curve_type_b", params.types[2]),
+        ("curve_autoscale", params.autoscale),
+        ("preserve_colors", params.preserve),
+    ] {
+        map.insert(name.to_owned(), json!({"type": "int", "value": value}));
+    }
+    map.insert(
+        "compensate_middle_grey".to_owned(),
+        json!({"type": "bool", "value": params.compensate != 0}),
     );
     map
 }
@@ -372,6 +417,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         req.flip,
         req.crop,
         req.ashift,
+        req.rgbcurve,
     );
     // The wanted frame comes from the dimensions row (a flip swaps it, a
     // crop truncates it); the probe always renders the Export kind.
@@ -565,7 +611,7 @@ mod tests {
         use lightamer_iop_traits::{ColorSpace, ImageInfo};
         let image = ImageInfo::new(64, 64, ColorSpace::Raw);
         assert_eq!(
-            ids(&super::chain(&image, false, false, None, None, None)),
+            ids(&super::chain(&image, false, false, None, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -576,7 +622,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, false, None, None, None)),
+            ids(&super::chain(&image, true, false, None, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -588,7 +634,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, false, true, None, None, None)),
+            ids(&super::chain(&image, false, true, None, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -600,7 +646,7 @@ mod tests {
             ]
         );
         assert_eq!(
-            ids(&super::chain(&image, true, true, None, None, None)),
+            ids(&super::chain(&image, true, true, None, None, None, None)),
             [
                 "rawprepare",
                 "temperature",
@@ -627,6 +673,7 @@ mod tests {
                     ratio_d: -1,
                 }),
                 None,
+                None,
             )),
             [
                 "rawprepare",
@@ -648,6 +695,7 @@ mod tests {
                 None,
                 None,
                 Some(geometry_sample()),
+                None,
             )),
             [
                 "rawprepare",
@@ -675,6 +723,7 @@ mod tests {
                     ratio_d: -1,
                 }),
                 Some(geometry_sample()),
+                None,
             )),
             [
                 "rawprepare",
@@ -686,6 +735,26 @@ mod tests {
                 "flip",
                 "crop",
                 "colorin",
+                "colorout"
+            ]
+        );
+        assert_eq!(
+            ids(&super::chain(
+                &image,
+                false,
+                false,
+                None,
+                None,
+                None,
+                Some(crate::xmp::RgbCurveParams::defaults()),
+            )),
+            [
+                "rawprepare",
+                "temperature",
+                "highlights",
+                "demosaic",
+                "colorin",
+                "rgbcurve",
                 "colorout"
             ]
         );
