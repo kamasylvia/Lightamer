@@ -366,7 +366,9 @@ fn full_registry_ask_all_counts_answers() {
         }
     }
     eprintln!("ask-all: {asked} asks in {:?}", start.elapsed());
-    assert_eq!(asked, 18 * 4);
+    // 19 resolvable modules since B11-1 transcribed rgbcurve (disabled by
+    // default, so the on-counts below do not move).
+    assert_eq!(asked, 19 * 4);
     assert_eq!(
         counts,
         [

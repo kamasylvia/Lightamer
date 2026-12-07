@@ -406,6 +406,7 @@ fn run_pixel_variant(
         flip: variant.flip,
         crop: variant.crop,
         ashift: None,
+        rgbcurve: None,
     })
     .expect("probe");
     assert_eq!(
@@ -478,6 +479,7 @@ fn flip_crop_22mp_matches_baseline() {
         flip: Some(5),
         crop: Some(free_box()),
         ashift: None,
+        rgbcurve: None,
     })
     .expect("lens rerun");
     assert_eq!(
@@ -652,6 +654,7 @@ fn run_roi_variant(
         flip: variant.flip,
         crop: variant.crop,
         ashift: None,
+        rgbcurve: None,
     })
     .expect("probe");
     assert_eq!(
@@ -843,6 +846,7 @@ fn flip_direction_renders_transposed() {
         flip: Some(6),
         crop: None,
         ashift: None,
+        rgbcurve: None,
     })
     .expect("probe");
     assert_eq!(

@@ -1178,13 +1178,18 @@ unsafe extern "C" {
         comp: c_int,
         preserve: c_int,
         matrix_in9: *const f32,
-        matrix_out_t16: *const f32,
-        lut0: *const f32,
-        lut1: *const f32,
-        lut2: *const f32,
-        coeffs9: *const f32,
-        lutsize: c_int,
+        lut_in0: *const f32,
+        lut_in1: *const f32,
+        lut_in2: *const f32,
+        coeffs_in9: *const f32,
+        lutsize_in: c_int,
         nonlinear: c_int,
+        matrix_out_t16: *const f32,
+        lut_out0: *const f32,
+        lut_out1: *const f32,
+        lut_out2: *const f32,
+        coeffs_out9: *const f32,
+        lutsize_out: c_int,
         input: *const f32,
         output: *mut f32,
         width: c_int,
@@ -7577,6 +7582,8 @@ pub fn probe_uncompensate(x: f32, profile: &CurveProfile) -> f32 {
 pub const RGBCURVE_CHANNELS: usize = 3;
 /// Node slots per channel (`DT_IOP_RGBCURVE_MAXNODES`).
 pub const RGBCURVE_MAX_NODES: usize = 20;
+/// The node tables the rgbcurve probes exchange.
+pub type RgbCurveNodes = [[[f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS];
 
 /// Verbatim rgbcurve `init`: the shipped defaults the Rust module must
 /// match (two nodes `(0,0)` then `(1,1)`, monotone-Hermite, linked,
@@ -7584,7 +7591,7 @@ pub const RGBCURVE_MAX_NODES: usize = 20;
 #[expect(unsafe_code)]
 #[must_use = "the oracle ran for its output"]
 pub fn probe_rgbcurve_defaults() -> (
-    [[[f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS],
+    RgbCurveNodes,
     [i32; RGBCURVE_CHANNELS],
     [i32; RGBCURVE_CHANNELS],
     i32,
@@ -7604,9 +7611,9 @@ pub fn probe_rgbcurve_defaults() -> (
             nodes.as_mut_ptr().cast(),
             num.as_mut_ptr(),
             types.as_mut_ptr(),
-            &mut autoscale,
-            &mut comp,
-            &mut preserve,
+            &raw mut autoscale,
+            &raw mut comp,
+            &raw mut preserve,
         );
     }
     (nodes, num, types, autoscale, comp, preserve)
@@ -7623,7 +7630,7 @@ pub fn probe_rgbcurve_defaults() -> (
 #[expect(unsafe_code)]
 #[must_use = "the oracle ran for its output"]
 pub fn probe_rgbcurve_commit(
-    nodes: &[[[f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS],
+    nodes: &RgbCurveNodes,
     num: &[i32; RGBCURVE_CHANNELS],
     types: &[i32; RGBCURVE_CHANNELS],
     autoscale: i32,
@@ -7631,8 +7638,8 @@ pub fn probe_rgbcurve_commit(
     preserve: i32,
     profile: Option<&CurveProfile>,
 ) -> Result<(Vec<f32>, [[f32; 3]; RGBCURVE_CHANNELS]), OracleError> {
-    for &n in num.iter() {
-        if n < 0 || n as usize > RGBCURVE_MAX_NODES {
+    for &n in num {
+        if n < 0 || usize::try_from(n).is_ok_and(|u| u > RGBCURVE_MAX_NODES) {
             return Err(OracleError::BadInput("rgbcurve nodes exceed MAXNODES"));
         }
     }
@@ -7691,21 +7698,22 @@ pub fn probe_rgbcurve_commit(
 
 /// Verbatim rgbcurve `process` over caller-supplied tables and fits: the
 /// data struct is fresh, so the LUT derivation re-runs deterministically
-/// and the pixel arms read the caller's bytes. `profile` supplies both
-/// legs when `Some` (the linked-arm `dt_rgb_norm` input leg); `None`
-/// selects the memcpy/NULL legs.
+/// and the pixel arms read the caller's bytes. `profile_in` feeds the
+/// linked-arm `dt_rgb_norm` input leg, `profile_out` the middle-grey output
+/// leg; `None` selects the memcpy/NULL legs on that side.
 #[expect(unsafe_code)]
-#[must_use = "the oracle ran for its output"]
+#[allow(clippy::too_many_arguments)]
 pub fn probe_rgbcurve_process(
     tables: &[f32],
     coeffs: &[[f32; 3]; RGBCURVE_CHANNELS],
-    nodes: &[[[f32; 2]; RGBCURVE_MAX_NODES]; RGBCURVE_CHANNELS],
+    nodes: &RgbCurveNodes,
     num: &[i32; RGBCURVE_CHANNELS],
     types: &[i32; RGBCURVE_CHANNELS],
     autoscale: i32,
     comp: i32,
     preserve: i32,
-    profile: Option<&CurveProfile>,
+    profile_in: Option<&CurveProfile>,
+    profile_out: Option<&CurveProfile>,
     input: &[f32],
     output: &mut [f32],
     width: usize,
@@ -7718,61 +7726,86 @@ pub fn probe_rgbcurve_process(
     let flat_coeffs: Vec<f32> = coeffs.iter().flat_map(|c| [c[0], c[1], c[2]]).collect();
     let width_c = c_int::try_from(width).unwrap_or(0);
     let height_c = c_int::try_from(height).unwrap_or(0);
-    if let Some(profile) = profile {
-        let lut_ptrs = profile_lut_ptrs(&profile.luts);
-        let fit = flatten_coeffs(&profile.coeffs);
-        unsafe {
-            // SAFETY: the caller sizes input/output at 4*w*h; the TU reads
-            // and writes exactly that window.
-            oracle_rgbcurve_process(
-                tables.as_ptr(),
-                flat_coeffs.as_ptr(),
-                flat.as_ptr(),
-                num.as_ptr(),
-                types.as_ptr(),
-                autoscale,
-                comp,
-                preserve,
-                profile.matrix_in.as_ptr(),
-                profile.matrix_out_t16.as_ptr(),
-                lut_ptrs[0],
-                lut_ptrs[1],
-                lut_ptrs[2],
-                fit.as_ptr(),
-                profile.lutsize,
-                c_int::from(profile.nonlinear),
-                input.as_ptr(),
-                output.as_mut_ptr(),
-                width_c,
-                height_c,
-            );
+    // Owned fit arrays: the C side only borrows them for the call.
+    let in_fit_owned;
+    let out_fit_owned;
+    let (in_matrix, in0, in1, in2, in_fit, in_size, in_nonlinear) = match profile_in {
+        Some(selected) => {
+            let ptrs = profile_lut_ptrs(&selected.luts);
+            in_fit_owned = flatten_coeffs(&selected.coeffs);
+            (
+                selected.matrix_in.as_ptr(),
+                ptrs[0],
+                ptrs[1],
+                ptrs[2],
+                in_fit_owned.as_ptr(),
+                selected.lutsize,
+                c_int::from(selected.nonlinear),
+            )
         }
-    } else {
-        unsafe {
-            // SAFETY: as above; NULL selects the memcpy/NULL legs.
-            oracle_rgbcurve_process(
-                tables.as_ptr(),
-                flat_coeffs.as_ptr(),
-                flat.as_ptr(),
-                num.as_ptr(),
-                types.as_ptr(),
-                autoscale,
-                comp,
-                preserve,
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                std::ptr::null(),
-                0,
-                0,
-                input.as_ptr(),
-                output.as_mut_ptr(),
-                width_c,
-                height_c,
-            );
+        None => (
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+            0,
+        ),
+    };
+    let (out_matrix, out0, out1, out2, out_fit, out_size) = match profile_out {
+        Some(selected) => {
+            let ptrs = profile_lut_ptrs(&selected.luts);
+            out_fit_owned = flatten_coeffs(&selected.coeffs);
+            (
+                selected.matrix_out_t16.as_ptr(),
+                ptrs[0],
+                ptrs[1],
+                ptrs[2],
+                out_fit_owned.as_ptr(),
+                selected.lutsize,
+            )
         }
+        None => (
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            0,
+        ),
+    };
+    unsafe {
+        // SAFETY: the caller sizes input/output at 4*w*h; the TU reads and
+        // writes exactly that window. LUT slices and the owned fits outlive
+        // the call; the linear marker is 'static.
+        oracle_rgbcurve_process(
+            tables.as_ptr(),
+            flat_coeffs.as_ptr(),
+            flat.as_ptr(),
+            num.as_ptr(),
+            types.as_ptr(),
+            autoscale,
+            comp,
+            preserve,
+            in_matrix,
+            in0,
+            in1,
+            in2,
+            in_fit,
+            in_size,
+            in_nonlinear,
+            out_matrix,
+            out0,
+            out1,
+            out2,
+            out_fit,
+            out_size,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+            width_c,
+            height_c,
+        );
     }
 }
 
@@ -7789,16 +7822,19 @@ pub fn probe_estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
 }
 
 /// Verbatim `dt_ioppr_compensate_middle_grey` against the input leg of
-/// `profile`: the GUI-histogram direction the Rust forward function mirrors.
+/// `profile` (the decode TRCs): the GUI-histogram direction the Rust
+/// forward function mirrors. Pass the input-leg profile.
 #[expect(unsafe_code)]
 #[must_use = "the oracle ran for its output"]
 pub fn probe_compensate(x: f32, profile: &CurveProfile) -> f32 {
     let lut_ptrs = profile_lut_ptrs(&profile.luts);
     let coeffs = flatten_coeffs(&profile.coeffs);
     let mut matrix_in_t16 = [0.0f32; 16];
+    #[allow(clippy::indexing_slicing)]
+    // Fixed 3x3 transpose: every index is constant-bounded by the ranges.
     for r in 0..3 {
         for c in 0..3 {
-            matrix_in_t16[r * 4 + c] = profile.matrix_in[r * 3 + c];
+            matrix_in_t16[r * 4 + c] = profile.matrix_in[c * 3 + r];
         }
     }
     unsafe {

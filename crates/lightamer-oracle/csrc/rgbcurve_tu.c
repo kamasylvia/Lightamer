@@ -91,34 +91,39 @@ static void rgbcurve_fill(dt_iop_rgbcurve_params_t *p, const float nodes[3][20][
   p->preserve_colors = preserve;
 }
 
-static void rgbcurve_install_profile(dt_iop_order_iccprofile_info_t *profile,
-                                     const float *matrix_in9, const float *matrix_out_t16,
-                                     const float *lut0, const float *lut1, const float *lut2,
-                                     const float *coeffs9, int lutsize, int nonlinear)
+static void rgbcurve_install_in(dt_iop_order_iccprofile_info_t *profile, const float *matrix_in9,
+                                const float *lut0, const float *lut1, const float *lut2,
+                                const float *coeffs9, int lutsize, int nonlinear)
 {
-  memset(profile, 0, sizeof(*profile));
   if(matrix_in9)
     for(int r = 0; r < 3; r++)
       for(int c = 0; c < 4; c++) profile->matrix_in[r][c] = (c < 3) ? matrix_in9[r * 3 + c] : 0.0f;
+  profile->lut_in[0] = (float *)lut0;
+  profile->lut_in[1] = (float *)lut1;
+  profile->lut_in[2] = (float *)lut2;
+  if(coeffs9)
+    for(int k = 0; k < 3; k++)
+      for(int j = 0; j < 3; j++) profile->unbounded_coeffs_in[k][j] = coeffs9[k * 3 + j];
+  profile->lutsize = lutsize;
+  profile->nonlinearlut = nonlinear;
+}
+
+static void rgbcurve_install_out(dt_iop_order_iccprofile_info_t *profile,
+                                 const float *matrix_out_t16, const float *lut0,
+                                 const float *lut1, const float *lut2, const float *coeffs9,
+                                 int lutsize)
+{
   if(matrix_out_t16)
     for(int r = 0; r < 4; r++)
       for(int c = 0; c < 4; c++)
         profile->matrix_out_transposed[r][c] = matrix_out_t16[r * 4 + c];
-  profile->lut_in[0] = (float *)lut0;
-  profile->lut_in[1] = (float *)lut1;
-  profile->lut_in[2] = (float *)lut2;
   profile->lut_out[0] = (float *)lut0;
   profile->lut_out[1] = (float *)lut1;
   profile->lut_out[2] = (float *)lut2;
   if(coeffs9)
     for(int k = 0; k < 3; k++)
-      for(int j = 0; j < 3; j++)
-      {
-        profile->unbounded_coeffs_in[k][j] = coeffs9[k * 3 + j];
-        profile->unbounded_coeffs_out[k][j] = coeffs9[k * 3 + j];
-      }
+      for(int j = 0; j < 3; j++) profile->unbounded_coeffs_out[k][j] = coeffs9[k * 3 + j];
   profile->lutsize = lutsize;
-  profile->nonlinearlut = nonlinear;
 }
 
 // Verbatim `init` over a stack module whose `default_params` points at a
@@ -162,8 +167,8 @@ void oracle_rgbcurve_commit(const float nodes[3][20][2], const int num[3], const
   dt_iop_order_iccprofile_info_t *work = NULL;
   if(matrix_out_t16)
   {
-    rgbcurve_install_profile(&profile, NULL, matrix_out_t16, lut0, lut1, lut2, coeffs9, lutsize,
-                             1);
+    memset(&profile, 0, sizeof(profile));
+    rgbcurve_install_out(&profile, matrix_out_t16, lut0, lut1, lut2, coeffs9, lutsize);
     work = &profile;
   }
   dt_dev_pixelpipe_t pipe;
@@ -179,6 +184,14 @@ void oracle_rgbcurve_commit(const float nodes[3][20][2], const int num[3], const
   dt_iop_module_t self;
   memset(&self, 0, sizeof(self));
   rgbcurve_commit_params(&self, (dt_iop_params_t *)&params, &pipe, &piece);
+  // Fresh-piece curves (`init_pipe` builds one per channel before the first
+  // commit; the zeroed struct has none): pre-create with the committed
+  // types and force the rebuild leg, which destroys and recreates them.
+  for(int ch = 0; ch < DT_IOP_RGBCURVE_MAX_CHANNELS; ch++)
+  {
+    data.curve[ch] = dt_draw_curve_new(0.0f, 1.0f, (unsigned int)params.curve_type[ch]);
+    data.curve_changed[ch] = 1;
+  }
   _generate_curve_lut(&pipe, &data);
   for(int ch = 0; ch < DT_IOP_RGBCURVE_MAX_CHANNELS; ch++)
   {
@@ -189,16 +202,20 @@ void oracle_rgbcurve_commit(const float nodes[3][20][2], const int num[3], const
 }
 
 // Verbatim `process` over caller-supplied tables and fits: the data struct
-// is fresh (every `curve_changed` TRUE, curves NULL), so `_generate_curve_lut`
+// carries fresh-piece curves (`init_pipe` builds one per channel; the
+// rebuild leg destroys and recreates them), so `_generate_curve_lut`
 // re-derives the same tables deterministically and the pixel arms run over
 // the caller's bytes. `w`/`h` size both rois; the pipe carries `work` (or
 // NULL for the memcpy/NULL legs).
 void oracle_rgbcurve_process(const float tables[3][65536], const float coeffs[3][3],
                              const float nodes[3][20][2], const int num[3], const int type[3],
                              int autoscale, int comp, int preserve, const float *matrix_in9,
-                             const float *matrix_out_t16, const float *lut0, const float *lut1,
-                             const float *lut2, const float *coeffs9, int lutsize, int nonlinear,
-                             const float *in, float *out, int w, int h)
+                             const float *lut_in0, const float *lut_in1, const float *lut_in2,
+                             const float *coeffs_in9, int lutsize_in, int nonlinear,
+                             const float *matrix_out_t16, const float *lut_out0,
+                             const float *lut_out1, const float *lut_out2,
+                             const float *coeffs_out9, int lutsize_out, const float *in, float *out,
+                             int w, int h)
 {
   dt_iop_rgbcurve_params_t params;
   rgbcurve_fill(&params, nodes, num, type, autoscale, comp, preserve);
@@ -206,8 +223,11 @@ void oracle_rgbcurve_process(const float tables[3][65536], const float coeffs[3]
   dt_iop_order_iccprofile_info_t *work = NULL;
   if(matrix_in9 || matrix_out_t16)
   {
-    rgbcurve_install_profile(&profile, matrix_in9, matrix_out_t16, lut0, lut1, lut2, coeffs9,
-                             lutsize, nonlinear);
+    memset(&profile, 0, sizeof(profile));
+    rgbcurve_install_in(&profile, matrix_in9, lut_in0, lut_in1, lut_in2, coeffs_in9, lutsize_in,
+                        nonlinear);
+    rgbcurve_install_out(&profile, matrix_out_t16, lut_out0, lut_out1, lut_out2, coeffs_out9,
+                         lutsize_out);
     work = &profile;
   }
   dt_dev_pixelpipe_t pipe;
@@ -220,6 +240,7 @@ void oracle_rgbcurve_process(const float tables[3][65536], const float coeffs[3]
   {
     memcpy(data.table[ch], tables[ch], sizeof(data.table[ch]));
     memcpy(data.unbounded_coeffs[ch], coeffs[ch], sizeof(data.unbounded_coeffs[ch]));
+    data.curve[ch] = dt_draw_curve_new(0.0f, 1.0f, (unsigned int)params.curve_type[ch]);
     data.curve_changed[ch] = 1;
   }
   dt_dev_pixelpipe_iop_t piece;
