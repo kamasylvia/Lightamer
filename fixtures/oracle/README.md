@@ -9,7 +9,9 @@
 - `expected-g2-exposure-flip.xmp`：曝光 +1EV + 水平翻转两条（同上拷自 `g2m`）。
 - `expected-g3-lens.xmp`：lens unset 单条（`LensParams::auto_lensfun` 生成，B8-4c 整链门用）。
 - `expected-g4-ashift.xmp`：ashift 手动路径单条（13 个手动 cell，`cropmode` 固定 0；B10-2 整链门用）。
-- 本说明：四模块的参数布局。`lightamer-cli` 的 `emit_xmp` 单元测试断言输出与上四者逐字节相同。
+- `expected-g5-rgbcurve.xmp`：rgbcurve 全默认单条（B11-1 整链门用）。
+- `expected-g6-rgbcurve.xmp`：rgbcurve S 曲线单条（三插值 + 独立 + 补偿开；B11-1 整链门用）。
+- 本说明：六模块的参数布局。`lightamer-cli` 的 `emit_xmp` 单元测试断言输出与上四者逐字节相同。
 
 ## XMP 规则（spike 实证）
 
@@ -122,3 +124,24 @@ B10-3 演示（`apps/lightamer-cli/src/ashift_demo.rs`）只用 13 个手动 cel
 参数 → darktable LE 字节），`operation()`/`modversion()` 按**官方包版本**
 （现 5.6.2，见 `Scripts/oracle.lock` 与 `docs/ORACLE-BASELINE.md` 结论）写，
 并在本目录追加布局表 + golden XMP。
+
+## rgbcurve：`dt_iop_rgbcurve_params_t`，modversion 1，516 字节 LE
+
+出自上游 `src/iop/rgbcurve.c` @ 钉点 `0217b5f1d5`（三通道 × 20 节点对，全 4
+字节对齐无填充）；`sizeof`/`offsetof` 经 clang 实测（`dt_iop_rgbcurve_node_t`
+按上游原文，`gboolean`/枚举按 int；LP64）。
+
+| 偏移 | 字段 | C 类型 | 字节 | g5（默认）/ g6（S 曲线） |
+|---|---|---|---:|---|
+| 0 | `curve_nodes[0]` | 20 ×（float x, float y） | 160 | 身份×3 / R S 曲线 |
+| 160 | `curve_nodes[1]` | 同上 | 160 | 身份 / G S 曲线 |
+| 320 | `curve_nodes[2]` | 同上 | 160 | 身份 / B S 曲线 |
+| 480 | `curve_num_nodes[3]` | int ×3 | 12 | 2,2,2 / 3,3,3 |
+| 492 | `curve_type[3]` | enum（int32）×3 | 12 | 2,2,2 / 0,1,2 |
+| 504 | `curve_autoscale` | enum（int32） | 4 | 0 联动 / 1 独立 |
+| 508 | `compensate_middle_grey` | gboolean（int32） | 4 | 0 / 1 |
+| 512 | `preserve_colors` | enum（int32） | 4 | 1 LUMINANCE / 2 MAX |
+
+- `expected-g5-rgbcurve.xmp`：全默认单条（恒等 ×3，type 2，联动，补偿关，LUMINANCE）。
+- `expected-g6-rgbcurve.xmp`：S 曲线单条（三通道三插值各不同、不等距 3 节点，
+  独立，补偿开，MAX；覆盖补偿开的 XMP 路径）。

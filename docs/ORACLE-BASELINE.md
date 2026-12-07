@@ -271,3 +271,36 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `fmaxf`，NaN payload 除外，门避开 NaN）。`CurveDataSample` 返回 `CT_ERROR`
    时上游调用方不看返回值（采样数组保持 malloc 旧内容）：oracle 探针此时不写
    出表、只回码；Rust 侧为类型化错——该形态只由门 assert rc，不比像素。
+
+## §14 rgbcurve 对照面（B11-1，提交期查表 + 右侧指数外推 + 三臂）
+
+1. 逐字面：`src/iop/rgbcurve.c` 七段（枚举/节点/参数结构 `43-72`、管线数据
+   结构 + 表/系数指针类型 `98-110`、节点钳制 `358-362`、`init` 默认值
+   `1640-1653`、`_generate_curve_lut` `1673-1744`、`commit_params`
+   `1746-1774`、`process` `1872-1946`）+ `src/common/iop_profile.h` 一段
+   （正向补偿 `569-581`），合计八段，清单见 `extract.sh` 的 `rgbcurve`
+   case（8 行）与 `upstream/MANIFEST.md` 的 `rgbcurve` 节。不抽：
+   `init_presets`（机身曲线预设）、OpenCL 核、GUI。复用：曲线全套
+   （B11-0）、`estimate_exp`/`dt_rgb_norm`/管线谓词 verbatim 片段。
+   上游回调重名（`process`/`commit_params`/`init`）经 `rgbcurve_*` 宏改名，
+   `.inc` 字节零触。TU 五个直接入口探针、无链级（`process` 恒先跑 verbatim
+   LUT 派生）。
+2. 门：`crates/lightamer-iop-display/tests/rgbcurve_oracle.rs`（全逐位）——
+   默认门（`init` 建立的节点值 + `$DEFAULT` 注释的其余 shipped 默认）+
+   表与系数门（3 插值 × 8 节点组 × 联动/独立 × 补偿开关 × 线性/sRGB；
+   Rust 侧经公开 color API 独立重算）+ 外推直接门（退化四点对在内）+
+   正补偿门（线性/sRGB × 四 x；注意正向读 input 腿）+ process 门（合成双尺寸
+   浮点图 × 独立/联动全七范数 + 未知码 × alpha 直通）+ 中性门 + 负测（奇长/
+   空/坏码拒、无序曲线恒等回落；3 通道平面不可达——`Plane` 只载 1/4 通道）。
+   整链门 `apps/lightamer-cli/tests/rgbcurve_gate.rs`（22 MP 三变体：独立三
+   插值 / 联动 LUMINANCE / 联动 NONE；四硬门 + 最佳偏移 + prefs 前后对；
+   61 MP 主变体内存线另跑）。
+3. 已知偏离（模块文档注释亦登记）：`curve_changed`/`type_work` 常驻缓存无
+   对应物（commit 恒重建）；不可采样通道回恒等（stateless 无旧表；首次提交
+   与上游 init_pipe 恒等一致）；表下标 `as` 饱和（C 未定义，在值域内一致）；
+   无 work 配置 + 补偿开 = 素节点路径（上游 NULL 腿）；不可构建的 work 配置
+   回线性 Rec2020（colorin 同款回落；HDR 工作类无对应）。
+4. 评审级教训：`init` 只写节点值、`$DEFAULT` 由框架注释放置（门按此拆断言）；
+   TU 探针须复刻 `init_pipe` 建曲线（零化 struct 的 `curve_changed` 全 FALSE，
+   `set_point(NULL)` 即崩）；正向补偿读 input 腿（曾误喂 output 腿，sRGB 下
+   现形；线性配置两腿一致故首轮门没抓到）。

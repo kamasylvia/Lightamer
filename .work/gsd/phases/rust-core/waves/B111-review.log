@@ -1,0 +1,12 @@
+PASS / 0 error + 7 minor
+#1 REPORT Q2 称描述表“8 字段”，实列 9 项（nodes×3＋types×3＋autoscale＋compensate＋preserve），实现 9 FIELDS 与 dt 参数一一对应正确，纯文档计数笔误。
+#2 curve_type 三字段用 Int cell 而 REPORT 称“Enum 形态”：全链（FIELDS／get_int／image_defaults／XMP／门）Int 一致且 panel:None 无多余控件，行为对，仅表述易误读。
+#3 超限节点拒收替代上游 _rgbcurve_nodes 钳制：可达域等价（num 恒由实有 pair 导出且≤20，XMP 侧截断 20），分叉仅存于手工超长 Map，且 REPORT §3 已登记严于上游。
+#4 estimate_exp 签名固化 4 点（上游 num 形参）：TU 探针／Rust／门三方同形且上游唯一调用点恒传 4，无行为差，但 REPORT 未点名 num 固化。
+#5 process 三臂用 independent／None 穷举 autoscale：commit 已拒非 0/1 使其与上游 ==MANUAL／==AUTOMATIC 同构，链条成立，模块注释未点名该依赖。
+#6 XMP 布局测试钉死 516 与逐字段偏移并覆盖短／长 blob 拒绝，但未覆盖单字段错位篡改：残余风险低（偏移断言已逐字段）。
+#7 REPORT §5 全套校验数待回填、§10 的 22MP 整链与全套两项未勾：门代码静态已核对，自审红线禁运行，执行归 lane 待办。
+附·测试数（基线＋新增＝新数）：rgbcurve_oracle.rs 0＋7＝7（默认／表＋系数／外推直接／正补偿直接／process／中性／负测）；rgbcurve_gate.rs 0＋2＝2（22MP／61MP，均为 ignore）；xmp.rs 14＋3＝17（新增 layout／g5／g6）；rgbcurve/mod.rs 0＋0＝0（无单元测试，靠集成门）；profile.rs 4＋0＝4（本批仅 estimate_exp 加 must_use＋compensate_middle_grey 纯新增，数学逐字）。
+附·设计评审 10 条落地（对 REPORT §1 末处置表逐条核实现）：D1 反补偿入 sample_channel、正向仅 color＋门；D2 恒重建注释＋REPORT 双登记；D3 除数 1/65536 两侧同式；D4 table_index 截断＋钳制；D5 golden② COMP=1；D6 偏移 480／492／504／508／512 逐字段断言＋fixtures 表；D7 范数 0..6＋99 未知码读平均（rgb_norms.h:70 else 逐字）；D8 roi 项已删（3 通道不可达注释）；D9 alpha 三臂直通＋合成图奇异 alpha 全像素逐位；D10 CLI README 探针行＋ORACLE §14／fixtures 表路径正确。
+附·红线合规：上游只经 git show 读 refs/dt-master（0217b5f1d5）并独立验算 sizeof 516／各偏移／关括号 1774／1946；未碰 darktable／darktamer，未启 GUI／基线二进制，未读 B111-design-review.log／*prompt*／tmp／任何图片；只读评审，未改仓库（本 log 除外），未构建／测试／push。
+跳过／未验项＋风险：构建／全套／逐位门／22MP／61MP 整链均未执行（红线禁运行，REPORT §5／§10 明示待办）；61MP 若 swap 持续＞8.5G 按 REPORT §8 记未跑＋读数；中性逐位相等依赖双方 u16 量化同除数，任一侧改除数即红（门先红，属哨兵行为）。
