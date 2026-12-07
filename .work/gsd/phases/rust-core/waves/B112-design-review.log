@@ -1,0 +1,2 @@
+GO / 0 issue
+11/11 prior issues verified fixed in B112-REPORT §1 against upstream 0217b5f1d5 (ranges 834-863/1239-1369, highlights_simd.inc 4-lane home, single work-profile leg, Floats×3, f64-commit/f32-powf gates, commit-never-refuses, G-0.55 golden, 0..6+unknown grid, alpha-passthrough deviation, guard 366->372, four gates+memory line); no new stale-reference/consistency defect found.

@@ -1,0 +1,28 @@
+PASS / 0 error + 2 minor
+
+# B11-2 自审（只读；未跑构建/测试/渲染，未读图/凭据/tmp）
+抽段经 `git -C …/refs/dt-master show 0217b5f1d5:<path>` 核对；六段与上游逐字节一致（`sed` 切片 `diff` 全 MATCH）。
+
+## 核对结论（10 项全过）
+1. 六段 verbatim、大括号配对：`rgblevels_commit.inc` 含 `834:void commit_params`…`863:}`，`rgblevels_process.inc` 含 `1239:void process`…`1369:}`（其后 `#ifdef HAVE_OPENCL`）；`_compute_lut` 止 216、`init` 止 923（`crates/lightamer-oracle/upstream/rgblevels_*.inc`，`docs/ORACLE-BASELINE.md:323-326` 一致）。
+2. `pow`/`powf` 分立：compute 侧 4 处 `pow`（`rgblevels_compute.inc:12,18,27,32`），process 侧 2 处 `powf`（上游 1316/1345）；Rust 侧 `compute_lut` 走 f64（`mod.rs:196,202`）+ 门公式 f64（`rgblevels_oracle.rs:81,85`），process 走 f32 `powf`（`mod.rs:400,423`）。
+3. 截断+钳位、三比较、通道 0：`<=`（上游 1307/`mod.rs:396`）、`>=`（1312/398）、`lum > min`（1339/420）、`lum >= max`（1343/422）；`table_index` 截断零向+`min(0xffff)`（`mod.rs:209-211`，饱和偏离已登记）；联动读 `ch_levels=0`（上游 1329/`mod.rs:409-413`）；commit 联动折叠取第 0 通道（`rgblevels_commit.inc:22-23`/`mod.rs:250-254`）。
+4. 第四通道：独立臂上游只写 `c<3`（`rgblevels_process.inc:65-86`），Rust 直通 `slot[3]=pixel[3]`（`mod.rs:406`，就地等价已登记）；联动臂 `for_each_channel` 为 4 通道（`highlights_simd.inc:19-21`），`ratio*in` 全 4 道 / 全 0（上游 1356-1367/`mod.rs:428-434`）；门预填输入为期望（`rgblevels_oracle.rs:296-299,334-336`）。
+5. `dt_rgb_norm` 用提交态 `preserve`：`commit.norm`（`mod.rs:247`）→ `process`（`mod.rs:363,415`）；未知码读平均与上游 `else` 逐字（`rgb_norms.h:70`/`profile.rs:703-714`）；`norm==None ⟺ preserve==0`，臂条件与上游等价。
+6. 默认一致、退化不 panic、拒收分层：verbatim `init` 只写三元组（门断开关 `(0,0)`，`rgblevels_oracle.rs:178`），Rust 发货默认 autoscale 0/preserve 1/全 `[0,0.5,1]` + 禁用（`mod.rs:278-302`，与 `$DEFAULT` 一致；`xmp.rs:345-351` 同）；commit 拒坏开关/短表/非有限、收未知码、退化提交必过（`mod.rs:230-247`，门 `rgblevels_oracle.rs:345-409` 全钉）；XMP/解析层拒退化（`xmp.rs:980-1011`，`main.rs:766-780`），commit 永不拒。
+7. 描述表 1:1、无 GUI、XMP 布局：5 cell 全覆盖 `dt_iop_rgblevels_params_t`（`mod.rs:61-82`），`panel: None`（`mod.rs:110`），Tone 首 tab、仅 BLEND（上游 `flags()` 已核）；XMP 44 字节、偏移 0/4/8 步 12（`xmp.rs:374-384,1015-1039`，LP64 无填充一致），golden g7/g8 在位。
+8. 整链门：`rgblevels` 在 `rgbcurve` 后（`develop_probe.rs:171-177`，序门 `rgblevels_gate.rs:510-548`）；四硬门（`:347-377`）+ 九偏移最佳（`:312-333`，非零 WARNING `:410-415`）+ prefs 前后逐字节（`:570-581,602-611`）；转换步走成功渲染蕴含（`:451-455`，与 `rgbcurve_gate.rs:476` 同式——见 M2 注记）。
+9. 存量零扰：`lib.rs`/`build.rs`/`MANIFEST.md` diff 纯增（唯一 `-` 行 = 守卫 366→372 本意）；`Cargo.lock` 无 diff；`rgbcurve`/`tonecurve` 模块零动（`rgbcurve_gate.rs` +1 行仅 `rgblevels: None` 传参）； collateral 门改均为 `rgblevels: None` + 计数 19→20；四根 crate 无新增字面（`curve.rs:23` 为未动文件的既有注释）。
+10. 单一定義 + 门 allows：新 TU 外部符号仅 `oracle_rgblevels_*`（同名唯一文件）+ 宏改名 `rgblevels_commit_params/process/init`（同名唯一文件），其余 `static`，复用含入全 `static inline`；新门 allows 与 `rgbcurve_gate.rs:19-22` 逐项同集（静态比对，未编译——只读约束）。
+
+## M1（minor）：`table_index` 行注引错行
+- 证据：`crates/lightamer-iop-display/src/modules/rgblevels/mod.rs:207-208` 注 `rgblevels.c:1316, :1342`；实测两处 `(int)(…*0x10000ul)`+CLAMP 在上游 **1322** 与 **1350**（1316 为独立臂 `powf` 行）。
+- 修复：改注为 `(rgblevels.c:1322, :1350)`。
+
+## M2（minor）：`mult` 行注引错段
+- 证据：`crates/lightamer-iop-display/src/modules/rgblevels/mod.rs:351-352` 注 `rgblevels.c:1300-1302`；实测 `mult` 块在上游 **1285-1288**。
+- 修复：改注为 `(rgblevels.c:1285-1288)`。
+
+## 注记（非问题）
+- N1：报告 `B112-REPORT.md:§5/§9`「待填」为 lane 待跑项，非实现缺陷；61MP 内存线为程序性门（Q5），门代码无内存预检与 `ignore` 理由一致。
+- N2：门未逐字打印 `negotiate`/`ColorStep`（报告 Q4措辞偏强），但与 B11-1 门同式（成功渲染蕴含转换），不单列问题。
