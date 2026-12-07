@@ -1,0 +1,30 @@
+Working...
+Retrying (1/10): 400 OpenCode Go: This OpenCode Go model is hosted outside Europe and the United States. Select Global at https://opencode.ai/console/wrk_01M2S22RETPB066QSRVZQ0GSWM/settings/privacy#regions to use it. (HTTP 400, invalid_request_error) (type=invalid_request_error) raw-http-request=/Users/kamasylvia/.omp/logs/http-400-requests/1796660591760-ze86el5nzdfl.json
+GO / 9 issue
+#1 [MINOR] Q3 未列最终全套与静态门
+依据：`.work/gsd/phases/rust-core/waves/B114-REPORT.md:145-169` 只有定向重跑，无 `Scripts/rust-test.sh` 最终轮；`B113-REPORT.md:315-329`、`B112-REPORT.md:210-221` 均以全套 + rustdoc/xtask/deny 为收尾验证。
+要求改什么：Q3 加一行最终全套与静态门（验证 1415/0/47 预测）。
+#2 [MINOR] Q5 核对清单漏三个 B11 动过的文档 + 引文行号误
+依据：`B114-REPORT.md:191-199` 只列 5 项，漏 `upstream/MANIFEST.md`、`crates/lightamer-oracle/README.md`、`crates/lightamer-color/README.md`（`B110-REPORT.md:101-105`、`B113-REPORT.md:164-169` 均动过这三处）；“三报告 §3”误，B113 偏离在 `B113-REPORT.md:220`（§2）。
+要求改什么：清单补三文件，引文改 B111/B112§3 + B113§2。
+#3 [MINOR] Q3 未重申输出不接 `| head`
+依据：`B114-REPORT.md:147` 只写完整测试名过滤；`B112-REPORT.md:231-233`（SIGPIPE 早停事故）与 `B113-REPORT.md:159-161`（显式禁 head）要求同列。
+要求改什么：Q3 加“输出不接 `| head`”一句。
+#4 [MINOR] 红线 3 符合性无法从可读源验证
+依据：`B114-REPORT.md:24-29` 触及 3 个既有文件（`rgblevels/mod.rs`、`rgblevels_oracle.rs`、`tonecurve_gate.rs`），`B114-REPORT.md:56-58` 自述“红线 3 的两个例外”；缺证据：红线 3 原文在禁读的 `B114-prompt.md`。
+要求改什么：报告逐字引用红线 3 并逐项对账，或由塔台对照任务书确认。
+#5 [MINOR] Q1“基线按 iop order 执行”断言无上游依据
+依据：`B114-REPORT.md:82-84` 括号断言无引用；多 entry 先例 `apps/lightamer-cli/tests/ashift_gate.rs:231-241` 不确立顺序语义（按管线序罗列在两种语义下都对，故无害）。
+要求改什么：删括号断言或补上游行号。
+#6 [MINOR] Q4 计时表述遗漏转换 + 引用漏关键行
+依据：`B114-REPORT.md:184-187` 称“含平面分配与 process 调用”，但 `crates/lightamer-pipeline/src/render.rs:585-590`（转换在 run 路径内执行）表明计时圈含颜色转换执行；“不含 commit”的承重行 `render.rs:423`（`build_chain` 在循环前）未被引用。
+要求改什么：引用补 423，括号补“颜色转换执行”或核实后修正。
+#7 [MINOR] Q2 独立文件两条理由不成立
+依据：`B114-REPORT.md:121-126` 的“编译语义”句自承只编译一次且 ignored 默认跳过；“超千行”与单文件 1240 行先例 `apps/lightamer-cli/tests/ashift_gate.rs:1021-1124`（引擎与像素门同文件）矛盾。
+要求改什么：删编译句，改以失败隔离与关注分离为由（决定本身保留）。
+#8 [MINOR] Q3 sha 偏差误用于新建文件：新链门可零成本打印 sha
+依据：`B114-REPORT.md:153-155` 称“门内 sha 不可取”仅对不许改的既有文件成立，新建链门可在删目录前打印；删目录先例 `apps/lightamer-cli/tests/rgbcurve_gate.rs:565`；经 `shasum` 取 sha 零依赖（`Cargo.lock` 冻结无碍）。
+要求改什么：新链门在删 workdir 前打印全部 PNG 的 sha256。
+#9 [MINOR] Q4 chain-V1 缺两串逐字值，“三串并用”歧义
+依据：`B114-REPORT.md:171-182` 只给独立臂三串，V1（`B114-REPORT.md:68-73` = rgbcurve 独立 + rgblevels 联动 + tonecurve RGB 联动）所需的 LINK 串与 RGB 联动串未逐字给出，若“三串”指已给三串则组合不是 V1；LINK 形见 `apps/lightamer-cli/src/main.rs:743-789`。
+要求改什么：逐字补齐 `LINK;0.05,0.45,0.95;1` 与 tonecurve RGB 联动串。

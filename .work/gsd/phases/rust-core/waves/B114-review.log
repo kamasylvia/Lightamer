@@ -1,0 +1,10 @@
+Working...
+Retrying (1/10): 400 OpenCode Go: This OpenCode Go model is hosted outside Europe and the United States. Select Global at https://opencode.ai/console/wrk_01M2S22RETPB066QSRVZQ0GSWM/settings/privacy#regions to use it. (HTTP 400, invalid_request_error) (type=invalid_request_error) raw-http-request=/Users/kamasylvia/.omp/logs/http-400-requests/1796665298271-2q8b2sxvi3fv3.json
+PASS / 0 error + 2 minor
+#1 [MINOR] 判别门基线渲染 4 次与设计「3 次额外」对不上
+依据：`apps/lightamer-cli/tests/curves_chain_gate.rs:654-661`（full 重渲 1 次 + drop 3 次）vs `.work/gsd/phases/rust-core/waves/B114-REPORT.md:113`（「3 次额外基线渲染」）。
+要求改什么：代码自包含是对的，把设计「3 次」改成 4 次一句即可。
+#2 [MINOR] 报告 §1 的 must_use 处方与实现矛盾
+依据：`.work/gsd/phases/rust-core/waves/B114-REPORT.md:24,50-52`（「一行可见性 + 一行文档」「不加 #[must_use]」）vs `crates/lightamer-iop-display/src/modules/rgblevels/mod.rs:191-193`（已加 `#[must_use]`，§7:362-364 已承认设计写错）。
+要求改什么：§1 加一句勘误与 §2/§7 对齐。
+未验：禁令所限未跑任何门，门读数待报告 §3；风险：无（实现面已逐行核完）。
