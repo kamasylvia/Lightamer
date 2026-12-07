@@ -41,6 +41,38 @@
 2. 每个 plan 执行+验收闭环后停——汇报该 plan 战果 + 下一 plan 摘要，等用户确认。
 3. Phase 签核（VALIDATION）前停——verify-work 结论给用户过目。
 
+## Rust 重写的技能纪律（2026-12-07 用户指令，强制）
+
+本项目现在是**全 Rust 重写**（核心 #32、界面 #33；Swift 版冻结）。**塔台（主 agent）与每条 omp lane，做 Rust 相关工作时一律用三份技能辅助开发**——动代码前先读、照做：
+
+| 技能 | 正本 | 用途 |
+|---|---|---|
+| `ohmyrust` | `/Users/kamasylvia/.agents/skills/ohmyrust/SKILL.md`（+ `references/`、`scripts/`） | 工作流路由：环境体检、12 条反模式静态扫描；构建缓存 / 快速迭代 / 惯用法与 lint / 移植四类参考知识 |
+| `ponytail` | `/Users/kamasylvia/.agents/skills/ponytail/SKILL.md` | 惰性资深开发纪律：最小完整改动、复用既有结构、不加没人要的抽象与依赖 |
+| `rust-best-practices` | `/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`（+ `references/`） | 惯用写法：借用优先、Option / Result、迭代器、错误处理、测试与文档 |
+
+- **任务书**：每份执行 lane 的任务书在硬红线第 1 条写明先读这三份并照做，评审实例的任务书同样写明；塔台读预检、审源码、写任务书时也照这三份执行。
+- **冲突时的优先序**：本文件（含下面「本仓边界」）> 任务书 > 技能。技能与本仓规矩冲突时以本仓为准，并在报告的「偏差」节记一笔「技能建议 X，本仓 Y，按 Y」——不改配置，也不静默忽略。
+- **技能之间的取舍**（2026-11-27 用户裁决，继续有效）：公开项写文档注释、其余只写为什么；错误类型手写、不引 `thiserror`；不跟「一个测试一个断言」和类型状态。
+
+### ohmyrust 在本仓的边界
+
+ohmyrust 是通用工具包，几条默认做法撞在本仓既有的用户裁决上。2026-12-07 安装时 21 个文件逐个审过（上游 `agnogad/ohmyrust@cef2cfad6e`，MIT；脚本零依赖、不联网、不读凭据）。落地口径如下，**改哪条由用户裁**：
+
+1. **照用（只读）**：
+   - `references/agent-pitfalls.md`（别拿 `.clone()` / `Arc<Mutex>` 硬过借用检查、async 里别阻塞）与 `references/idiomatic-and-lints.md` 的写法准则（`unsafe` 必带 `// SAFETY:`、压 lint 要写理由、不用 `as` 做有损转换）当避坑清单；其余参考当知识查。
+   - `audit`（12 条正则反模式，毫秒级、只读）：lane 自审前对**自己改过的每个 crate** 跑一遍，报出的问题逐条处置或在报告里写明不改的理由。**只作参考，不作门**——本仓既有代码按它的口径接近 0 分（2026-12-07 读数：`crates` 314 文件 198 error / 269 warning），大头是约定不匹配（它只认紧挨 `unsafe` 上两行的 `SAFETY:`，本仓写多行 `// SAFETY (Send): …`；它要 `reason = "…"`，本仓主要用 `#[expect(…)] // 理由`）。
+   - `doctor` / `clean` **不带 `--apply`** 只作读数：`degraded` 与建议原样记进报告，不自行处置。
+2. **不许跑**：
+   - `init --apply` / `--force`、`new`：会新建 `clippy.toml`、往 `Cargo.toml` 追加 `[lints]`、改 `.cargo/config.toml` 的链接器、生成 `justfile` 与 CI、建 `.ohmyrust/project.json`——撞 2026-11-29 裁决「lint 配置、格式化配置、单元测试位置不动；工作区照 `cargo new` 的默认样子」与零新增依赖。`init` 不带 `--apply` 是干跑，可以看它想改什么。
+   - `clean --apply`：`target/` 的回收只走 `Scripts/rust-target-gc.sh`，由塔台跑（TGC-1）。
+   - `gate`：每道门默认 120 秒超时、不带 `CI=1` 与 `--locked`、用 `--all-features`——在本仓会超时判失败，还与在飞的重活抢机器。**全套只认 `CI=1 Scripts/rust-test.sh`**；静态门按任务书清单逐条跑。
+3. **不装、不配**：`kache` / `sccache` / `cargo-steward` / `cargo-gc` / `mold` / `lld` / Cranelift / `blaze` / `relax` / `nextest` / `llvm-cov` / `mutants` / `hakari` / `machete` / `rust-anything` / `fast-anything` 一概不安装，不写 `RUSTC_WRAPPER`，不换 codegen 后端——这些会改构建指纹，破坏 `CI=1` 与 `[build] incremental = true`（`fdb7a1bf`）钉下来的形态纪律。要用其中哪一个，先报用户裁。
+4. **默认 crate 栈不引入**：`thiserror` / `anyhow` / `clap` / `tokio` / `tracing` / `reqwest` / `blake3` / `rayon` / `camino` / `tempfile` / `rune` 只是参考；`Cargo.lock` 不许因技能而变。
+5. **移植方法不变**：上游算法进本仓走对照架（`crates/lightamer-oracle` 逐字片段）+ 逐位门，不用 `references/porting-to-rust.md` 的录制回放工具。
+6. **本机调用陷阱**：`~/.agents` 是软链（→ `~/Documents/Developments/agents/global`），ohmyrust 的脚本经软链路径**直接**调用时「是不是主模块」的判断失配——**什么都不做却返回 0**。一律经分发器调用：`node /Users/kamasylvia/.agents/skills/ohmyrust/scripts/ohmyrust.mjs <audit|doctor|clean|init> …`。塔台的 shell 有 Mimosa 钩子，个别 `node <脚本>` 命令会被拦：被拦就记「未跑 + 原因」，不换写法绕过。
+7. **不建 `.ohmyrust/` 目录**：豁免与处置写进 lane 报告，不进仓库文件。
+
 ## 样张与测试供件（2026-10-26 用户登记）
 
 - **用户实拍 RAW 库（样张主源）**：`/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`——**3.7TB / 52,296 张 Sony ARW**（2026-10-26 实测），五类目录 = 摄影会/旅行/展会/约拍/扫街。用途映射：**约拍 ≈ 人脸/人像样张**（磨皮 pore-level 走查）·**展会/扫街 ≈ 高 ISO 暗光样张**（denoise torture）·**摄影会/展会 ≈ 多主体样张**（instance 浮层）。**隐私红线：用户个人照片——只读本机走查/golden 派生，永不入 git、永不外发、永不入 evidence 私仓**（README Sample images 政策同源）。
