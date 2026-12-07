@@ -1,0 +1,8 @@
+GO / 3 issue
+
+#1 Q1「删 9 段 curve body 含入」数错：`rgbcurve_tu.c#78CF:32-40` 共 9 行含入 = 1 header（:32）+ 8 body（:33-40），`curves_tu.c#2B89:23-31` 同构，上游 `curve_tools_*.inc` 也是 9 文件 = header + 8；字面删 9 段 body 无第 9 段可删，多删一行必吃掉 header（`MAX_ANCHORS` 在 :22 用）或 `draw_curve_struct.inc`（:42）。
+
+#2 Q2「接进 Scripts/rust-test.sh」未定插入点与退出码合成：`rust-test.sh#CCF0:30` 末行即 `exit "$TEST_STATUS"`，直接追尾追加永不可达；插在 :30 之前则 `set -e`（:25 已恢复）下门失败直接覆盖测试状态，设计未规定顺序与状态合成规则。
+
+#3 Q2「对 liblightamer_oracle_*.a 跑 nm」未定产物定位：`build.rs#D311:447,464,485` 每构建指纹目录各产 3 个包（glue/verbatim/cpp），cargo 哈希 out 目录多版本并存，裸 glob 会扫到陈旧 `.a`（修后仍报旧重复 = 假红，或漏扫新包 = 假绿）。
+
