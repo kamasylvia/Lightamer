@@ -124,3 +124,11 @@ My own additions beyond the log: deviation note (perl use), deny yanked-warning 
 - [x] Q4 actual trigger identified (f64→f32 at both `as f32` sites)
 - [x] Q5 before/after byte-compare (`cmp` identical modulo uuid, exit 0 = 0)
 - [x] full gates green (build/suite/doc/5 xtasks/deny/budget/session-demo), report filled, tmp cleaned, no push
+
+## 塔台收割记录（2026-12-08）
+
+- 边界与日志：6 提交（`a3243b54..0345bd92`，13 文件 +478/-45）全在许可路径；设计评审 `GO / 2 issue`（2 条编号）与自审 `PASS / 0 error + 1 minor`（8 条检查点，报告已对账）均为合法 UTF-8（`perl -MEncode` 退出 0）。
+- 反向对照（塔台复验并还原，`git status` 干净）：(a) 中和计数 `.min(0)` → 1 败 3 过；(b) 不区分严重度 → 2 败 2 过；(c) `run_file` 接入计数 → 1 败 3 过；(e) 撤除 `ashift_demo.rs` `#[expect]` → clippy 恰在 `:180:33` 报 `casting f64 to f32 may truncate`。Q5 `wants_session` 属构造上不可观测重构，无反向对照，靠回归兜底。
+- 按需与实跑：`ca_demo -- --ignored --nocapture` 180.08 s 通过无残留；CLI 实跑撕表页与撕索引页 `session verify --path` 均退出 1 + 单行 stderr，`run --file` 均退出 0 且 stdout 逐字节一致，健康库退出 0。
+- 塔台独立全套与静态门：`rust-test.sh` **1432 / 0 / 49**（544 s，147 测试二进制、30 文档测试组，0 警告行）；rustdoc 0 警告；`layers` 31 / `check-order-sync` 97 / `check-no-iop-names` 97/4 / `check-ashift-manual` 13 / `check-oracle-symbols` 455；`cargo deny check` 四项 ok；`rust-budget.sh` PASS（`target/` 16545 MB）；`rust-session-demo.sh` ALL GREEN 无残留。
+- 记账瑕疵：报告第 53 行 Q2 手跑命令漏写 `--ignored`（塔台已带 `--ignored` 实跑确认）；lane 自报两处小删改用 `perl -pi`；`count_error_findings` fail-open 形态已作为已知取舍入账。收割通过。

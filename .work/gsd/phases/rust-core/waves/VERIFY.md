@@ -2000,5 +2000,27 @@
 - **小件 lane B12X（塔台排的）**：上面第 2、4 条，加清理批里不需要用户再裁的四处——`crates/lightamer-catalog/src/verify.rs` 模块级文档里一句过时的话、`tests/verify.rs` 里 B12R 索引页用例的一句过时注释、`thumbnail_rgb8` 的 `#[expect]` 理由注释说错对象（`ashift_demo.rs` 与 `curve_demo.rs` 各一处）、`execute_line` 与 `run_file` 循环体重复的结果行格式。`cargo deny` 的两条 yanked 警告不在内（动依赖要用户单独点头）。
 - **排期**：B12X → 收割 → B14（预检后拆 lane，串行）。
 
+## B12X 小件批：verify 退出码 + `ca_demo` 按需 + 四处清理（2026-12-08；lane 15:23 → 16:13；提交 `a3243b54` / `0acd10c3` / `ad50f3b2` / `a4bb97a8` / `5db7a030` 五个实现提交 + `0345bd92` 报告与两份评审日志）
+
+- **来源**：上一节用户裁决第 2、4 条，加清理批中四处不需再裁的小项（两句过时注释、`thumbnail_rgb8` 的 `#[expect]` 理由、`execute_line`/`run_file` 循环体去重）。
+- **交付**：
+  - Q1（`a3243b54`）：`apps/lightamer-cli/src/commands.rs` 的 `execute_line` 改回 `Option<serde_json::Value>`、`run_session_call` 改回 `(RunReport, Option<Value>)`、新增 `count_error_findings`；`main.rs` 的 `session verify` 分支在 `finish_session_report` 通过后统计 `"error"` 级发现，>0 时返回 `Failure::Check`（单行 stderr + 退出码 1，stdout 输出行不变）；`close`/`backup`/`template.save` 与 `run --file` 语义不变；新增 `apps/lightamer-cli/tests/session_verify_exit.rs`（4 测：撕表页退出 1、仅 warning 退出 0、`run --file` 同三行退出 0、计数形态单测）；`apps/lightamer-cli/README.md` 与 `docs/SESSION.md` 同步。
+  - Q2（`0acd10c3`）：`apps/lightamer-cli/tests/ca_demo.rs` 标 `#[ignore]` 改按需跑，附完整手动命令；`apps/lightamer-cli/README.md` 同步。
+  - Q3（`ad50f3b2`）：修正 `crates/lightamer-catalog/src/verify.rs` 模块文档与 `crates/lightamer-catalog/tests/verify.rs` 中 B12R 索引页用例的两处 B12V 后过时注释。
+  - Q4（`a4bb97a8`）：实核真实触发为箱均值 `f64 → f32` 截断（`rgb.push(quant8((channel / count) as f32))`），重写 `ashift_demo.rs` 与 `curve_demo.rs` 里 `thumbnail_rgb8` 的 `#[expect]` 理由。
+  - Q5（`5db7a030`）：`execute_line` 增加 `wants_session: bool`，`run_file` 循环体复用 `execute_line`，结果行格式归为单一出处。
+- **设计评审与自审**：设计评审 `GO / 2 issue`（2 条编号 minor 均吸收：为 fail-open 计数加单测哨兵、补仅 warning 退出 0 判别）；自审 `PASS / 0 error + 1 minor`（正文 8 条检查点，minor 为报告占位已填实；报告已做首行与检查点编号对账）；两份日志均经 `perl -MEncode` 核为合法 UTF-8。
+- **塔台自己跑的**（最终提交 `0345bd92`）：
+  - 反向对照（均改后测红、还原并核 `git status` 干净）：(a) 中和计数 `.min(0)` → `cli_session_verify_error_finding_exits_nonzero` 红（1 败 3 过）；(b) 计数不区分严重度 → `count_error_findings_counts_only_errors` 与 `cli_session_verify_warning_only_stays_zero` 红（2 败 2 过）；(c) `run_file` 接入计数 → `cli_run_file_with_error_finding_stays_zero` 红（1 败 3 过）；(e) 撤除 `ashift_demo.rs` 的 `#[expect]` 跑 scoped clippy → 恰在 `ashift_demo.rs:180:33` 报唯一 `casting f64 to f32 may truncate the value`，lane 触发归因成立。Q5 新增 `wants_session` 属构造上不可观测重构（无真实会话时 `line_states` 已先按 `has_real_session` 截断），无反向对照，靠 `run_session` 6 + `session_cmds` 4 + `session_verify_exit` 4 + `rust-session-demo.sh` 回归兜底。
+  - 按需 `ca_demo`：`CI=1 cargo test -p lightamer-cli --test ca_demo --locked -- --ignored --nocapture` → 1 passed（180.08 s，墙钟 183 s），`/tmp` 无 `lightamer-ca-demo-test-*` 残留。
+  - CLI 实跑（临时会话均落 `/tmp` 后清净）：撕 `photos` 表页与撕 `favorites` 索引页执行 `session verify --path` 均退出 1、stdout 行与 B12V 一致、stderr 单行 `lightamer-cli: check failed: session verify reported 1 error-severity finding`；同三行经 `run --file` 均退出 0、stdout 逐字节相同、stderr 0 字节；健康库退出 0、stderr 0 字节。
+  - 全套 **1432 / 0 / 49**（基线 1429 - 1 + 4；测试二进制 147 个、文档测试 30 组），`rust-test.sh` 544 s，零警告行；fmt / clippy / oracle-symbols 过。
+  - 静态门全过：rustdoc 零警告（234 s）；`layers` 31；`check-order-sync` 97；`check-no-iop-names` 97 / 4；`check-ashift-manual` 13；`check-oracle-symbols` 455 无重复；`cargo deny check` 四项 ok（既有的 yanked / duplicate 警告未动）；预算门 overall PASS，`target/` 16545 MB；`Scripts/rust-session-demo.sh` `ALL GREEN` 且无 `/tmp` 残留。
+- **边界**：6 个提交均在许可路径内（13 文件，+478 / -45），暂存区干净；报告里的两处小瑕疵记账不重跑（Q2 报告中漏写 `--ignored` 标志，塔台已带 `--ignored` 实跑通过；lane 自报两处小删改用了 `perl -pi` 而非编辑工具）。
+- **登记的取舍**：`count_error_findings` 对意外形态（缺失/非数组 `findings`）采用 fail-open 返回 0，由单测钉死作为变动哨兵。
+- **仍欠**：61 MP 四件仍等内存线（16:40 读数：空闲 70%、交换区 10203 MB，线 < 8.5 GB 仍关）；`cargo deny` 两条 yanked 警告待用户单独点头；Mimosa 完整审计；Dependabot moderate；计时门暂挂。
+- **用时**：lane 50 分钟（时间盒 2 小时）；塔台收割约 30 分钟。
+- **下一步**：推双远端、记账，随后填基线占位派 **B14-0**（蒙版基础包第一条 lane）。
+
 
 
