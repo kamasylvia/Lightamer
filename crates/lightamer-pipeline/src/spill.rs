@@ -523,6 +523,7 @@ mod tests {
                 id: id.to_owned(),
                 multi: 0,
                 params,
+                blend: None,
             }
         };
         let nodes = vec![
@@ -530,6 +531,7 @@ mod tests {
                 id: "mod_a".to_owned(),
                 multi: 0,
                 params: no_params(),
+                blend: None,
             },
             gain("mod_g0", 2.0),
             gain("mod_g1", 0.5),
@@ -596,11 +598,13 @@ mod tests {
                 id: "mod_a".to_owned(),
                 multi: 0,
                 params: no_params(),
+                blend: None,
             },
             PipeNode {
                 id: "mod_g".to_owned(),
                 multi: 0,
                 params: gain,
+                blend: None,
             },
         ];
         let len = 200usize * 150 * 4;

@@ -53,6 +53,9 @@ pub struct PipeNode {
     pub multi: u32,
     /// Instance parameters as a JSON object.
     pub params: Map<String, Value>,
+    /// Uniform blend settings; `None` means no blending (the module's
+    /// output passes through). Carried through untouched like `multi`.
+    pub blend: Option<lightamer_blend::BlendSettings>,
 }
 
 /// One committed node: module plus its opaque commit product.
@@ -65,6 +68,9 @@ pub struct CommittedNode {
     pub module: SharedModule,
     /// This instance's commit product.
     pub data: CommitData,
+    /// Uniform blend settings; `None` means no blending. Copied from the
+    /// [`PipeNode`]: blending needs no commit, it only reads this at render.
+    pub blend: Option<lightamer_blend::BlendSettings>,
 }
 
 impl std::fmt::Debug for CommittedNode {
@@ -123,6 +129,16 @@ pub enum ChainError {
         /// Geometry length.
         geos: usize,
     },
+    /// This node asks for blending in a colorspace B14-0 does not cover.
+    /// Only display-RGB and Lab uniform normal blending exist; RAW, `JzCzhz`,
+    /// and unspaced working buffers are refused here (never silently
+    /// skipped), naming the space that owns them.
+    BlendUnsupported {
+        /// Module id.
+        id: String,
+        /// The working space blending would run in.
+        space: lightamer_iop_traits::ColorSpace,
+    },
 }
 
 impl fmt::Display for ChainError {
@@ -135,6 +151,12 @@ impl fmt::Display for ChainError {
             }
             ChainError::LengthMismatch { chain, geos } => {
                 write!(f, "chain holds {chain} nodes but geometry holds {geos}")
+            }
+            ChainError::BlendUnsupported { id, space } => {
+                write!(
+                    f,
+                    "module '{id}' blends in {space:?}, which B14-0 does not cover"
+                )
             }
         }
     }
@@ -160,7 +182,9 @@ impl std::error::Error for ChainError {
 ///
 /// [`ChainError::UnknownModule`] for an unregistered id;
 /// [`ChainError::Commit`] when a module refuses its parameters (earlier
-/// commits are dropped with the returned error; nothing is cached in B1-a).
+/// commits are dropped with the returned error; nothing is cached in B1-a);
+/// [`ChainError::BlendUnsupported`] when a node asks for blending in a
+/// colorspace B14-0 does not cover.
 pub fn build_chain<L: ModuleLookup>(
     lookup: &L,
     nodes: &[PipeNode],
@@ -179,11 +203,31 @@ pub fn build_chain<L: ModuleLookup>(
                 id: node.id.clone(),
                 source,
             })?;
+        if node.blend.is_some() {
+            // Blend space is the module's input face: RGB/HSL blend in the
+            // working RGB buffer, Lab/LCH in Lab; anything else (RAW,
+            // JzCzhz, unspaced) is refused here — B14-0 owns neither file.
+            let (input, _) = module.colorspaces_for(&data);
+            let covered = matches!(
+                input,
+                lightamer_iop_traits::ColorSpace::Rgb
+                    | lightamer_iop_traits::ColorSpace::Hsl
+                    | lightamer_iop_traits::ColorSpace::Lab
+                    | lightamer_iop_traits::ColorSpace::Lch
+            );
+            if !covered {
+                return Err(ChainError::BlendUnsupported {
+                    id: node.id.clone(),
+                    space: input,
+                });
+            }
+        }
         out.push(CommittedNode {
             id: node.id.clone(),
             multi: node.multi,
             module,
             data,
+            blend: node.blend.clone(),
         });
     }
     Ok(out)
@@ -358,6 +402,7 @@ mod tests {
             id: id.to_owned(),
             multi: 0,
             params: no_params(),
+            blend: None,
         }
     }
 
@@ -698,6 +743,52 @@ mod tests {
         assert!(matches!(err, ChainError::LengthMismatch { .. }));
     }
 
+    fn blend_node(id: &str, opacity: f64) -> PipeNode {
+        let mut blended = node(id);
+        blended.blend = Some(lightamer_blend::BlendSettings::checked(opacity).unwrap());
+        blended
+    }
+
+    #[test]
+    fn blend_copies_settings_and_gates_the_space() {
+        use lightamer_iop_traits::ColorSpace as Space;
+        let lookup = table(vec![
+            Arc::new(FakeScale::new("mod_rgb", 1, 1)),
+            Arc::new(FakeScale::new("mod_lab", 1, 1).with_colors(Space::Lab, Space::Lab)),
+            Arc::new(FakeScale::new("mod_raw", 1, 1).with_colors(Space::Raw, Space::Raw)),
+        ]);
+        // RGB and Lab blend this wave: settings ride into the committed node.
+        for id in ["mod_rgb", "mod_lab"] {
+            let chain = build_chain(
+                &lookup,
+                &[blend_node(id, 50.0)],
+                &image(),
+                &mut PipeState::from_image(&image()),
+                PipeKind::Full,
+            )
+            .unwrap();
+            assert_eq!(chain.len(), 1);
+            assert_eq!(
+                chain[0]
+                    .blend
+                    .as_ref()
+                    .map(|settings| settings.opacity.to_bits()),
+                Some(50.0f32.to_bits())
+            );
+        }
+        // RAW has its own upstream row file: refused here, never skipped.
+        let err = build_chain(
+            &lookup,
+            &[blend_node("mod_raw", 50.0)],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap_err();
+        assert!(matches!(err, ChainError::BlendUnsupported { ref id, .. } if id == "mod_raw"));
+        assert!(err.to_string().contains("mod_raw"));
+    }
+
     #[test]
     fn multi_index_is_carried_and_closure_lookup_works() {
         let module: Arc<dyn lightamer_iop_traits::IopModule> =
@@ -714,6 +805,7 @@ mod tests {
                 id: "mod_up".to_owned(),
                 multi: 3,
                 params: no_params(),
+                blend: None,
             }],
             &image(),
             &mut PipeState::from_image(&image()),

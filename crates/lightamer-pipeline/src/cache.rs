@@ -175,6 +175,14 @@ pub fn chain_keys_with_image(
         let params_len = u64::try_from(params.len()).unwrap_or(u64::MAX);
         key = mix(key, &params_len.to_le_bytes());
         key = mix(key, params.as_bytes());
+        // Blend rides its own tag: absent nodes fold nothing (their keys are
+        // bitwise identical to before blending existed), present nodes fold
+        // the opacity bits. Opacity is the only B14-0 setting; B14-1 fields
+        // join this fold when they land.
+        if let Some(blend) = &node.blend {
+            key = mix(key, b"blend");
+            key = mix(key, &blend.opacity.to_bits().to_le_bytes());
+        }
         for roi in [&geo.input, &geo.output] {
             key = mix(key, &roi.x.to_le_bytes());
             key = mix(key, &roi.y.to_le_bytes());
@@ -501,6 +509,7 @@ mod tests {
             id: id.to_owned(),
             multi: 0,
             params: no_params(),
+            blend: None,
         }
     }
 
@@ -584,6 +593,44 @@ mod tests {
         assert_ne!(next[2], base[2]);
     }
 
+    fn blend_node(id: &str, opacity: f64) -> PipeNode {
+        let mut blended = node(id);
+        blended.blend = Some(lightamer_blend::BlendSettings::checked(opacity).unwrap());
+        blended
+    }
+
+    #[test]
+    fn blend_opacity_rekeys_only_its_node_and_downstream() {
+        let nodes = vec![node("mod_a"), node("mod_b"), node("mod_c")];
+        let geos = vec![geo_pair(8), geo_pair(8), geo_pair(8)];
+        let base = chain_keys(PipeKind::Full, 7, 1, &nodes, &geos);
+        let changed = vec![node("mod_a"), blend_node("mod_b", 50.0), node("mod_c")];
+        let next = chain_keys(PipeKind::Full, 7, 1, &changed, &geos);
+        // Opacity folds into the running key: upstream keeps its key, the
+        // blended node and everything downstream move.
+        assert_eq!(next[0], base[0]);
+        assert_ne!(next[1], base[1]);
+        assert_ne!(next[2], base[2]);
+    }
+
+    #[test]
+    fn blend_key_tracks_opacity_bits() {
+        let geos = vec![geo_pair(8)];
+        let half = chain_keys(PipeKind::Full, 7, 1, &[blend_node("mod_a", 50.0)], &geos);
+        let half_again = chain_keys(PipeKind::Full, 7, 1, &[blend_node("mod_a", 50.0)], &geos);
+        assert_eq!(half, half_again);
+        let quarter = chain_keys(PipeKind::Full, 7, 1, &[blend_node("mod_a", 25.0)], &geos);
+        assert_ne!(half, quarter);
+        // Clearing back to no blending restores the bare key: absent nodes
+        // fold nothing, so `None` is indistinguishable from never-blended.
+        let bare = chain_keys(PipeKind::Full, 7, 1, &[node("mod_a")], &geos);
+        assert_ne!(half, bare);
+        // Clearing back to no blending restores the bare key: the fold reads
+        // only the current `blend`, so `None` is byte-identical to never-blended.
+        let cleared = chain_keys(PipeKind::Full, 7, 1, &[node("mod_a")], &geos);
+        assert_eq!(cleared, bare);
+    }
+
     #[test]
     fn params_key_ignores_insertion_order() {
         let mut first = no_params();
@@ -596,11 +643,13 @@ mod tests {
             id: "mod_a".to_owned(),
             multi: 0,
             params: first,
+            blend: None,
         }];
         let nodes_second = vec![PipeNode {
             id: "mod_a".to_owned(),
             multi: 0,
             params: second,
+            blend: None,
         }];
         let geos = vec![geo_pair(8)];
         assert_eq!(
@@ -635,11 +684,13 @@ mod tests {
             id: "mod_a".to_owned(),
             multi: 0,
             params: first,
+            blend: None,
         }];
         let nodes_second = vec![PipeNode {
             id: "mod_a".to_owned(),
             multi: 0,
             params: second,
+            blend: None,
         }];
         let geos = vec![geo_pair(8)];
         assert_eq!(

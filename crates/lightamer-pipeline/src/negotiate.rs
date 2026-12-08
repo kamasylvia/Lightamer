@@ -68,6 +68,7 @@ mod tests {
             id: id.to_owned(),
             multi: 0,
             params: no_params(),
+            blend: None,
         }
     }
 

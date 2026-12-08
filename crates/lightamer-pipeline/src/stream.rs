@@ -102,6 +102,15 @@ pub enum StreamRefusal {
         /// The claimed overlap against the measured growth.
         detail: String,
     },
+    /// The node carries uniform blend settings. Uniform blending is
+    /// pointwise (per-window would be exact), but streaming owns no
+    /// whole-frame input face to blend against; the shaped-mask waves
+    /// design the streaming blend leg (B14-3b owns it). Refused, never
+    /// silently skipped.
+    Blend {
+        /// Which node asked, and where its leg lives.
+        detail: String,
+    },
 }
 
 impl fmt::Display for StreamRefusal {
@@ -117,6 +126,12 @@ impl fmt::Display for StreamRefusal {
             ),
             StreamRefusal::OverlapMismatch { detail } => {
                 write!(f, "claims an overlap its roi_in contradicts ({detail})")
+            }
+            StreamRefusal::Blend { detail } => {
+                write!(
+                    f,
+                    "carries blend settings ({detail}); the streaming blend leg is B14-3b's"
+                )
             }
         }
     }
@@ -504,6 +519,14 @@ fn admit(
 ) -> Result<Vec<u32>, RenderError> {
     let mut overlaps = Vec::with_capacity(chain.len());
     for ((node, geo), dim) in chain.iter().zip(geos.iter()).zip(dims.iter()) {
+        if node.blend.is_some() {
+            return refused(
+                node,
+                StreamRefusal::Blend {
+                    detail: format!("node '{}' blends; stream blending lands in B14-3b", node.id),
+                },
+            );
+        }
         match node.module.stats() {
             StatsNeeds::Local | StatsNeeds::WholeImage => {}
             StatsNeeds::Proxy { max_long_edge } => {
@@ -1522,6 +1545,7 @@ mod tests {
             id: id.to_owned(),
             multi: 0,
             params: no_params(),
+            blend: None,
         }
     }
 
@@ -1532,6 +1556,7 @@ mod tests {
             id: id.to_owned(),
             multi: 0,
             params,
+            blend: None,
         }
     }
 
@@ -2077,6 +2102,49 @@ mod tests {
             assert_eq!(pipe.cache_len(), 0);
             assert!(pipe.last_trace().is_empty());
         }
+    }
+
+    #[test]
+    fn blended_nodes_refuse_streaming() {
+        let frame = geom(0, 0, 96, 64);
+        let input = pattern_frame(96, 64);
+        let no_cancel = || false;
+        let lookup = table(vec![Arc::new(FakeGain::new(
+            "mod_gain",
+            Arc::new(Probe::new()),
+        ))]);
+        let mut blended = gain_node("mod_gain", 2.0);
+        blended.blend = Some(lightamer_blend::BlendSettings::checked(50.0).unwrap());
+        let nodes = vec![blended];
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: frame,
+            cancel: &no_cancel,
+        };
+        // Uniform blending is pointwise, but the streaming leg belongs to
+        // B14-3b: refused here, never silently skipped, budget untouched.
+        let err = pipe
+            .render_stream(&req, |_: StreamPiece| Ok(()))
+            .unwrap_err();
+        assert!(
+            matches!(
+                err,
+                RenderError::StreamRefused {
+                    reason: StreamRefusal::Blend { .. },
+                    ..
+                }
+            ),
+            "{err}"
+        );
+        assert_eq!(pipe.budget().used(), 0);
+        assert_eq!(pipe.cache_len(), 0);
+        assert!(pipe.last_trace().is_empty());
     }
 
     #[test]

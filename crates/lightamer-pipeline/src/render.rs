@@ -1055,6 +1055,53 @@ fn check_input(id: &str, input: &Frame, geo: &NodeGeometry) -> Result<(), Render
     }
     Ok(())
 }
+/// Blends a node's output against the face the module actually ate (B14-0).
+///
+/// Runs once over the whole output region, after `process` (or after tile
+/// assembly): upstream's `_piece_wants_blending` leg the same way
+/// (`src/develop/pixelpipe_hb.c:2026-2032`). `input` is the converted copy
+/// when the chain negotiated one — the same buffer the module read. Faces
+/// with different extents or strides are a typed refusal: every BLEND
+/// module this wave covers is roi-identity, so this only fires for a future
+/// geometry-changing blender.
+fn apply_blend(node: &CommittedNode, input: &Frame, out: &mut Frame) -> Result<(), RenderError> {
+    let Some(blend) = &node.blend else {
+        return Ok(());
+    };
+    let fail = |detail: String| RenderError::Frame { detail };
+    // Same space match as `build_chain`'s gate: RGB/HSL blend in the working
+    // RGB buffer, Lab/LCH in Lab.
+    let (space, _) = node.module.colorspaces_for(&node.data);
+    let rgb = matches!(space, ColorSpace::Rgb | ColorSpace::Hsl);
+    let lab = matches!(space, ColorSpace::Lab | ColorSpace::Lch);
+    if !rgb && !lab {
+        // Unreachable: `build_chain` refuses these before any pixel runs.
+        return Err(fail(format!(
+            "node '{}' blends in {space:?}, which B14-0 does not cover",
+            node.id
+        )));
+    }
+    if input.format().channel_count() != 4 || out.format().channel_count() != 4 {
+        return Err(fail(format!(
+            "node '{}' blend needs four-channel faces",
+            node.id
+        )));
+    }
+    if input.extent() != out.extent() || input.row_stride() != out.row_stride() {
+        return Err(fail(format!(
+            "node '{}' blend faces disagree ({:?} vs {:?})",
+            node.id,
+            input.extent(),
+            out.extent()
+        )));
+    }
+    let result = if rgb {
+        lightamer_blend::blend_uniform_rgb(input.as_slice(), out.as_mut_slice(), blend.opacity)
+    } else {
+        lightamer_blend::blend_uniform_lab(input.as_slice(), out.as_mut_slice(), blend.opacity)
+    };
+    result.map_err(|err| fail(format!("node '{}' blend failed: {err}", node.id)))
+}
 
 /// Runs one node whole-frame: make room, allocate the output plane, call
 /// `process` once.
@@ -1153,6 +1200,7 @@ fn run_untiled(
             tile: None,
             source,
         })?;
+    apply_blend(node, input_frame, &mut out.frame)?;
     Ok(out)
 }
 
@@ -1261,6 +1309,34 @@ fn run_tiled(
         run.state.processed_maximum = entry_maximum;
         run_tile(&mut run, tile, tight)?;
         calls += 1;
+    }
+    if node.blend.is_some() {
+        // Tiled blending still runs once over the whole assembled output
+        // (upstream blends after tile assembly, not per tile). The module ate
+        // converted per-tile copies, so a whole-frame converted face is
+        // materialized here — budgeted and dropped with the node, exactly
+        // like `run_untiled`'s copy.
+        let in_extent = input.extent();
+        let mut converted_plane = match (convert, converter) {
+            (Some(direction), Some(conv)) if !in_extent.is_empty() => {
+                let mut plane =
+                    alloc_room(budget, cache, protected, in_extent, in_format, &node.id)?;
+                plane
+                    .frame
+                    .copy_from(input)
+                    .map_err(|err| RenderError::Frame {
+                        detail: format!("node '{}' converted copy would not build: {err}", node.id),
+                    })?;
+                let width = usize::try_from(in_extent.width).map_err(|_| RenderError::Frame {
+                    detail: format!("node '{}' conversion width overflows", node.id),
+                })?;
+                conv.convert_in_place(direction, plane.frame.as_mut_slice(), width);
+                Some(plane)
+            }
+            _ => None,
+        };
+        let input_frame = converted_plane.as_mut().map_or(input, |plane| &plane.frame);
+        apply_blend(node, input_frame, &mut out.frame)?;
     }
     Ok((out, calls))
 }
@@ -1591,6 +1667,7 @@ mod tests {
             id: id.to_owned(),
             multi: 0,
             params: no_params(),
+            blend: None,
         }
     }
 
@@ -1601,6 +1678,7 @@ mod tests {
             id: id.to_owned(),
             multi: 0,
             params,
+            blend: None,
         }
     }
 
@@ -1862,6 +1940,98 @@ mod tests {
                 .iter()
                 .all(|v| v.to_bits() == 40.0f32.to_bits())
         );
+    }
+
+    fn blend_node(id: &str, opacity: f64) -> PipeNode {
+        let mut node = gain_node(id, 2.0);
+        node.blend = Some(lightamer_blend::BlendSettings::checked(opacity).unwrap());
+        node
+    }
+
+    #[test]
+    fn blended_gain_renders_blend_of_faces() {
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeGain::new("mod_a", Arc::clone(&probe)))]);
+        let image = image();
+        let input = pattern_frame(8, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let out = render_ok(
+            &mut pipe,
+            &[blend_node("mod_a", 50.0)],
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 8, 8),
+        );
+        // The module doubles every lane; the blend step mixes the input face
+        // with that doubled face through the Rust twin, same op order.
+        let mut doubled = input.as_slice().to_vec();
+        for value in &mut doubled {
+            *value *= 2.0;
+        }
+        let mut expected = doubled.clone();
+        lightamer_blend::blend_uniform_rgb(input.as_slice(), &mut expected, 50.0).unwrap();
+        assert_eq!(out.frame().as_slice(), expected.as_slice());
+    }
+
+    #[test]
+    fn absent_blend_leaves_module_output_untouched() {
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeGain::new("mod_a", Arc::clone(&probe)))]);
+        let image = image();
+        let input = pattern_frame(8, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let out = render_ok(
+            &mut pipe,
+            &[gain_node("mod_a", 2.0)],
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 8, 8),
+        );
+        let mut doubled = input.as_slice().to_vec();
+        for value in &mut doubled {
+            *value *= 2.0;
+        }
+        assert_eq!(out.frame().as_slice(), doubled.as_slice());
+    }
+
+    #[test]
+    fn apply_blend_dispatches_on_lab() {
+        use crate::fakes::FakeScale;
+        use lightamer_iop_traits::ColorSpace;
+        let module =
+            Arc::new(FakeScale::new("mod_lab", 1, 1).with_colors(ColorSpace::Lab, ColorSpace::Lab));
+        let node = crate::chain::CommittedNode {
+            id: "mod_lab".to_owned(),
+            multi: 0,
+            module,
+            data: Arc::new(crate::fakes::FakeCommit),
+            blend: Some(lightamer_blend::BlendSettings::checked(25.0).unwrap()),
+        };
+        let input = pattern_frame(8, 8);
+        let mut out = input.clone();
+        super::apply_blend(&node, &input, &mut out).unwrap();
+        let mut expected = input.as_slice().to_vec();
+        lightamer_blend::blend_uniform_lab(input.as_slice(), &mut expected, 25.0).unwrap();
+        assert_eq!(out.as_slice(), expected.as_slice());
+    }
+
+    #[test]
+    fn apply_blend_refuses_mismatched_faces() {
+        use crate::fakes::FakeScale;
+        let module = Arc::new(FakeScale::new("mod_a", 1, 1));
+        let node = crate::chain::CommittedNode {
+            id: "mod_a".to_owned(),
+            multi: 0,
+            module,
+            data: Arc::new(crate::fakes::FakeCommit),
+            blend: Some(lightamer_blend::BlendSettings::checked(50.0).unwrap()),
+        };
+        let input = pattern_frame(8, 8);
+        let mut out = pattern_frame(4, 4);
+        let err = super::apply_blend(&node, &input, &mut out).unwrap_err();
+        assert!(matches!(err, RenderError::Frame { .. }));
     }
 
     #[test]
@@ -4536,6 +4706,7 @@ mod tests {
                 id: "mod_r".to_owned(),
                 multi: 0,
                 params,
+                blend: None,
             },
         ];
         let second = render_ok(&mut pipe, &nodes, &lookup, &image, &input, geom(0, 0, 8, 8));

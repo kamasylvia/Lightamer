@@ -40,6 +40,7 @@ fn node(id: &str) -> PipeNode {
         id: id.to_owned(),
         multi: 0,
         params: Map::new(),
+        blend: None,
     }
 }
 

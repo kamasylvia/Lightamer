@@ -657,6 +657,7 @@ fn render(
         id: id.clone(),
         multi: 0,
         params,
+        blend: None,
     }];
     let lookup = |want: &str| (want == id).then(|| Arc::clone(module));
     let final_out = GeomRoi::new(

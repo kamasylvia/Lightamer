@@ -10,6 +10,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+lightamer-blend = { path = "../lightamer-blend" }
 lightamer-color = { path = "../lightamer-color" }
 lightamer-geom = { path = "../lightamer-geom" }
 lightamer-iop-traits = { path = "../lightamer-iop-traits" }
