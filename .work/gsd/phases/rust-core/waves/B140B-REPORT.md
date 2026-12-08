@@ -175,7 +175,7 @@
 
 - `Scripts/machine-guard.sh` → GUARD PASS（每轮开工时；22 MP 渲染窗另按 55% 线量）。
 - `CI=1 cargo build --workspace --all-targets --locked`（待补跑；本批只跑了 `-p lightamer-cli` 全 target）。
-- `CI=1 Scripts/rust-test.sh`（待补跑；本批跑了 `cargo test -p lightamer-cli --lib` = 93 通过 + xmp 27 通过）。
+- `CI=1 Scripts/rust-test.sh`（待补跑；本批跑了 `cargo test -p lightamer-cli --lib` = 93 通过，含 `xmp::` 27）。
 - `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`（待补跑）。
 - `cargo xtask layers` / `check-order-sync` / `check-no-iop-names` / `check-ashift-manual` /
   `check-oracle-symbols` / `cargo deny check` / `Scripts/rust-budget.sh`（待补跑；自审已跑
@@ -265,4 +265,4 @@
 - [x] 自审结论（`B140B-review.log` 首行 `PASS / 2 error + 8 minor`，本节 §10 逐条；e1 待内存窗，余下全收）
 - [ ] 像素 rerun (c)（自审 e1；**未跑**，待内存窗；不等则停线/走 17 直供分支）
 - [ ] 全套校验（`rust-test.sh` 全量 / doc / layers / order-sync / deny / budget：**未跑**；
-  本批实跑：fmt + clippy 全绿 + `--lib` 93 法 + xmp 27 法 + 对照架 checks + `check-no-iop-names`）
+  本批实跑：fmt + clippy 全绿 + `--lib` 93 法（含 xmp 27 法）+ 对照架 checks + `check-no-iop-names`）
