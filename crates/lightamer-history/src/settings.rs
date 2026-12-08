@@ -18,7 +18,8 @@
 
 use std::collections::BTreeMap;
 
-use lightamer_iop_traits::{ParamType, ParamsDesc};
+use lightamer_blend::BlendSettings;
+use lightamer_iop_traits::{BLEND_OPACITY_MAX, BLEND_OPACITY_MIN, ParamType, ParamsDesc};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 /// Wire format version of [`PhotoSettings`].
@@ -286,23 +287,44 @@ pub struct ModuleInstance {
     /// Parameter name to typed value, sorted by name on the wire.
     #[serde(default)]
     pub params: BTreeMap<String, SettingValue>,
+    /// Uniform blend settings; `None` (and a missing key on load) means no
+    /// blending — the instance renders as if blending did not exist. Not a
+    /// module parameter: the module's `commit` never reads it, the pipe does.
+    /// B14-1 adds the shaped-mask field here; old snapshots keep parsing.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub blend: Option<BlendSettings>,
 }
 
 impl ModuleInstance {
-    /// Checks declared parameters against one module description.
+    /// Checks declared parameters and the blend setting against one module description.
     ///
     /// Fields the description does not declare are kept unchecked; a
     /// description with no fields yet ([`ParamsDesc`] unset, the state of all
     /// A3 stubs) accepts everything. A wrong kind or an out-of-domain value
-    /// is an error — values are never silently repaired.
+    /// is an error — values are never silently repaired. Blend is checked
+    /// even for undescribed modules: a hand-written snapshot can smuggle an
+    /// out-of-range opacity past [`BlendSettings::checked`].
     ///
     /// # Errors
     ///
     /// [`SettingsError::TypeMismatch`] when a declared parameter holds a
     /// value of another kind (including [`SettingValue::Text`], which no
     /// [`ParamType`] declares today); [`SettingsError::OutOfRange`] when a
-    /// declared parameter is outside its domain.
+    /// declared parameter — or the blend opacity — is outside its domain.
     pub fn validate(&self, params: ParamsDesc) -> Result<(), SettingsError> {
+        if let Some(blend) = &self.blend {
+            let opacity = f64::from(blend.opacity);
+            if !opacity.is_finite()
+                || opacity < f64::from(BLEND_OPACITY_MIN)
+                || opacity > f64::from(BLEND_OPACITY_MAX)
+            {
+                return Err(SettingsError::OutOfRange {
+                    module: self.module.clone(),
+                    param: lightamer_iop_traits::BLEND_OPACITY_KEY.to_owned(),
+                    reason: "blend opacity outside 0-100",
+                });
+            }
+        }
         let Some(fields) = params.fields else {
             return Ok(());
         };
@@ -467,6 +489,20 @@ impl PhotoSettings {
                     });
                 }
             }
+            // Blend rides the same gate: a hand-built opacity smuggled past
+            // `BlendSettings::checked` must refuse like a params float, never
+            // serialize to `null` (m1).
+            if instance
+                .blend
+                .as_ref()
+                .is_some_and(|blend| !blend.opacity.is_finite())
+            {
+                return Err(SettingsError::OutOfRange {
+                    module: instance.module.clone(),
+                    param: lightamer_iop_traits::BLEND_OPACITY_KEY.to_owned(),
+                    reason: "non-finite float",
+                });
+            }
         }
         Ok(serde_json::to_string(self)?)
     }
@@ -569,6 +605,7 @@ mod tests {
             name: None,
             enabled: true,
             params: all_kinds().into_iter().collect(),
+            blend: None,
         });
         settings.instances.upsert(ModuleInstance {
             module: "mod_b".to_owned(),
@@ -578,6 +615,7 @@ mod tests {
             params: [("p_float".to_owned(), SettingValue::Float(2.0))]
                 .into_iter()
                 .collect(),
+            blend: None,
         });
         settings
     }
@@ -592,6 +630,65 @@ mod tests {
         );
         let back = PhotoSettings::from_json(&text).unwrap();
         assert_eq!(back, settings);
+    }
+
+    #[test]
+    fn absent_blend_writes_no_bytes() {
+        use lightamer_blend::BlendSettings;
+        let bare = sample_settings();
+        let text = bare.canonical_json().unwrap();
+        assert!(
+            !text.contains("blend"),
+            "no blend key without blend: {text}"
+        );
+        let mut blended = bare.clone();
+        let instance = blended.instances.get("mod_a", 0).unwrap().clone();
+        blended.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings::checked(50.0).unwrap()),
+            ..instance
+        });
+        let blended_text = blended.canonical_json().unwrap();
+        assert!(blended_text.contains("\"blend\""), "{blended_text}");
+        let back = PhotoSettings::from_json(&blended_text).unwrap();
+        assert_eq!(back, blended);
+        // The snapshot identity folds the setting: toggling blend rekeys.
+        assert_ne!(blended.hash64(), bare.hash64());
+    }
+
+    #[test]
+    fn validate_rejects_out_of_range_blend() {
+        use lightamer_blend::BlendSettings;
+        let desc = ParamsDesc::unset();
+        sample_settings().validate_all(&|_| Some(desc)).unwrap();
+        for bad in [101.0f32, -1.0, f32::NAN, f32::INFINITY] {
+            let mut settings = sample_settings();
+            let instance = settings.instances.get("mod_a", 0).unwrap().clone();
+            settings.instances.upsert(ModuleInstance {
+                blend: Some(BlendSettings { opacity: bad }),
+                ..instance
+            });
+            let err = settings.validate_all(&|_| Some(desc)).unwrap_err();
+            assert!(
+                matches!(err, SettingsError::OutOfRange { .. }),
+                "opacity {bad}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_blend_refuses_instead_of_mangling() {
+        use lightamer_blend::BlendSettings;
+        let mut settings = sample_settings();
+        let instance = settings.instances.get("mod_a", 0).unwrap().clone();
+        settings.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings { opacity: f32::NAN }),
+            ..instance
+        });
+        let err = settings.canonical_json().unwrap_err();
+        assert!(
+            matches!(err, SettingsError::OutOfRange { .. }),
+            "NaN opacity refuses: {err}"
+        );
     }
 
     #[test]
@@ -611,6 +708,7 @@ mod tests {
         assert_eq!(only.name, None);
         assert!(only.enabled);
         assert!(only.params.is_empty());
+        assert!(only.blend.is_none(), "missing blend reads as no blending");
     }
 
     #[test]
@@ -622,6 +720,7 @@ mod tests {
             name: None,
             enabled: true,
             params: all_kinds().into_iter().collect(),
+            blend: None,
         });
         let text = settings.canonical_json().unwrap();
         let back = PhotoSettings::from_json(&text).unwrap();
@@ -679,6 +778,7 @@ mod tests {
             name: None,
             enabled: true,
             params: [(name.to_owned(), value)].into_iter().collect(),
+            blend: None,
         }
     }
 
@@ -691,6 +791,7 @@ mod tests {
             params: [("p_floats".to_owned(), SettingValue::Floats(values))]
                 .into_iter()
                 .collect(),
+            blend: None,
         }
     }
 
@@ -748,6 +849,7 @@ mod tests {
             name: None,
             enabled: true,
             params: [(name.to_owned(), value)].into_iter().collect(),
+            blend: None,
         }
     }
 
@@ -787,6 +889,7 @@ mod tests {
             params: [("p_float".to_owned(), SettingValue::Bool(true))]
                 .into_iter()
                 .collect(),
+            blend: None,
         };
         assert!(unset.validate(ParamsDesc::unset()).is_ok());
     }
@@ -870,6 +973,7 @@ mod tests {
             params: [("p_int".to_owned(), SettingValue::Int(1))]
                 .into_iter()
                 .collect(),
+            blend: None,
         });
         first.instances.upsert(ModuleInstance {
             module: "mod_a".to_owned(),
@@ -877,6 +981,7 @@ mod tests {
             name: None,
             enabled: true,
             params: all_kinds().into_iter().collect(),
+            blend: None,
         });
         let mut second = PhotoSettings::default();
         let mut reversed = all_kinds();
@@ -887,6 +992,7 @@ mod tests {
             name: None,
             enabled: true,
             params: reversed.into_iter().collect(),
+            blend: None,
         });
         second.instances.upsert(ModuleInstance {
             module: "mod_b".to_owned(),
@@ -896,6 +1002,7 @@ mod tests {
             params: [("p_int".to_owned(), SettingValue::Int(1))]
                 .into_iter()
                 .collect(),
+            blend: None,
         });
         assert_eq!(first, second);
         assert_eq!(

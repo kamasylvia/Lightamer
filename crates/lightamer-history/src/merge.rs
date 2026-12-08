@@ -36,7 +36,8 @@ pub struct ModuleParams {
 pub enum MergeSelection {
     /// Whole instances: each named instance replaces the target's same
     /// instance or is added when the target lacks it. A named instance the
-    /// source lacks leaves the target untouched.
+    /// source lacks leaves the target untouched. The whole instance moves,
+    /// blend settings included.
     Modules(Vec<ModuleRef>),
     /// Named parameters of instances: each named parameter present in the
     /// source instance overwrites the target's same parameter. Parameters
@@ -44,6 +45,11 @@ pub enum MergeSelection {
     /// target lacks the instance but the source has it, the instance is
     /// created carrying only the selected parameters present in the source
     /// (plus the source's switch and name).
+    ///
+    /// Blend never moves at parameter grain: selecting `module.param` leaves
+    /// both sides' blend settings exactly where they were (a target that
+    /// keeps an old opacity after a params paste is the documented semantic,
+    /// not a leak).
     Params(Vec<ModuleParams>),
 }
 
@@ -82,6 +88,7 @@ pub fn merge_adjustments(
                         name: from.name.clone(),
                         enabled: from.enabled,
                         params: std::collections::BTreeMap::new(),
+                        blend: None,
                     });
                 for name in &entry.params {
                     if let Some(value) = from.params.get(name) {
@@ -118,6 +125,7 @@ mod tests {
                 .iter()
                 .map(|(name, value)| ((*name).to_owned(), value.clone()))
                 .collect::<BTreeMap<_, _>>(),
+            blend: None,
         }
     }
 
@@ -296,5 +304,56 @@ mod tests {
         assert_eq!(made.params.get("p_x"), Some(&SettingValue::Float(2.0)));
         assert!(!made.enabled);
         assert_eq!(merged.process, ProcessVersion(1));
+    }
+
+    fn blended(module: &str, opacity: f64) -> ModuleInstance {
+        let mut made = instance(module, 0, true, &[]);
+        made.blend = Some(lightamer_blend::BlendSettings::checked(opacity).unwrap());
+        made
+    }
+
+    #[test]
+    fn blend_moves_only_at_module_grain() {
+        let target = settings(1, &[blended("mod_a", 25.0)]);
+        let source = settings(7, &[blended("mod_a", 75.0)]);
+        // Params grain: the stale target opacity survives (documented semantic).
+        let merged = merge_adjustments(
+            &target,
+            &source,
+            &MergeSelection::Params(vec![ModuleParams {
+                module: "mod_a".to_owned(),
+                multi: 0,
+                params: vec!["p_x".to_owned()],
+            }]),
+        );
+        assert_eq!(
+            merged
+                .instances
+                .get("mod_a", 0)
+                .unwrap()
+                .blend
+                .as_ref()
+                .map(|settings| settings.opacity.to_bits()),
+            Some(25.0f32.to_bits())
+        );
+        // Modules grain: the source instance (blend included) replaces.
+        let merged = merge_adjustments(
+            &target,
+            &source,
+            &MergeSelection::Modules(vec![ModuleRef {
+                module: "mod_a".to_owned(),
+                multi: 0,
+            }]),
+        );
+        assert_eq!(
+            merged
+                .instances
+                .get("mod_a", 0)
+                .unwrap()
+                .blend
+                .as_ref()
+                .map(|settings| settings.opacity.to_bits()),
+            Some(75.0f32.to_bits())
+        );
     }
 }

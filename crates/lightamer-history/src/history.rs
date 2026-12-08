@@ -380,6 +380,7 @@ mod tests {
             params: [("p_float".to_owned(), SettingValue::Float(value))]
                 .into_iter()
                 .collect(),
+            blend: None,
         });
         Arc::new(settings)
     }
@@ -528,6 +529,7 @@ mod tests {
             params: [("p_int".to_owned(), SettingValue::Int(7))]
                 .into_iter()
                 .collect(),
+            blend: None,
         });
         let mut target = PhotoSettings::default();
         assert_eq!(target.process, ProcessVersion::V1);

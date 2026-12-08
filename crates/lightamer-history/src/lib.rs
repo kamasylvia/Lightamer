@@ -25,6 +25,7 @@
 //!     params: [("p_bool".to_owned(), lightamer_history::SettingValue::Bool(true))]
 //!         .into_iter()
 //!         .collect(),
+//!     blend: None,
 //! });
 //! let text = settings.canonical_json().expect("serializable");
 //! assert_eq!(PhotoSettings::from_json(&text).expect("parse"), settings);
