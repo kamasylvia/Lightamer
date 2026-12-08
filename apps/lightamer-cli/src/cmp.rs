@@ -383,8 +383,13 @@ impl PartialOrd for WorstSample {
 }
 
 impl Ord for WorstSample {
+    // Heap order: smallest diff first; ties broken by *larger* serial first,
+    // so the evicted boundary sample is the larger serial and the kept
+    // samples are the smaller serials (final order stays diff desc, serial asc).
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        (self.diff, self.serial).cmp(&(other.diff, other.serial))
+        self.diff
+            .cmp(&other.diff)
+            .then_with(|| other.serial.cmp(&self.serial))
     }
 }
 
@@ -743,6 +748,17 @@ mod tests {
         // serial breaks the 20/20 tie: channel 2 of pixel 0 first.
         assert_eq!((top[1].x, top[1].c), (0, 2));
         assert_eq!((top[2].x, top[2].c), (1, 1));
+    }
+
+    #[test]
+    fn worst_boundary_tie_keeps_smaller_serials() {
+        // Six equal diffs, keep two: the evicted boundary samples must be
+        // the larger serials (all diff 50 at serials 0..6 -> keep 0, 1).
+        let (a, b) = tiny_pair(&[0, 0, 0, 0, 0, 0], &[50, 50, 50, 50, 50, 50]);
+        let top = worst_of(&a, &b, 2);
+        assert_eq!(top.len(), 2);
+        assert_eq!((top[0].diff, top[0].serial), (50, 0));
+        assert_eq!((top[1].diff, top[1].serial), (50, 1));
     }
 
     #[test]
