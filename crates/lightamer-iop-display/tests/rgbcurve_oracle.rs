@@ -15,6 +15,7 @@ use lightamer_color::profile::{
     self, BuiltinProfile, ProfileInfo, builtin_profile, estimate_exp, profile_info,
     uncompensate_middle_grey,
 };
+use lightamer_iop_display::modules::rgbcurve::sample_channel;
 use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeKind, PipeState, Plane, PlaneMut, Roi};
 use lightamer_oracle as oracle;
 use serde_json::{Map, Value};
@@ -569,4 +570,56 @@ fn invalid_params_are_rejected_and_invalid_curves_render_identity() {
     // 4 channels, so the pipe cannot hand this module a 3-channel plane;
     // the `channels != 4` arm is defensive and untestable through the
     // public plane API.
+}
+
+#[test]
+fn module_tables_match_oracle_directly() {
+    // B11-5: the module's own `sample_channel` against the verbatim commit
+    // tables and fits. `tables_and_coeffs_match_oracle` pins oracle ==
+    // re-derived formula; this one pins module == oracle, so a broken
+    // module table turns red here.
+    let linear = linear_info();
+    let srgb = srgb_info();
+    let linear_out = to_curve_profile(&linear, true);
+    let srgb_out = to_curve_profile(&srgb, true);
+    for (code, kind) in SPLINES {
+        let code = i32::try_from(code).expect("spline code fits");
+        for nodes in node_groups() {
+            for (autoscale, preserve) in [(0, 1), (1, 2)] {
+                for (compensate, work, oracle_profile) in [
+                    (false, None, None),
+                    (false, Some(&linear as &ProfileInfo), None),
+                    (true, Some(&linear as &ProfileInfo), Some(&linear_out)),
+                    (true, Some(&srgb as &ProfileInfo), Some(&srgb_out)),
+                ] {
+                    let padded = [pad(&nodes), pad(&nodes), pad(&nodes)];
+                    let n = i32::try_from(nodes.len()).expect("nodes fit");
+                    let (tables, coeffs) = oracle::probe_rgbcurve_commit(
+                        &padded,
+                        &[n, n, n],
+                        &[code, code, code],
+                        autoscale,
+                        i32::from(compensate),
+                        preserve,
+                        oracle_profile,
+                    )
+                    .expect("oracle commits");
+                    for ch in 0..3 {
+                        let (want_table, want_fit) =
+                            sample_channel(kind, &nodes, compensate, work).expect("module samples");
+                        let got_table = &tables[ch * 65536..(ch + 1) * 65536];
+                        assert_eq!(got_table.len(), want_table.len());
+                        for (k, (&got, &want)) in got_table.iter().zip(&want_table).enumerate() {
+                            assert_eq!(
+                                got.to_bits(),
+                                want.to_bits(),
+                                "spline {code} channel {ch} entry {k} autoscale {autoscale} comp {compensate}"
+                            );
+                        }
+                        assert_eq!(coeffs[ch], want_fit, "spline {code} channel {ch} fit");
+                    }
+                }
+            }
+        }
+    }
 }

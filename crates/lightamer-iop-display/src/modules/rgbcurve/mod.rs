@@ -214,13 +214,14 @@ fn resolve_work(state: &PipeState) -> Option<ProfileInfo> {
 
 /// Samples one channel: the nodes, optionally middle-grey-compensated,
 /// through the shared sampler, then the float table and the fit.
+/// Public so the oracle gate compares the module's own tables directly.
 ///
 /// # Errors
 ///
 /// [`PipeError::Backend`] when the node list escapes the params layer or
 /// even the identity curve refuses to sample (both unreachable: the commit
 /// checks 1..=20 pairs first, and two nodes always solve).
-fn sample_channel(
+pub fn sample_channel(
     kind: SplineType,
     nodes: &[(f32, f32)],
     compensate: bool,
