@@ -29,6 +29,8 @@ lightamer-iop-raw = { path = "../../crates/lightamer-iop-raw" }
 lightamer-iop-color = { path = "../../crates/lightamer-iop-color" }
 lightamer-iop-display = { path = "../../crates/lightamer-iop-display" }
 lightamer-iop-geom = { path = "../../crates/lightamer-iop-geom" }
+# B14-0b: `develop-probe --blend` builds `BlendSettings` for chain nodes.
+lightamer-blend = { path = "../../crates/lightamer-blend" }
 lightamer-registry = { path = "../../crates/lightamer-registry" }
 serde_json = "1"
 

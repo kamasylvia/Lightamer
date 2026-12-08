@@ -413,6 +413,8 @@ fn engine_geometry_export_matches_probe() {
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("probe");
     assert_eq!(

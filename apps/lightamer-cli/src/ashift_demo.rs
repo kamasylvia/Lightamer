@@ -276,8 +276,9 @@ pub fn run(req: &AshiftRequest) -> Result<AshiftReport, Error> {
         evidence: Vec::new(),
     };
     for (name, ashift, crop) in variants() {
-        let nodes =
-            develop_probe::chain(&image, false, false, None, crop, ashift, None, None, None);
+        let nodes = develop_probe::chain(
+            &image, false, false, None, crop, ashift, None, None, None, None,
+        );
         let final_out = lightamer_pipeline::final_frame_for(
             &develop_probe::lookup,
             &nodes,

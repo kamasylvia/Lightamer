@@ -76,6 +76,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]
                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB] [--rgbcurve R;G;B;T;A;P[;C]]
                     [--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P] [--tonecurve L;A;B;T;M;U;P]
+                    [--exposure EV] [--blend MOD:OPACITY ...]
                      export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
@@ -137,6 +138,19 @@ impl Args {
         self.flags.iter().any(|(key, _)| key == flag)
     }
 
+    /// Every occurrence of a repeatable flag, in order (`--blend` rides this).
+    fn values(&self, flag: &str) -> Result<Vec<String>, Failure> {
+        let mut out = Vec::new();
+        for (key, value) in &self.flags {
+            if key == flag {
+                let Some(text) = value.clone() else {
+                    return Err(Failure::Usage(format!("{flag} wants a value")));
+                };
+                out.push(text);
+            }
+        }
+        Ok(out)
+    }
     fn check_only(&self, allowed: &[&str]) -> Result<(), Failure> {
         for (key, _) in &self.flags {
             if !allowed.contains(&key.as_str()) {
@@ -761,6 +775,8 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--rgbcurve",
         "--rgblevels",
         "--tonecurve",
+        "--exposure",
+        "--blend",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -773,8 +789,72 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
     let out = args
         .value("--out")?
         .ok_or_else(|| Failure::Usage("--out <PNG> is required".to_owned()))?;
-    let flip = match args.value("--flip")? {
+    let flip = flip_opt(args)?;
+    let crop = crop_opt(args)?;
+    let ashift = match args.value("--ashift")? {
         None => None,
+        Some(text) => Some(parse_ashift(&text)?),
+    };
+    let rgbcurve = match args.value("--rgbcurve")? {
+        None => None,
+        Some(text) => Some(parse_rgbcurve(&text)?),
+    };
+    let rgblevels = match args.value("--rgblevels")? {
+        None => None,
+        Some(text) => Some(parse_rgblevels(&text)?),
+    };
+    let tonecurve = tonecurve_opt(args)?;
+    let exposure = exposure_opt(args)?;
+    let blends = blends_opt(args)?;
+    develop_probe::run(&develop_probe::ProbeRequest {
+        input: PathBuf::from(input),
+        out: PathBuf::from(out),
+        with_gamma: args.present("--with-gamma"),
+        with_lens: args.present("--with-lens"),
+        flip,
+        crop,
+        ashift,
+        rgbcurve,
+        rgblevels,
+        tonecurve,
+        exposure,
+        blends,
+    })?;
+    Ok(())
+}
+
+/// Reads the optional `--exposure` flag (split out so `cmd_develop_probe`
+/// stays under the line-count lint).
+fn exposure_opt(args: &Args) -> Result<Option<f32>, Failure> {
+    match args.value("--exposure")? {
+        None => Ok(None),
+        Some(text) => {
+            let ev: f32 = text
+                .parse()
+                .map_err(|_| Failure::Usage("--exposure wants EV".to_owned()))?;
+            if !ev.is_finite() {
+                return Err(Failure::Usage("--exposure wants EV".to_owned()));
+            }
+            Ok(Some(ev))
+        }
+    }
+}
+
+/// Reads the repeatable `--blend` flag (split out so `cmd_develop_probe`
+/// stays under the line-count lint).
+fn blends_opt(args: &Args) -> Result<Vec<(String, f64)>, Failure> {
+    let mut blends = Vec::new();
+    for text in args.values("--blend")? {
+        blends.push(parse_blend(&text)?);
+    }
+    Ok(blends)
+}
+
+/// Reads the optional `--flip` flag (split out so `cmd_develop_probe`
+/// stays under the line-count lint).
+fn flip_opt(args: &Args) -> Result<Option<u32>, Failure> {
+    match args.value("--flip")? {
+        None => Ok(None),
         Some(text) => {
             let bits = text
                 .parse::<u32>()
@@ -782,11 +862,16 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
             if bits > 7 {
                 return Err(Failure::Usage("--flip wants 0..=7".to_owned()));
             }
-            Some(bits)
+            Ok(Some(bits))
         }
-    };
-    let crop = match args.value("--crop")? {
-        None => None,
+    }
+}
+
+/// Reads the optional `--crop` flag (split out so `cmd_develop_probe`
+/// stays under the line-count lint).
+fn crop_opt(args: &Args) -> Result<Option<xmp::CropParams>, Failure> {
+    match args.value("--crop")? {
+        None => Ok(None),
         Some(text) => {
             let parts: Vec<&str> = text.split(',').collect();
             if parts.len() != 4 && parts.len() != 6 {
@@ -812,42 +897,16 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
             } else {
                 (-1, -1)
             };
-            Some(xmp::CropParams {
+            Ok(Some(xmp::CropParams {
                 cx: edges[0],
                 cy: edges[1],
                 cw: edges[2],
                 ch: edges[3],
                 ratio_n,
                 ratio_d,
-            })
+            }))
         }
-    };
-    let ashift = match args.value("--ashift")? {
-        None => None,
-        Some(text) => Some(parse_ashift(&text)?),
-    };
-    let rgbcurve = match args.value("--rgbcurve")? {
-        None => None,
-        Some(text) => Some(parse_rgbcurve(&text)?),
-    };
-    let rgblevels = match args.value("--rgblevels")? {
-        None => None,
-        Some(text) => Some(parse_rgblevels(&text)?),
-    };
-    let tonecurve = tonecurve_opt(args)?;
-    develop_probe::run(&develop_probe::ProbeRequest {
-        input: PathBuf::from(input),
-        out: PathBuf::from(out),
-        with_gamma: args.present("--with-gamma"),
-        with_lens: args.present("--with-lens"),
-        flip,
-        crop,
-        ashift,
-        rgbcurve,
-        rgblevels,
-        tonecurve,
-    })?;
-    Ok(())
+    }
 }
 
 /// Parses `--rgbcurve R;G;B;T;A;P[;C]`: three `x:y,...` node groups, three
@@ -1055,6 +1114,21 @@ fn parse_tonecurve(text: &str) -> Result<xmp::ToneCurveParams, Failure> {
         unbound,
         preserve,
     })
+}
+
+/// Parses `--blend MOD:OPACITY`: the module id plus a 0–100 opacity in
+/// percent. Repeatable; repeats name the last opacity (last-wins).
+fn parse_blend(text: &str) -> Result<(String, f64), Failure> {
+    let usage = || Failure::Usage("--blend wants MOD:OPACITY".to_owned());
+    let (module, opacity) = text.split_once(':').ok_or_else(usage)?;
+    if module.is_empty() {
+        return Err(usage());
+    }
+    let opacity: f64 = opacity.parse().map_err(|_| usage())?;
+    if !(0.0..=100.0).contains(&opacity) {
+        return Err(usage());
+    }
+    Ok((module.to_owned(), opacity))
 }
 
 /// Parses `--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB`.

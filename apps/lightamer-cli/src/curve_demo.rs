@@ -329,6 +329,7 @@ pub fn run(req: &CurveRequest) -> Result<CurveReport, Error> {
             variant.rgbcurve.as_ref(),
             variant.rgblevels.as_ref(),
             variant.tonecurve.as_ref(),
+            None,
         );
         let final_out = lightamer_pipeline::final_frame_for(
             &develop_probe::lookup,

@@ -501,6 +501,8 @@ fn run_pixel_variant(
         rgbcurve: None,
         rgblevels: None,
         tonecurve: Some(variant.tonecurve),
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("probe");
     for (id, notices) in &report.notices {

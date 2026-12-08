@@ -3903,6 +3903,7 @@ name = "lightamer-cli"
 version = "0.1.0"
 dependencies = [
  "lightamer-apple",
+ "lightamer-blend",
  "lightamer-catalog",
  "lightamer-decode",
  "lightamer-engine",

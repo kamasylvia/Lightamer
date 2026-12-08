@@ -114,6 +114,7 @@ pub fn run(req: &CropRequest) -> Result<CropReport, Error> {
             None,
             None,
             None,
+            None,
         );
         let final_out = lightamer_pipeline::final_frame_for(
             &develop_probe::lookup,

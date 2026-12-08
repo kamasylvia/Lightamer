@@ -260,6 +260,8 @@ fn curves_engine_export_matches_probe() {
         rgbcurve: Some(variant.rgbcurve),
         rgblevels: Some(variant.rgblevels),
         tonecurve: Some(variant.tonecurve),
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("probe");
     assert_eq!(

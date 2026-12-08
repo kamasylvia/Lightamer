@@ -409,6 +409,8 @@ fn run_pixel_variant(
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("probe");
     assert_eq!(
@@ -484,6 +486,8 @@ fn flip_crop_22mp_matches_baseline() {
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("lens rerun");
     assert_eq!(
@@ -662,6 +666,8 @@ fn run_roi_variant(
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("probe");
     assert_eq!(
@@ -856,6 +862,8 @@ fn flip_direction_renders_transposed() {
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("probe");
     assert_eq!(

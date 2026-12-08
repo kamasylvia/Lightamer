@@ -440,6 +440,8 @@ fn run_pixel_variant(
         rgbcurve: None,
         rgblevels: Some(variant.rgblevels),
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("probe");
     for (id, notices) in &report.notices {
@@ -524,6 +526,8 @@ fn run_order_probe(sample_file: &Path, work: &Path) {
         rgbcurve: Some(RgbCurveParams::defaults()),
         rgblevels: Some(variant_independent().rgblevels),
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("order probe");
     for (id, notices) in &report.notices {

@@ -125,6 +125,8 @@ fn develop_probe_matches_dt_whole_chain() {
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     };
     let report = develop_probe::run(&request).expect("first probe");
     assert_eq!(
@@ -145,6 +147,8 @@ fn develop_probe_matches_dt_whole_chain() {
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("second probe");
     develop_probe::run(&ProbeRequest {
@@ -158,6 +162,8 @@ fn develop_probe_matches_dt_whole_chain() {
         rgbcurve: None,
         rgblevels: None,
         tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
     })
     .expect("gamma probe");
     let bytes = |path: &Path| std::fs::read(path).expect("read png");

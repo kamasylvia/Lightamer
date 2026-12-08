@@ -55,10 +55,16 @@ pub struct ProbeRequest {
     /// `colorin` without one) with these typed params (`None` omits the
     /// node; the module is disabled by default).
     pub rgblevels: Option<crate::xmp::RgbLevelsParams>,
+    /// Insert the `exposure` stage after `flip` with this EV (`None` omits
+    /// the node, matching a baseline whose exposure history is empty).
+    pub exposure: Option<f32>,
     /// Insert the `tonecurve` stage after `rgblevels` (or right after
     /// `rgbcurve`/`colorin` without them) with these typed params (`None`
     /// omits the node; the module is disabled by default).
     pub tonecurve: Option<crate::xmp::ToneCurveParams>,
+    /// Uniform blends to hang on chain nodes: `(module id, opacity percent)`.
+    /// Unknown modules and modules without blending are render errors.
+    pub blends: Vec<(String, f64)>,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -158,6 +164,7 @@ pub(crate) fn chain(
     rgbcurve: Option<&crate::xmp::RgbCurveParams>,
     rgblevels: Option<&crate::xmp::RgbLevelsParams>,
     tonecurve: Option<&crate::xmp::ToneCurveParams>,
+    exposure: Option<f32>,
 ) -> Vec<PipeNode> {
     let mut nodes = vec![
         node("rawprepare", rawprepare_params()),
@@ -173,6 +180,9 @@ pub(crate) fn chain(
     }
     if let Some(orientation) = flip {
         nodes.push(node("flip", flip_params(orientation)));
+    }
+    if let Some(ev) = exposure {
+        nodes.push(node("exposure", exposure_params(ev)));
     }
     if let Some(box_params) = crop {
         nodes.push(node("crop", crop_params(box_params)));
@@ -220,6 +230,66 @@ pub fn ashift_params(params: &crate::xmp::AshiftParams) -> Map<String, Value> {
         json!({"type": "int", "value": params.mode}),
     );
     map
+}
+
+/// `exposure` params: manual cells at this EV (the commit defaults any
+/// missing key; the deflicker cells ride the manual defaults).
+#[must_use]
+pub fn exposure_params(ev: f32) -> Map<String, Value> {
+    let mut map = Map::new();
+    map.insert(
+        "mode".to_owned(),
+        json!({"type": "enum", "value": "manual"}),
+    );
+    map.insert("black".to_owned(), json!({"type": "float", "value": 0.0}));
+    map.insert("exposure".to_owned(), json!({"type": "float", "value": ev}));
+    map.insert(
+        "deflicker_percentile".to_owned(),
+        json!({"type": "float", "value": 50.0}),
+    );
+    map.insert(
+        "deflicker_target_level".to_owned(),
+        json!({"type": "float", "value": -4.0}),
+    );
+    map.insert(
+        "compensate_exposure_bias".to_owned(),
+        json!({"type": "bool", "value": false}),
+    );
+    map.insert(
+        "compensate_hilite_pres".to_owned(),
+        json!({"type": "bool", "value": true}),
+    );
+    map
+}
+
+/// Hangs uniform blends on the named chain nodes: each pair is a module id
+/// plus an opacity in percent. A repeat names the last opacity (last-wins).
+/// Unknown modules and modules without blending are render errors, so a
+/// typo fails loudly instead of rendering unblended.
+fn apply_blends(nodes: &mut [PipeNode], blends: &[(String, f64)]) -> Result<(), Error> {
+    use lightamer_iop_traits::ModuleFlags;
+    for (id, opacity) in blends {
+        let Some(module) = lookup(id) else {
+            return Err(Error(format!(
+                "develop-probe: --blend module '{id}' is unknown"
+            )));
+        };
+        if !module.flags().contains(ModuleFlags::BLEND) {
+            return Err(Error(format!(
+                "develop-probe: --blend module '{id}' declares no blending"
+            )));
+        }
+        let Some(node) = nodes.iter_mut().find(|node| &node.id == id) else {
+            return Err(Error(format!(
+                "develop-probe: --blend module '{id}' is not on the chain"
+            )));
+        };
+        node.blend = Some(
+            lightamer_blend::BlendSettings::checked(*opacity)
+                .map_err(|err| Error(format!("develop-probe: --blend '{id}': {err}")))?,
+        );
+    }
+    Ok(())
 }
 
 /// `rgbcurve` params: three node lists (only the first `num` pairs), the
@@ -495,7 +565,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         1.0,
     )
     .map_err(|err| Error(format!("develop-probe: bad output region: {err}")))?;
-    let nodes = chain(
+    let mut nodes = chain(
         &image,
         req.with_lens,
         req.with_gamma,
@@ -505,7 +575,9 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         req.rgbcurve.as_ref(),
         req.rgblevels.as_ref(),
         req.tonecurve.as_ref(),
+        req.exposure,
     );
+    apply_blends(&mut nodes, &req.blends)?;
     // The wanted frame comes from the dimensions row (a flip swaps it, a
     // crop truncates it); the probe always renders the Export kind.
     let final_out = lightamer_pipeline::final_frame_for(
@@ -699,7 +771,7 @@ mod tests {
         let image = ImageInfo::new(64, 64, ColorSpace::Raw);
         assert_eq!(
             ids(&super::chain(
-                &image, false, false, None, None, None, None, None, None,
+                &image, false, false, None, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -712,7 +784,7 @@ mod tests {
         );
         assert_eq!(
             ids(&super::chain(
-                &image, true, false, None, None, None, None, None, None,
+                &image, true, false, None, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -726,7 +798,7 @@ mod tests {
         );
         assert_eq!(
             ids(&super::chain(
-                &image, false, true, None, None, None, None, None, None,
+                &image, false, true, None, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -740,7 +812,7 @@ mod tests {
         );
         assert_eq!(
             ids(&super::chain(
-                &image, true, true, None, None, None, None, None, None,
+                &image, true, true, None, None, None, None, None, None, None,
             )),
             [
                 "rawprepare",
@@ -771,6 +843,7 @@ mod tests {
                 None,
                 None,
                 None,
+                None,
             )),
             [
                 "rawprepare",
@@ -792,6 +865,7 @@ mod tests {
                 None,
                 None,
                 Some(geometry_sample()),
+                None,
                 None,
                 None,
                 None,
@@ -822,6 +896,7 @@ mod tests {
                     ratio_d: -1,
                 }),
                 Some(geometry_sample()),
+                None,
                 None,
                 None,
                 None,
@@ -850,6 +925,7 @@ mod tests {
                 Some(&crate::xmp::RgbCurveParams::defaults()),
                 None,
                 None,
+                None,
             )),
             [
                 "rawprepare",
@@ -871,6 +947,7 @@ mod tests {
                 None,
                 None,
                 Some(&crate::xmp::RgbLevelsParams::defaults()),
+                None,
                 None,
             )),
             [
@@ -929,6 +1006,7 @@ mod tests {
             None,
             None,
             Some(&crate::xmp::ToneCurveParams::defaults()),
+            None,
         );
         let tone_steps = steps(&tonecurve_nodes, &image);
         assert_eq!(
@@ -951,6 +1029,7 @@ mod tests {
             None,
             None,
             Some(&crate::xmp::RgbCurveParams::defaults()),
+            None,
             None,
             None,
         );
