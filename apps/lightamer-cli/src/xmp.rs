@@ -24,6 +24,83 @@ pub trait DtParamsEncoder {
 pub const BLENDOP_VERSION: u32 = 10;
 /// Compressed default blend blob; accepted as-is by the 5.6.2 oracle.
 pub const BLENDOP_PARAMS: &str = "gz14eJxjYIAACQYYOOHEgAYY0QVwggZ7CB6pfNoAAEkgGQQ=";
+/// Current blend params version: the verbatim `dt_develop_blend_params_t`
+/// (`src/develop/blend.h:31`, pinned by the `blend-params` oracle entry).
+pub const BLENDOP_VERSION_V15: u32 = 15;
+
+/// Strongly-typed uniform blend settings for one history entry's
+/// `blendop_params` blob (`dt_develop_blend_params_t`, v15, 420 bytes).
+///
+/// Only the uniform case this wave: `mask_mode` and `opacity` are settable,
+/// every other field carries `_default_blendop_params` (`blend.c:41-64`).
+/// The baseline migrates a bare `mask_mode = 1` entry to flexi (17) on read
+/// and blends the same bytes (B14-0b probe).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BlendParams {
+    /// `mask_mode`: 1 = uniform (`DEVELOP_MASK_ENABLED`); the uniform entry.
+    pub mask_mode: u32,
+    /// Mixing opacity in percent, darktable's unit.
+    pub opacity: f32,
+}
+
+impl BlendParams {
+    /// Uniform blend at this opacity: bare struct, no mask shapes.
+    #[must_use]
+    pub fn uniform(opacity: f32) -> Self {
+        Self {
+            mask_mode: 1,
+            opacity,
+        }
+    }
+
+    /// 420 little-endian bytes mirroring the verbatim struct; field offsets
+    /// are pinned by `blend_blob_layout_matches_the_verbatim_tu`.
+    #[must_use]
+    pub fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(420);
+        out.extend_from_slice(&self.mask_mode.to_le_bytes()); // 0
+        out.extend_from_slice(&0i32.to_le_bytes()); // 4 blend_cst = CS_NONE
+        out.extend_from_slice(&0x18u32.to_le_bytes()); // 8 blend_mode = NORMAL2
+        out.extend_from_slice(&0.0f32.to_le_bytes()); // 12 blend_parameter
+        out.extend_from_slice(&self.opacity.to_le_bytes()); // 16 opacity
+        out.extend_from_slice(&0u32.to_le_bytes()); // 20 mask_combine = NORM_EXCL
+        out.extend_from_slice(&0i32.to_le_bytes()); // 24 mask_id
+        out.extend_from_slice(&0u32.to_le_bytes()); // 28 blendif
+        out.extend_from_slice(&0.0f32.to_le_bytes()); // 32 feathering_radius
+        out.extend_from_slice(&5u32.to_le_bytes()); // 36 feathering_guide = IN_AFTER_BLUR
+        out.extend_from_slice(&0.0f32.to_le_bytes()); // 40 blur_radius
+        out.extend_from_slice(&0.0f32.to_le_bytes()); // 44 contrast
+        out.extend_from_slice(&0.0f32.to_le_bytes()); // 48 brightness
+        out.extend_from_slice(&0.0f32.to_le_bytes()); // 52 details
+        out.extend_from_slice(&1u32.to_le_bytes()); // 56 feather_version
+        out.extend_from_slice(&0u32.to_le_bytes()); // 60 mask_lock
+        out.extend_from_slice(&0i32.to_le_bytes()); // 64 blend_mask_id = NO_MASKID
+        for _ in 0..16 {
+            // 68 + ch*16: blendif_parameters per channel {0, 0, 1, 1}
+            out.extend_from_slice(&0.0f32.to_le_bytes());
+            out.extend_from_slice(&0.0f32.to_le_bytes());
+            out.extend_from_slice(&1.0f32.to_le_bytes());
+            out.extend_from_slice(&1.0f32.to_le_bytes());
+        }
+        for _ in 0..16 {
+            out.extend_from_slice(&0.0f32.to_le_bytes()); // 324 boost
+        }
+        out.extend_from_slice(&[0u8; 20]); // 388 raster_mask_source
+        out.extend_from_slice(&0i32.to_le_bytes()); // 408 raster_mask_instance
+        out.extend_from_slice(&(-1i32).to_le_bytes()); // 412 raster_mask_id = INVALID_MASKID
+        out.extend_from_slice(&0i32.to_le_bytes()); // 416 raster_mask_invert = FALSE
+        out
+    }
+}
+
+/// One history entry plus its blend blob: `None` writes the legacy default
+/// (v10 + compressed), `Some` writes the entry's own v15 hex blob.
+pub struct BlendEntry<'a> {
+    /// The module params entry.
+    pub encoder: &'a dyn DtParamsEncoder,
+    /// The entry's own blend blob, if it carries one.
+    pub blend: Option<BlendParams>,
+}
 
 /// Fixed `DateTimeOriginal` all fixtures carry (byte-stable output).
 pub const FIXTURE_DATETIME: &str = "2026:11:25 00:00:00";
@@ -648,10 +725,11 @@ fn escape_attr(value: &str) -> String {
         .replace('"', "&quot;")
 }
 
-/// Emit a minimal darktable sidecar: changed modules only, auto-presets off,
-/// no XML comments (a leading comment makes darktable reject the whole file).
+/// Emit a minimal darktable sidecar with per-entry blend blobs: changed
+/// modules only, auto-presets off, no XML comments (a leading comment makes
+/// darktable reject the whole file).
 #[must_use]
-pub fn emit_xmp(derived_from: &str, entries: &[&dyn DtParamsEncoder]) -> String {
+pub fn emit_xmp_with_blends(derived_from: &str, entries: &[BlendEntry]) -> String {
     let mut doc = String::with_capacity(2048);
     doc.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     doc.push_str("<x:xmpmeta xmlns:x=\"adobe:ns:meta/\" x:xmptk=\"XMP Core 4.4.0-Exiv2\">\n");
@@ -678,17 +756,26 @@ pub fn emit_xmp(derived_from: &str, entries: &[&dyn DtParamsEncoder]) -> String 
     doc.push_str("   <darktable:history>\n");
     doc.push_str("    <rdf:Seq>\n");
     for (num, entry) in entries.iter().enumerate() {
-        let params = hex_lower(&entry.encode_le());
+        let params = hex_lower(&entry.encoder.encode_le());
         doc.push_str("     <rdf:li\n");
         let _ = writeln!(doc, "      darktable:num=\"{num}\"");
-        let _ = writeln!(doc, "      darktable:operation=\"{}\"", entry.operation());
+        let _ = writeln!(doc, "      darktable:operation=\"{}\"", entry.encoder.operation());
         doc.push_str("      darktable:enabled=\"1\"\n");
-        let _ = writeln!(doc, "      darktable:modversion=\"{}\"", entry.modversion());
+        let _ = writeln!(doc, "      darktable:modversion=\"{}\"", entry.encoder.modversion());
         let _ = writeln!(doc, "      darktable:params=\"{params}\"");
         doc.push_str("      darktable:multi_name=\"\"\n");
         doc.push_str("      darktable:multi_priority=\"0\"\n");
-        let _ = writeln!(doc, "      darktable:blendop_version=\"{BLENDOP_VERSION}\"");
-        let _ = writeln!(doc, "      darktable:blendop_params=\"{BLENDOP_PARAMS}\"/>");
+        match &entry.blend {
+            None => {
+                let _ = writeln!(doc, "      darktable:blendop_version=\"{BLENDOP_VERSION}\"");
+                let _ = writeln!(doc, "      darktable:blendop_params=\"{BLENDOP_PARAMS}\"/>");
+            }
+            Some(blend) => {
+                let blob = hex_lower(&blend.encode_le());
+                let _ = writeln!(doc, "      darktable:blendop_version=\"{BLENDOP_VERSION_V15}\"");
+                let _ = writeln!(doc, "      darktable:blendop_params=\"{blob}\"/>");
+            }
+        }
     }
     doc.push_str("    </rdf:Seq>\n");
     doc.push_str("   </darktable:history>\n");
@@ -696,6 +783,17 @@ pub fn emit_xmp(derived_from: &str, entries: &[&dyn DtParamsEncoder]) -> String 
     doc.push_str(" </rdf:RDF>\n");
     doc.push_str("</x:xmpmeta>\n");
     doc
+}
+
+/// Emit a minimal darktable sidecar: changed modules only, auto-presets off,
+/// no XML comments (a leading comment makes darktable reject the whole file).
+#[must_use]
+pub fn emit_xmp(derived_from: &str, entries: &[&dyn DtParamsEncoder]) -> String {
+    let wrapped: Vec<BlendEntry> = entries
+        .iter()
+        .map(|encoder| BlendEntry { encoder: *encoder, blend: None })
+        .collect();
+    emit_xmp_with_blends(derived_from, &wrapped)
 }
 
 #[cfg(test)]
@@ -1302,4 +1400,127 @@ mod tests {
         let doc = emit_xmp(GOLDEN_NAME, &[&tonecurve]);
         assert_eq!(doc, fixture("expected-g10-tonecurve.xmp"));
     }
+
+    #[test]
+    fn blend_blob_layout_matches_the_verbatim_tu() {
+        // The authoritative geometry is the transcribed TU's `sizeof` plus
+        // its 23 field offsets; the writer below must mirror them exactly.
+        assert_eq!(BlendParams::uniform(50.0).encode_le().len(), 420);
+        assert_eq!(lightamer_oracle::blend_params_size(), 420);
+        assert_eq!(
+            lightamer_oracle::blend_params_layout(),
+            [
+                420, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 324,
+                388, 408, 412, 416,
+            ]
+        );
+    }
+
+    #[test]
+    fn blend_uniform_encodes_defaults_with_two_live_fields() {
+        let bytes = BlendParams::uniform(50.0).encode_le();
+        assert_eq!(bytes.len(), 420);
+        assert_eq!(&bytes[0..4], &1u32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &0i32.to_le_bytes());
+        assert_eq!(&bytes[8..12], &0x18u32.to_le_bytes());
+        assert_eq!(&bytes[12..16], &0.0f32.to_le_bytes());
+        assert_eq!(&bytes[16..20], &50.0f32.to_le_bytes());
+        assert_eq!(&bytes[20..24], &0u32.to_le_bytes());
+        assert_eq!(&bytes[24..28], &0i32.to_le_bytes());
+        assert_eq!(&bytes[28..32], &0u32.to_le_bytes());
+        assert_eq!(&bytes[32..36], &0.0f32.to_le_bytes());
+        assert_eq!(&bytes[36..40], &5u32.to_le_bytes());
+        assert_eq!(&bytes[40..56], &vec![0u8; 16][..]);
+        assert_eq!(&bytes[56..60], &1u32.to_le_bytes());
+        assert_eq!(&bytes[60..64], &0u32.to_le_bytes());
+        assert_eq!(&bytes[64..68], &0i32.to_le_bytes());
+        for chunk in bytes[68..324].chunks_exact(16) {
+            assert_eq!(&chunk[0..4], &0.0f32.to_le_bytes());
+            assert_eq!(&chunk[4..8], &0.0f32.to_le_bytes());
+            assert_eq!(&chunk[8..12], &1.0f32.to_le_bytes());
+            assert_eq!(&chunk[12..16], &1.0f32.to_le_bytes());
+        }
+        assert_eq!(&bytes[324..388], &vec![0u8; 64][..]);
+        assert_eq!(&bytes[388..408], &vec![0u8; 20][..]);
+        assert_eq!(&bytes[408..412], &0i32.to_le_bytes());
+        assert_eq!(&bytes[412..416], &(-1i32).to_le_bytes());
+        assert_eq!(&bytes[416..420], &0i32.to_le_bytes());
+    }
+
+    #[test]
+    fn blend_params_round_trip() {
+        // Test-local decoder over the Q1 offset table: type reads back
+        // field-exact. `mask_combine` and the tail refuse tampering.
+        fn decode(bytes: &[u8]) -> Option<BlendParams> {
+            if bytes.len() != 420 {
+                return None;
+            }
+            let u = |range: std::ops::Range<usize>| -> Option<u32> {
+                Some(u32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
+            };
+            let i = |range: std::ops::Range<usize>| -> Option<i32> {
+                Some(i32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
+            };
+            let f = |range: std::ops::Range<usize>| -> Option<f32> {
+                Some(f32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
+            };
+            if u(4..8)? != 0 || u(8..12)? != 0x18 || u(20..24)? != 0 || u(28..32)? != 0 {
+                return None;
+            }
+            if f(12..16)? != 0.0 || f(32..36)? != 0.0 || u(36..40)? != 5 {
+                return None;
+            }
+            if f(40..44)? != 0.0 || f(44..48)? != 0.0 || f(48..52)? != 0.0 || f(52..56)? != 0.0 {
+                return None;
+            }
+            if u(56..60)? != 1 || u(60..64)? != 0 || i(64..68)? != 0 {
+                return None;
+            }
+            for chunk in bytes.get(68..324)?.chunks_exact(16) {
+                if f32::from_le_bytes(chunk.get(0..4)?.try_into().ok()?) != 0.0
+                    || f32::from_le_bytes(chunk.get(4..8)?.try_into().ok()?) != 0.0
+                    || f32::from_le_bytes(chunk.get(8..12)?.try_into().ok()?) != 1.0
+                    || f32::from_le_bytes(chunk.get(12..16)?.try_into().ok()?) != 1.0
+                {
+                    return None;
+                }
+            }
+            if bytes.get(324..388)?.iter().any(|b| *b != 0)
+                || bytes.get(388..408)?.iter().any(|b| *b != 0)
+                || i(408..412)? != 0
+                || i(412..416)? != -1
+                || i(416..420)? != 0
+            {
+                return None;
+            }
+            Some(BlendParams {
+                mask_mode: u(0..4)?,
+                opacity: f(16..20)?,
+            })
+        }
+        let params = BlendParams::uniform(50.0);
+        let decoded = decode(&params.encode_le()).expect("layout decodes");
+        assert_eq!(decoded, params);
+        assert_eq!(decode(&[0u8; 419]), None, "short blob refused");
+        let mut bad_mode = params.encode_le();
+        bad_mode[8] = 0x19;
+        assert_eq!(decode(&bad_mode), None, "bounded mode refused");
+        let mut bad_tail = params.encode_le();
+        bad_tail[412] = 0;
+        assert_eq!(decode(&bad_tail), None, "tail tamper refused");
+    }
+
+    #[test]
+    fn g11_matches_golden_byte_for_byte() {
+        let exposure = ExposureParams::manual_plus_1ev();
+        let doc = emit_xmp_with_blends(
+            "5G4A9394-compressed-lossless.DNG",
+            &[BlendEntry {
+                encoder: &exposure,
+                blend: Some(BlendParams::uniform(50.0)),
+            }],
+        );
+        assert_eq!(doc, fixture("expected-g11-exposure-blend50.xmp"));
+    }
 }
+
