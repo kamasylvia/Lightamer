@@ -266,7 +266,7 @@ pub fn exposure_params(ev: f32) -> Map<String, Value> {
 /// plus an opacity in percent. A repeat names the last opacity (last-wins).
 /// Unknown modules and modules without blending are render errors, so a
 /// typo fails loudly instead of rendering unblended.
-fn apply_blends(nodes: &mut [PipeNode], blends: &[(String, f64)]) -> Result<(), Error> {
+pub(crate) fn apply_blends(nodes: &mut [PipeNode], blends: &[(String, f64)]) -> Result<(), Error> {
     use lightamer_iop_traits::ModuleFlags;
     for (id, opacity) in blends {
         let Some(module) = lookup(id) else {

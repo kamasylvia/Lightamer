@@ -24,6 +24,7 @@ macro_rules! println {
 
 pub mod ashift_demo;
 pub mod bench;
+pub mod blend_demo;
 pub mod ca_demo;
 pub mod capabilities;
 pub mod cmp;

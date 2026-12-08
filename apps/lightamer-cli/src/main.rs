@@ -29,9 +29,9 @@ macro_rules! print {
 }
 
 use lightamer_cli::{
-    ashift_demo, bench, ca_demo, capabilities, cmp, commands, crop_demo, curve_demo, decode,
-    develop_probe, display_demo, fetch, lens_demo, render, render_demo, selftest, stream_demo,
-    util, xmp,
+    ashift_demo, bench, blend_demo, ca_demo, capabilities, cmp, commands, crop_demo, curve_demo,
+    decode, develop_probe, display_demo, fetch, lens_demo, render, render_demo, selftest,
+    stream_demo, util, xmp,
 };
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -86,6 +86,8 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
                                                    B10 perspective before/after evidence (dev tool)
      curve-demo --input RAW --out DIR [--evidence DIR]
                                                    B11-5 curve before/after evidence (dev tool)
+     blend-demo --input RAW --out DIR [--evidence DIR]
+                                                   B14-0b blend opacity evidence (dev tool)
      run on a real session prints the file's photo ids shortened to 8 chars
      \n\
      exit: 0 ok; 1 check failed; 2 usage/IO error";
@@ -1300,6 +1302,25 @@ fn cmd_curve_demo(args: &Args) -> Result<(), Failure> {
     Ok(())
 }
 
+fn cmd_blend_demo(args: &Args) -> Result<(), Failure> {
+    args.check_only(&["--input", "--out", "--evidence"])?;
+    if !args.positionals.is_empty() {
+        return Err(Failure::Usage("blend-demo takes no positionals".to_owned()));
+    }
+    let input = args
+        .value("--input")?
+        .ok_or_else(|| Failure::Usage("--input <RAW> is required".to_owned()))?;
+    let out = args
+        .value("--out")?
+        .ok_or_else(|| Failure::Usage("--out <DIR> is required".to_owned()))?;
+    blend_demo::run(&blend_demo::BlendRequest {
+        input: PathBuf::from(input),
+        out_dir: PathBuf::from(out),
+        evidence_dir: args.value("--evidence")?.map(PathBuf::from),
+    })?;
+    Ok(())
+}
+
 fn cmd_decode(args: &Args) -> Result<(), Failure> {
     args.check_only(&["--dump", "--thumb", "--repeat"])?;
     if !args.positionals.is_empty() {
@@ -1352,6 +1373,7 @@ fn run(raw: &[String]) -> Result<(), Failure> {
         "crop-demo" => cmd_crop_demo(&split_args(rest)),
         "ashift-demo" => cmd_ashift_demo(&split_args(rest)),
         "curve-demo" => cmd_curve_demo(&split_args(rest)),
+        "blend-demo" => cmd_blend_demo(&split_args(rest)),
         "help" | "--help" | "-h" => {
             println!("{HELP}");
             Ok(())
