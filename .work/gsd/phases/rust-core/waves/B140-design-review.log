@@ -1,0 +1,17 @@
+NO-GO / 16 issue
+1. 清单谓词名上游不存在：`_transform_for_blend` / `_piece_wants_blending` 在 0217b5f1d5 的 `src/develop/blend.h` / `src/develop/blend.c` / `src/develop/blends/blendif_rgb_hsl.c` / `src/develop/blends/blendif_lab.c` 中 `grep -c` 皆 0（实测）；§1 未引用二者虽未复述错误，但 Q4 空间划分也未对接真实存在的判定链（`dt_develop_blend_colorspace` blend.h:812、blend.c 色彩映射约 140-160、`_blend_default_module_blend_colorspace` blend.c:66 + 公开包装 :94），自研划分等价性无人论证。
+2. Q1 serde 属性写错致"缺席零字节"不成立：`#[serde(default, skip_serializing_if = "none")]` 中 `none` 不是谓词函数（应为 `Option::is_none`），按行文编译即断；旧快照缺席反序列化为 None 的主张随之悬空。
+3. Q1 层方向与扩展口无据：§1 只声明 blend=L1、常量在 L0（`BLEND_OPACITY_*`/`BLEND_OPACITY_KEY`），消费侧 history/merge/engine/pipeline/chain 的层号与是否回指 L1 通篇未声明，无环性不可判；B14-1 `mask: Option<MaskSpec>` 与 B14A Raster 变体只给名字，而上游 raster 四字段（`raster_mask_source/instance/id/invert`，blend.h:187-236 实读字段在列）在 `MaskSpec` 中无处安放，"够用"无据；且"缺席=不混合"（blend 层）与"缺席=均匀"（mask 层）两层缺席语义在 §1 未并置消歧。
+4. Q1"不塞 params"理由 (ii)(iii) 未举证：`parse_selection` 拒点号名、`SettingValue` 塞不进平形状，两个被引行为的定义行号均不在 §1 实读清单（清单仅 blend.h:31-238、blend.c:41-93/1075-1110、dttypes.h:55-112、两 blendif 指定区间）内，设计自洽性上是悬空前提。
+5. Q2 写漏历史/持久三件：`ModuleInstance.blend` 进快照后，`historyHash` 是否折叠 blend、sidecar 字段与 schema 版本号、undo/redo/jump 恢复路径，§1 只字未提；Q6 引擎门"set→快照变→重渲染变"恰依赖这三者，门断言了设计未给出的机制。
+6. Q2 `updateInteraction` 留"实现时核"：D-H1 下拖拽 blend 经 patch 还是离散 commit，决定 live 值是否污染 history；§1 把该判定推迟到实现，Q2 作为设计不完整。
+7. Q2 merge 语义缺口：Params 粒"blend 不随" × "粘贴/同步走同 merge"，params 粘贴将保留目标旧 opacity（过期不透明度残留），§1 无警示，"文档登记"未指明文件与键；Modules 粒"整实例带走"是否含 B14-1 未来 mask 字段未定义。
+8. Q4 `a` 面自相矛盾："input Rgb/Hsl→rgb 路、Lab/Lch→lab 路"若成立，a 已在混合空间，则"a=模块实际吃的面=转换副本若有"中的转换副本何时出现、谁物化/释放、是否进 cache 键，全未交代。
+9. Q4 划分与上游映射不一致且部分无据：上游 `_blend_default_module_blend_colorspace`（blend.c:66-92 实读）为 HSL→RGB_DISPLAY、JzCzhz→RGB_SCENE、RAW→RAW，设计把 Raw/JzCzhz 一律判 `ChainError::BlendUnsupported`（含 highlights/hotpixels 两模块直接拒装），把上游支持的两路砍成拒绝且无理由；8 模块表中 `tonecurve=Lab` 的 input 空间依据不在 §1 实读行号内。
+10. Q4 tiled/stream 理由不成立：`run_tiled` 同"整输出面做一次"与分块内存初衷冲突（100MP 整面缓冲未评估）；均匀 lerp 是逐点运算，设计自认"均匀逐窗数学等价"却以"整面输入不在手"拒流——该理由对均匀情形为假，真正的拒因（B14-3b 契约归属）设计未如此写。
+11. Q5"不钳"是有意偏离但未声明：上游为钳位语义 `CLIP(d->opacity/100)`（blend.c:550、:1083 实读），设计改"入口拒域外"未标注为偏离；且"入口"指 `develop.set` 的 `checked` 还是 `blend_uniform_*` 自验，§1 两可——若后者不验，直接调用者可传入域外，`OpacityOutOfRange` 成死变体或 unsound。
+12. Q5 命名与 deny 不闭合：`BlendError::ShapMismatch` 拼写缺 e（应 ShapeMismatch）；deny 只写"`indexing_slicing` 等"，"等"掩盖完整 deny 表；输出端可变分块需 `chunks_exact_mut`，§1 只写 `chunks_exact(4)` + `try_from`，可行性论证缺一半。
+13. Q5 `out[3]=m` 循环担保："管线无任何按 alpha 分支的消费者"配"实现时 grep 复核"——以待办证明当下结论，而 Q6 管线门"混合输出==blend(输入,模块输出)"恰依赖该断言。
+14. Q6 TU 不可编译：两 blendif 各自定义 `typedef _blend_row_func`（rgb_hsl:40-44 五参 / lab:39-45 七参实读）与 `_BLEND_FUNC` 宏（rgb_hsl:45 / lab:46，替换体不同实读）——单 TU 同时收录 = typedef 冲突硬错误 + 宏重定义，"按文件分两次定义"未写 `#undef`，§1 方案编译不过。
+15. Q6 `for_each_channel` 切片带毒：`dttypes.h:93-112` 是 `#if/#else/#endif` 双腿全集（OpenMP 腿 93-95、非 OpenMP 腿 103-104，grep 行号实读），"无 OpenMP 腿"要求 TU 编译时 `_OPENMP`/`OPENMP_SIMD_` 未定义，但 §1 未给 build.rs 的 flag 保证，原样粘贴把 OpenMP 腿一并带入。
+16. Q6 逐位门 flaky 风险：两 blendif 源头带 `#pragma GCC optimize "...fast-math...fp-contract=fast"`（两文件 19-26 行实读），C 端在 0.333 网格的收缩/结合与 Rust 严格 IEEE 逐位相等不可保证；NaN 按位比忽略 C/Rust 路径载荷与 quiet 位差异；"两种尺寸+奇行宽"未定义 Rust 整面布局与 C 行函数 `stride` 的对应关系。

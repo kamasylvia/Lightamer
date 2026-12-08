@@ -1,0 +1,17 @@
+GO / 16 issue
+1. 谓词引用已纠正闭合：§1 L15-18 给出判定链 _transform_for_blend（1470-1475：blend参数在场且 mask_mode != DISABLED 且 SUPPORTS_BLENDING→转混合空间）→ _piece_wants_blending（1699-1709：mask_mode & ENABLED→调 dt_develop_blend_process），缺席=混合步不跑=我方 blend=None；经 refs/dt-master git show 实核两定义存在。[minor：路径写裸文件名，实为 src/develop/pixelpipe_hb.c；blendif 两文件实为 src/develop/blends/ 下，行号区间命中]
+2. serde 属性已纠正闭合：§1 L24 为 #[serde(default, skip_serializing_if = "Option::is_none")]，缺席=不混合、旧快照逐字节不变。
+3. 层方向/三态/raster 预留成立闭合：§1 L25 history L2→L1、pipeline L2→L1、engine L4→L1，常量 iop-traits L0，cargo xtask layers 判；实核 TABLE（blend L1/history L2/pipeline L2/engine L4/iop-traits L0）下行边无环；三态消歧 None=不混合/Some均匀/Some成形 + B14-1 mask additive + raster 四字段 source/instance/id/invert 对 blend.h raster_mask_source/instance/id/invert 同名。[minor：三态写法 Some{mask:…} 超前于本批 BlendSettings{opacity}，按 B14-1 additive 理解]
+4. 引证行号补齐闭合：develop.rs:362-430 parse_selection（按点切分 param 粒，module/param 单一粒度）实存；settings.rs:117-132 SettingValue 六种平值实存。
+5. 持久三件自洽闭合：hash64 over canonical_json（settings.rs canonical_json→to_string、hash64 FNV-1a 实存），blend 字段加入后自动折入 + 显式测试钉；sidecar/history_store 存规范 JSON 文本、FORMAT_VERSION=1 不动、additive optional 免升版（ModuleInstance 现有字段 serde default 先例）；undo/redo/jump 整快照恢复、blend 随行无单独路径。
+6. updateInteraction 内存语义闭合：real.rs develop.set/develop.updateInteraction 同走 set_args（379/889 行一带）→merged_settings→update_interaction，live 栈 + NoInteraction 守卫、落盘只在 endInteraction，拖拽 live 不污染 history，D-H1 成立、无推迟项。
+7. merge 两粒度语义闭合：merge.rs:60-100 实核 Modules 粒整实例 clone（含未来 mask 按值带走）、Params 粒只动 params（目标新建实例承接旧值）；目标旧 opacity 残留记为语义 + merge.rs 文档位点 + 本报告警示。
+8. a 面转换副本说明闭合：run_untiled convert:Option<LabDirection> 预算内转换副本、用后即弃实存；§1 Q4 a=模块实际吃的面（转换副本若有）、b=模块输出、原位写入输出面，blend 不新分配。
+9. Raw/JzCzhz 拒与 tonecurve 依据闭合：改范围声明非能力判断（上游 blendif_raw/JzCzhz 路存在，B14-0 只做显示 RGB+Lab 均匀 normal，12 模式归 B14-2、raw/scene 挂账）；8 模块映射实核 tonecurve Lab（134-136）/exposure 与 dither Rgb/highlights Raw，highlights/hotpixels 本批拒。[minor：“(mod.rs:133-137)”未指明哪个 mod.rs，但实测各模块对应行吻合]
+10. tiled/stream 表述闭合：tiled 拼装后整面一次、复用既有 convert 预算零新缓冲；stream plan_stream 准入 typed StreamRefused（RenderError::StreamRefused 在 render.rs/stream.rs 实存），拒因更正为契约归属 B14-3b、不许悄跳。
+11. CLIP 偏离与双层校验闭合：上游两处 CLIP(opacity/100)（mask 生成段与混合段，报告 550/1083）经 git show 实核模式存在；§1 Q5 偏离声明 + 命令入口 typed 拒域外 + blend_uniform_* 自验。
+12. 拼写/deny/chunks 闭合：ShapeMismatch（raster frame.rs 同拼写实存）；deny 引 lib.rs:3-10 全表（indexing_slicing/unwrap_used/expect_used/panic/todo/unimplemented）与本仓 blend lib.rs 实核一致；chunks_exact[_mut](4)+try_from 解构含 mut 端。
+13. alpha 零命中闭合：grep 复核产品代码 render.rs 0 命中、tonecurve 0 命中、exposure 0 命中；out[3]=m（模块直通 ch3、导出取 RGB）结论已入 Q5。
+14. TU 双 flavor 闭合（设计面）：上游 rgb 五参 / lab 七参 _blend_row_func 与不同 _BLEND_FUNC_PROTO 实核，单 TU 确冲突；处方两次定义 + #undef + 行函数宏改名 oracle_blend_{rgb,lab}_normal（签名不同）成立；DT_BLENDIF_*_CH/BCH=4/3 实核在位。
+15. for_each_channel 闭合（设计面）：dttypes.h:93/103 双腿（OPENMP_SIMD/回落 plain for）实核；处方取非 OpenMP 腿值本地定义 + build 无 -fopenmp 腿无关成立。
+16. fast-math/NaN/stride 闭合（设计面）：blendif 两文件头 #pragma GCC optimize（含 fast-math/finite-math-only，约 19-26）实核，抽取区间（rgb 369-403/lab 326-400 一带）在外；TU 沿 -fno-fast-math 严格 IEEE；标准 NaN 0x7FC00000 同运算序两边同载荷；Rust 行主 width×4 ↔ C stride=像素数、mask 逐像素契约成立。

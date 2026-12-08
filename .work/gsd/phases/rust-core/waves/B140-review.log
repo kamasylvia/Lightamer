@@ -1,0 +1,138 @@
+PASS / 0 error + 2 minor
+
+自审对象：B14-0 工作区 diff（B140-REPORT.md §1–§2 为设计输入；REPORT §3 起、prompt/design-review 日志、/tmp 均未读）。
+方法：只读。cargo 未跑（硬隔离）；对照架等价性按 extract.sh --check 的两步逻辑手工复刻：
+上游只经 `git -C …/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读取，
+blob SHA 与区间字节逐字节比对（见下 §1）。测试执行结果未复验，沿用 REPORT §4–§5 的 lane 自述。
+
+## §1 对照架（设计 §Q6）
+- 三片段与上游 @0217b5f1d5 字节一致：`blendif_rgb_hsl.c:387-403`、`blendif_lab.c:371-394`
+  （`_blend_normal_unbounded` 双文件）、`blendif_lab.c:327-341`（`_blend_Lab_scale/_rescale`），
+  `sed -n` 抽取与已入库 `.inc` 三份全 `diff` IDENTICAL；起止行闭包完整
+  （rgb 387 签名起/402 `}`止+403 空行；scale 327/336 双 `DT_OMP_DECLARE_SIMD` 起/333/341 `}`止；
+  lab 行函数 371 起/394 `}`止），大括号配对成立。
+- `rev-parse 0217b5f1d5:<path>` blob = manifest 登记值（rgb `1c534b62…3f4`、lab `72e387ad…8306`，
+  40 位全长吻合；注：初核一次因本机转录缺位误报 MISMATCH，逐字复核后消除）。
+- TU 胶水（`csrc/blend_tu.c`）：`_BLEND_FUNC_RGB/LAB` 逐字 = 上游两文件各自的 `_BLEND_FUNC`
+  定义（5 参 `(a,b,out:16),(stride)` / 7 参 `(a,b,out,min,max:16),(stride,min,max)`，
+  对应 `blendif_rgb_hsl.c:45` / `blendif_lab.c:46`），`#undef` 双 flavor 隔离；
+  行函数宏改名 + 非 static wrapper（static 符号不可外链，wrapper 零数学）；
+  `for_each_channel` 本地定义 = 非 OpenMP 腿原文（`dttypes.h:103-104`，本 TU 无 `-fopenmp`），
+  变参丢弃无影响（调用点均无对齐实参）；四通道常数 = 上游 `36-37` 行值；
+  min/max 探针传零数组且 unbounded 腿永不读取（函数体无引用），`DT_OMP_DECLARE_SIMD`
+  已是空宏故无对齐假设；文件头 fast-math 腿（两文件 `:19-26`）在区间外，
+  TU 沿 verbatim 构建 `-ffp-contract=off -fno-fast-math`（`build.rs:471-492` 三处）走严格 IEEE。
+- `build.rs`：`VERBATIM_TUS` + `UPSTREAM_SOURCES` 追加三行，`rerun-if-changed` 通用发射
+  （`:548` 按源列表循环，无需逐文件登记）；`layers` 表 `lightamer-blend` 已在 L1
+  （预登记，`xtask/src/layers.rs:65` 非本批新增，零 diff）；`extract.sh` blend 3 行、
+  总数 381→384、`--pincheck` 全钉 `0217b5f1d5`；MANIFEST/README 纯追加，
+  既有 TU/chain 入口零 diff。
+
+## §2 lightamer-blend（设计 §Q5）
+- 公式照抄：rgb `out=a*(1-m)+out*m, out[3]=m`（`lib.rs:121-133`）逐 lane 对应
+  `inc:12/14`；Lab scale→lerp→rescale 次序（`:158-179`）对应 lab `inc:15-22`，
+  含 alpha Lane 先算后弃再写 `m`（与上游 `tb[3]` 算后 `out[3]=m` 同构）；
+  `m=opacity/100` f32 除法，门内 `factor()` 与 `check_planes` 同位计算，
+  逐位门两侧 `m` 位一致（含 `0.333` 窄化）；无钳制（与 bounded 腿泾渭分明，
+  偏离声明 `CLIP` 在 `checked` 文档与报告 §Q5 已双挂）。
+- deny 全表（`:18-25` 六项）写法合规：`as_chunks::<4>` + 数组值解构，
+  产品代码零索引/unwrap/expect/panic/todo（diff 新增行扫过，命中全在各 `mod tests`
+  且各测试模块均有 `#![allow(...)]`）；`#[expect(cast_possible_truncation)]`
+  紧贴 range-check 注释（理由在位）。
+- 错误类型手写（`BlendError` + 手写 `Display`，零 thiserror/anyhow 依赖；
+  见 m2 未实现 `std::error::Error`）。
+- `checked` 双层：`BlendSettings::checked(f64)`（命令入口）+ `check_planes(f32)`
+  （直接调用入口）范围/非有限双拒，域外永不静默钳制。
+- Lab 量级常数 `1/100, 1/128, 100, 128` 为 f32 上下文编译期求值，与 C `1/100.0f` 同位。
+
+## §3 设置模型（设计 §Q1–Q2）
+- `ModuleInstance.blend: Option<BlendSettings>`（`settings.rs:294-295`）
+  `#[serde(default, skip_serializing_if = "Option::is_none")]`，
+  缺席零字节（`absent_blend_writes_no_bytes` 断言无 `"blend"` 子串 + 往返相等），
+  旧快照缺键读 `None`（`unknown_fields…:680` +1 断言在位）；`FORMAT_VERSION=1` 不动。
+- `hash64` 经 `canonical_json` 文本自动折入（在席混 `"blend"` 标签 + opacity 位，
+  `cache.rs:178-185`；`absent…` 含 hash 变化断言）。
+- `validate` 域检查：blend 覆盖无描述模块（手写档走私 opacity 即 `OutOfRange`，
+  `settings.rs:315-327`，用 `BLEND_OPACITY_KEY` 挂名）；`validate_rejects…` 覆
+  101/-1/NaN/Inf。
+- merge 两粒度：Modules 整实例 `upsert`（blend 随走，`:69-74`）；Params 只动 params
+  表 + 开关/名（`:76-100`，目标缺实例时新建 `blend: None`，目标有实例时 blend 原位），
+  语义在 `MergeSelection::Params` 文档钉死（残留非泄漏）。
+
+## §4 引擎（设计 §Q2）
+- `develop.set`/`updateInteraction` 三态：缺席 Keep / `null` Clear / 对象 Set；
+  SPECS 两处 `blend: ParamKind::Object, required: false`（`develop.rs:61-66/206-211`），
+  `checked_params` 只做键存在性检查、`parse_blend` 做形状检查（单键 `opacity`、
+  多键/非对象/非数字 typed 拒，7 种畸形 `set_refuses_malformed_blend` 全拒且快照步数不变）。
+- BLEND 旗门：无旗 set/clear 即 `BadParam`（`checked_instance:342-351`），
+  `set_refuses_blend_without_the_flag`（flag lookup 置空隔离）+ 快照不变断言。
+- `merged_settings` 三态应用（`:403-407`）；`set` 双路径（draft `run_set` + real
+  `develop_set` 快/慢腿）与 `develop_update`（live 内存 + `update_interaction`）
+  均透传 `&args.blend`（`real.rs:397-400/432-436/909-916` 三编辑点）；
+  D-H1 成立（live 无步、end 落盘，`update_carries…` 断言 1→1→2 步）。
+- `develop.reset` 整档回默认（`PhotoSettings::default()`，无实例故无 blend，
+  draft/real 双腿一致，无单独清字段路径）；undo/redo/jump 整快照（`history.rs`
+  本批仅测试字面量 `blend: None` 补齐）；`display.set` 协助实例 `blend: None`
+  （`display.rs:156`，协助面永不混合）；mcp 零 `ModuleInstance` 构造（grep 空）。
+
+## §5 管线（设计 §Q3–Q4）
+- `PipeNode`/`CommittedNode.blend` 携带（`chain.rs:56-58/71-73`），`build_chain` 直拷；
+  空间门 = 输入空间：Rgb/Hsl→rgb 路、Lab/Lch→lab 路，其余（Raw/JzCzhz/None）typed
+  `BlendUnsupported`（`:206-224`，范围声明非能力判断，设计已警示 B14-2 外 12 模式）。
+- 8 模块划分与门实测吻合：BLEND 旗 = exposure/dither/rgbcurve/rgblevels/
+  cacorrectrgb（Rgb 输入）+ tonecurve（Lab 输入）+ highlights/hotpixels（Raw 输入，
+  本批门拒）；模块 crate 本批零 diff（红线 iop-* 指模块箱，`iop-traits` L0 常量家除外）。
+- 缓存键缺席不变（无 `"blend"` 标签即旧向量逐字节，`:178-185`）；
+  在席 `"blend"` 标签 + `opacity.to_bits()`（-0.0 与 0.0 分键属既有保守语义，无害）。
+- `run_untiled` 处理后整面一次，`a` = 转换副本若有（`:1203`，副本由既有 convert 路
+  物化，blend 零新分配）；`run_tiled` 拼装后整面一次，转换面现物化（`:1313-1340`，
+  预算内随节点丢弃，与 REPORT §7.3 一致）；`apply_blend` 与门同构（rgb/lab 双判，
+  `:1075-1076`），面格式/范围失配 typed 拒（含未来几何 blender 的 defense 位，
+  build_chain 已先拒故不可达）。
+- `stream` typed 拒收（`StreamRefusal::Blend`，`stream.rs:105-113/522-529`），
+  拒因 = 契约归属 B14-3b（注释明示逐窗数学等价但 streaming 无整面输入面），
+  准入首位先于 stats/几何探针；既有 `plan_stream` 几何校验不受扰。
+
+## §6 门与封存
+- 逐位门：伪随机四通道面（>1/负/±Inf/标准 NaN `0x7FC00000`，64+91px）× 6 opacity
+  × 双空间逐位（`to_bits`，NaN 同载荷——运算序两边一致）；奇行宽 13×7 布局契约
+  （Rust 行主 `width*4` ↔ C `stride`=像素数，mask 逐像素）；C/Rust 同 IEEE
+  （`-ffp-contract=off -fno-fast-math` + Rust 无融合 ops 默认）。
+- 测试清单 19 项全在位（pipeline `blend_oracle.rs` 3 + render 4 + cache 2 + chain 1
+  + stream 1 + engine 4 + settings 3 + merge 1 + blend 4；`odd_width…` 初 grep 系
+  本实例拼写误植，复核存在——非产物问题）。
+- 对照架既有入口零变化（oracle diff = blend 专用 5 文件 + 4 新文件）；
+  `Cargo.lock` 仅工作区内依赖行（blend↔iop-traits/serde；history/engine/pipeline→blend），
+  零新增包、零版本号变更；层向 L1→L0、L2/L4→L1 合规（向下边非违规）。
+- 机械 `blend: None` 全覆盖编译锚点（negotiate/spill/finalscale/tiling/cli/testkit/catalog-common
+  的 +/- 行逐行扫过，非 `blend: None` 的 `+` 行为空）。
+
+## §7 红线抽查
+- `check-no-iop-names`（`xtask/src/no_names.rs`，四根 pipeline/engine/registry/history，
+  引号字面量匹配）：本批新增代码零模块名字面量（grep `"(exposure|…)"` 空；
+  命中仅 `exif.baseline_exposure` 字段访问与既有 doc，与扫描器字面量语义无关）。
+- 禁区零 diff：模块箱（iop-color/display/geom/raw）、`catalog/src`、`registry`、
+  `color`、`mcp`、`xmp`、根 `Cargo.toml`、`Scripts/`、`VERIFY`/`PLAN-*`、fixtures、
+  LICENSE/docs 全部干净（`--name-only` 按类复核，唯一 iop 命中是设计指定的
+  `iop-traits` L0 常量家）。
+
+## minor
+- m1 `canonical_json` 的非有限门未覆盖 `blend.opacity`（`settings.rs:477-492` 只扫
+  `params` 的 `Float/Floats`）。`BlendSettings.opacity` 为 pub f32，可经结构体字面量
+  绕过 `checked` 构造 NaN（`validate` 的存在即承认手写档可走私）；此值经
+  `serde_json::to_string` 会写成 `null` 再也读不回（门契约“拒而不损”被损而不拒），
+  `hash64` 随之对有损字节哈希。产品路径不可达（命令入口 `checked` + 落盘前
+  `validate` 双闸，JSON 输入本身不能携带非有限数），修法为把 blend 折入同一门，
+  约一行。
+- m2 `BlendError` 只有手写 `Display`（`blend/src/lib.rs:80-89`），未实现
+  `std::error::Error`；同仓 `OracleError`/`ChainError`/`SettingsError` 均实现。
+  现状无功能缺口（两处用点皆 `map_err` 转字符串：`render.rs:1103`、
+  `develop.rs:305-307`），仅一致性与 `?` 透传 ergonomics。
+
+## 未验项 + 风险
+- 未跑 cargo（硬隔离禁令）：全套/逐位门 3 遍、机检门（`blend --check`/`--pincheck`/
+  `layers`/`no-iop-names`）均未执行；对照架改用手工复刻两步（blob+区间字节）替代
+  `--check`，结论等价但非原命令输出。反向对照（临时改一处跑对应测试再还原）因
+  同一禁令未做。
+- 风险敞口：逐位门依赖“C `-fno-fast-math` + Rust 默认不融合”假设，静态成立，
+  实跑以 lane 的 3 遍绿为准，orchestrator 收割时以 CI/全套为准。
