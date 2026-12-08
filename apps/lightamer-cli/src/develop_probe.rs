@@ -765,6 +765,171 @@ mod tests {
     }
 
     #[test]
+    fn exposure_slot_sits_between_flip_and_crop() {
+        use lightamer_iop_traits::{ColorSpace, ImageInfo};
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw);
+        let crop = crate::xmp::CropParams {
+            cx: 0.0,
+            cy: 0.0,
+            cw: 1.0,
+            ch: 1.0,
+            ratio_n: -1,
+            ratio_d: -1,
+        };
+        let nodes = super::chain(
+            &image,
+            false,
+            false,
+            Some(6),
+            Some(crop),
+            None,
+            None,
+            None,
+            None,
+            Some(1.0),
+        );
+        assert_eq!(
+            ids(&nodes),
+            [
+                "rawprepare",
+                "temperature",
+                "highlights",
+                "demosaic",
+                "flip",
+                "exposure",
+                "crop",
+                "colorin",
+                "colorout"
+            ]
+        );
+        let exposure = nodes
+            .iter()
+            .find(|node| node.id == "exposure")
+            .expect("exposure node");
+        assert_eq!(exposure.params, super::exposure_params(1.0));
+    }
+
+    #[test]
+    fn exposure_params_carry_the_manual_cells() {
+        use serde_json::json;
+        let params = super::exposure_params(1.0);
+        assert_eq!(params["mode"], json!({"type": "enum", "value": "manual"}));
+        assert_eq!(params["exposure"], json!({"type": "float", "value": 1.0}));
+        assert_eq!(params["black"], json!({"type": "float", "value": 0.0}));
+        assert_eq!(
+            params["compensate_exposure_bias"],
+            json!({"type": "bool", "value": false})
+        );
+        assert_eq!(
+            params["compensate_hilite_pres"],
+            json!({"type": "bool", "value": true})
+        );
+        assert_eq!(
+            params["deflicker_percentile"],
+            json!({"type": "float", "value": 50.0})
+        );
+        assert_eq!(
+            params["deflicker_target_level"],
+            json!({"type": "float", "value": -4.0})
+        );
+        assert_eq!(params.len(), 7);
+    }
+
+    #[test]
+    fn apply_blends_hangs_opacity_and_last_wins() {
+        use lightamer_iop_traits::{ColorSpace, ImageInfo};
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw);
+        let mut nodes = super::chain(
+            &image,
+            false,
+            false,
+            None,
+            None,
+            None,
+            None,
+            None,
+            Some(&crate::xmp::ToneCurveParams::defaults()),
+            Some(0.0),
+        );
+        super::apply_blends(
+            &mut nodes,
+            &[
+                ("exposure".to_owned(), 25.0),
+                ("tonecurve".to_owned(), 50.0),
+                ("exposure".to_owned(), 75.0),
+            ],
+        )
+        .expect("blends apply");
+        let exposure = nodes
+            .iter()
+            .find(|node| node.id == "exposure")
+            .expect("exposure node");
+        assert_eq!(
+            exposure.blend,
+            Some(lightamer_blend::BlendSettings { opacity: 75.0 })
+        );
+        let tonecurve = nodes
+            .iter()
+            .find(|node| node.id == "tonecurve")
+            .expect("tonecurve node");
+        assert_eq!(
+            tonecurve.blend,
+            Some(lightamer_blend::BlendSettings { opacity: 50.0 })
+        );
+        let colorin = nodes
+            .iter()
+            .find(|node| node.id == "colorin")
+            .expect("colorin node");
+        assert!(colorin.blend.is_none(), "untouched nodes keep no blend");
+    }
+
+    #[test]
+    fn apply_blends_rejects_bad_targets() {
+        use lightamer_iop_traits::{ColorSpace, ImageInfo};
+        let image = ImageInfo::new(64, 64, ColorSpace::Raw);
+        let chain = |exposure: Option<f32>| {
+            super::chain(
+                &image, false, false, None, None, None, None, None, None, exposure,
+            )
+        };
+        let blend = |id: &str, opacity: f64| vec![(id.to_owned(), opacity)];
+        let failure = |result: Result<(), super::Error>| result.expect_err("must fail").0;
+
+        // Unknown module id.
+        assert!(
+            failure(super::apply_blends(
+                &mut chain(Some(0.0)),
+                &blend("nosuchmodule", 50.0)
+            ))
+            .contains("is unknown")
+        );
+        // Modules without `ModuleFlags::BLEND`.
+        for id in ["rawprepare", "colorin", "colorout"] {
+            let message = failure(super::apply_blends(&mut chain(Some(0.0)), &blend(id, 50.0)));
+            assert!(message.contains("declares no blending"), "{id}: {message}");
+        }
+        // Legal module absent from the chain.
+        assert!(
+            failure(super::apply_blends(
+                &mut chain(None),
+                &blend("exposure", 50.0)
+            ))
+            .contains("is not on the chain")
+        );
+        // Out-of-range and non-finite opacities.
+        for opacity in [-0.1, 100.1, f64::NAN, f64::INFINITY] {
+            let message = failure(super::apply_blends(
+                &mut chain(Some(0.0)),
+                &blend("exposure", opacity),
+            ));
+            assert!(
+                message.contains("opacity is outside 0-100"),
+                "opacity {opacity}: {message}"
+            );
+        }
+    }
+
+    #[test]
     #[allow(clippy::too_many_lines)] // One table of chain orders.
     fn single_chain_table_orders_geometry_between_demosaic_and_colorin() {
         use lightamer_iop_traits::{ColorSpace, ImageInfo};

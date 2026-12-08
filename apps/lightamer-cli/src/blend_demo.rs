@@ -200,7 +200,9 @@ fn render_probe(
 }
 
 /// The engine exporting with the exposure instance disabled (the
-/// passthrough side of the pair).
+/// passthrough side of the pair). The instance still carries uniform blend
+/// settings, so the passthrough shows `sort_chain_for` skipping a disabled
+/// node rather than an absent one.
 fn render_engine_disabled(input: &std::path::Path) -> Result<lightamer_raster::Frame, Error> {
     use lightamer_engine::Engine;
     let photo = input.to_string_lossy().into_owned();
@@ -214,7 +216,8 @@ fn render_engine_disabled(input: &std::path::Path) -> Result<lightamer_raster::F
         .execute(
             "develop.set",
             &serde_json::json!({"ids": [photo], "module": "exposure", "multi": 0,
-                                 "enabled": false, "patch": patch}),
+                                 "enabled": false, "blend": {"opacity": 50.0},
+                                 "patch": patch}),
         )
         .map_err(|err| Error(format!("blend-demo: engine set failed: {err}")))?;
     let ret = engine

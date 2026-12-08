@@ -714,6 +714,7 @@ fn blend_22mp_matches_baseline() {
         &work,
     );
     print_png_shas(&work);
+    export_prefs(&prefs_after);
     assert_eq!(
         std::fs::read(&prefs_before).expect("read prefs before"),
         std::fs::read(&prefs_after).expect("read prefs after"),

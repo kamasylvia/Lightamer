@@ -1403,3 +1403,116 @@ fn main() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::{Args, Failure, blends_opt, exposure_opt, parse_blend};
+
+    fn args(flags: &[(&str, Option<&str>)]) -> Args {
+        Args {
+            flags: flags
+                .iter()
+                .map(|&(key, value)| (key.to_owned(), value.map(ToOwned::to_owned)))
+                .collect(),
+            positionals: Vec::new(),
+        }
+    }
+
+    fn ok<T>(result: Result<T, Failure>) -> T {
+        match result {
+            Ok(value) => value,
+            Err(Failure::Usage(msg)) => panic!("unexpected usage error: {msg}"),
+            Err(Failure::Check(msg)) => panic!("unexpected check error: {msg}"),
+        }
+    }
+
+    fn assert_usage<T>(result: Result<T, Failure>) {
+        match result {
+            Err(Failure::Usage(_)) => {}
+            Err(Failure::Check(msg)) => panic!("expected usage error, got check: {msg}"),
+            Ok(_) => panic!("expected usage error, got Ok"),
+        }
+    }
+
+    #[test]
+    fn parse_blend_accepts_percentages() {
+        assert_eq!(ok(parse_blend("exposure:0")), ("exposure".to_owned(), 0.0));
+        assert_eq!(
+            ok(parse_blend("exposure:50")),
+            ("exposure".to_owned(), 50.0)
+        );
+        assert_eq!(
+            ok(parse_blend("tonecurve:100")),
+            ("tonecurve".to_owned(), 100.0)
+        );
+        assert_eq!(
+            ok(parse_blend("exposure:12.5")),
+            ("exposure".to_owned(), 12.5)
+        );
+    }
+
+    #[test]
+    fn parse_blend_rejects_bad_forms() {
+        for text in [
+            "exposure",
+            ":50",
+            "exposure:x",
+            "exposure:-1",
+            "exposure:100.1",
+            "exposure:NaN",
+            "exposure:inf",
+        ] {
+            assert_usage(parse_blend(text));
+        }
+    }
+
+    #[test]
+    fn exposure_flag_is_optional_and_finite() {
+        assert_eq!(ok(exposure_opt(&args(&[]))), None);
+        assert_eq!(
+            ok(exposure_opt(&args(&[("--exposure", Some("-1.5"))]))),
+            Some(-1.5)
+        );
+        assert_eq!(
+            ok(exposure_opt(&args(&[("--exposure", Some("1.0"))]))),
+            Some(1.0)
+        );
+        for text in ["NaN", "inf", "abc"] {
+            assert_usage(exposure_opt(&args(&[("--exposure", Some(text))])));
+        }
+    }
+
+    #[test]
+    fn blend_flag_keeps_every_occurrence_in_order() {
+        assert_eq!(ok(blends_opt(&args(&[]))), Vec::<(String, f64)>::new());
+        let flags = args(&[
+            ("--blend", Some("exposure:25")),
+            ("--blend", Some("tonecurve:50")),
+            ("--blend", Some("exposure:75")),
+        ]);
+        assert_eq!(
+            ok(blends_opt(&flags)),
+            vec![
+                ("exposure".to_owned(), 25.0),
+                ("tonecurve".to_owned(), 50.0),
+                ("exposure".to_owned(), 75.0),
+            ]
+        );
+        assert_usage(blends_opt(&args(&[("--blend", None)])));
+    }
+
+    #[test]
+    fn values_keeps_every_occurrence_and_rejects_a_bare_flag() {
+        let flags = args(&[
+            ("--blend", Some("a")),
+            ("--other", Some("b")),
+            ("--blend", Some("c")),
+        ]);
+        assert_eq!(
+            ok(flags.values("--blend")),
+            vec!["a".to_owned(), "c".to_owned()]
+        );
+        assert_eq!(ok(flags.values("--absent")), Vec::<String>::new());
+        assert_usage(args(&[("--blend", None)]).values("--blend"));
+    }
+}
