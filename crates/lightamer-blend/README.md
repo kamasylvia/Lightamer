@@ -1,8 +1,8 @@
 # lightamer-blend
 
-蒙版栅格化与混合。
+均匀不透明度混合（B14-0；栅格化与成形蒙版归 B14-1）。
 
 - 层：L1（见 `crates/README.md` 总表 `lightamer-blend` 一行；依赖方向由 `cargo xtask layers` 强制）。
-- 现状：骨架（只有包元数据测试），计划在 B14 填。
-- 主要入口：待填。
+- 现状：B14-0 已填（`BlendSettings` + 显示 RGB / Lab 两条 normal 原位混合；对照架 `blend` 模块 3 段 + `csrc/blend_tu.c`）。
+- 主要入口：`BlendSettings::checked`（0–100 校验）/ `blend_uniform_rgb` / `blend_uniform_lab`（四通道 f32 面原位混合）；错误类型手写 `BlendError`。
 - 单独跑测试：`cargo test -p lightamer-blend`。

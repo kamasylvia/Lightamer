@@ -8,3 +8,6 @@ publish.workspace = true
 
 [lints]
 workspace = true
+[dependencies]
+lightamer-iop-traits = { path = "../lightamer-iop-traits" }
+serde = { version = "1", features = ["derive"] }

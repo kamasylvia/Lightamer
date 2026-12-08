@@ -288,6 +288,38 @@ pub enum Control {
         title_key: &'static str,
     },
 }
+/// Uniform-blend opacity range, in percent (darktable's unit).
+///
+/// Single source for the panel slider, the command validator, and the blend
+/// crate's range check: nothing else in the tree writes these digits.
+/// The range is closed; 0 keeps the module's input, 100 keeps its output.
+pub const BLEND_OPACITY_MIN: f32 = 0.0;
+/// See [`BLEND_OPACITY_MIN`].
+pub const BLEND_OPACITY_MAX: f32 = 100.0;
+/// Setting key the blend slider edits: `develop.set`'s `blend` object field,
+/// not a module parameter (see `ModuleInstance` docs in `lightamer-history`).
+pub const BLEND_OPACITY_KEY: &str = "blend.opacity";
+/// Shared uniform-blend control block (B14-0).
+///
+/// The interface wave stamps one copy after every panel of a module flagged
+/// [`ModuleFlags::BLEND`]; no module fills its own `panel` for this.
+/// The slider range and default come from [`BLEND_OPACITY_MIN`],
+/// [`BLEND_OPACITY_MAX`], and [`BLEND_DEFAULT_OPACITY`].
+pub const BLEND_CONTROLS: &[Control] = &[
+    Control::Section {
+        title_key: "panel_blend",
+    },
+    Control::Slider {
+        key: BLEND_OPACITY_KEY,
+        min: BLEND_OPACITY_MIN,
+        max: BLEND_OPACITY_MAX,
+        default: BLEND_DEFAULT_OPACITY,
+        step: 1.0,
+        fmt: "%.0f",
+    },
+];
+/// Default opacity: fully the module's output, matching a fresh enable.
+pub const BLEND_DEFAULT_OPACITY: f32 = 100.0;
 
 /// History-stack identity of one module.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

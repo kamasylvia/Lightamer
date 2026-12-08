@@ -24,7 +24,7 @@
 | L1 | `lightamer-meta` | 内嵌元数据解码与 sidecar helper | B2 |
 | L1 | `lightamer-color` | 色彩管理：lcms2 薄封装（`white_point_from_temp`）+ `matrix`/`lab`/`profile`（填充 3×3、Lab/XYZ/ProPhoto/HSV、ICC 档案机器；UP1-colorin 首填） | B3-2a 首填 / UP1-colorin |
 | L1 | `lightamer-lensfun` | lensfun 0.3.4 库座位：子模块钉 `101c745e` 的静态库构建 + C API 安全封装（`LensfunDb` 装载/查找 + `Modifier` 三校正；FFI `unsafe` 限本 crate 内） | B8-0 已填 |
-| L1 | `lightamer-blend` | 蒙版栅格化 + 混合 | B14 |
+| L1 | `lightamer-blend` | 均匀不透明度混合（B14-0）：`BlendSettings`（0–100）+ 显示 RGB / Lab 两条 normal 原位混合（上游 `_blend_normal_unbounded` 双文件逐字转写，对照架 `blend` 3 段）；栅格化与成形蒙版归 B14-1 | B14-0 已填 |
 | L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `b94b92bf6`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除；B8-1 已填：`exif.cc` 判定树纯函数 `facts` + 扩展 `read_exif` + `pipe_image`/`pipe_image_for_raster` 事实装配） | B2-a 已填 / B2-b 已填 / B8-1 事实已填 |
 | L1 | `lightamer-scenes` | 成像测试共用的确定性测试场景 | A5 |
 | L2 | `lightamer-registry` | 描述聚合 + 按标识查找 + raw/jpg 默认顺序链（`(prio,tie)` 排序）；夹具 `lightamer-registry/fixtures/dt-order-*.json` | A3 已填 |
