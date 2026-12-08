@@ -1,0 +1,18 @@
+PASS / 0 er评审落盘 `B116-review.log`：`PASS / 0 error + 3 minor`。
+
+核对（只读，未跑 cargo/未读图）：`cmp.rs` 全文＋`main.rs:50-70,115-150,231-293`＋`git status/diff/log/show --stat`＋`66e20e7d..HEAD` diff。设计 1:1 全合（堆 `Reverse`＋手写 `Ord`、cap 1000/64、`--radius` 无 `--worst` 即 `Usage`、节字面量、`--worst 0`、alpha 同口径、无开关逐字节不变、`Options` 零加字段、解析落 `cmp.rs`、7 单测对清单、无新测试文件）；红线零触碰（两提交名下仅 4 文件，工作树干净）。
+
+3 minor 皆 pub 直调可达的卫生项：`with_capacity(n+1)` 溢出→`saturating_add`；`format_neighborhood` 对 b 无几何校验→补检查或写明前置契约；通道错配臂无单测→加一行断言。报告文字节另记 6 处“待填”属 Q2–Q4 未执行预期态。
+
+跳过/未验：未跑 `cargo fmt/clippy/test`（硬隔离禁令），体例仅静态目检；§2/§3 数值未核（职责外）。
+rored` 后缀＋`(x,y) A=[..] B=[..]`（`cmp.rs:568-587`）、空名单 `neighborhood: none (empty worst list)`（`main.rs:280`）与设计逐字一致；`--worst 0` 合法经空节路径（`cmp.rs:415-417`＋单测 `worst_count_rejects_over_cap` 断 `Some(0)`）；alpha 与 `compare_images` 同口径（两处皆 `0..channels` 全采样，`cmp.rs:297,425`）；无开关输出逐字节不变（`compare_images`/`format_stats`/`check_gates`/`read_png` 函数体在 `66e20e7d..HEAD` diff 中零 `+/-` 行，仅新代码 doc 注释引用其名；`main.rs` 原有 stats＋gates 路径顺序不动）；`Options` 未加字段（`cmp.rs:42-51` 仍四字段，`lens_demo`/`selftest` 既有初始化零触碰）；解析函数落在 `cmp.rs`（`parse_worst_count:73-81`、`parse_radius:88-96`，例外①内）；7 单测与 rev2 M-4 清单一一对应（`worst_returns_top_n_sorted`、`worst_section_empty_exact_literal`、`mirror_worst_matches_unmirrored`、`worst_geometry_mismatch_is_error`、`neighborhood_clips_at_edges`、`worst_count_rejects_over_cap`、`radius_rejects_over_cap`），既有 5 例零改动，无新测试文件（`1600d0f1 --stat` 仅 `cmp.rs`＋`main.rs` 两文件）；体例 `let _ = writeln!`（`cmp.rs:525,587`）、`#[expect]` 皆附理由（`cmp.rs:400-401,539-542`）、导入序 std 组内字母序（`cmp.rs:9-14`）。
+
+红线抽查：`1600d0f1 --stat` 仅 `cmp.rs`＋`main.rs`；`66e20e7d --stat` 仅 `curve_demo.rs`＋README（例外②）；`crates/lightamer-iop-display/src/modules/{rgbcurve,rgblevels,tonecurve}/`、`crates/lightamer-color`、`crates/lightamer-oracle`、`Cargo.lock`、`Scripts/`、`.work/gsd/phases/rust-core/waves/VERIFY.md` 在两提交名下均无触碰，工作树 `git diff` 为空，无残留修改。
+
+[MINOR-1] 位置：`apps/lightamer-cli/src/cmp.rs:421`。`BinaryHeap::with_capacity(n + 1)` 在 `n == usize::MAX` 时加法溢出（CLI 经 cap 1000 不可达，仅直接调 pub 函数可达）。最小改法：`with_capacity(n.saturating_add(1))`。
+
+[MINOR-2] 位置：`apps/lightamer-cli/src/cmp.rs:575-583`。`format_neighborhood` 对 `b` 无几何校验，短/错配 buffer 静默填 0（`.unwrap_or(0)`）；产线路径被先行的 `worst_samples` 挡住，仅直接调 pub 函数可达。最小改法：函数头加与 `worst_samples:408-414` 同式几何校验（错配即返回空串或改返 `Result`），或 doc 注释写明“调用前须经 `worst_samples` 同对校验”。
+
+[MINOR-3] 位置：`apps/lightamer-cli/src/cmp.rs:798-810`（`worst_geometry_mismatch_is_error`）。设计 M-4 要求“宽高/通道/bit_depth 任一不同 → Err”，实现检查三元组齐全（`cmp.rs:408`），但单测只覆盖宽与深两臂，通道臂无断言。最小改法：加一行 `channels` 不同（如 3 vs 4，samples 长度同步凑够）即 `is_err` 的断言。
+
+报告文字（不计数，仅对报告文本的意见）：§2/§3/§6/§7/§8/§9 仍为“（待填）”，属 Q2–Q4 未执行前的预期状态，不属实现缺陷；§8 自审处置待本日志落盘后回填结论头与逐条 1:1。§5 的 `audit` 输出行亦待填（本评审按隔离约束未跑任何命令，与报告“只读扫描”口径一致，塔台收割时补）。

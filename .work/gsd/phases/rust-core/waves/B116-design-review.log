@@ -1,0 +1,74 @@
+NO-GO / 15 `NO-GO / 15 issue`，日志已落 `waves/B116-design-review.log`（本轮唯一写文件，仓库其余零动）。
+
+2 ERROR：Q3 profile 对（喂值用哪组 work/profile、如何与探针链实际 commit 对齐）未定，联动臂判据可被污染；Q3 (c) 无可执行步骤（`darktable-cli` 喂不进 tile，FMA 对照无开关），进不了判定矩阵。
+
+13 MINOR：堆 payload 恢复路径、`--worst`/`--radius` 无上界、mirror＋几何单测漏钉、`--worst 0` 节头字面量未钉、CLI 串↔typed 等价无校验、worst 坐标系（best offset）未定、漏 `--with-lens` 显式、空集手写 XMP 无模板约束、chain 阴性无 drop=0/2 继续路径、(b)即停与验收清单分叉＋红线 4 无原文引用、中间值直取未限红线面、alpha 通道语义未定。
+
+附带观察（不计数）：任务书 §3/§4 因隔离禁读未验请塔台自对；bool 参沿本仓既有形态记一笔即可；61MP linked 臂无门内同臂对照需注明。
+
+核验方式：纯只读——技能 3 份＋引用 2 篇、REPORT §1、点名源码 6 处及 B114 Q4 串；未跑 cargo、未碰基线二进制、未读禁读文件/图像/凭据。
+即探针链实际 commit 用的 `(WorkProfile, CurveProfile)`，preserve 联动臂的 norm 恰由该 profile 输入腿决定，选错则 (a)/(b) 判据被 profile 分叉污染。
+改法：Q3 补一行 profile 取数缝——读探针链实际 commit 的 work profile（或断言其等于 `Builtin(4)`＋`linear_info` helper），oracle 侧用同一 helper，否则先证 helper 与管道 profile 等价再喂值。
+
+[ERROR-2] 位置：§Q3 判定 (c)（对照架 vs 基线二进制差判编译选项）
+理由：(c) 无可执行步骤——`darktable-cli` 只吃 RAW＋XMP（`run_baseline` 行 174-177），喂不进合成小 tile，也喂不进“Q2 取到的上游值”；FMA 开关对照（B10-2 同款）无开关位置、无重编方案，(c) 按现状写只能做文字推断，进不了判定矩阵的真分支。
+改法：二选一——① 给 (c) 可执行定义（如 oracle-tile 输出 vs 基线同坐标下行像素在量化地板内的比较点与通过标准，含基线下行链路 colorout/PNG 的归一化）；② 把 (c) 降为“排除性推断＋挂账”，判定矩阵只并列 (a)/(b)，(c) 注明不可单独证实。
+
+[MINOR-1] 位置：§Q1 `worst_samples` 堆设计（`BinaryHeap<Reverse<(u16,u64)>>`）
+理由：堆元素只存 `(diff, 序号)` 时丢了输出必需的 `(x,y,c,a,b)`，序号可反算坐标但 AB 两边值需回查图像，设计未写恢复路径（堆存全结构还是一遍堆选＋二遍按序号回查），按字面实现打不出 `WorstSample`。
+改法：补一句——堆元素改为 `Reverse((diff, serial, WorstSample))`（`WorstSample` 补 `Ord` 按 `(diff, serial)`），或写明“堆选后按序号回查图像取 a/b 值”，Heap 项仍只 O(N)。
+
+[MINOR-2] 位置：§Q1 `--worst N` 无上界
+理由：`worst: Option<usize>` 无钳制，`--worst 66300000`（22MP×3 全采样量级）使上界堆退化为全表内存（`WorstSample` 约 16–24B → GB 级）＋输出行数爆炸，O(N) 论证只对小 N 成立。
+改法：`--worst` 加上限（如 1000，超限 `Failure::Usage`），单测加一例超限拒绝。
+
+[MINOR-3] 位置：§Q1 `format_neighborhood` 大 R（“大 R 只是多打边行”）
+理由：低估了——R≥max(w,h) 时窗口即整图，22MP 下输出达数千万行（先攒 `String` 再打印，内存同爆），“多打边行”不成立。
+改法：`--radius` 加上限（如 64，超限 `Usage`），或打印前估行 `(2R+1)^2` 超限截断＋行内注明，单测钉一例。
+
+[MINOR-4] 位置：§Q1 三单测（`mirror_x_b` 与几何错）
+理由：`worst_samples` 自称“几何校验与 `compare_images` 同式”“`mirror_x_b` 与 `compare_images` 同式”，但三单测无 `mirror_x_b=true` 路径（翻转对偶语料下 worst 与 `compare_images(0 残差)` 的一致性无钉），也无几何 mismatch 的 `Err` 用例，新函数的一致性断言无独立覆盖。
+改法：加一例 mirror（B 左右翻转语料：`mirror=true` 时 worst 全零或与正序 `compare_images` 同残差）＋一例宽高/通道/`bit_depth` 不一致返回 `Err`。
+
+[MINOR-5] 位置：§Q1 `--worst 0`（“只打空表头一节”）
+理由：`worst_empty_when_n_is_zero` 只断函数返回空表，与 CLI 实际打印的节头字面量（节名、列头、零行形态）无关，节头以后改字即无声漂移；且“空表头一节”的字面量设计里一次没写死。
+改法：设计写死 `--worst 0` 的节头字面量，单测改断 `cmd_cmp`（或打印函数）输出含该节头且零数据行。
+
+[MINOR-6] 位置：§Q2 探针 CLI 串与门内 typed 等价
+理由：门内 `run_pixel_variant` 用 typed `ProbeRequest`（`rgblevels_gate.rs:432-443`），Q2 改走 CLI 串（新增 `parse_rgblevels` 解析层）；B114-Q4 的 LINK 串与独立/联动串虽可查，但设计无“CLI 串→parse→与门内 typed/XMP hex 逐字段对”的校验步，串抄错一位即探针输入与门内变体分叉，读数不可比。
+改法：Q2 首步加“CLI 串 parse 回读断言与门内 typed/XMP 等价（逐字段对，不等即停）”，`--rgblevels LINK;0.05,0.45,0.95;1` 与 chain 三串逐字列出。
+
+[MINOR-7] 位置：§Q2 `cmp --worst 20` 的坐标系
+理由：门内体例是九偏移 `best_alignment`＋覆盖率门（`rgblevels_gate.rs:312-333`），Q2 只写 `cmp --worst 20 --radius 3`，未说明 worst dump 在 `dx=0/dy=0` 原点做还是在最优偏移上做；若某变体出现非零 best offset，离群坐标与残差表分叉。
+改法：写明“先跑门内 nine-offset（或声明几何保持模块固定 0 偏移＋coverage≥0.99 门），worst dump 与残差表同一坐标系”，并记录 best offset 值。
+
+[MINOR-8] 位置：§Q2 探针体例（只写 `with_gamma=false`）
+理由：门内 `ProbeRequest` 是 `with_gamma:false`＋`with_lens:false` 双关（`rgblevels_gate.rs:435-436`），Q2 漏了 `--with-lens` 缺席项；虽 CLI 缺席即 false（`args.present`），设计不写明即留分叉口。
+改法：补一句“`--with-lens` 缺席（off，与门内 `with_lens:false` 同）”。
+
+[MINOR-9] 位置：§Q3 rgblevels 变体 `emit_xmp(&[])` 分支
+理由：`emit_xmp` 空集即 `history_end="0"` 空 history（`xmp.rs:674/680-692`），基线能否接受未知；设计“不合法则手写最小 XMP”未约束手写模板（`num` 编号、`history_end`、除 entries 外与门内 emit 同模板），手写 XMP 一旦形偏即基线拒收或语义分叉。
+改法：补约束——手写 XMP 除 entries/`history_end` 外与门内单 entry 输出同模板，且必须过 `run_baseline` 的 `success`＋无 `can't open XMP` 断言。
+
+[MINOR-10] 位置：§Q3（只 drop `rgblevels` 一件）
+理由：chain typical 含三模块（rgbcurve 独立＋rgblevels 联动＋tonecurve RGB 联动，`curves_chain_gate.rs:159-166`），`write_drop_xmp(drop)` 现成支持 drop=0/2；若 rgblevels 件 (a)/(b) 皆阴，设计无继续路径，机制搜索断尾。
+改法：补阴性继续行——“rgblevels 件阴性则对 drop=0/2 依次重复输入取点＋判定”，或写明何种阴性下停止并挂账。
+
+[MINOR-11] 位置：§Q3“判 (b) 即停”与 §9 验收清单
+理由：“即停”后 Q3 放大倍数无定义、Q4 是否做未定，但 §9 清单仍按全路径列（Q3 放大倍数＋可见性、Q4 读数），(b) 路径无截断完成定义；且“按红线 4 报告”只转述未引红线 4 原文（B114 评审 #4 同款要求：红线逐字引用＋逐项对账）。
+改法：补 (b) 截断完成定义（清单豁免项＋报告必含：复现命令/坐标/两边值），并逐字引用红线 4 原文。
+
+[MINOR-12] 位置：§Q3“浮点中间值直取（只改几行则做）”
+理由：“改几行”未限定改动面；管线/引擎/注册表/history crate 均在红线 3 不动之列，动一即违规，现状写法给执行 lane 留了碰红线的口子。
+改法：限定——“仅限探针面只读取值或临时测试面（跑完即删）；凡需改红线外仓库文件即记‘成本大未做＋理由’，不做”。
+
+[MINOR-13] 位置：§Q1 通道语义（alpha）
+理由：`Image.channels` 含 2（灰＋alpha）/4（RGB＋alpha）形态（`cmp.rs:25/106-110`），且 `compare_images` 把 alpha 样点计入统计（行 254-278 全通道循环）；设计写“通道数按图像实际，灰度即 1/2 通道原样”，未定 alpha 是否入 worst 排名、`format_neighborhood` 4 通道打印形（`A=[r,g,b]` 模板装不下）。
+改法：写明——alpha 与 `compare_images` 同口径（入排名＋打印，如 `A=[r,g,b,a]`），或声明排除 alpha 并给出与 `compare_images` 口径差异的注记。
+
+附带观察（不计数、不编入 issue）：
+- 任务书 §3/§4（取舍节、§3 全套校验）不可读：隔离约束禁读 `B116-prompt.md`，取舍一致性（任务书 §4 vs 设计取舍）无法核验，请塔台自行对；仅就报告内部看，§9 清单（machine-guard/全输出无 warning/`rust-test.sh 1413/0/48`/doc/layers/order-sync/no-iop-names/ashift-manual/oracle-symbols/deny/budget＋两道 22MP 整链门各一遍读数不变）与 Q0–Q4 有 1:1 对应，无内漏。
+- ohmyrust `max-fn-params-bools=0`（无布尔参）与新函数 `mirror_x_b: bool` 形式冲突，但本仓 `compare_images` 已有 `mirror_x_b` 字段形态在先，按 AGENTS.md“技能与本仓冲突按本仓＋记一笔”，§5「冲突」行到期补写“布尔参沿用本仓既有形态（`compare_images` 同式），不引入 Mode 枚举”即可，不必改设计。
+- `parse_usize_flag`/`parse_u32_flag` 与既有 `parse_count`（`main.rs:353`，拒 0）三足并存：`--worst 0` 合法要求新 parser 是对的，但命名建议与 `parse_count` 拉开（或注释写明拒 0 语义不同），纯卫生。
+- 61MP 跑 linked 臂在门内无对照：门内 61MP 只跑 independent 臂（`rgblevels_61mp_matches_baseline` 行 607），B116 在 61MP 跑 linked＋chain typical 属定位新增量，无门可对——定位用途可接受，引用 61MP 读数时注明“无门内同臂对照”即可。
+- Q2 单遍：确定性由 B114 三遍逐位相同承接，定位单遍可接受；建议 Q2 落盘 PNG 时顺手记 sha256（B114-Q3 先例），零成本。

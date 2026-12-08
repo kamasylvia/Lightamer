@@ -1,0 +1,20 @@
+GO / 5 issu复评完成：`GO / 5 issue`，已写 `waves/B116-design-review-2.log`（本轮唯一写入）。
+
+- 初评 2 ERROR（Q3 profile 对、(c) 降挂账）rev2 已闭环：取数链 `develop_probe.rs:179` 空 Map→`colorin/mod.rs:499` 缺省 4→`from_dt_type(4)=LinearRec2020`→`resolve_work_profile` 发布 `Builtin(4)`，oracle 侧 `linear_info`＋`to_curve_profile` 配对，双配置逐位比逻辑成立；(c) 降为挂账诚实可执行。
+- 新判 5 MINOR：堆类型字面写错（`WorstSample` 仍需 `Ord`，与“序只看首元”矛盾）；新建 `tests/cmp_flags.rs` 落在引用例外两处之外，需塔台补豁免；`--radius` 无 `--worst` 行为未定义；M-10“~0”无数值定义；Q4 漏 61MP“无门内同臂对照”注记（按任务书口径只记 MINOR）。
+- 核验：只读 9 处点名源码（含三组 CLI 串与 typed 变体逐字对等、`run_baseline` 双断言、`best_alignment` 规则），未跑 cargo，未碰禁读项。
+
+跳过／未验＋风险：红线 4 原文与任务书逐字一致性因隔离禁读未验，请塔台自对；M-4 镜面例措辞与 `format_worst_section` 未回列 Q1 清单属文字抛光，已记附带观察不计数。
+�目标”；永久新增第三个文件路径与该红线字面冲突，rev2“歧义以本节为准”盖不住直接矛盾，需塔台明示。最小改法：塔台一句话确认新文件属例外①延伸并记入报告 §4，否则把两例 cap 断言并入 `cmp.rs` 模内（直接断 `parse_worst_count("…","1001")` 为 `Err`，顺序保证用 `cmd_cmp` 先解析后读图的代码序注释钉死）。
+
+[MINOR-3] 位置：rev2 §[MINOR-5] 节字面量（`--radius` 部分）。理由：只定义了“`--radius`＋非空 worst 名单→打邻域节／空名单→打 none 行”，`--radius` 单独出现（无 `--worst`）时行为无定义——执行 lane 将自行其是（忽略／报错／打 none 行三岔）。最小改法：加一句“`--radius` 无 `--worst` 即 `Failure::Usage`”（ponytail 最小面，一行检查，无需新单测，或复用 M-4 二进制体例顺手一例）。
+
+[MINOR-4] 位置：rev2 §[MINOR-10] chain 阴性继续梯“上游差 ~0”。理由：“~0”无数值定义，而继续／停止（上爬 k=2→k=0 vs “停＋挂账”）全系于此；探针-基线 PNG 比较的自然尺度是门内 tolerance（257 LSB）与量化地板（0.5 LSB），不写死则阴性判定不可执行。最小改法：定义“~0 ＝门内 four gates 在 best 偏移下 PASS（或 max≤1 LSB）”，一行。
+
+[MINOR-5] 位置：rev2 §Q4（61MP）。理由：初评附带观察要求 61MP 引 linked 臂在门内无同臂对照（门内 61MP 只跑 independent 臂，`rgblevels_gate.rs:587-616`），引用读数须注明；rev2 Q4 只写内存线与“Q3 成立则不重做机制”，该注记词漏入报告。最小改法：Q4 或 §9 验收清单加一句“61MP 读数注明‘无门内同臂对照，仅定位用’”（按任务书口径，此类不当只记 MINOR，不翻 NO-GO）。
+
+附带观察（不计数）：
+- 初评 4 条附带观察其余三条 rev2 已妥善处理：§5 冲突行双记（`mirror_x_b` 沿本仓既有形态不引 Mode 枚举；`parse_worst_count` 与拒 0 的 `parse_count`（`main.rs:353-363`）命名拉开＋注释写明语义不同）；三组 CLI 串与 typed 逐字等价已闭环（`LINK;0.05,0.45,0.95;1`→autoscale 0／preserve 1（`main.rs:787-789`）与 `variant_linked_luminance`（`rgblevels_gate.rs:58-67`）逐字同；chain 三串与 `curves_chain_gate.rs:79-138` 的 independent/linked/RGB-linked 参数逐项同，`tonecurve` 七段 `L;A;B;T;M;U;P` 恰合 `parse_tonecurve`（`main.rs:809-813`））；落盘 sha256 已入 M-7。
+- M-11 红线 4 原文引用在 rev2 节内具文，但本 lane 禁读任务书，引用与源文件是否逐字一致无法核验，请塔台自行对（隔离约束所限，非设计问题）。
+- M-4 镜面例措辞“`mirror=true` 的 worst top1 diff／值 == 正序 `compare_images` 同残差”含混（翻转语料＋mirror 对齐后应趋零，现有 `mirror_x_compares_flipped`（`cmp.rs:454-469`）已是正确范式），以及 M-5 的 `format_worst_section` 未回列入 Q1 新增函数清单，两处均为文字抛光，实现时按既有范式走即可，不影响 GO。
+- 核验方式：只读技能 3 份＋引用 2 篇、REPORT §1、点名源码 9 处（`cmp.rs` 全模含 5 既有用例、`main.rs` HELP／Args／`parse_*`／`cmd_cmp`／`cmd_develop_probe`、`rgblevels_gate.rs` 变体／`run_baseline`／`best_alignment`、`curves_chain_gate.rs` 变体／`write_drop_xmp`／`run_baseline`、`rgblevels_oracle.rs:1-92/267-320`、`colorin/mod.rs:56/291-293/428-459/499`、`profile.rs:174-187`、`xmp.rs:654-699`、`develop_probe.rs:179`）。未跑 cargo、未碰基线二进制、未读禁读文件／图像／凭据；仓库唯一写入即本文件。
