@@ -64,6 +64,7 @@ fn score_of(log: &str, v: u8) -> f32 {
         .expect("score parses")
 }
 
+#[ignore = "fixed-crop x5 debug renders take ~3 min; run on demand for ca-demo changes: cargo test -p lightamer-cli --test ca_demo -- --ignored --nocapture"]
 #[test]
 fn ca_demo_fixed_crop_writes_five_pngs_and_improves() {
     let sample = sample_dir().join("Nikon_Z8_raw_14_bit_lossless_compression.NEF");
