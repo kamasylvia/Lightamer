@@ -418,7 +418,7 @@ pub fn worst_samples(
     let (width, height, channels) = (a.width, a.height, a.channels);
     // Min-heap of the N largest: the top is the smallest kept, evicted
     // when a larger sample arrives.
-    let mut heap: BinaryHeap<Reverse<WorstSample>> = BinaryHeap::with_capacity(n + 1);
+    let mut heap: BinaryHeap<Reverse<WorstSample>> = BinaryHeap::with_capacity(n.saturating_add(1));
     for y in 0..height {
         for x in 0..width {
             let bx = if mirror_x_b { width - 1 - x } else { x };
@@ -535,6 +535,9 @@ pub fn format_worst_section(samples: &[WorstSample], requested: usize) -> String
 ///
 /// The window is `(2R+1)^2` clipped to the frame; rows print all channels
 /// space-separated (same caliber as [`compare_images`], alpha included).
+/// The pair must already share geometry (callers validate through
+/// [`worst_samples`], whose mismatch error precedes any dump); a short or
+/// mismatched buffer reads as 0 instead of failing.
 #[must_use]
 #[expect(clippy::many_single_char_names)]
 // A/B-side images and x/y/r read best short, matching `compare_images`.
@@ -782,6 +785,12 @@ mod tests {
         // Geometry differs while the buffers stay 2x1: mismatch first.
         assert!(worst_samples(&frame(2, 16), &frame(1, 16), false, 3).is_err());
         assert!(worst_samples(&frame(2, 16), &frame(2, 8), false, 3).is_err());
+        let rgba = Image {
+            channels: 4,
+            samples: vec![0; 8],
+            ..frame(2, 16)
+        };
+        assert!(worst_samples(&frame(2, 16), &rgba, false, 3).is_err());
         assert!(worst_samples(&frame(2, 16), &frame(2, 16), false, 3).is_ok());
     }
 
