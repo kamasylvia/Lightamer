@@ -738,3 +738,17 @@ Lab/XYZ helpers (`colorspaces_apply.inc`), prophoto matrices
 caller's stack profile (the rgbcurve `pipe.work_profile_info` injection
 precedent), so upstream-leg equality is pinned by the 22 MP end-to-end gate
 against the real baseline binary, not by the oracle.
+
+## blend (verbatim uniform-normal row functions, direct probes only)
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `blend_rgb_normal_unbounded.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 387-403 (`_blend_normal_unbounded`, display RGB) |
+| `blend_lab_normal_unbounded.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 371-394 (`_blend_normal_unbounded`, Lab) |
+| `blend_lab_scale.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 327-341 (`_blend_Lab_scale` / `_blend_Lab_rescale`) |
+
+Not extracted: the per-file `_blend_row_func` typedefs and `_BLEND_FUNC`
+macros (RGB takes five parameters, Lab seven; the TU carries them as glue),
+the bounded/remaining mode row functions (B14-2), the mask builders and
+`dt_develop_blend_process` (B14-1), both files' `#pragma GCC optimize` heads
+(outside the extracted ranges; the verbatim build is strict IEEE already).

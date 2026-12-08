@@ -1269,6 +1269,22 @@ unsafe extern "C" {
         width: c_int,
         height: c_int,
     );
+    fn oracle_blend_rgb_normal(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_normal(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+        min: *const f32,
+        max: *const f32,
+    );
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -7912,6 +7928,51 @@ pub fn probe_compensate(x: f32, profile: &CurveProfile) -> f32 {
             coeffs.as_ptr(),
             profile.lutsize,
         )
+    }
+}
+
+/// Verbatim `_blend_normal_unbounded` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:387-403`): four-channel faces in,
+/// blended face out, `out[3] = mask` per pixel. The caller sizes `a`, `b`,
+/// `out`, and `mask` at `4 * stride` lanes each (mask `stride`); `out`
+/// starts as a copy of `b` (the module-output face). `stride` is the pixel
+/// count both sides agree on.
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: the caller sizes the four faces at 4/4/4/1 lanes per pixel
+        // over `stride` pixels; the row function reads and writes exactly
+        // that window.
+        oracle_blend_rgb_normal(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_normal_unbounded` over Lab
+/// (`src/develop/blends/blendif_lab.c:371-394`) with `_blend_Lab_scale` /
+/// `_blend_Lab_rescale` (`:327-341`): scale → lerp → rescale, `out[3] = mask`
+/// per pixel. Same face contract as [`probe_blend_rgb_normal`]. `min`/`max`
+/// ride zeroed: the unbounded leg never reads them.
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    let unused = [0.0f32; 4];
+    unsafe {
+        // SAFETY: same sizing contract as the RGB probe; the zeroed
+        // bounds outlive the call and are never read by this leg.
+        oracle_blend_lab_normal(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+            unused.as_ptr(),
+            unused.as_ptr(),
+        );
     }
 }
 

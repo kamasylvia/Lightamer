@@ -50,6 +50,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/rgbcurve_tu.c",
     "csrc/rgblevels_tu.c",
     "csrc/tonecurve_tu.c",
+    "csrc/blend_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -425,6 +426,9 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/tonecurve_initpipe.inc",
     "upstream/tonecurve_init.inc",
     "upstream/tonecurve_prophoto.inc",
+    "upstream/blend_rgb_normal_unbounded.inc",
+    "upstream/blend_lab_normal_unbounded.inc",
+    "upstream/blend_lab_scale.inc",
 ];
 
 fn main() {

@@ -518,6 +518,13 @@ dt|0217b5f1d5|src/iop/tonecurve.c|66bade6de90e2afc8ede9c21d2757e775d9b4859|932-9
 dt|0217b5f1d5|src/common/colorspaces_inline_conversions.h|450cfcf9bc176f192daf67dd5838c1183dc5ee5f|602-617|tonecurve_prophoto.inc
 EOF
       ;;
+    blend)
+      cat <<'EOF'
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|387-403|blend_rgb_normal_unbounded.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|371-394|blend_lab_normal_unbounded.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|327-341|blend_lab_scale.inc
+EOF
+      ;;
      *) echo "extract.sh: unknown module '$1'" >&2; exit 2 ;;
   esac
 }
@@ -538,7 +545,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "381" ]; then echo "extract.sh: manifest has $n lines, want 381" >&2; exit 1; fi
+  if [ "$n" != "384" ]; then echo "extract.sh: manifest has $n lines, want 384" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

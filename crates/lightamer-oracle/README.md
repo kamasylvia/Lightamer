@@ -660,3 +660,22 @@ zero-initialize by construction.
   22 MP end-to-end gate instead. `src/lib.rs` gains `TONECURVE_CHANNELS` /
   `TONECURVE_MAX_NODES`, `ToneNodes`, and the three `probe_tonecurve_*`
   wrappers.
+
+## B14-0 additions (blend, direct probes only)
+
+- `csrc/blend_tu.c` compiles the verbatim uniform-normal row functions
+  (`blend_rgb_normal_unbounded.inc`, `blend_lab_normal_unbounded.inc`) plus
+  the Lab scale pair (`blend_lab_scale.inc`); `extract.sh` gains the `blend`
+  module (3 lines), manifest 381 -> 384. The two files spell `_BLEND_FUNC`
+  differently (five parameters for RGB, seven for Lab), so the TU defines
+  each flavor as glue with `#undef` between and macro-renames the row
+  functions to `oracle_blend_{rgb,lab}_normal`; the `.inc` bytes stay
+  untouched. Channel counts ride TU-local defines (upstream values);
+  `for_each_channel` rides a TU-local plain loop (the non-OpenMP leg).
+- Probe entries live in the TU (`oracle_blend_{rgb,lab}_normal`): non-static
+  doors calling the renamed verbatim rows (`blend_{rgb,lab}_normal_row`),
+  with no wrapper math of their own. `src/lib.rs` gains the two
+  `probe_blend_*_normal` callers (four faces: input, module output, output
+  starting as a copy of the module output, per-pixel mask; the Lab leg
+  passes zeroed `min`/`max`, which the unbounded row never reads). No chain
+  row, no glue file, no `run_*` entry.
