@@ -641,3 +641,65 @@ fn set_with_cache_fully_pinned_is_refused_cleanly() -> Result<(), Box<dyn std::e
     close_fixture(&mut fixture)?;
     Ok(())
 }
+
+#[test]
+fn blend_rides_fast_slow_drag_and_survives_reopen() -> Result<(), Box<dyn std::error::Error>> {
+    use lightamer_iop_traits::ModuleFlags;
+    let mut fixture = open_real_fixture("blend-legs", 1)?;
+    fixture.engine.set_flag_lookup(|_| Some(ModuleFlags::BLEND));
+    let engine = &mut fixture.engine;
+    let a = fixture.uuids[0].clone();
+    let blend_of = |engine: &Engine| {
+        engine
+            .photo_settings(&a)
+            .expect("snapshot")
+            .instances
+            .get("mod_a", 0)
+            .expect("instance")
+            .blend
+            .clone()
+            .map(|settings| settings.opacity.to_bits())
+    };
+    // Leg 1: the unloaded photo takes the batch fast path (real.rs:400).
+    assert!(!engine.is_photo_loaded(&a));
+    engine.execute(
+        "develop.set",
+        &json!({"ids": [&a], "module": "mod_a", "patch": {}, "blend": {"opacity": 50.0}}),
+    )?;
+    assert_eq!(blend_of(&*engine), Some(50.0f32.to_bits()));
+    // Leg 2: the loaded photo takes the slow path (real.rs:435) — change,
+    // then clear.
+    engine.execute("develop.beginInteraction", &json!({"id": a}))?;
+    engine.execute("develop.endInteraction", &json!({"id": a}))?;
+    assert!(engine.is_photo_loaded(&a));
+    engine.execute(
+        "develop.set",
+        &json!({"ids": [&a], "module": "mod_a", "patch": {}, "blend": {"opacity": 75.0}}),
+    )?;
+    assert_eq!(blend_of(&*engine), Some(75.0f32.to_bits()));
+    engine.execute(
+        "develop.set",
+        &json!({"ids": [&a], "module": "mod_a", "patch": {}, "blend": null}),
+    )?;
+    assert_eq!(blend_of(&*engine), None);
+    // Leg 3: a drag carries blend live (real.rs:915) and commits on end.
+    engine.execute("develop.beginInteraction", &json!({"id": a}))?;
+    engine.execute(
+        "develop.updateInteraction",
+        &json!({"id": a, "module": "mod_a", "patch": {}, "blend": {"opacity": 25.0}}),
+    )?;
+    assert_eq!(blend_of(&*engine), Some(25.0f32.to_bits()));
+    engine.execute("develop.endInteraction", &json!({"id": a}))?;
+    assert_eq!(blend_of(&*engine), Some(25.0f32.to_bits()));
+    // Close and reopen: the blend survives the SQLite round-trip.
+    close_fixture(&mut fixture)?;
+    let mut engine = Engine::new();
+    engine.set_param_lookup(|_| Some(lightamer_iop_traits::ParamsDesc::unset()));
+    engine.execute(
+        "session.open",
+        &json!({"path": fixture.root.to_string_lossy()}),
+    )?;
+    assert_eq!(blend_of(&engine), Some(25.0f32.to_bits()));
+    engine.execute("session.close", &json!({}))?;
+    Ok(())
+}

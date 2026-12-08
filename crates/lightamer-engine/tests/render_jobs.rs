@@ -21,8 +21,8 @@ use lightamer_engine::{
     SharedModuleSource, command_specs,
 };
 use lightamer_iop_traits::{
-    ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, OrderKey, PipeError, PipeKind,
-    PipeState, Plane, PlaneMut, Roi, SharedModule, get_float,
+    ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, ModuleFlags, OrderKey, PipeError,
+    PipeKind, PipeState, Plane, PlaneMut, Roi, SharedModule, get_float,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
 use serde_json::{Value, json};
@@ -869,5 +869,60 @@ fn real_session_supersede_keeps_only_latest() -> Result<(), Box<dyn std::error::
         .ok_or("no kept pixels")?;
     assert_eq!(kept.to_vec(), scaled(gradient_pixels(16, 16), &[6.0]));
     real_common::close_fixture(&mut fixture)?;
+    Ok(())
+}
+
+#[test]
+fn develop_set_blend_changes_rendered_pixels_and_clears_back()
+-> Result<(), Box<dyn std::error::Error>> {
+    let calls = Arc::new(AtomicUsize::new(0));
+    let module: SharedModule = Arc::new(GainModule::new(
+        "mod_gain",
+        Arc::clone(&calls),
+        Duration::ZERO,
+    ));
+    let mut engine = draft_rig(&["a"], vec![module], TestInput::gradient(16, 16));
+    engine.set_flag_lookup(|_| Some(ModuleFlags::BLEND));
+    set_gain(&mut engine, "a", "mod_gain", 0, 2.0)?;
+    request(&mut engine, "a", "preview")?;
+    drain_all(&mut engine);
+    let base = engine
+        .rendered_image("a", RenderKind::Preview)
+        .ok_or("no kept pixels")?
+        .to_vec();
+    assert_eq!(base, scaled(gradient_pixels(16, 16), &[2.0]));
+    // Hanging opacity 50 under the same gain must move the pixels, exactly
+    // as the uniform RGB twin predicts from the pipe input face.
+    engine.execute(
+        "develop.set",
+        &json!({"ids": ["a"], "module": "mod_gain",
+                "patch": {"gain": {"type": "float", "value": 2.0}},
+                "blend": {"opacity": 50.0}}),
+    )?;
+    request(&mut engine, "a", "preview")?;
+    drain_all(&mut engine);
+    let blended = engine
+        .rendered_image("a", RenderKind::Preview)
+        .ok_or("no kept pixels")?
+        .to_vec();
+    let mut expected = base.clone();
+    lightamer_blend::blend_uniform_rgb(&gradient_pixels(16, 16), &mut expected, 50.0)
+        .expect("uniform blend of test faces");
+    assert_eq!(blended, expected);
+    assert_ne!(blended, base);
+    // Clearing the blend renders the bare doubled face again, bitwise.
+    engine.execute(
+        "develop.set",
+        &json!({"ids": ["a"], "module": "mod_gain",
+                "patch": {"gain": {"type": "float", "value": 2.0}},
+                "blend": Value::Null}),
+    )?;
+    request(&mut engine, "a", "preview")?;
+    drain_all(&mut engine);
+    let cleared = engine
+        .rendered_image("a", RenderKind::Preview)
+        .ok_or("no kept pixels")?
+        .to_vec();
+    assert_eq!(cleared, base);
     Ok(())
 }
