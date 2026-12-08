@@ -4,13 +4,17 @@
 // helper macros they expect; the point structs, the gradient state enum, the
 // refinement and the group point come from verbatim `.inc` fragments.
 //
-// PREMISE for the two transform stubs (defined in mask_tu.c, not here): the
-// oracle chain the gate models has no geometry module (flip/crop/ashift/lens)
-// between the decoded image and the drawn mask, so upstream's
-// `dt_dev_distort_transform_plus` / `dt_dev_distort_backtransform_plus` are
-// the identity there. The stubs return success and leave the points alone.
-// The 22 MP full-chain gate against the real baseline binary proves that
-// premise end to end; this shim only serves the synthetic bit-exact gate.
+// The two transform stubs (defined in mask_tu.c, not here) model the loader
+// crop: the pipe input is the whole raw buffer and rawprepare shifts mask
+// points by its left/top crop. They call the verbatim
+// `distort_transform` / `distort_backtransform` fragments
+// (`mask_rawprepare_transform.inc`, `mask_rawprepare_backtransform.inc`).
+//
+// B14-1a carried the opposite premise ("no geometry module on the modeled
+// chain, so the transforms are the identity"); the 22 MP gate against the
+// pinned binary refuted it: that DNG's uncropped sensor is 5920x3950 with a
+// 140/96 left/top crop, and the baseline circle lands at (2820, 1879), not
+// (2880, 1920). The stubs are no longer the identity.
 #ifndef LIGHTAMER_MASK_SHIM_H
 #define LIGHTAMER_MASK_SHIM_H
 
@@ -60,14 +64,31 @@ typedef struct dt_g_list_t
   struct dt_g_list_t *next;
 } GList;
 
+typedef struct dt_iop_roi_t
+{
+  int x, y, width, height;
+  float scale;
+} dt_iop_roi_t;
+
 typedef struct dt_dev_pixelpipe_t
 {
   int iwidth, iheight;
+  // The modeled chain's single transform module: the loader crop. The
+  // wrappers set these from the `MaskRegion` crop fields.
+  int crop_x, crop_y;
 } dt_dev_pixelpipe_t;
+
+typedef struct dt_iop_rawprepare_data_t
+{
+  int left, top;
+} dt_iop_rawprepare_data_t;
 
 typedef struct dt_dev_pixelpipe_iop_t
 {
   dt_dev_pixelpipe_t *pipe;
+  void *data;
+  dt_iop_roi_t buf_in;
+  float iscale;
 } dt_dev_pixelpipe_iop_t;
 
 typedef struct dt_iop_module_t
@@ -75,12 +96,6 @@ typedef struct dt_iop_module_t
   dt_develop_t *dev;
   int iop_order;
 } dt_iop_module_t;
-
-typedef struct dt_iop_roi_t
-{
-  int x, y, width, height;
-  float scale;
-} dt_iop_roi_t;
 
 typedef struct dt_masks_form_t
 {

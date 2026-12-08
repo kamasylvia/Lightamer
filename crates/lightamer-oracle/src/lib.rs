@@ -1293,6 +1293,8 @@ unsafe extern "C" {
         border: f32,
         iwidth: c_int,
         iheight: c_int,
+        crop_x: c_int,
+        crop_y: c_int,
         roi_x: c_int,
         roi_y: c_int,
         roi_w: c_int,
@@ -1310,6 +1312,8 @@ unsafe extern "C" {
         state: c_int,
         iwidth: c_int,
         iheight: c_int,
+        crop_x: c_int,
+        crop_y: c_int,
         roi_x: c_int,
         roi_y: c_int,
         roi_w: c_int,
@@ -8010,7 +8014,8 @@ pub fn probe_blend_lab_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32
 }
 
 /// One drawn-mask region for the two mask probes: `(x, y, width, height,
-/// scale)` plus the pipe input image size.
+/// scale)`, the uncropped pipe input size, and the loader crop
+/// (rawprepare's `left`/`top`).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MaskRegion {
     /// Left edge in pipe pixels.
@@ -8023,15 +8028,20 @@ pub struct MaskRegion {
     pub height: i32,
     /// Resolution relative to the input image.
     pub scale: f32,
-    /// Pipe input image width (`piece->pipe->iwidth`).
+    /// Uncropped pipe input width (`piece->pipe->iwidth`).
     pub image_width: i32,
-    /// Pipe input image height (`piece->pipe->iheight`).
+    /// Uncropped pipe input height (`piece->pipe->iheight`).
     pub image_height: i32,
+    /// Loader crop left (`rawprepare` `left`).
+    pub crop_x: i32,
+    /// Loader crop top (`rawprepare` `top`).
+    pub crop_y: i32,
 }
 
 /// Verbatim `_circle_get_mask_roi` (`src/develop/masks/circle.c:1151-1374`)
-/// at the identity transform: writes one value per region pixel and returns
-/// the drawn extent `(x0, y0, x1, y1)`.
+/// with the loader crop as the chain's one transform (`crop_x`/`crop_y` fed
+/// through the verbatim rawprepare `distort_*`): writes one value per region
+/// pixel and returns the drawn extent `(x0, y0, x1, y1)`.
 ///
 /// The wrapper zeroes the whole buffer first, which is what the flexi
 /// group's first-member fold does outside the extent, so the result is the
@@ -8067,6 +8077,8 @@ pub fn probe_mask_circle_roi(
             border,
             region.image_width,
             region.image_height,
+            region.crop_x,
+            region.crop_y,
             region.x,
             region.y,
             region.width,
@@ -8080,7 +8092,8 @@ pub fn probe_mask_circle_roi(
 }
 
 /// Verbatim `_gradient_get_mask_roi` (`src/develop/masks/gradient.c:1238-1386`)
-/// at the identity transform; `state` is `dt_masks_gradient_states_t`
+/// with the loader crop as the chain's one transform; `state` is
+/// `dt_masks_gradient_states_t`
 /// (1 linear, 2 sigmoidal). Same contract as [`probe_mask_circle_roi`].
 ///
 /// # Errors
@@ -8120,6 +8133,8 @@ pub fn probe_mask_gradient_roi(
             state,
             region.image_width,
             region.image_height,
+            region.crop_x,
+            region.crop_y,
             region.x,
             region.y,
             region.width,

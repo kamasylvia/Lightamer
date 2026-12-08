@@ -771,6 +771,8 @@ codec (`masks/blend_blob.c`, bare structs only this wave).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
+| `mask_rawprepare_transform.inc` | `src/iop/rawprepare.c` | `79f724de` | 208-231 (`distort_transform`) |
+| `mask_rawprepare_backtransform.inc` | `src/iop/rawprepare.c` | `79f724de` | 233-256 (`distort_backtransform`) |
 | `mask_circle_roi.inc` | `src/develop/masks/circle.c` | `c3f95eb4` | 1151-1374 (`_circle_get_mask_roi`) |
 | `mask_gradient_lookup.inc` | `src/develop/masks/gradient.c` | `d33485b5` | 1069-1078 (`dt_gradient_lookup`) |
 | `mask_gradient_roi.inc` | `src/develop/masks/gradient.c` | `d33485b5` | 1238-1386 (`_gradient_get_mask_roi`) |

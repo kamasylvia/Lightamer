@@ -11,11 +11,11 @@
 //! anchors are fractions of width/height, radii and borders fractions of
 //! `min(width, height)`, rotations in degrees.
 //!
-//! Only the identity coordinate space exists this wave: it is upstream's
-//! behavior when no geometry module sits before the blended module. The
-//! non-identity cases (flip/crop/ashift/lens ahead) land with B14-3a; the
-//! pipeline refuses a shaped mask whose input region is not the whole frame
-//! rather than rendering wrong coordinates.
+//! Shapes normalize against the uncropped pipe input, like upstream
+//! (`pipe->iwidth/iheight` is the whole raw buffer). The pipeline models the
+//! loader crop with [`CropSpace`]; any other transform (flip/crop/ashift/lens
+//! ahead) lands with B14-3a, and the pipeline refuses those chains rather
+//! than rendering wrong coordinates.
 //!
 //! Rasterization is not pixel-exact algebra: upstream evaluates the shapes on
 //! a sparse grid and bilinearly interpolates, so every expression below keeps
@@ -233,8 +233,10 @@ impl Shape {
 /// The region a mask is rasterized over, plus the facts its coordinates need.
 ///
 /// `x`/`y`/`width`/`height` are the module's output region in pipe pixels,
-/// `scale` its resolution factor, `image_width`/`image_height` the pipe input
-/// image (upstream `piece->pipe->iwidth/iheight`).
+/// `scale` its resolution factor, `image_width`/`image_height` the uncropped
+/// pipe input (upstream `piece->pipe->iwidth/iheight`, which is the whole raw
+/// buffer: the loader crops *inside* the pipe, `imageio_rawspeed.cc:323-324`).
+/// Shapes normalize against these, not against the active area.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RoiGeometry {
     /// Left edge of the region.
@@ -247,22 +249,23 @@ pub struct RoiGeometry {
     pub height: i32,
     /// Resolution relative to the input image.
     pub scale: f32,
-    /// Pipe input image width.
+    /// Uncropped pipe input width.
     pub image_width: u32,
-    /// Pipe input image height.
+    /// Uncropped pipe input height.
     pub image_height: u32,
 }
 
-/// Maps between the region's pixel coordinates and the input image's.
+/// Maps between the module's input pixels and the input image's.
 ///
 /// Upstream's `dt_dev_distort_transform_plus` / `_backtransform_plus` chain
 /// every distortion module before the blended one (`develop.c:3151-3210`).
-/// With none before it, the mapping is the identity and distances in the
-/// region are already input-image pixels.
+/// Both hook points work in full-resolution input pixels: the rasterizer
+/// divides region pixels by `RoiGeometry::scale` before calling this trait,
+/// exactly like the C rasterizers (`(grid * i + px) * iscale`).
 pub trait MaskSpace {
-    /// Region pixel → input-image pixel (`backtransform_plus`).
+    /// Module input pixel → input-image pixel (`backtransform_plus`).
     fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2];
-    /// Input-image pixel → region pixel (`transform_plus`).
+    /// Input-image pixel → module input pixel (`transform_plus`).
     fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2];
 }
 
@@ -277,6 +280,47 @@ impl MaskSpace for IdentitySpace {
 
     fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2] {
         point
+    }
+}
+
+/// The loader's crop translation: upstream's rawprepare `distort_*` for the
+/// crop the decoder applied before the pipe (`iop/rawprepare.c:208-256`).
+///
+/// The offsets are whole input pixels. Upstream scales them by
+/// `piece->buf_in.scale / piece->iscale`, which is 1 for this pipeline: the
+/// theoretical full buffer starts at scale 1 (`pixelpipe_hb.c:4061`) and the
+/// pipe input is the uncropped frame at full resolution. Subtracting on the
+/// way into the pipe and adding back on the way out keeps the mask in the
+/// uncropped frame the shapes normalize against.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct CropSpace {
+    /// Horizontal crop offset (`rawprepare` `left`).
+    pub crop_x: f32,
+    /// Vertical crop offset (`rawprepare` `top`).
+    pub crop_y: f32,
+}
+
+impl CropSpace {
+    /// Builds the space for a loader crop (`crop_x`/`crop_y` from the sensor
+    /// facts; the C expression casts each to `f32` before adding).
+    #[must_use]
+    pub fn new(crop_x: i32, crop_y: i32) -> Self {
+        // Pixel offsets stay far below 2^24, so both casts are exact.
+        #[expect(clippy::cast_precision_loss)]
+        Self {
+            crop_x: crop_x as f32,
+            crop_y: crop_y as f32,
+        }
+    }
+}
+
+impl MaskSpace for CropSpace {
+    fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2] {
+        [point[0] + self.crop_x, point[1] + self.crop_y]
+    }
+
+    fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2] {
+        [point[0] - self.crop_x, point[1] - self.crop_y]
     }
 }
 

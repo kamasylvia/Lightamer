@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 pub mod mask;
 mod mask_ffi;
 
-pub use mask::{IdentitySpace, MaskShapeSettings, MaskSpace, MaskSpec, RoiGeometry};
+pub use mask::{CropSpace, IdentitySpace, MaskShapeSettings, MaskSpace, MaskSpec, RoiGeometry};
 
 /// Blend settings: opacity plus an optional drawn mask.
 ///

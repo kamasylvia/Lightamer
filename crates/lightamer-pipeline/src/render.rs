@@ -645,8 +645,7 @@ impl Pipe {
                         &mut state,
                         convert,
                         converter.as_ref(),
-                        req.image.width,
-                        req.image.height,
+                        req.image,
                     )?;
                     (plane, 1)
                 }
@@ -664,8 +663,7 @@ impl Pipe {
                     &mut state,
                     convert,
                     converter.as_ref(),
-                    req.image.width,
-                    req.image.height,
+                    req.image,
                 )?,
             };
             self.last_trace.push(NodeReport::for_node(
@@ -1074,8 +1072,7 @@ fn apply_blend(
     input: &Frame,
     out: &mut Frame,
     geo: &NodeGeometry,
-    image_width: u32,
-    image_height: u32,
+    image: &ImageInfo,
 ) -> Result<(), RenderError> {
     let Some(blend) = &node.blend else {
         return Ok(());
@@ -1124,15 +1121,15 @@ fn apply_blend(
             }
         }
         Some(spec) => {
-            // Drawn masks are stored in input-image coordinates and this wave
-            // only carries the identity space: a preceding geometry module (or
-            // a scaled region) would need B14-3a's transform chain. Refuse
-            // instead of rendering wrong coordinates.
+            // Masks are normalized in the uncropped frame; the loader crop is
+            // the only transform this wave models (B14-3a owns the rest). A
+            // preceding geometry module (or a scaled region) would need that
+            // chain, so refuse instead of rendering wrong coordinates.
             let full_frame = geo.input.x == 0
                 && geo.input.y == 0
                 && geo.input.scale.to_bits() == 1.0f32.to_bits()
-                && i32::try_from(image_width).is_ok_and(|w| geo.input.width == w)
-                && i32::try_from(image_height).is_ok_and(|h| geo.input.height == h);
+                && i32::try_from(image.width).is_ok_and(|w| geo.input.width == w)
+                && i32::try_from(image.height).is_ok_and(|h| geo.input.height == h);
             if !full_frame {
                 return Err(fail(format!(
                     "node '{}' has a drawn mask on a geometry or scaled region; \
@@ -1141,14 +1138,35 @@ fn apply_blend(
                 )));
             }
             let extent = out.extent();
+            // A RAW capture normalizes against the whole sensor and shifts by
+            // the loader crop; anything else is the effective frame itself.
+            let crop = image
+                .raw
+                .as_ref()
+                .map(|raw| lightamer_blend::CropSpace::new(raw.crop_x, raw.crop_y));
+            let (mask_width, mask_height) = match image.raw.as_ref() {
+                Some(raw) => (
+                    u32::try_from(raw.uncropped_width).map_err(|_| RenderError::Frame {
+                        detail: format!("node '{}' uncropped width is negative", node.id),
+                    })?,
+                    u32::try_from(raw.uncropped_height).map_err(|_| RenderError::Frame {
+                        detail: format!("node '{}' uncropped height is negative", node.id),
+                    })?,
+                ),
+                None => (image.width, image.height),
+            };
+            let space: &dyn lightamer_blend::MaskSpace = match &crop {
+                Some(crop) => crop,
+                None => &lightamer_blend::IdentitySpace,
+            };
             let roi = lightamer_blend::RoiGeometry {
                 x: geo.output.x,
                 y: geo.output.y,
                 width: geo.output.width,
                 height: geo.output.height,
                 scale: geo.output.scale,
-                image_width,
-                image_height,
+                image_width: mask_width,
+                image_height: mask_height,
             };
             let pixels = usize::try_from(extent.width)
                 .ok()
@@ -1161,13 +1179,8 @@ fn apply_blend(
                     detail: format!("node '{}' mask region overflows", node.id),
                 })?;
             let mut mask_plane = vec![0.0f32; pixels];
-            lightamer_blend::mask::rasterize(
-                spec,
-                &roi,
-                &lightamer_blend::IdentitySpace,
-                &mut mask_plane,
-            )
-            .map_err(|err| fail(format!("node '{}' mask failed: {err}", node.id)))?;
+            lightamer_blend::mask::rasterize(spec, &roi, space, &mut mask_plane)
+                .map_err(|err| fail(format!("node '{}' mask failed: {err}", node.id)))?;
             if rgb {
                 lightamer_blend::blend_masked_rgb(
                     input.as_slice(),
@@ -1206,8 +1219,7 @@ fn run_untiled(
     state: &mut PipeState,
     convert: Option<LabDirection>,
     converter: Option<&LabConverter>,
-    image_width: u32,
-    image_height: u32,
+    image: &ImageInfo,
 ) -> Result<SharedFrame, RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -1287,14 +1299,7 @@ fn run_untiled(
             tile: None,
             source,
         })?;
-    apply_blend(
-        node,
-        input_frame,
-        &mut out.frame,
-        geo,
-        image_width,
-        image_height,
-    )?;
+    apply_blend(node, input_frame, &mut out.frame, geo, image)?;
     Ok(out)
 }
 
@@ -1326,8 +1331,7 @@ fn run_tiled(
     state: &mut PipeState,
     convert: Option<LabDirection>,
     converter: Option<&LabConverter>,
-    image_width: u32,
-    image_height: u32,
+    image: &ImageInfo,
 ) -> Result<(SharedFrame, u32), RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -1437,14 +1441,7 @@ fn run_tiled(
             _ => None,
         };
         let input_frame = converted_plane.as_mut().map_or(input, |plane| &plane.frame);
-        apply_blend(
-            node,
-            input_frame,
-            &mut out.frame,
-            geo,
-            image_width,
-            image_height,
-        )?;
+        apply_blend(node, input_frame, &mut out.frame, geo, image)?;
     }
     Ok((out, calls))
 }
@@ -2126,7 +2123,14 @@ mod tests {
             input: geom(0, 0, 8, 8),
             output: geom(0, 0, 8, 8),
         };
-        super::apply_blend(&node, &input, &mut out, &geo, 8, 8).unwrap();
+        super::apply_blend(
+            &node,
+            &input,
+            &mut out,
+            &geo,
+            &ImageInfo::new(8, 8, ColorSpace::Rgb),
+        )
+        .unwrap();
         let mut expected = input.as_slice().to_vec();
         lightamer_blend::blend_uniform_lab(input.as_slice(), &mut expected, 25.0).unwrap();
         assert_eq!(out.as_slice(), expected.as_slice());
@@ -2149,7 +2153,14 @@ mod tests {
             input: geom(0, 0, 8, 8),
             output: geom(0, 0, 8, 8),
         };
-        let err = super::apply_blend(&node, &input, &mut out, &geo, 8, 8).unwrap_err();
+        let err = super::apply_blend(
+            &node,
+            &input,
+            &mut out,
+            &geo,
+            &ImageInfo::new(8, 8, ColorSpace::Rgb),
+        )
+        .unwrap_err();
         assert!(matches!(err, RenderError::Frame { .. }));
     }
 
@@ -2202,6 +2213,76 @@ mod tests {
         assert_eq!(ours[3].to_bits(), 0.0f32.to_bits(), "corner mask is zero");
     }
 
+    /// A circle on a RAW frame whose uncropped size (200x100) differs from
+    /// the active area (160x90) and whose loader crop is (40,10): shapes
+    /// normalize against the uncropped frame, so the center lands at
+    /// (100 - 40, 50 - 10) = (60, 40) in frame pixels.
+    #[test]
+    fn blended_mask_normalizes_against_the_uncropped_sensor() {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        use lightamer_iop_traits::{CfaColor, CfaPattern};
+        let facts = lightamer_iop_traits::RawFacts {
+            black: [0; 4],
+            white: 1,
+            wb: [1.0; 4],
+            xyz_to_cam_d65: None,
+            cam_to_xyz_d65: None,
+            cfa: CfaPattern::Bayer([
+                CfaColor::Red,
+                CfaColor::Green,
+                CfaColor::Green,
+                CfaColor::Blue,
+            ]),
+            crop_x: 40,
+            crop_y: 10,
+            p_width: 160,
+            p_height: 90,
+            uncropped_width: 200,
+            uncropped_height: 100,
+            linear_response_limit: 1.0,
+            iso: 0.0,
+            hdr: false,
+            four_bayer: false,
+            s_raw: false,
+            monochrome: false,
+            monochrome_bayer: false,
+            load_ok: true,
+            camera_missing_sample: false,
+        };
+        let image = ImageInfo::new(160, 90, ColorSpace::Rgb).with_raw(facts);
+        let mut blend = lightamer_blend::BlendSettings::checked(100.0).unwrap();
+        blend.mask = Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius: 0.2,
+                border: 0.05,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }]));
+        let mut node = gain_node("mod_a", 2.0);
+        node.blend = Some(blend);
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeGain::new("mod_a", Arc::clone(&probe)))]);
+        let input = pattern_frame(160, 90);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let out = render_ok(
+            &mut pipe,
+            &[node],
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 160, 90),
+        );
+        let ours = out.frame().as_slice();
+        let alpha = |x: usize, y: usize| ours[(y * 160 + x) * 4 + 3];
+        // Uncropped center (100, 50) shifted by the loader crop.
+        assert_eq!(alpha(60, 40).to_bits(), 1.0f32.to_bits());
+        // The point symmetric about the active-area center (80, 45): under
+        // the B14-1a wiring both points read a partial mask, never 0.
+        assert_eq!(alpha(100, 50).to_bits(), 0.0f32.to_bits());
+    }
+
     #[test]
     fn apply_blend_refuses_a_mask_off_the_identity_geometry() {
         use crate::fakes::FakeScale;
@@ -2232,7 +2313,14 @@ mod tests {
             input: geom(1, 0, 8, 8),
             output: geom(1, 0, 8, 8),
         };
-        let err = super::apply_blend(&node, &input, &mut out, &geo, 8, 8).unwrap_err();
+        let err = super::apply_blend(
+            &node,
+            &input,
+            &mut out,
+            &geo,
+            &ImageInfo::new(8, 8, ColorSpace::Rgb),
+        )
+        .unwrap_err();
         assert!(matches!(err, RenderError::Frame { .. }), "{err:?}");
     }
 

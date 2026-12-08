@@ -486,3 +486,40 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 `_circle_get_mask_roi`/`_gradient_get_mask_roi`，全部采样按位相等）；
 `apps/lightamer-cli/tests/mask_gate.rs`（22 MP 两形状四硬门 + 正对照 + 引擎路逐字节）；
 黄金 `fixtures/oracle/expected-g12-exposure-circle.xmp`。
+
+## 20 蒙版坐标架（B14-1aF，2026-12-09）
+
+上游的蒙版形状按**未裁剪的整张传感器图**归一化，再经 rawprepare 的裁剪偏移映射进管线：
+
+- 管线输入 = 未裁剪 raw 缓冲（`src/imageio/imageio.c:1236-1237` → `pixelpipe_hb.c:397-407`
+  `pipe->iwidth/iheight`；装载器 `imageio_rawspeed.cc:323-336` 存 `getUncroppedDim()` 到
+  `img->width/height`，管缓冲按它分配）。
+- 形状中心/半径乘 `pipe->iwidth/iheight`（`masks/circle.c:1162-1168`、
+  `masks/gradient.c:1293-1301`）。
+- 圆的输入架外轮廓经 `dt_dev_distort_transform_plus`（`circle.c:1229-1231`）、网格点经
+  `dt_dev_distort_backtransform_plus`（`:1305-1307`）进出模块坐标；rawprepare 的
+  `distort_transform` / `distort_backtransform`（`iop/rawprepare.c:208-231` / `:233-256`）
+  按 `(left, top)` 平移，`scale = buf_in.scale / iscale` 在 FULL 管线为 1。
+
+**三张样张的解码读数**（`lightamer-cli decode --dump`）：
+
+| 样张 | 有效区 | 未裁剪 | crop left/top/right/bottom |
+|---|---|---|---|
+| `5G4A9394-compressed-lossless.DNG`（22 MP 门） | 5760×3840 | 5920×3950 | 140 / 96 / 20 / 14 |
+| `Panasonic_DC-S9_ISO200_3_2.RW2`（零裁剪回归） | 6016×4016 | 6016×4016 | 0 / 0 / 0 / 0 |
+| `7RM5-LosslessCompressedLarge.ARW`（用户相机） | 9568×6376 | 9728×6656 | 0 / 0 / 160 / 280 |
+
+DNG 上声明形状（0.5/0.5，r 0.25，b 0.05）→ 圆心 **(2820, 1879)**、半径 **987.5**、外缘
+**1185**（管线坐标）；B14-1a 的「有效区 + 恒等空间」给出 (2880, 1920) / 960 / 1152，
+与钉版基线差 `mean 119.755 LSB`。修正后的整链读数见 `waves/B141AF-REPORT.md`。
+
+**逐字片段（新增，`mask` 条目 14 → 16 行，manifest 403 → 405）**：
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `mask_rawprepare_transform.inc` | `src/iop/rawprepare.c` | `79f724de` | 208-231 (`distort_transform`) |
+| `mask_rawprepare_backtransform.inc` | `src/iop/rawprepare.c` | `79f724de` | 233-256 (`distort_backtransform`) |
+
+对照架的 `dt_dev_distort_*` 桩不再恒等：它们按 `MaskRegion.crop_x/crop_y` 组一个栈上 piece
+（`buf_in.scale = iscale = 1`）调上面两段。B14-1a 的「链上无几何模块 ⇒ 恒等」前提只对零裁剪
+样张成立。

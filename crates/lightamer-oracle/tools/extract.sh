@@ -520,6 +520,8 @@ EOF
       ;;
     mask)
       cat <<'EOF'
+dt|0217b5f1d5|src/iop/rawprepare.c|79f724dec7cdbe24286dd694fb14a0d7d7c167c4|208-231|mask_rawprepare_transform.inc
+dt|0217b5f1d5|src/iop/rawprepare.c|79f724dec7cdbe24286dd694fb14a0d7d7c167c4|233-256|mask_rawprepare_backtransform.inc
 dt|0217b5f1d5|src/develop/masks/circle.c|c3f95eb49a0d8ee92ca50b4efafc9943e76e7a18|1151-1374|mask_circle_roi.inc
 dt|0217b5f1d5|src/develop/masks/gradient.c|d33485b51ea07a0c6fb7fd48c29cc8daad4aebad|1069-1078|mask_gradient_lookup.inc
 dt|0217b5f1d5|src/develop/masks/gradient.c|d33485b51ea07a0c6fb7fd48c29cc8daad4aebad|1238-1386|mask_gradient_roi.inc
@@ -572,7 +574,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "403" ]; then echo "extract.sh: manifest has $n lines, want 403" >&2; exit 1; fi
+  if [ "$n" != "405" ]; then echo "extract.sh: manifest has $n lines, want 405" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

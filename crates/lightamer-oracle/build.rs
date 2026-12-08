@@ -436,6 +436,8 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/blend_params_struct.inc",
     "upstream/blend_mask_id_type.inc",
     "upstream/blend_operation_type.inc",
+    "upstream/mask_rawprepare_transform.inc",
+    "upstream/mask_rawprepare_backtransform.inc",
     "upstream/mask_circle_roi.inc",
     "upstream/mask_gradient_lookup.inc",
     "upstream/mask_gradient_roi.inc",

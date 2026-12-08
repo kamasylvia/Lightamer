@@ -667,8 +667,12 @@ Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分�
 ## 成形蒙版（B14-1a）
 
 `BlendSettings.mask: Option<MaskSpec>`（`lightamer-blend::mask`）携带画出来的蒙版：
-有序形状表（本波 circle 与 gradient），形状参数用输入图归一化坐标（center/anchor 除以宽高，
-radius/border 除以 `min(w,h)`，rotation 为度）。`apply_blend` 在整幅 ROI 上先光栅化
+有序形状表（本波 circle 与 gradient），形状参数用**未裁剪的管线输入**归一化（center/anchor
+除以未裁剪宽高，radius/border 除以 `min(未裁剪宽, 未裁剪高)`，rotation 为度；上游
+`pipe->iwidth/iheight` 就是整张 raw 缓冲，装载器在管线内部裁剪）。RAW 输入的未裁剪尺寸与
+装载器裁剪取自 `ImageInfo.raw`（`RawFacts.uncropped_width/height`、`crop_x/crop_y`）；
+非 RAW 输入只有有效区，用 `IdentitySpace`。`CropSpace` 承担装载器裁剪的平移（上游
+rawprepare 的 `distort_transform` 减、`distort_backtransform` 加）。`apply_blend` 在整幅 ROI 上先光栅化
 （`rasterize` 在稀疏网格上求值再一次双线性插值，`grid = CLAMP((10·scale+2)/3, 1, 4)`，
 逐行照 `masks/circle.c:1151-1374` 与 `masks/gradient.c:1238-1386` 的运算次序），再逐像素
 `m = mask[i] · opacity/100` 走与均匀混合同一行函数（RGB / Lab 各一，Lab 仍 scale→lerp→rescale，
@@ -678,10 +682,12 @@ scratch，成员 opacity 与反转按上游 `_fold_first_maximum`/`dt_masks_comb
 缓存键：带蒙版节点折 `b"mask"` + `MaskSpec::hash64()`（形状数、kind、每个 float、
 成员 opacity/invert、linear），没有蒙版的节点键逐位不变。
 
-**已知限制**：只实现恒等坐标空间（模块之前没有几何模块）。守卫是两道的：`build_chain`
+**已知限制**：只建模装载器裁剪，其余模块级坐标变换归 B14-3a。守卫是两道的：`build_chain`
 对带蒙版节点之前（及自身）的每个模块用两个非对称点做 `distort_transform` 行为探针，真
-移动点即类型化拒绝（`ChainError::MaskGeometry`，命名形变模块）——`rawprepare` 的 `DISTORT`
-旗但零裁剪恒等不误伤，`lens` 未启用校正（`method` 非 Lensfun）也不误伤，`flip` 0 方向
-节点同样不误伤；`apply_blend` 另对「输入 ROI 不是整幅 scale 1」的链做类型化拒绝（第二道，
-防缩放预览或 ROI 改变）。蒙版坐标变换归 B14-3a；不做完之前该组合不出错图、只出错误。
-`MaskSpace` trait 是那条接缝，接变换时只换传入实现，调用方不动。
+移动点即类型化拒绝（`ChainError::MaskGeometry`，命名形变模块）——`lens` 未启用校正
+（`method` 非 Lensfun）不误伤，`flip` 0 方向节点同样不误伤；我方 `rawprepare` 把裁剪建模成
+`roi_out` 裁框（没有 `distort_transform`），带非零裁剪时管线输入小于有效区外框，`apply_blend`
+的「输入 ROI 不是整幅 scale 1」守卫（第二道，也防缩放预览或 ROI 改变）即类型化拒绝。
+B14-1a 的「形状按有效区归一化 + 恒等空间」是坐标架错误（22 MP 门实测：未裁剪 5920×3950、
+裁剪 140/96，上游圆心 (2820,1879) 而非 (2880,1920)），B14-1aF 已修。`MaskSpace` trait 是
+那条接缝，接更多变换时只换/叠加实现，调用方不动。

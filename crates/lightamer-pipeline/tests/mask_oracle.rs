@@ -2,11 +2,15 @@
 //! Bit-exact gate: our drawn-mask rasterizer against the verbatim upstream
 //! `_circle_get_mask_roi` / `_gradient_get_mask_roi` (B14-1a).
 //!
-//! The C side is the extracted function run through `mask_tu.c`'s identity
-//! stubs (no geometry module on the modeled chain; the 22 MP full-chain gate
-//! covers that premise with the real baseline). Every sample compares by
-//! `to_bits`: an off-by-one in the sparse-grid math shows up as a different
-//! interpolation weight, so no tolerance is meaningful here.
+//! The C side is the extracted function run through `mask_tu.c`'s crop
+//! stubs: the modeled chain has exactly one transform, the loader crop, and
+//! the stubs call the verbatim rawprepare `distort_*` fragments. Every sample
+//! compares by `to_bits`: an off-by-one in the sparse-grid math shows up as a
+//! different interpolation weight, so no tolerance is meaningful here.
+//!
+//! B14-1a assumed the transforms were the identity; the 22 MP gate refuted
+//! that premise for the cropped DNG (uncropped 5920x3950, crop 140/96), so
+//! the last test covers the uncropped frame plus the crop shift.
 //!
 //! Covered: grid steps 4/3/2/1 (scale 1.0/0.7/0.5/0.25), region offsets,
 //! shapes fully inside / partly outside / fully outside, circle `border = 0`
@@ -25,13 +29,19 @@
 )]
 
 use lightamer_blend::mask::{
-    CircleShape, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec, RoiGeometry, Shape,
-    rasterize,
+    CircleShape, CropSpace, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec, RoiGeometry,
+    Shape, rasterize,
 };
 use lightamer_oracle::{MaskRegion, probe_mask_circle_roi, probe_mask_gradient_roi};
 
 const IMAGE_W: u32 = 5760;
 const IMAGE_H: u32 = 3840;
+
+/// The 22 MP gate sample's uncropped sensor size (`decode --dump`).
+const UNCROPPED_W: u32 = 5920;
+const UNCROPPED_H: u32 = 3950;
+/// Its loader crop (`rawprepare` `left`/`top`).
+const CROP: [i32; 2] = [140, 96];
 
 fn roi(x: i32, y: i32, width: i32, height: i32, scale: f32) -> RoiGeometry {
     RoiGeometry {
@@ -46,6 +56,10 @@ fn roi(x: i32, y: i32, width: i32, height: i32, scale: f32) -> RoiGeometry {
 }
 
 fn region(r: &RoiGeometry) -> MaskRegion {
+    region_with_crop(r, [0, 0])
+}
+
+fn region_with_crop(r: &RoiGeometry, crop: [i32; 2]) -> MaskRegion {
     MaskRegion {
         x: r.x,
         y: r.y,
@@ -54,6 +68,21 @@ fn region(r: &RoiGeometry) -> MaskRegion {
         scale: r.scale,
         image_width: i32::try_from(r.image_width).unwrap(),
         image_height: i32::try_from(r.image_height).unwrap(),
+        crop_x: crop[0],
+        crop_y: crop[1],
+    }
+}
+
+/// Like [`roi`], but over the uncropped sensor frame.
+fn roi_uncropped(x: i32, y: i32, width: i32, height: i32, scale: f32) -> RoiGeometry {
+    RoiGeometry {
+        x,
+        y,
+        width,
+        height,
+        scale,
+        image_width: UNCROPPED_W,
+        image_height: UNCROPPED_H,
     }
 }
 
@@ -284,6 +313,143 @@ fn gradient_matches_oracle_bitwise() {
             theirs.iter().copied().reduce(f32::max)
         );
         assert_bits_eq(&ours, &theirs, label);
+    }
+}
+
+/// The loader-crop frame: shapes normalize against the uncropped sensor and
+/// the crop shift runs through the verbatim rawprepare transforms.
+///
+/// The windows straddle the feather band in module coordinates (the circle
+/// sits at (2820, 1879) after the 140/96 shift). Every case also runs the
+/// B14-1a wrong model (active-area size, no crop) and requires a different
+/// plane, so a rasterizer that skipped the shift cannot pass by accident.
+#[test]
+fn cropped_circle_matches_oracle_bitwise() {
+    let circle_cases: [(RoiGeometry, &str); 3] = [
+        (roi_uncropped(3820, 1890, 64, 48, 1.0), "crop-grid4"),
+        (roi_uncropped(1900, 950, 32, 24, 0.5), "crop-grid2"),
+        (roi_uncropped(945, 470, 16, 12, 0.25), "crop-grid1"),
+    ];
+    let circle = CircleShape {
+        center: [0.5, 0.5],
+        radius: 0.25,
+        border: 0.05,
+    };
+    for (r, label) in circle_cases {
+        let spec = MaskSpec::new(vec![member(Shape::Circle(circle))]);
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &CropSpace::new(CROP[0], CROP[1]), &mut ours).unwrap();
+        let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+        let extent = probe_mask_circle_roi(
+            circle.center,
+            circle.radius,
+            circle.border,
+            &region_with_crop(&r, CROP),
+            &mut theirs,
+        )
+        .expect("oracle accepts the region");
+        eprintln!("mask-oracle: {label} extent {extent:?}");
+        assert!(
+            ours.iter().any(|v| *v > 0.0 && *v < 1.0),
+            "{label}: the region misses the feather band, gate is vacuous"
+        );
+        assert_bits_eq(&ours, &theirs, label);
+
+        // Positive control: B14-1a's active-area frame with no shift.
+        let control_roi = roi(r.x, r.y, r.width, r.height, r.scale);
+        let mut control = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &control_roi, &IdentitySpace, &mut control).unwrap();
+        let mut control_theirs = vec![0.0f32; (r.width * r.height) as usize];
+        probe_mask_circle_roi(
+            circle.center,
+            circle.radius,
+            circle.border,
+            &region(&control_roi),
+            &mut control_theirs,
+        )
+        .expect("oracle accepts the control region");
+        assert_bits_eq(&control, &control_theirs, label);
+        assert_shift_matters(&ours, &control, label);
+    }
+}
+
+fn assert_shift_matters(shifted: &[f32], control: &[f32], label: &str) {
+    assert!(
+        shifted
+            .iter()
+            .zip(control)
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "{label}: the crop shift left the plane unchanged (control is not a control)"
+    );
+}
+
+/// The gradient half of the loader-crop gate: the same two-frame comparison
+/// with a sigmoid whose falloff sweeps the window.
+#[test]
+fn cropped_gradient_matches_oracle_bitwise() {
+    let gradient = GradientShape {
+        anchor: [0.5, 0.5],
+        rotation: 0.0,
+        compression: 0.1,
+        steepness: 1.0,
+        curvature: 0.0,
+        linear: false,
+    };
+    let gradient_cases: [(RoiGeometry, &str); 3] = [
+        (roi_uncropped(2600, 1700, 1200, 800, 1.0), "crop-sigmoid"),
+        (
+            roi_uncropped(1300, 850, 600, 400, 0.5),
+            "crop-sigmoid-grid2",
+        ),
+        (
+            roi_uncropped(650, 425, 300, 200, 0.25),
+            "crop-sigmoid-grid1",
+        ),
+    ];
+    for (r, label) in gradient_cases {
+        let spec = MaskSpec::new(vec![member(Shape::Gradient(gradient))]);
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &CropSpace::new(CROP[0], CROP[1]), &mut ours).unwrap();
+        let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+        probe_mask_gradient_roi(
+            gradient.anchor,
+            gradient.rotation,
+            gradient.compression,
+            gradient.steepness,
+            gradient.curvature,
+            gradient.linear,
+            &region_with_crop(&r, CROP),
+            &mut theirs,
+        )
+        .expect("oracle accepts the region");
+        assert!(
+            theirs.iter().any(|v| v.to_bits() != theirs[0].to_bits()),
+            "{label}: the plane is uniform, gate is vacuous"
+        );
+        assert_bits_eq(&ours, &theirs, label);
+
+        let control_roi = roi(r.x, r.y, r.width, r.height, r.scale);
+        let mut control = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &control_roi, &IdentitySpace, &mut control).unwrap();
+        let mut control_theirs = vec![0.0f32; (r.width * r.height) as usize];
+        probe_mask_gradient_roi(
+            gradient.anchor,
+            gradient.rotation,
+            gradient.compression,
+            gradient.steepness,
+            gradient.curvature,
+            gradient.linear,
+            &region(&control_roi),
+            &mut control_theirs,
+        )
+        .expect("oracle accepts the control region");
+        assert_bits_eq(&control, &control_theirs, label);
+        assert!(
+            ours.iter()
+                .zip(&control)
+                .any(|(a, b)| a.to_bits() != b.to_bits()),
+            "{label}: the crop shift left the plane unchanged (control is not a control)"
+        );
     }
 }
 

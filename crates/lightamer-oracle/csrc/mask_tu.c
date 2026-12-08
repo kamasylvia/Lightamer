@@ -9,11 +9,13 @@
 // `dt_isnormal`). File-top `#pragma GCC optimize` legs are not extracted: the
 // verbatim build already compiles strict IEEE (`-fno-fast-math`).
 //
-// The two distort helpers are identity stubs; the premise (no geometry module
-// on the chain) is stated in mask_shim.h and proven by the 22 MP full-chain
-// gate. The wrappers zero the whole buffer before the call and pass the
-// extent pointer, which is exactly what the flexi group's first-member fold
-// does (`_fold_extent(..., _EXTENT_FIRST, ...)`: clear outside the drawn
+// The two distort helpers model the loader crop: the wrappers hand them the
+// `MaskRegion` crop fields and the stubs call the verbatim rawprepare
+// `distort_transform` / `distort_backtransform` fragments with the pipeline's
+// scaling (`buf_in.scale = iscale = 1`; see mask_shim.h). The wrappers zero
+// the whole buffer before the call and pass the extent pointer, which is
+// exactly what the flexi group's first-member fold does
+// (`_fold_extent(..., _EXTENT_FIRST, ...)`: clear outside the drawn
 // rectangle, `MAX(0, opacity * value)` inside; opacity 1 here).
 #include <stddef.h>
 #include <stdint.h>
@@ -51,6 +53,13 @@ _Static_assert(offsetof(dt_masks_point_group_t, preset_note) == 176,
 #include "mask_deg2rad.inc"
 #include "mask_roundup.inc"
 
+// The loader-crop fragments live above the stubs so the stubs can call them.
+#include "mask_rawprepare_transform.inc"
+#include "mask_rawprepare_backtransform.inc"
+
+// The modeled chain has exactly one transform module (rawprepare with the
+// loader's crop). The pipeline scaling is 1 (`buf_in.scale / iscale`), the
+// same model as the Rust `CropSpace`.
 static inline gboolean dt_dev_distort_transform_plus(dt_develop_t *dev,
                                                      dt_dev_pixelpipe_t *pipe,
                                                      const int iop_order,
@@ -59,12 +68,16 @@ static inline gboolean dt_dev_distort_transform_plus(dt_develop_t *dev,
                                                      const size_t points_count)
 {
   (void)dev;
-  (void)pipe;
   (void)iop_order;
   (void)dir;
-  (void)points;
-  (void)points_count;
-  return TRUE;
+  dt_iop_rawprepare_data_t data = { pipe->crop_x, pipe->crop_y };
+  dt_dev_pixelpipe_iop_t piece = {
+    .pipe = pipe,
+    .data = &data,
+    .buf_in = { .x = 0, .y = 0, .width = 0, .height = 0, .scale = 1.0f },
+    .iscale = 1.0f,
+  };
+  return distort_transform(NULL, &piece, points, points_count);
 }
 
 static inline gboolean dt_dev_distort_backtransform_plus(dt_develop_t *dev,
@@ -75,12 +88,16 @@ static inline gboolean dt_dev_distort_backtransform_plus(dt_develop_t *dev,
                                                          const size_t points_count)
 {
   (void)dev;
-  (void)pipe;
   (void)iop_order;
   (void)dir;
-  (void)points;
-  (void)points_count;
-  return TRUE;
+  dt_iop_rawprepare_data_t data = { pipe->crop_x, pipe->crop_y };
+  dt_dev_pixelpipe_iop_t piece = {
+    .pipe = pipe,
+    .data = &data,
+    .buf_in = { .x = 0, .y = 0, .width = 0, .height = 0, .scale = 1.0f },
+    .iscale = 1.0f,
+  };
+  return distort_backtransform(NULL, &piece, points, points_count);
 }
 
 #include "mask_circle_roi.inc"
@@ -92,6 +109,8 @@ static void run_circle(const float center[2],
                        const float border,
                        const int iwidth,
                        const int iheight,
+                       const int crop_x,
+                       const int crop_y,
                        const dt_iop_roi_t *roi,
                        float *buffer,
                        int extent_out[4])
@@ -114,6 +133,8 @@ static void run_circle(const float center[2],
   dt_dev_pixelpipe_t pipe;
   pipe.iwidth = iwidth;
   pipe.iheight = iheight;
+  pipe.crop_x = crop_x;
+  pipe.crop_y = crop_y;
   dt_dev_pixelpipe_iop_t piece;
   piece.pipe = &pipe;
   dt_iop_module_t module;
@@ -137,6 +158,8 @@ static void run_gradient(const float anchor[2],
                          const int state,
                          const int iwidth,
                          const int iheight,
+                         const int crop_x,
+                         const int crop_y,
                          const dt_iop_roi_t *roi,
                          float *buffer,
                          int extent_out[4])
@@ -162,6 +185,8 @@ static void run_gradient(const float anchor[2],
   dt_dev_pixelpipe_t pipe;
   pipe.iwidth = iwidth;
   pipe.iheight = iheight;
+  pipe.crop_x = crop_x;
+  pipe.crop_y = crop_y;
   dt_dev_pixelpipe_iop_t piece;
   piece.pipe = &pipe;
   dt_iop_module_t module;
@@ -182,6 +207,8 @@ int oracle_mask_circle_roi(const float center[2],
                            const float border,
                            const int iwidth,
                            const int iheight,
+                           const int crop_x,
+                           const int crop_y,
                            const int roi_x,
                            const int roi_y,
                            const int roi_w,
@@ -191,7 +218,8 @@ int oracle_mask_circle_roi(const float center[2],
                            int extent_out[4])
 {
   const dt_iop_roi_t roi = {roi_x, roi_y, roi_w, roi_h, roi_scale};
-  run_circle(center, radius, border, iwidth, iheight, &roi, buffer, extent_out);
+  run_circle(center, radius, border, iwidth, iheight, crop_x, crop_y, &roi, buffer,
+             extent_out);
   return 1;
 }
 
@@ -203,6 +231,8 @@ int oracle_mask_gradient_roi(const float anchor[2],
                              const int state,
                              const int iwidth,
                              const int iheight,
+                             const int crop_x,
+                             const int crop_y,
                              const int roi_x,
                              const int roi_y,
                              const int roi_w,
@@ -213,6 +243,6 @@ int oracle_mask_gradient_roi(const float anchor[2],
 {
   const dt_iop_roi_t roi = {roi_x, roi_y, roi_w, roi_h, roi_scale};
   run_gradient(anchor, rotation, compression, steepness, curvature, state, iwidth,
-               iheight, &roi, buffer, extent_out);
+               iheight, crop_x, crop_y, &roi, buffer, extent_out);
   return 1;
 }

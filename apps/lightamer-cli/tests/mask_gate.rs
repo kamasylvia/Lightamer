@@ -54,6 +54,13 @@ const DNG22: Sample = Sample {
     height: 3840,
 };
 
+/// Zero crop (`crop 0/0/0/0`): the identity space's regression sample.
+const RW2: Sample = Sample {
+    file: "Panasonic_DC-S9_ISO200_3_2.RW2",
+    width: 6016,
+    height: 4016,
+};
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -594,14 +601,15 @@ fn assert_four_gates(ours: &cmp::Image, theirs: &cmp::Image, best: &Residual, la
 /// the same group in `masks_history`, the four hard gates at the best offset.
 fn run_masked_variant(
     binary: &Path,
-    sample_file: &Path,
+    sample: &Sample,
     variant: &MaskVariant,
     work: &Path,
 ) -> Residual {
+    let sample_file = sample_path(sample).expect("missing CC0 sample");
     let ours_path = work.join(format!("ours-{}.png", variant.name));
     let theirs_path = work.join(format!("dt-{}.png", variant.name));
     let report = develop_probe::run(&masked_probe_request(
-        sample_file,
+        &sample_file,
         &ours_path,
         &variant.spec,
     ))
@@ -615,7 +623,7 @@ fn run_masked_variant(
     }
     let unit = ExposureParams::manual_plus_1ev();
     let doc = xmp::emit_xmp_with_masks(
-        DNG22.file,
+        sample.file,
         &[BlendEntry {
             encoder: &unit,
             blend: Some(BlendParams::shaped(
@@ -626,11 +634,11 @@ fn run_masked_variant(
         }],
         &variant.group,
     );
-    let xmp_path = work.join(format!("{}-{}.xmp", DNG22.file, variant.name));
+    let xmp_path = work.join(format!("{}-{}.xmp", sample.file, variant.name));
     std::fs::write(&xmp_path, &doc).expect("write masked xmp");
     let stdout = run_baseline(
         binary,
-        sample_file,
+        &sample_file,
         Some(&xmp_path),
         &theirs_path,
         work,
@@ -680,13 +688,12 @@ fn run_masked_variant(
 #[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two baseline + two probe renders)"]
 fn mask_shapes_match_baseline() {
     let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
-    let sample = sample_path(&DNG22).expect("missing CC0 sample");
     let work = temp_dir("shapes");
     let prefs_before = work.join("prefs-before.plist");
     let prefs_after = work.join("prefs-after.plist");
     export_prefs(&prefs_before);
-    run_masked_variant(&binary, &sample, &circle_variant(), &work);
-    run_masked_variant(&binary, &sample, &gradient_variant(), &work);
+    run_masked_variant(&binary, &DNG22, &circle_variant(), &work);
+    run_masked_variant(&binary, &DNG22, &gradient_variant(), &work);
     export_prefs(&prefs_after);
     assert_eq!(
         std::fs::read(&prefs_before).expect("prefs before"),
@@ -709,12 +716,15 @@ fn mask_engine_export_matches_probe() {
 
     let sample = sample_path(&DNG22).expect("missing CC0 sample");
     let work = temp_dir("engine");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
     let ours = work.join("ours-engine.png");
     let probed = work.join("probe-engine.png");
     let variant = circle_variant();
     let _ = run_masked_variant(
         &baseline_binary().expect("baseline"),
-        &sample,
+        &DNG22,
         &variant,
         &work,
     );
@@ -792,5 +802,32 @@ fn mask_engine_export_matches_probe() {
         "engine export and probe are not byte-identical"
     );
     eprintln!("mask-gate: engine == probe at {width}x{height}");
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// Zero-crop regression: the same two shapes on a sample whose uncropped size
+/// equals its active area (identity space, unchanged readings).
+#[test]
+#[ignore = "needs the baseline binary and the CC0 RW2 sample (two baseline + two probe renders)"]
+fn mask_zero_crop_sample_matches_baseline() {
+    let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
+    let work = temp_dir("zero-crop");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+    run_masked_variant(&binary, &RW2, &circle_variant(), &work);
+    run_masked_variant(&binary, &RW2, &gradient_variant(), &work);
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
     std::fs::remove_dir_all(&work).ok();
 }

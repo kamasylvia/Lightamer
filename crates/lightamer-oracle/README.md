@@ -697,19 +697,27 @@ zero-initialize by construction.
   (`masks/circle.c:1151-1374`), `dt_gradient_lookup` and `_gradient_get_mask_roi`
   (`masks/gradient.c:1069-1078`, `:1238-1386`), and the helpers they call
   (`dt_masks_roundup`, `CLIP`, `sqf`, `dt_fast_hypotf`, `deg2radf`,
-  `dt_isnormal`). `extract.sh` gains the `mask` module (14 lines), manifest
-  389 -> 403.
+  `dt_isnormal`) plus the two rawprepare crop transforms. `extract.sh` gains
+  the `mask` module (16 lines), manifest 389 -> 405.
 - `csrc/mask_shim.h` carries only the fake pipe/module/roi/form/glib-list type
   surface and the empty OpenMP macros; the point structs, the gradient state
   enum, the refinement and the group point come from verbatim `.inc`
   fragments, and the TU `_Static_assert`s their layout (group point 240 bytes,
   `group_opacity` at 172, circle 16, gradient 28, refinement 28) so the XMP
   fixture writer's bytes are pinned at compile time.
-- The two `dt_dev_distort_*` helpers are identity stubs. PREMISE: the modeled
-  chain has no geometry module before the mask, where upstream's transforms
-  are the identity; the 22 MP full-chain gate against the real baseline
-  proves that premise. The wrappers zero the buffer first, which is the flexi
-  group's first-member extent fold outside the drawn rectangle.
+- The two `dt_dev_distort_*` helpers model the loader crop. The modeled chain
+  has exactly one transform module: rawprepare with the loader's `left/top`,
+  whose verbatim `distort_transform` / `distort_backtransform` fragments
+  (`mask_rawprepare_transform.inc`, `mask_rawprepare_backtransform.inc`,
+  `src/iop/rawprepare.c:208-231` / `:233-256`) the stubs call with the
+  pipeline's scaling (`buf_in.scale = iscale = 1`). The wrappers zero the
+  buffer first, which is the flexi group's first-member extent fold outside
+  the drawn rectangle.
+- B14-1a carried the opposite premise ("no geometry module on the chain, so
+  the transforms are identity"). The 22 MP gate refuted it: that DNG's
+  uncropped sensor is 5920x3950 with a 140/96 loader crop, and the baseline
+  circle lands at (2820, 1879), not (2880, 1920). `MaskRegion` therefore
+  carries `crop_x`/`crop_y` and the probes feed them through the fragments.
 - Probe entries `oracle_mask_circle_roi` / `oracle_mask_gradient_roi` take the
   shape, the pipe image size and the region `(x, y, w, h, scale)`; `src/lib.rs`
   gains `probe_mask_circle_roi` / `probe_mask_gradient_roi` (length-checked,

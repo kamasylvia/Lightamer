@@ -139,9 +139,9 @@ pub enum ChainError {
         /// The working space blending would run in.
         space: lightamer_iop_traits::ColorSpace,
     },
-    /// A drawn mask would be rasterized in the identity space, but a module
-    /// before it (or the masked module itself) transforms points: its
-    /// coordinates would be wrong. Mask coordinate transforms land in
+    /// A drawn mask may only carry the loader crop as its transform, but a
+    /// module before it (or the masked module itself) moves points: its
+    /// coordinates would be wrong. Module coordinate transforms land in
     /// B14-3a; refuse instead of rendering a wrong mask.
     MaskGeometry {
         /// The masked module.
@@ -268,12 +268,14 @@ pub fn build_chain<L: ModuleLookup>(
             .as_ref()
             .is_some_and(|blend| blend.mask.is_some());
         if masked {
-            // Shaped masks are rasterized in the identity space this wave.
-            // A preceding module (or this one) whose point transform actually
-            // moves points would put the mask elsewhere; probe the transform
-            // itself rather than trust flags (rawprepare carries `DISTORT`
-            // but is the identity for a zero crop, while lens is the identity
-            // when it applies no correction). Refuse loudly when it moves.
+            // Shapes land in the uncropped frame; the loader crop is modeled
+            // from the sensor facts, not by a module transform, and a real
+            // rawprepare crop is a roi_out crop that the full-frame gate in
+            // `apply_blend` refuses before any wrong pixel. Every other
+            // module whose point transform actually moves points would put
+            // the mask elsewhere; probe the transform itself rather than
+            // trust flags (lens is the identity when it applies no
+            // correction). Refuse loudly when it moves.
             if let Some(earlier) = &distorter {
                 return Err(ChainError::MaskGeometry {
                     id: node.id.clone(),
