@@ -76,6 +76,7 @@ fn mad_of(log: &str, variant: &str) -> f64 {
         .expect("mad parses")
 }
 
+#[ignore = "22 MP x 10 debug renders take ~7 min; run on demand for harvest-demo changes: cargo test -p lightamer-cli --test curve_demo -- --ignored --nocapture"]
 #[test]
 fn curve_demo_writes_five_variants_and_repeats_bitwise() {
     let sample = sample_dir().join(SAMPLE);
