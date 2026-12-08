@@ -1,0 +1,16 @@
+GO / 7 issue
+
+1. [MINOR] 位置：`B115-REPORT.md` §1 Q1（`#[must_use]`  hedge）+ `rgbcurve/mod.rs:223-228` + `rgblevels/mod.rs:192-193` + `Cargo.toml:18-19` + `Scripts/rust-test.sh:17`。理由：`sample_channel` 返回 `Result<…, PipeError>`，`Result` 自带 `#[must_use]`，`clippy::must_use_candidate`（pedantic，经 `-D warnings` 变 error）按定义跳过已是 must-use 的返回类型，不会开火；`compute_lut` 需要 `#[must_use]` 是因其返回 `(Vec<f32>, f32)`，先例不可迁移。hedge 的“硬性要就加一行”还超出任务书“只改可见性、补文档注释”。改法：删 hedge，锁定改动= `fn`→`pub fn` + 一行文档；`# Errors` 已在位（`:218-222`），`missing_docs = deny` 已满足。
+
+2. [MINOR] 位置：§1 Q1 矩阵描述（`:54-62`）vs `rgbcurve_oracle.rs:56-62,296-317`。理由：称与 `tables_and_coeffs_match_oracle` 同构，但 oracle 侧构造（`pad()` 填 20 槽、`n`、`[code,code,code]`、`autoscale/preserve` 原样透传、`oracle_profile` 取 `to_curve_profile(&linear|srgb, true)` 输出腿）被压缩成“四组（不补偿无工作配置/不补偿线性/补偿线性/补偿 sRGB）”，实现者需脑补输入/输出腿选择。改法：补一句“oracle 侧逐格复用旧门 `:306-317` 同款装配（含 output=true），仅把 `rust_channel` 换成 `sample_channel`”。
+
+3. [MINOR] 位置：§1 Q1“退化 NaN 不存在” vs `mod.rs:253-260` fallback + `rgbcurve_oracle.rs:135-141` `expect`。理由：结论对（旧门全程严格 `to_bits` 绿，矩阵 `x0∈[0.9,1.0]` 无零除、`y0≠0`），但新门引入旧门没有的分叉（模块不可采样→恒等回退 vs `rust_channel` 直接 `expect`），设计未点名该腿在矩阵不可达。改法：加一句“矩阵 8 组节点全可采样，fallback 腿不可达，故沿用严格 `to_bits`，不抄 `rgblevels` 的 NaN 容忍”。
+
+4. [MINOR] 位置：§1 Q2“取值全部抄自门内取值” vs `xmp.rs:276-292` + `curves_chain_gate.rs:79-176`。理由：`rgblevels [[0.05,0.45,0.95]]` 与 `tonecurve` L-S 确系照抄 `curves_chain_gate`，但 `rgbcurve s_curve_sample`（独立臂+补偿开+max 保持）并未出现在该门内，该门用的是 `rgbcurve_independent/linked_luminance`；`s_curve_sample` 仅有 blob 布局单测（`xmp.rs:1011`）+ 矩阵维度覆盖。改法：改述为“levels/tonecurve 照抄链门，rgbcurve 用文档样例（blob 在册、各维度被矩阵覆盖，未整链验证）”，或换用门内已验证的 `rgbcurve` 取值。
+
+5. [MINOR] 位置：§1 Q2 数值摘要定义（`:103-109`）vs `frame.rs:210-212` + `format.rs:33-38` + `ca_demo.rs:230-232`。理由：亮度口径“RGB 均值经 `quant8`”未定序（应为逐像素 `(r+g+b)/3` 再 `quantize8`，alpha 忽略，NaN 按钳制归 0），分位“256-bin 累积”未定阈值规则（含/不含端点、并列取最小 bin 还是插值），`mad` 分母 `N=w*h` 未写明。测试仅断言 `mad>0` 故不 блокирует，但报告跨样张不可比。改法：钉一句“分位=累积计数首次 `≥q*N` 的最小 bin；`mad=Σ|q(v)-q(orig)|/N`，`q` 为该亮度量化”。
+
+6. [MINOR] 位置：§1 Q2 证据断言（`:116-119`）vs `ashift_demo.rs:218-244` + `develop_probe.rs:454-474`。理由：`5+8=13` 算术自洽（5 缩略图 +4 变体×2 裁切），但缺命名/计数规则（新鲜空目录还是 glob 精确名，避免误数残留），且 `≤5MB` 对 8-bit 照片 PNG 偏紧（800²裁切常 400-800KB/张，1600 长边缩略图常 0.6-1.2MB/张，高熵 22MP 样张易超→门 flaky）。改法：定命名（如 `curve_{name}_thumb.png` / `curve_{name}_{center,orig}.png`）+ 空目录计数；预算改述为“所选最小样张上实测 ≤5MB”，超则放宽到 8-10MB 而非硬门。
+
+7. [MINOR] 位置：§1 Q2“不复用…`lens_demo` 同样自带” vs `lens_demo.rs:27` + `ca_demo.rs:146,230,236` + `ashift_demo.rs:118-214`。理由：事实反了——`lens_demo` 复用 `crate::ca_demo::{crop_of, write_rgb8_png}`，只有 `ashift_demo` 自带 `quant8/thumbnail_rgb8/crop_rgb8`；“各演示自带是先例”不成立，ponytail 论据倒向复用侧。功能上抄 `ashift` 三件套仍可走（`ca_demo` 缺 `thumbnail`  helpers，复用也得新写缩略图腿），但理由句必须改。改法：修正为“`ashift` 自带、`lens` 复用 `ca`；`curve-demo` 选抄 `ashift` 三件以免改动 `ca_demo` 牵连 `lens_demo`，缩略图腿仅 `ashift` 有”。
+

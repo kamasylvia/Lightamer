@@ -1,0 +1,5 @@
+PASS / 0 error + 1 minor
+
+1. [MINOR] 位置：`crates/lightamer-iop-display/tests/rgbcurve_oracle.rs`（`invalid_params_are_rejected_and_invalid_curves_render_identity` 尾，相对基线 `c86be4e22` 的 diff `-1`）。理由：旧用例注释行 `// public plane API.` 被删，设计 §1/例外②要求“纯追加 + `use` 一行，已有用例一行不动、断言不变”，diff 为 `+59 -1` 而非纯加；零语义影响（注释行），旧断言未动。改法：恢复该注释行，新用例在其后纯追加，使该文件 diff 回到 `+60 -0`（含 `use` 行）。
+
+核对通过（不另编号）：`sample_channel` 仅 `fn`→`pub fn` + 一行文档（diff `+2 -1`，函数体逐字，`#[must_use]` 正确省略，评审 #1 落地）；新门矩阵/装配/`to_bits`/系数全等与旧门同构（评审 #2/#3 落地）；五个变体取值非恒等、`chain(false, true, None×3, Option…)` 传参与 `with_gamma=true`/`with_lens=false` 正确（评审 #4 落地）；亮度/分位（`div_ceil`）/`mad`/打印格式定义与实现一致（评审 #5 落地）；证据精确文件名/`THUMB_EDGE=800`/`≤5MB`/样张缺席即过断言齐全（评审 #6 落地）；`quant8`/`thumbnail_rgb8`/`write_rgb8_png` 照抄 `ashift_demo` 且理由句已修正（评审 #7 落地）；`CurveReport` 三字段均写入；`lib.rs` deny 表无触犯（固定数组常量索引不触发 `indexing_slicing`，`#[expect]` 均带理由）；`check-no-iop-names` 扫描根外、链节点仍走 `develop_probe` 字面量、无运行时拼串；`Cargo.lock` 未动、零新增依赖、禁改文件零触碰（7 文件全在允许集，`main.rs +25 -2` 为接线、`README +1`）。
