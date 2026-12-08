@@ -285,6 +285,8 @@ fn mix_raw(mut key: u64, raw: &RawFacts) -> u64 {
     key = mix(key, &raw.crop_y.to_le_bytes());
     key = mix(key, &raw.p_width.to_le_bytes());
     key = mix(key, &raw.p_height.to_le_bytes());
+    key = mix(key, &raw.uncropped_width.to_le_bytes());
+    key = mix(key, &raw.uncropped_height.to_le_bytes());
     key = mix(key, &raw.linear_response_limit.to_bits().to_le_bytes());
     for flag in [
         raw.hdr,
@@ -881,6 +883,8 @@ mod tests {
             crop_y: 0,
             p_width: 9568,
             p_height: 6376,
+            uncropped_width: 9568,
+            uncropped_height: 6376,
             linear_response_limit: 1.0,
             iso: 0.0,
             hdr: false,
@@ -922,7 +926,7 @@ mod tests {
         let mut no_raw = sample_image();
         no_raw.raw = None;
         assert_ne!(keys(&no_raw), base);
-        let flips: [fn(&mut lightamer_iop_traits::RawFacts); 19] = [
+        let flips: [fn(&mut lightamer_iop_traits::RawFacts); 21] = [
             |raw: &mut lightamer_iop_traits::RawFacts| raw.black[2] = 513,
             |raw: &mut lightamer_iop_traits::RawFacts| raw.white = 15361,
             |raw: &mut lightamer_iop_traits::RawFacts| raw.wb[0] = 2.5,
@@ -940,6 +944,8 @@ mod tests {
             |raw: &mut lightamer_iop_traits::RawFacts| raw.crop_y = 8,
             |raw: &mut lightamer_iop_traits::RawFacts| raw.p_width = 9567,
             |raw: &mut lightamer_iop_traits::RawFacts| raw.p_height = 6375,
+            |raw: &mut lightamer_iop_traits::RawFacts| raw.uncropped_width = 9567,
+            |raw: &mut lightamer_iop_traits::RawFacts| raw.uncropped_height = 6375,
             |raw: &mut lightamer_iop_traits::RawFacts| raw.linear_response_limit = 0.5,
             |raw: &mut lightamer_iop_traits::RawFacts| raw.hdr = true,
             |raw: &mut lightamer_iop_traits::RawFacts| raw.four_bayer = true,

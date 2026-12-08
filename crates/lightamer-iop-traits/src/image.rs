@@ -369,6 +369,12 @@ pub struct RawFacts {
     pub p_width: i32,
     /// Cropped height in pixels (`p_height`); see [`RawFacts::p_width`].
     pub p_height: i32,
+    /// Uncropped sensor width (`getUncroppedDim().x`): the full raw buffer the
+    /// pipe feeds, and the frame drawn masks normalize against
+    /// (`src/imageio/imageio_rawspeed.cc:323-324`).
+    pub uncropped_width: i32,
+    /// Uncropped sensor height; see [`RawFacts::uncropped_width`].
+    pub uncropped_height: i32,
     /// Sensor linearity ceiling (`linear_response_limit`).
     pub linear_response_limit: f32,
     /// EXIF ISO (`exif_iso`); 0 when the file reports none, like upstream's
@@ -437,6 +443,8 @@ impl PartialEq for RawFacts {
             && self.crop_y == other.crop_y
             && self.p_width == other.p_width
             && self.p_height == other.p_height
+            && self.uncropped_width == other.uncropped_width
+            && self.uncropped_height == other.uncropped_height
             && self.linear_response_limit.to_bits() == other.linear_response_limit.to_bits()
             && self.iso.to_bits() == other.iso.to_bits()
             && self.hdr == other.hdr
@@ -463,6 +471,8 @@ impl Hash for RawFacts {
         self.crop_y.hash(state);
         self.p_width.hash(state);
         self.p_height.hash(state);
+        self.uncropped_width.hash(state);
+        self.uncropped_height.hash(state);
         state.write_u32(self.linear_response_limit.to_bits());
         state.write_u32(self.iso.to_bits());
         self.hdr.hash(state);
@@ -507,6 +517,8 @@ mod tests {
             crop_y: 0,
             p_width: 9568,
             p_height: 6376,
+            uncropped_width: 9568,
+            uncropped_height: 6376,
             linear_response_limit: 1.0,
             iso: 0.0,
             hdr: false,

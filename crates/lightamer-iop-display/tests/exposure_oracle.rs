@@ -103,6 +103,8 @@ fn raw_facts(monochrome: bool, hdr: bool) -> RawFacts {
         crop_y: 0,
         p_width: 64,
         p_height: 64,
+        uncropped_width: 64,
+        uncropped_height: 64,
         linear_response_limit: 1.0,
         iso: 100.0,
         hdr,

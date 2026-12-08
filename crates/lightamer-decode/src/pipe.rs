@@ -160,6 +160,10 @@ fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError>
             .map_err(|_| DecodeError::new(ErrorCode::Internal, "width exceeds i32"))?,
         p_height: i32::try_from(meta.height)
             .map_err(|_| DecodeError::new(ErrorCode::Internal, "height exceeds i32"))?,
+        uncropped_width: i32::try_from(meta.uncropped_width)
+            .map_err(|_| DecodeError::new(ErrorCode::Internal, "uncropped width exceeds i32"))?,
+        uncropped_height: i32::try_from(meta.uncropped_height)
+            .map_err(|_| DecodeError::new(ErrorCode::Internal, "uncropped height exceeds i32"))?,
         linear_response_limit: DEFAULT_LINEAR_RESPONSE_LIMIT,
         iso,
         hdr: is_hdr,

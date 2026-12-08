@@ -47,6 +47,8 @@ fn raw_image(pw: i32, ph: i32) -> ImageInfo {
         crop_y: 0,
         p_width: pw,
         p_height: ph,
+        uncropped_width: pw,
+        uncropped_height: ph,
         linear_response_limit: 1.0,
         iso: 0.0,
         hdr: false,

@@ -335,6 +335,8 @@ fn synth_image(edge: u32, cfa: CfaPattern, iso: f32) -> ImageInfo {
             crop_y: 0,
             p_width: edge_i,
             p_height: edge_i,
+            uncropped_width: edge_i,
+            uncropped_height: edge_i,
             linear_response_limit: 1.0,
             iso,
             hdr: false,

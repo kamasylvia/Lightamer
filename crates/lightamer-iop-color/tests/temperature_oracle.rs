@@ -280,6 +280,8 @@ fn synth_image(cfa: CfaPattern, black: [u32; 4], white: u32) -> ImageInfo {
         crop_y: 0,
         p_width: 64,
         p_height: 64,
+        uncropped_width: 64,
+        uncropped_height: 64,
         linear_response_limit: 1.0,
         iso: 0.0,
         hdr: false,

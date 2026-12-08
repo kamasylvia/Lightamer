@@ -187,6 +187,8 @@ fn synth_image(width: u32, height: u32, cells: [CfaColor; 4]) -> ImageInfo {
             crop_y: 0,
             p_width: width as i32,
             p_height: height as i32,
+            uncropped_width: width as i32,
+            uncropped_height: height as i32,
             linear_response_limit: 1.0,
             iso: 0.0,
             hdr: false,

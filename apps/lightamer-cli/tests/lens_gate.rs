@@ -565,6 +565,8 @@ fn mosaic_gf45_frame() -> lightamer_iop_traits::ImageInfo {
             crop_y: 0,
             p_width: 64,
             p_height: 48,
+            uncropped_width: 64,
+            uncropped_height: 48,
             linear_response_limit: 1.0,
             iso: 0.0,
             hdr: false,

@@ -160,6 +160,8 @@ fn with_mono(image: &ImageInfo) -> ImageInfo {
         crop_y: 0,
         p_width: image.width as i32,
         p_height: image.height as i32,
+        uncropped_width: image.width as i32,
+        uncropped_height: image.height as i32,
         linear_response_limit: 1.0,
         iso: 0.0,
         hdr: false,

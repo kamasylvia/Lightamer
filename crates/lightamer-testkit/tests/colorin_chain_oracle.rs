@@ -415,6 +415,8 @@ fn colorin_tiled_and_streamed_match_whole_frame() {
         crop_y: 0,
         p_width: i32::try_from(edge).expect("edge"),
         p_height: i32::try_from(edge).expect("edge"),
+        uncropped_width: i32::try_from(edge).expect("edge"),
+        uncropped_height: i32::try_from(edge).expect("edge"),
         linear_response_limit: 1.0,
         iso: 100.0,
         hdr: false,

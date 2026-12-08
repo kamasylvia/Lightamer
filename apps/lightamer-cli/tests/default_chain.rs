@@ -49,6 +49,8 @@ impl RawSynth {
                 crop_y: 0,
                 p_width: w,
                 p_height: h,
+                uncropped_width: w,
+                uncropped_height: h,
                 linear_response_limit: 1.0,
                 iso: 100.0,
                 hdr: false,
