@@ -27,15 +27,25 @@
 use lightamer_iop_traits::{BLEND_OPACITY_MAX, BLEND_OPACITY_MIN};
 use serde::{Deserialize, Serialize};
 
-/// Uniform blend settings: whole-frame opacity in percent, darktable's unit.
+pub mod mask;
+mod mask_ffi;
+
+pub use mask::{IdentitySpace, MaskShapeSettings, MaskSpace, MaskSpec, RoiGeometry};
+
+/// Blend settings: opacity plus an optional drawn mask.
 ///
 /// `None` at the instance/node level means no blending at all (upstream's
 /// `mask_mode == DEVELOP_MASK_DISABLED` short-circuit); `Some` with no mask
-/// (B14-1 adds the mask field) means uniform blending.
+/// means uniform blending; `Some` with a mask blends per pixel through the
+/// rasterized shape group.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct BlendSettings {
     /// Opacity in percent, 0–100 inclusive. Validated at construction.
     pub opacity: f32,
+    /// Drawn mask; absent (and a missing key on load) means uniform
+    /// blending. Not a module parameter: only the pipe reads it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mask: Option<MaskSpec>,
 }
 
 impl BlendSettings {
@@ -57,7 +67,10 @@ impl BlendSettings {
         // the f32 math never observes.
         #[expect(clippy::cast_possible_truncation)]
         let narrowed = opacity as f32;
-        Ok(Self { opacity: narrowed })
+        Ok(Self {
+            opacity: narrowed,
+            mask: None,
+        })
     }
 
     /// Opacity as a 0–1 factor. Exact for validated inputs by construction.
@@ -67,14 +80,19 @@ impl BlendSettings {
     }
 }
 
-/// What uniform blending refuses.
+/// What blending refuses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BlendError {
     /// Opacity outside 0–100, or non-finite.
     OpacityOutOfRange,
     /// Input and output faces differ in length, or the shared length is not
-    /// a whole number of four-channel pixels.
+    /// a whole number of four-channel pixels (a mask plane must be one value
+    /// per pixel).
     ShapeMismatch,
+    /// A drawn mask that cannot render: no shapes, a non-finite number, a
+    /// negative radius/border, a zero-size circle, or a member opacity
+    /// outside 0..1.
+    MaskInvalid,
 }
 
 impl std::fmt::Display for BlendError {
@@ -84,6 +102,7 @@ impl std::fmt::Display for BlendError {
             BlendError::ShapeMismatch => {
                 write!(f, "blend planes are not equal four-channel frames")
             }
+            BlendError::MaskInvalid => write!(f, "drawn mask is not renderable"),
         }
     }
 }
@@ -96,14 +115,28 @@ type Pixel = [f32; 4];
 /// Channels per pixel, matching [`Pixel`].
 const CHANNELS: usize = 4;
 
-fn check_planes(a: &[f32], out: &[f32], opacity: f32) -> Result<f32, BlendError> {
+fn check_opacity(opacity: f32) -> Result<f32, BlendError> {
     if !opacity.is_finite() || opacity < BLEND_OPACITY_MIN || opacity > BLEND_OPACITY_MAX {
         return Err(BlendError::OpacityOutOfRange);
     }
+    Ok(opacity / 100.0)
+}
+
+fn check_faces(a: &[f32], out: &[f32]) -> Result<(), BlendError> {
     if a.len() != out.len() || !a.len().is_multiple_of(CHANNELS) {
         return Err(BlendError::ShapeMismatch);
     }
-    Ok(opacity / 100.0)
+    Ok(())
+}
+
+/// One mixed RGB pixel, upstream `_blend_normal_unbounded` verbatim:
+/// `out = a * (1 - m) + b * m`, fourth channel `m`.
+#[inline]
+fn mix_rgb_pixel(a: Pixel, b: Pixel, m: f32) -> Pixel {
+    let inv = 1.0 - m;
+    let [a0, a1, a2, _] = a;
+    let [b0, b1, b2, _] = b;
+    [a0 * inv + b0 * m, a1 * inv + b1 * m, a2 * inv + b2 * m, m]
 }
 
 /// Uniform normal blend in display RGB, in place:
@@ -122,16 +155,44 @@ fn check_planes(a: &[f32], out: &[f32], opacity: f32) -> Result<f32, BlendError>
 ///
 /// [`BlendError`] for an out-of-range opacity or mismatched planes.
 pub fn blend_uniform_rgb(a: &[f32], out: &mut [f32], opacity: f32) -> Result<(), BlendError> {
-    let m = check_planes(a, out, opacity)?;
-    let inv = 1.0 - m;
-    // `check_planes` holds equal lengths that are whole pixels, so the
+    let m = check_opacity(opacity)?;
+    check_faces(a, out)?;
+    // `check_faces` holds equal lengths that are whole pixels, so the
     // remainders below are empty and the zipped heads cover every lane.
     let (a_pixels, _) = a.as_chunks::<CHANNELS>();
     let (out_pixels, _) = out.as_chunks_mut::<CHANNELS>();
     for (pa, po) in a_pixels.iter().zip(out_pixels.iter_mut()) {
-        let [a0, a1, a2, _] = *pa;
-        let [b0, b1, b2, _] = *po;
-        *po = [a0 * inv + b0 * m, a1 * inv + b1 * m, a2 * inv + b2 * m, m];
+        *po = mix_rgb_pixel(*pa, *po, m);
+    }
+    Ok(())
+}
+
+/// Drawn-mask normal blend in display RGB, in place: the same row math with
+/// `m = mask[pixel] * opacity / 100`.
+///
+/// Upstream's order is the mask plane first scaled by the global opacity
+/// (`dt_iop_image_mul_const`, `blendif_rgb_hsl.c:263-275`) and then handed to
+/// `_blend_normal_unbounded` per pixel, which is what this loop computes.
+///
+/// # Errors
+///
+/// [`BlendError`] for an out-of-range opacity, mismatched faces, or a mask
+/// plane whose length is not one value per pixel.
+pub fn blend_masked_rgb(
+    a: &[f32],
+    out: &mut [f32],
+    opacity: f32,
+    mask: &[f32],
+) -> Result<(), BlendError> {
+    let global = check_opacity(opacity)?;
+    check_faces(a, out)?;
+    if mask.len() != a.len() / CHANNELS {
+        return Err(BlendError::ShapeMismatch);
+    }
+    let (a_pixels, _) = a.as_chunks::<CHANNELS>();
+    let (out_pixels, _) = out.as_chunks_mut::<CHANNELS>();
+    for ((pa, po), &raw) in a_pixels.iter().zip(out_pixels.iter_mut()).zip(mask) {
+        *po = mix_rgb_pixel(*pa, *po, raw * global);
     }
     Ok(())
 }
@@ -147,6 +208,24 @@ fn scale_pixel(px: Pixel, scale: Pixel) -> Pixel {
     [x0 * s0, x1 * s1, x2 * s2, x3 * s3]
 }
 
+/// One mixed Lab pixel: scale both faces, lerp, rescale; fourth channel `m`.
+#[inline]
+fn mix_lab_pixel(a: Pixel, b: Pixel, m: f32) -> Pixel {
+    let inv = 1.0 - m;
+    let [a0, a1, a2, a3] = scale_pixel(a, LAB_SCALE);
+    let [b0, b1, b2, b3] = scale_pixel(b, LAB_SCALE);
+    let [n0, n1, n2, _] = scale_pixel(
+        [
+            a0 * inv + b0 * m,
+            a1 * inv + b1 * m,
+            a2 * inv + b2 * m,
+            a3 * inv + b3 * m,
+        ],
+        LAB_RESCALE,
+    );
+    [n0, n1, n2, m]
+}
+
 /// Uniform normal blend in Lab, in place: scale → lerp → rescale, `out[3] = m`.
 ///
 /// Verbatim of `_blend_normal_unbounded`
@@ -159,24 +238,39 @@ fn scale_pixel(px: Pixel, scale: Pixel) -> Pixel {
 ///
 /// [`BlendError`] for an out-of-range opacity or mismatched planes.
 pub fn blend_uniform_lab(a: &[f32], out: &mut [f32], opacity: f32) -> Result<(), BlendError> {
-    let m = check_planes(a, out, opacity)?;
-    let inv = 1.0 - m;
+    let m = check_opacity(opacity)?;
+    check_faces(a, out)?;
     // Same whole-pixel cover as the RGB twin above.
     let (a_pixels, _) = a.as_chunks::<CHANNELS>();
     let (out_pixels, _) = out.as_chunks_mut::<CHANNELS>();
     for (pa, po) in a_pixels.iter().zip(out_pixels.iter_mut()) {
-        let [a0, a1, a2, a3] = scale_pixel(*pa, LAB_SCALE);
-        let [b0, b1, b2, b3] = scale_pixel(*po, LAB_SCALE);
-        let [n0, n1, n2, _] = scale_pixel(
-            [
-                a0 * inv + b0 * m,
-                a1 * inv + b1 * m,
-                a2 * inv + b2 * m,
-                a3 * inv + b3 * m,
-            ],
-            LAB_RESCALE,
-        );
-        *po = [n0, n1, n2, m];
+        *po = mix_lab_pixel(*pa, *po, m);
+    }
+    Ok(())
+}
+
+/// Drawn-mask normal blend in Lab, in place: `mix_lab_pixel` with
+/// `m = mask[pixel] * opacity / 100`, same order as [`blend_masked_rgb`].
+///
+/// # Errors
+///
+/// [`BlendError`] for an out-of-range opacity, mismatched faces, or a mask
+/// plane whose length is not one value per pixel.
+pub fn blend_masked_lab(
+    a: &[f32],
+    out: &mut [f32],
+    opacity: f32,
+    mask: &[f32],
+) -> Result<(), BlendError> {
+    let global = check_opacity(opacity)?;
+    check_faces(a, out)?;
+    if mask.len() != a.len() / CHANNELS {
+        return Err(BlendError::ShapeMismatch);
+    }
+    let (a_pixels, _) = a.as_chunks::<CHANNELS>();
+    let (out_pixels, _) = out.as_chunks_mut::<CHANNELS>();
+    for ((pa, po), &raw) in a_pixels.iter().zip(out_pixels.iter_mut()).zip(mask) {
+        *po = mix_lab_pixel(*pa, *po, raw * global);
     }
     Ok(())
 }
@@ -184,7 +278,10 @@ pub fn blend_uniform_lab(a: &[f32], out: &mut [f32], opacity: f32) -> Result<(),
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
-    use super::{BlendError, BlendSettings, blend_uniform_lab, blend_uniform_rgb};
+    use super::{
+        BlendError, BlendSettings, blend_masked_lab, blend_masked_rgb, blend_uniform_lab,
+        blend_uniform_rgb,
+    };
 
     #[test]
     fn checked_accepts_the_closed_range() {
@@ -228,6 +325,55 @@ mod tests {
         );
         assert_eq!(
             blend_uniform_lab(&b, &mut out, f32::NAN),
+            Err(BlendError::OpacityOutOfRange)
+        );
+    }
+
+    #[test]
+    fn masked_blend_uses_the_per_pixel_mask() {
+        // opacity 100: the mask value is the mix factor, so 0 keeps the input
+        // face and 1 keeps the module output, pixel by pixel.
+        let a = [1.0f32, 2.0, 3.0, 0.0, 5.0, 6.0, 7.0, 0.0];
+        let b = [9.0f32, 8.0, 7.0, 0.0, 1.0, 2.0, 3.0, 0.0];
+        let mut out = b;
+        blend_masked_rgb(&a, &mut out, 100.0, &[0.0, 1.0]).unwrap();
+        assert_eq!(out, [1.0, 2.0, 3.0, 0.0, 1.0, 2.0, 3.0, 1.0]);
+        // Half opacity halves the mask before the row math.
+        let mut out = b;
+        blend_masked_rgb(&a, &mut out, 50.0, &[1.0, 0.0]).unwrap();
+        assert_eq!(out, [5.0, 5.0, 5.0, 0.5, 5.0, 6.0, 7.0, 0.0]);
+    }
+
+    #[test]
+    fn masked_endpoint_planes_match_the_uniform_face() {
+        let a = [1.0f32, 2.0, 3.0, 0.0, 5.0, 6.0, 7.0, 0.0];
+        let b = [9.0f32, 8.0, 7.0, 0.0, 1.0, 2.0, 3.0, 0.0];
+        let mut uniform = b;
+        blend_uniform_rgb(&a, &mut uniform, 37.5).unwrap();
+        let mut masked = b;
+        blend_masked_rgb(&a, &mut masked, 100.0, &[0.375, 0.375]).unwrap();
+        assert_eq!(uniform, masked);
+        let mut uniform = b;
+        blend_uniform_lab(&a, &mut uniform, 37.5).unwrap();
+        let mut masked = b;
+        blend_masked_lab(&a, &mut masked, 100.0, &[0.375, 0.375]).unwrap();
+        assert_eq!(uniform, masked);
+    }
+
+    #[test]
+    fn masked_blend_refuses_a_short_mask() {
+        let a = [0.0f32; 8];
+        let mut out = [0.0f32; 8];
+        assert_eq!(
+            blend_masked_rgb(&a, &mut out, 50.0, &[1.0]),
+            Err(BlendError::ShapeMismatch)
+        );
+        assert_eq!(
+            blend_masked_lab(&a, &mut out, 50.0, &[1.0]),
+            Err(BlendError::ShapeMismatch)
+        );
+        assert_eq!(
+            blend_masked_rgb(&a, &mut out, f32::NAN, &[1.0, 1.0]),
             Err(BlendError::OpacityOutOfRange)
         );
     }

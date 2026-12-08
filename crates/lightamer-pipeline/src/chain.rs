@@ -139,6 +139,16 @@ pub enum ChainError {
         /// The working space blending would run in.
         space: lightamer_iop_traits::ColorSpace,
     },
+    /// A drawn mask would be rasterized in the identity space, but a module
+    /// before it (or the masked module itself) transforms points: its
+    /// coordinates would be wrong. Mask coordinate transforms land in
+    /// B14-3a; refuse instead of rendering a wrong mask.
+    MaskGeometry {
+        /// The masked module.
+        id: String,
+        /// The module whose point transform is not the identity.
+        distorter: String,
+    },
 }
 
 impl fmt::Display for ChainError {
@@ -158,6 +168,13 @@ impl fmt::Display for ChainError {
                     "module '{id}' blends in {space:?}, which B14-0 does not cover"
                 )
             }
+            ChainError::MaskGeometry { id, distorter } => {
+                write!(
+                    f,
+                    "module '{id}' carries a drawn mask behind distorting module '{distorter}'; \
+                     mask coordinate transforms land in B14-3a"
+                )
+            }
         }
     }
 }
@@ -169,6 +186,43 @@ impl std::error::Error for ChainError {
             _ => None,
         }
     }
+}
+
+/// The full-frame region pair a distort probe runs with (the transform only
+/// reports *whether* it moves points; the anchors it reads are the full
+/// frame, which is where mask coordinates live).
+fn mask_probe_ctx(image: &ImageInfo) -> Option<lightamer_iop_traits::RoiCtx> {
+    let width = i32::try_from(image.width).ok()?;
+    let height = i32::try_from(image.height).ok()?;
+    let roi = lightamer_iop_traits::Roi {
+        x: 0,
+        y: 0,
+        width,
+        height,
+        scale: 1.0,
+    };
+    Some(lightamer_iop_traits::RoiCtx::new(roi, roi))
+}
+
+/// Whether this module's point transform actually moves two asymmetric probe
+/// points. A module that returns "transformed" without moving them (an
+/// orientation-0 flip node) is the identity for mask purposes.
+#[expect(clippy::cast_precision_loss)] // image dimensions stay far below 2^24
+fn transforms_points(
+    module: &dyn lightamer_iop_traits::IopModule,
+    data: &CommitData,
+    ctx: lightamer_iop_traits::RoiCtx,
+) -> bool {
+    let (w, h) = (ctx.buf_in.width as f32, ctx.buf_in.height as f32);
+    let mut points = [0.25 * w, 0.25 * h, 0.75 * w, 0.75 * h];
+    let before = points;
+    if !module.distort_transform(data, &mut points, ctx) {
+        return false;
+    }
+    points
+        .iter()
+        .zip(before)
+        .any(|(after, before)| after.to_bits() != before.to_bits())
 }
 
 /// Commits every node in order, threading one chain state through.
@@ -184,7 +238,9 @@ impl std::error::Error for ChainError {
 /// [`ChainError::Commit`] when a module refuses its parameters (earlier
 /// commits are dropped with the returned error; nothing is cached in B1-a);
 /// [`ChainError::BlendUnsupported`] when a node asks for blending in a
-/// colorspace B14-0 does not cover.
+/// colorspace B14-0 does not cover;
+/// [`ChainError::MaskGeometry`] when a drawn mask would sit behind a
+/// point-transforming module.
 pub fn build_chain<L: ModuleLookup>(
     lookup: &L,
     nodes: &[PipeNode],
@@ -193,6 +249,9 @@ pub fn build_chain<L: ModuleLookup>(
     kind: PipeKind,
 ) -> Result<Vec<CommittedNode>, ChainError> {
     let mut out = Vec::with_capacity(nodes.len());
+    // The first module whose `distort_transform` is not the identity: a mask
+    // after it would need B14-3a's transform chain.
+    let mut distorter: Option<String> = None;
     for node in nodes {
         let Some(module) = lookup.lookup(&node.id) else {
             return Err(ChainError::UnknownModule(node.id.clone()));
@@ -203,6 +262,39 @@ pub fn build_chain<L: ModuleLookup>(
                 id: node.id.clone(),
                 source,
             })?;
+        let probe_ctx = mask_probe_ctx(image);
+        let masked = node
+            .blend
+            .as_ref()
+            .is_some_and(|blend| blend.mask.is_some());
+        if masked {
+            // Shaped masks are rasterized in the identity space this wave.
+            // A preceding module (or this one) whose point transform actually
+            // moves points would put the mask elsewhere; probe the transform
+            // itself rather than trust flags (rawprepare carries `DISTORT`
+            // but is the identity for a zero crop, while lens is the identity
+            // when it applies no correction). Refuse loudly when it moves.
+            if let Some(earlier) = &distorter {
+                return Err(ChainError::MaskGeometry {
+                    id: node.id.clone(),
+                    distorter: earlier.clone(),
+                });
+            }
+            match probe_ctx {
+                Some(ctx) if !transforms_points(module.as_ref(), &data, ctx) => {}
+                _ => {
+                    return Err(ChainError::MaskGeometry {
+                        id: node.id.clone(),
+                        distorter: node.id.clone(),
+                    });
+                }
+            }
+        }
+        if distorter.is_none()
+            && probe_ctx.is_some_and(|ctx| transforms_points(module.as_ref(), &data, ctx))
+        {
+            distorter = Some(node.id.clone());
+        }
         if node.blend.is_some() {
             // Blend space is the module's input face: RGB/HSL blend in the
             // working RGB buffer, Lab/LCH in Lab; anything else (RAW,
@@ -787,6 +879,67 @@ mod tests {
         .unwrap_err();
         assert!(matches!(err, ChainError::BlendUnsupported { ref id, .. } if id == "mod_raw"));
         assert!(err.to_string().contains("mod_raw"));
+    }
+
+    fn masked_node(id: &str) -> PipeNode {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        let mut blended = blend_node(id, 100.0);
+        if let Some(settings) = &mut blended.blend {
+            settings.mask = Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+                shape: Shape::Circle(CircleShape {
+                    center: [0.5, 0.5],
+                    radius: 0.2,
+                    border: 0.05,
+                }),
+                opacity: 1.0,
+                invert: false,
+            }]));
+        }
+        blended
+    }
+
+    #[test]
+    fn a_drawn_mask_behind_a_distorting_module_is_refused() {
+        let lookup = table(vec![
+            Arc::new(FakeScale::new("mod_a", 1, 1)),
+            Arc::new(FakeScale::new("mod_lens", 1, 1).with_distort()),
+        ]);
+        // Mask before the distorting module: identity still holds there.
+        build_chain(
+            &lookup,
+            &[masked_node("mod_a"), node("mod_lens")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .expect("a mask ahead of the distortion is fine");
+        // Mask after it: the points would move; typed refusal.
+        let err = build_chain(
+            &lookup,
+            &[node("mod_lens"), masked_node("mod_a")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ChainError::MaskGeometry { ref id, ref distorter }
+                if id == "mod_a" && distorter == "mod_lens"),
+            "{err}"
+        );
+        // A masked distorting module itself is refused too.
+        let err = build_chain(
+            &lookup,
+            &[masked_node("mod_lens")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ChainError::MaskGeometry { ref id, .. } if id == "mod_lens"),
+            "{err}"
+        );
     }
 
     #[test]

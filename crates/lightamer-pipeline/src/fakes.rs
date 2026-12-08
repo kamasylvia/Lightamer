@@ -50,6 +50,7 @@ pub struct FakeScale {
     num: i64,
     den: i64,
     colors: Option<(ColorSpace, ColorSpace)>,
+    distort: bool,
 }
 
 impl FakeScale {
@@ -59,11 +60,19 @@ impl FakeScale {
             num,
             den,
             colors: None,
+            distort: false,
         }
     }
 
     pub fn with_colors(mut self, input: ColorSpace, output: ColorSpace) -> Self {
         self.colors = Some((input, output));
+        self
+    }
+
+    /// Makes the fake's point transform non-identity (translates by one
+    /// pixel), for the drawn-mask geometry gate.
+    pub fn with_distort(mut self) -> Self {
+        self.distort = true;
         self
     }
 
@@ -120,6 +129,21 @@ impl IopModule for FakeScale {
             self.scale_in(rout.height),
             rout.scale,
         )
+    }
+
+    fn distort_transform(
+        &self,
+        _data: &CommitData,
+        pts: &mut [f32],
+        _ctx: lightamer_iop_traits::RoiCtx,
+    ) -> bool {
+        if !self.distort {
+            return false;
+        }
+        for value in pts.iter_mut() {
+            *value += 1.0;
+        }
+        true
     }
 
     fn process(

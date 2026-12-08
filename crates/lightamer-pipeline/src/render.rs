@@ -645,6 +645,8 @@ impl Pipe {
                         &mut state,
                         convert,
                         converter.as_ref(),
+                        req.image.width,
+                        req.image.height,
                     )?;
                     (plane, 1)
                 }
@@ -662,6 +664,8 @@ impl Pipe {
                     &mut state,
                     convert,
                     converter.as_ref(),
+                    req.image.width,
+                    req.image.height,
                 )?,
             };
             self.last_trace.push(NodeReport::for_node(
@@ -1064,7 +1068,15 @@ fn check_input(id: &str, input: &Frame, geo: &NodeGeometry) -> Result<(), Render
 /// with different extents or strides are a typed refusal: every BLEND
 /// module this wave covers is roi-identity, so this only fires for a future
 /// geometry-changing blender.
-fn apply_blend(node: &CommittedNode, input: &Frame, out: &mut Frame) -> Result<(), RenderError> {
+#[expect(clippy::too_many_lines)] // one seam: space gate, face checks, mask rasterize, uniform path
+fn apply_blend(
+    node: &CommittedNode,
+    input: &Frame,
+    out: &mut Frame,
+    geo: &NodeGeometry,
+    image_width: u32,
+    image_height: u32,
+) -> Result<(), RenderError> {
     let Some(blend) = &node.blend else {
         return Ok(());
     };
@@ -1095,10 +1107,83 @@ fn apply_blend(node: &CommittedNode, input: &Frame, out: &mut Frame) -> Result<(
             out.extent()
         )));
     }
-    let result = if rgb {
-        lightamer_blend::blend_uniform_rgb(input.as_slice(), out.as_mut_slice(), blend.opacity)
-    } else {
-        lightamer_blend::blend_uniform_lab(input.as_slice(), out.as_mut_slice(), blend.opacity)
+    let result = match &blend.mask {
+        None => {
+            if rgb {
+                lightamer_blend::blend_uniform_rgb(
+                    input.as_slice(),
+                    out.as_mut_slice(),
+                    blend.opacity,
+                )
+            } else {
+                lightamer_blend::blend_uniform_lab(
+                    input.as_slice(),
+                    out.as_mut_slice(),
+                    blend.opacity,
+                )
+            }
+        }
+        Some(spec) => {
+            // Drawn masks are stored in input-image coordinates and this wave
+            // only carries the identity space: a preceding geometry module (or
+            // a scaled region) would need B14-3a's transform chain. Refuse
+            // instead of rendering wrong coordinates.
+            let full_frame = geo.input.x == 0
+                && geo.input.y == 0
+                && geo.input.scale.to_bits() == 1.0f32.to_bits()
+                && i32::try_from(image_width).is_ok_and(|w| geo.input.width == w)
+                && i32::try_from(image_height).is_ok_and(|h| geo.input.height == h);
+            if !full_frame {
+                return Err(fail(format!(
+                    "node '{}' has a drawn mask on a geometry or scaled region; \
+                     mask coordinate transforms land in B14-3a",
+                    node.id
+                )));
+            }
+            let extent = out.extent();
+            let roi = lightamer_blend::RoiGeometry {
+                x: geo.output.x,
+                y: geo.output.y,
+                width: geo.output.width,
+                height: geo.output.height,
+                scale: geo.output.scale,
+                image_width,
+                image_height,
+            };
+            let pixels = usize::try_from(extent.width)
+                .ok()
+                .and_then(|w| {
+                    usize::try_from(extent.height)
+                        .ok()
+                        .map(|h| w.saturating_mul(h))
+                })
+                .ok_or_else(|| RenderError::Frame {
+                    detail: format!("node '{}' mask region overflows", node.id),
+                })?;
+            let mut mask_plane = vec![0.0f32; pixels];
+            lightamer_blend::mask::rasterize(
+                spec,
+                &roi,
+                &lightamer_blend::IdentitySpace,
+                &mut mask_plane,
+            )
+            .map_err(|err| fail(format!("node '{}' mask failed: {err}", node.id)))?;
+            if rgb {
+                lightamer_blend::blend_masked_rgb(
+                    input.as_slice(),
+                    out.as_mut_slice(),
+                    blend.opacity,
+                    &mask_plane,
+                )
+            } else {
+                lightamer_blend::blend_masked_lab(
+                    input.as_slice(),
+                    out.as_mut_slice(),
+                    blend.opacity,
+                    &mask_plane,
+                )
+            }
+        }
     };
     result.map_err(|err| fail(format!("node '{}' blend failed: {err}", node.id)))
 }
@@ -1121,6 +1206,8 @@ fn run_untiled(
     state: &mut PipeState,
     convert: Option<LabDirection>,
     converter: Option<&LabConverter>,
+    image_width: u32,
+    image_height: u32,
 ) -> Result<SharedFrame, RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -1200,7 +1287,14 @@ fn run_untiled(
             tile: None,
             source,
         })?;
-    apply_blend(node, input_frame, &mut out.frame)?;
+    apply_blend(
+        node,
+        input_frame,
+        &mut out.frame,
+        geo,
+        image_width,
+        image_height,
+    )?;
     Ok(out)
 }
 
@@ -1232,6 +1326,8 @@ fn run_tiled(
     state: &mut PipeState,
     convert: Option<LabDirection>,
     converter: Option<&LabConverter>,
+    image_width: u32,
+    image_height: u32,
 ) -> Result<(SharedFrame, u32), RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -1341,7 +1437,14 @@ fn run_tiled(
             _ => None,
         };
         let input_frame = converted_plane.as_mut().map_or(input, |plane| &plane.frame);
-        apply_blend(node, input_frame, &mut out.frame)?;
+        apply_blend(
+            node,
+            input_frame,
+            &mut out.frame,
+            geo,
+            image_width,
+            image_height,
+        )?;
     }
     Ok((out, calls))
 }
@@ -2019,7 +2122,11 @@ mod tests {
         };
         let input = pattern_frame(8, 8);
         let mut out = input.clone();
-        super::apply_blend(&node, &input, &mut out).unwrap();
+        let geo = super::NodeGeometry {
+            input: geom(0, 0, 8, 8),
+            output: geom(0, 0, 8, 8),
+        };
+        super::apply_blend(&node, &input, &mut out, &geo, 8, 8).unwrap();
         let mut expected = input.as_slice().to_vec();
         lightamer_blend::blend_uniform_lab(input.as_slice(), &mut expected, 25.0).unwrap();
         assert_eq!(out.as_slice(), expected.as_slice());
@@ -2038,8 +2145,95 @@ mod tests {
         };
         let input = pattern_frame(8, 8);
         let mut out = pattern_frame(4, 4);
-        let err = super::apply_blend(&node, &input, &mut out).unwrap_err();
+        let geo = super::NodeGeometry {
+            input: geom(0, 0, 8, 8),
+            output: geom(0, 0, 8, 8),
+        };
+        let err = super::apply_blend(&node, &input, &mut out, &geo, 8, 8).unwrap_err();
         assert!(matches!(err, RenderError::Frame { .. }));
+    }
+
+    fn mask_node(id: &str, gain: f64, radius: f32) -> PipeNode {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        let mut node = gain_node(id, gain);
+        let mut blend = lightamer_blend::BlendSettings::checked(100.0).unwrap();
+        blend.mask = Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius,
+                border: 0.1,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }]));
+        node.blend = Some(blend);
+        node
+    }
+
+    #[test]
+    fn blended_mask_applies_only_inside_the_shape() {
+        let probe = Arc::new(Probe::new());
+        let lookup = table(vec![Arc::new(FakeGain::new("mod_a", Arc::clone(&probe)))]);
+        let image = ImageInfo::new(8, 8, ColorSpace::Rgb);
+        let input = pattern_frame(8, 8);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let out = render_ok(
+            &mut pipe,
+            &[mask_node("mod_a", 2.0, 0.3)],
+            &lookup,
+            &image,
+            &input,
+            geom(0, 0, 8, 8),
+        );
+        let mut doubled = input.as_slice().to_vec();
+        for value in &mut doubled {
+            *value *= 2.0;
+        }
+        // The 8x8 mask is a circle centered at (4, 4) with radius 2.4 px:
+        // the center pixel keeps the module output, the top-left corner the
+        // module input, and the alpha lane carries the mask value.
+        let ours = out.frame().as_slice();
+        // The row function overwrites the alpha lane with the mask value, so
+        // only the three color lanes compare against the faces.
+        assert_eq!(&ours[0..3], &input.as_slice()[0..3], "corner stays input");
+        let center = (4 * 8 + 4) * 4;
+        assert_eq!(&ours[center..center + 3], &doubled[center..center + 3]);
+        assert_eq!(ours[center + 3].to_bits(), 1.0f32.to_bits());
+        assert_eq!(ours[3].to_bits(), 0.0f32.to_bits(), "corner mask is zero");
+    }
+
+    #[test]
+    fn apply_blend_refuses_a_mask_off_the_identity_geometry() {
+        use crate::fakes::FakeScale;
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        let module = Arc::new(FakeScale::new("mod_a", 1, 1));
+        let mut blend = lightamer_blend::BlendSettings::checked(50.0).unwrap();
+        blend.mask = Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius: 0.2,
+                border: 0.05,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }]));
+        let node = crate::chain::CommittedNode {
+            id: "mod_a".to_owned(),
+            multi: 0,
+            module,
+            data: Arc::new(crate::fakes::FakeCommit),
+            blend: Some(blend),
+        };
+        let input = pattern_frame(8, 8);
+        let mut out = input.clone();
+        // The input region is offset by one pixel: a geometry module sits
+        // ahead, so the mask coordinates would be wrong.
+        let geo = super::NodeGeometry {
+            input: geom(1, 0, 8, 8),
+            output: geom(1, 0, 8, 8),
+        };
+        let err = super::apply_blend(&node, &input, &mut out, &geo, 8, 8).unwrap_err();
+        assert!(matches!(err, RenderError::Frame { .. }), "{err:?}");
     }
 
     #[test]

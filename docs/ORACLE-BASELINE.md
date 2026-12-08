@@ -444,3 +444,45 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `b140b_probe`：`-d pipe` 两路（`mask_mode` 1/17）均报
    `IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`，无 `BLEND_CS_NONE`，两渲染像素相等、
    prefs 前后逐字节一致。
+
+## 19 成形蒙版对照面（B14-1a，2026-12-09）
+
+**夹具形态（钉子 `0217b5f1d5` 实测可收）**：一条 `exposure` 历史，`blendop_version=15`，
+`blendop_params` = 420 字节裸 `dt_develop_blend_params_t`：`mask_mode = 17`
+（`DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI`）、`blend_cst = 3`（`RGB_DISPLAY`）、
+`opacity`、`mask_id` = 组的 formid。`darktable:masks_history` 写 flexi 组：
+
+- 组行：`mask_type = 4`（`DT_MASKS_GROUP`）、`mask_version = 7`、`mask_nb` = 1 + 成员数、
+  `mask_points` = 240 字节组标记（`dt_masks_point_group_t`，`state = 1 << 18`
+  `DT_MASKS_STATE_GROUP_MARKER`、`opacity = 1.0`、`group_opacity = 1.0`）后接每个成员的
+  240 字节组点（`formid`/`parentid`/`state`/`opacity`/零 refinement/空 name/
+  `group_opacity`/空 preset_note）。
+- 成员行：圆 = `mask_type = 1`、16 字节 `dt_masks_point_circle_t`
+  （center[2]/radius/border）；渐变 = `mask_type = 16`、28 字节
+  `dt_masks_point_gradient_t`（anchor[2]/rotation/compression/steepness/curvature/
+  state；state 1 = linear、2 = sigmoid）。
+- 每行 `mask_num` = 该组所属历史条目号（单条目夹具 = 0）；`exif.cc` 的
+  `_read_masks_v3` 按 `Xmp.darktable.masks_history[n]/darktable:mask_*` 读，
+  `mask_src` 键必须存在（12 个零字节即可，`exif.cc:4606-4615`）。
+- 布局钉死：`csrc/mask_tu.c` 对逐字片段 `_Static_assert` 了
+  `sizeof(dt_masks_point_group_t) == 240`、`group_opacity` 偏移 172、
+  circle 16、gradient 28、refinement 28；XMP 写口（`xmp::MaskGroup`）镜像这些字节。
+
+**基线读数（22 MP `5G4A9394-compressed-lossless.DNG`，`tests/mask_gate.rs` 探针）**：
+
+```
+      1.5634 process                   CPU [export]         exposure               2600       (0/0)  5760x3840 sc=1.0000 same; IOP_CS_RGB 675MB
+      1.6624 blend with form           CPU [export]         exposure               2600       (0/0)  5760x3840 sc=1.0000 same; IOP_CS_RGB, BLEND_CS_RGB_DISPLAY
+```
+
+正对照（同时不同于「有模块不混合」与「无模块」两个参照）：
+
+| 夹具 | mean\|masked−noblend\| | mean\|masked−empty\| | 不透明点 −noblend / −empty | 空白点 −empty / −noblend |
+|---|---|---|---|---|
+| 圆（0.5/0.5，r 0.25，b 0.05） | 6572.348 | 1369.491 | 0 / 10615 | 0 / 6206 |
+| 渐变（0.5/0.5，rot 0，comp 0.1，sigmoid） | 4196.690 | 3745.149 | 2 / 11472 | 1 / 10255 |
+
+**门**：`crates/lightamer-pipeline/tests/mask_oracle.rs`（合成 ROI 对逐字
+`_circle_get_mask_roi`/`_gradient_get_mask_roi`，全部采样按位相等）；
+`apps/lightamer-cli/tests/mask_gate.rs`（22 MP 两形状四硬门 + 正对照 + 引擎路逐字节）；
+黄金 `fixtures/oracle/expected-g12-exposure-circle.xmp`。

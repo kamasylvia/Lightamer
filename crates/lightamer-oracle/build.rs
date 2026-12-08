@@ -52,6 +52,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/tonecurve_tu.c",
     "csrc/blend_tu.c",
     "csrc/blend_params_tu.c",
+    "csrc/mask_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -435,6 +436,20 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/blend_params_struct.inc",
     "upstream/blend_mask_id_type.inc",
     "upstream/blend_operation_type.inc",
+    "upstream/mask_circle_roi.inc",
+    "upstream/mask_gradient_lookup.inc",
+    "upstream/mask_gradient_roi.inc",
+    "upstream/mask_clip.inc",
+    "upstream/mask_isnormal.inc",
+    "upstream/mask_sqf.inc",
+    "upstream/mask_fast_hypot.inc",
+    "upstream/mask_deg2rad.inc",
+    "upstream/mask_gradient_state.inc",
+    "upstream/mask_circle_point.inc",
+    "upstream/mask_gradient_point.inc",
+    "upstream/mask_refinement.inc",
+    "upstream/mask_group_point.inc",
+    "upstream/mask_roundup.inc",
 ];
 
 fn main() {

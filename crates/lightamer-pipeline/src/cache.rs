@@ -177,11 +177,16 @@ pub fn chain_keys_with_image(
         key = mix(key, params.as_bytes());
         // Blend rides its own tag: absent nodes fold nothing (their keys are
         // bitwise identical to before blending existed), present nodes fold
-        // the opacity bits. Opacity is the only B14-0 setting; B14-1 fields
-        // join this fold when they land.
+        // the opacity bits. A drawn mask folds one more tag with its full
+        // identity (shape kinds, every float, per-member opacity/invert,
+        // linear), so any rendered difference rekeys.
         if let Some(blend) = &node.blend {
             key = mix(key, b"blend");
             key = mix(key, &blend.opacity.to_bits().to_le_bytes());
+            if let Some(mask) = &blend.mask {
+                key = mix(key, b"mask");
+                key = mix(key, &mask.hash64().to_le_bytes());
+            }
         }
         for roi in [&geo.input, &geo.output] {
             key = mix(key, &roi.x.to_le_bytes());
@@ -627,6 +632,80 @@ mod tests {
         assert_ne!(half, bare);
         let cleared = chain_keys(PipeKind::Full, 7, 1, &[node("mod_a")], &geos);
         assert_eq!(cleared, bare);
+    }
+
+    fn mask_spec(radius: f32, invert: bool, linear: bool) -> lightamer_blend::MaskSpec {
+        use lightamer_blend::mask::{CircleShape, GradientShape, MaskShapeSettings, Shape};
+        lightamer_blend::MaskSpec::new(vec![
+            MaskShapeSettings {
+                shape: Shape::Circle(CircleShape {
+                    center: [0.5, 0.5],
+                    radius,
+                    border: 0.05,
+                }),
+                opacity: 1.0,
+                invert,
+            },
+            MaskShapeSettings {
+                shape: Shape::Gradient(GradientShape {
+                    anchor: [0.5, 0.5],
+                    rotation: 0.0,
+                    compression: 0.2,
+                    steepness: 1.0,
+                    curvature: 0.0,
+                    linear,
+                }),
+                opacity: 1.0,
+                invert: false,
+            },
+        ])
+    }
+
+    fn masked_node(id: &str, mask: lightamer_blend::MaskSpec) -> PipeNode {
+        let mut node = node(id);
+        let mut blend = lightamer_blend::BlendSettings::checked(100.0).unwrap();
+        blend.mask = Some(mask);
+        node.blend = Some(blend);
+        node
+    }
+
+    #[test]
+    fn mask_key_tracks_every_shape_field() {
+        let geos = vec![geo_pair(8)];
+        let base = mask_spec(0.2, false, false);
+        let masked_key = chain_keys(
+            PipeKind::Full,
+            7,
+            1,
+            &[masked_node("mod_a", base.clone())],
+            &geos,
+        );
+        let again = chain_keys(
+            PipeKind::Full,
+            7,
+            1,
+            &[masked_node("mod_a", base.clone())],
+            &geos,
+        );
+        assert_eq!(masked_key, again, "same mask, same key");
+        for changed in [
+            mask_spec(0.21, false, false),
+            mask_spec(0.2, true, false),
+            mask_spec(0.2, false, true),
+        ] {
+            let rekeyed = chain_keys(
+                PipeKind::Full,
+                7,
+                1,
+                &[masked_node("mod_a", changed)],
+                &geos,
+            );
+            assert_ne!(masked_key, rekeyed, "a changed mask field must rekey");
+        }
+        // Clearing the mask returns the uniform key, which differs from the
+        // masked one but equals the never-masked opacity-100 key.
+        let uniform = chain_keys(PipeKind::Full, 7, 1, &[blend_node("mod_a", 100.0)], &geos);
+        assert_ne!(masked_key, uniform);
     }
 
     #[test]

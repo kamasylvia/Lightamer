@@ -64,6 +64,12 @@ pub(crate) static SPECS: &[CommandSpec] = &[
                 required: false,
                 doc: "Uniform blend: {\"opacity\": 0-100}; null clears, absent keeps.",
             },
+            ParamSpec {
+                name: "mask",
+                kind: ParamKind::Object,
+                required: false,
+                doc: "Drawn mask: {\"shapes\": [...]}; null clears, absent keeps.",
+            },
         ],
         needs_session: true,
         enabled: command::always,
@@ -209,6 +215,12 @@ pub(crate) static SPECS: &[CommandSpec] = &[
                 required: false,
                 doc: "Uniform blend: {\"opacity\": 0-100}; null clears, absent keeps.",
             },
+            ParamSpec {
+                name: "mask",
+                kind: ParamKind::Object,
+                required: false,
+                doc: "Drawn mask: {\"shapes\": [...]}; null clears, absent keeps.",
+            },
         ],
         needs_session: true,
         enabled: command::always,
@@ -307,12 +319,46 @@ fn parse_blend(cmd: &str, params: &Map<String, Value>) -> Result<BlendPatch, Com
         .map_err(|_| bad("blend opacity outside 0-100".to_owned()))
 }
 
+/// How one `develop.set` call treats the drawn mask: absent (keep), explicit
+/// `null` (clear), or an object (store). A stored mask without a blend makes
+/// the instance blend at 100 percent, so a mask always has a mixing factor.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum MaskPatch {
+    /// No `mask` key: keep the stored mask.
+    Keep,
+    /// Explicit `null`: drop the drawn mask, keep the blend settings.
+    Clear,
+    /// Validated mask to store.
+    Set(lightamer_blend::MaskSpec),
+}
+
+/// Parses the optional `mask` command key (see [`MaskPatch`]).
+fn parse_mask(cmd: &str, params: &Map<String, Value>) -> Result<MaskPatch, CommandError> {
+    let bad = |reason: String| CommandError::BadParam {
+        cmd: cmd.to_owned(),
+        key: "mask".to_owned(),
+        reason,
+    };
+    let Some(raw) = params.get("mask") else {
+        return Ok(MaskPatch::Keep);
+    };
+    if raw.is_null() {
+        return Ok(MaskPatch::Clear);
+    }
+    let spec: lightamer_blend::MaskSpec = serde_json::from_value(raw.clone())
+        .map_err(|err| bad(format!("not a drawn mask spec: {err}")))?;
+    spec.validate()
+        .map_err(|_| bad("drawn mask is not renderable".to_owned()))?;
+    Ok(MaskPatch::Set(spec))
+}
+
 /// Resolves the module id and validates the patch values against its declared
 /// fields (undeclared names pass through; an undescribed module takes all).
 /// Modules flagged `NO_HISTORY_STACK` are refused outright: they never sit
 /// on a photo stack (display assists go through `display.set` instead).
 /// A `blend` set/clear on a module without [`ModuleFlags::BLEND`] is
 /// refused: blending is a pipe step only BLEND modules declare.
+#[expect(clippy::too_many_arguments)] // one validation seam; a params struct would only rename these
 fn checked_instance(
     engine: &Engine,
     cmd: &str,
@@ -321,6 +367,7 @@ fn checked_instance(
     enabled: Option<bool>,
     patch: &[(String, SettingValue)],
     blend: &BlendPatch,
+    mask: &MaskPatch,
 ) -> Result<ModuleInstance, CommandError> {
     if engine
         .flags_for(module)
@@ -349,16 +396,39 @@ fn checked_instance(
             reason: format!("module '{module}' declares no blending"),
         });
     }
+    if !supports_blend && !matches!(mask, MaskPatch::Keep) {
+        return Err(CommandError::BadParam {
+            cmd: cmd.to_owned(),
+            key: "mask".to_owned(),
+            reason: format!("module '{module}' declares no blending"),
+        });
+    }
+    let mut blend_settings = match blend {
+        BlendPatch::Set(settings) => Some(settings.clone()),
+        BlendPatch::Keep | BlendPatch::Clear => None,
+    };
+    match mask {
+        MaskPatch::Keep => {}
+        MaskPatch::Clear => {
+            if let Some(settings) = &mut blend_settings {
+                settings.mask = None;
+            }
+        }
+        MaskPatch::Set(spec) => {
+            let settings = blend_settings.get_or_insert(lightamer_blend::BlendSettings {
+                opacity: 100.0,
+                mask: None,
+            });
+            settings.mask = Some(spec.clone());
+        }
+    }
     let instance = ModuleInstance {
         module: module.to_owned(),
         multi,
         name: None,
         enabled: enabled.unwrap_or(true),
         params: patch.iter().cloned().collect(),
-        blend: match blend {
-            BlendPatch::Set(settings) => Some(settings.clone()),
-            BlendPatch::Keep | BlendPatch::Clear => None,
-        },
+        blend: blend_settings,
     };
     instance
         .validate(desc)
@@ -380,6 +450,7 @@ pub(crate) fn merged_settings(
     enabled: Option<bool>,
     patch: &[(String, SettingValue)],
     blend: &BlendPatch,
+    mask: &MaskPatch,
 ) -> PhotoSettings {
     let mut next = current.clone();
     let mut instance = next
@@ -403,7 +474,32 @@ pub(crate) fn merged_settings(
     match blend {
         BlendPatch::Keep => {}
         BlendPatch::Clear => instance.blend = None,
-        BlendPatch::Set(settings) => instance.blend = Some(settings.clone()),
+        BlendPatch::Set(settings) => {
+            let mut settings = settings.clone();
+            // An opacity-only patch keeps the drawn mask the instance
+            // already carries; clearing it takes an explicit "mask": null.
+            if matches!(mask, MaskPatch::Keep) {
+                settings.mask = instance.blend.as_ref().and_then(|old| old.mask.clone());
+            }
+            instance.blend = Some(settings);
+        }
+    }
+    match mask {
+        MaskPatch::Keep => {}
+        MaskPatch::Clear => {
+            if let Some(settings) = &mut instance.blend {
+                settings.mask = None;
+            }
+        }
+        MaskPatch::Set(spec) => {
+            let settings = instance
+                .blend
+                .get_or_insert(lightamer_blend::BlendSettings {
+                    opacity: 100.0,
+                    mask: None,
+                });
+            settings.mask = Some(spec.clone());
+        }
     }
     next.instances.upsert(instance);
     next
@@ -416,6 +512,7 @@ pub(crate) struct SetArgs {
     pub(crate) enabled: Option<bool>,
     pub(crate) patch: Vec<(String, SettingValue)>,
     pub(crate) blend: BlendPatch,
+    pub(crate) mask: MaskPatch,
 }
 
 pub(crate) fn set_args(
@@ -429,13 +526,22 @@ pub(crate) fn set_args(
     let raw_patch = patch_req(cmd, params)?;
     let patch = parse_patch(cmd, &raw_patch)?;
     let blend = parse_blend(cmd, params)?;
-    checked_instance(engine, cmd, &module, multi, enabled, &patch, &blend)?;
+    let mask = parse_mask(cmd, params)?;
+    if matches!(blend, BlendPatch::Clear) && matches!(mask, MaskPatch::Set(_)) {
+        return Err(CommandError::BadParam {
+            cmd: cmd.to_owned(),
+            key: "mask".to_owned(),
+            reason: "a cleared blend cannot carry a drawn mask".to_owned(),
+        });
+    }
+    checked_instance(engine, cmd, &module, multi, enabled, &patch, &blend, &mask)?;
     Ok(SetArgs {
         module,
         multi,
         enabled,
         patch,
         blend,
+        mask,
     })
 }
 
@@ -598,6 +704,7 @@ fn run_set(
             args.enabled,
             &args.patch,
             &args.blend,
+            &args.mask,
         );
         stack.commit(CMD, Arc::new(next));
         if let Some(event) = engine.photo_event(id) {
@@ -844,6 +951,7 @@ fn run_update(
         args.enabled,
         &args.patch,
         &args.blend,
+        &args.mask,
     );
     stack.update_interaction(Arc::new(next));
     if let Some(event) = engine.photo_event(&id) {
@@ -1263,6 +1371,117 @@ mod tests {
                 .is_none()
         );
         assert_eq!(engine.photo_len("a"), Some(4));
+    }
+
+    fn set_mask(module: &str, mask: Value) -> Value {
+        let mut params = serde_json::Map::new();
+        params.insert("ids".to_owned(), json!(["a"]));
+        params.insert("module".to_owned(), json!(module));
+        params.insert("patch".to_owned(), json!({}));
+        params.insert("mask".to_owned(), mask);
+        Value::Object(params)
+    }
+
+    fn circle_mask_json(radius: f64) -> Value {
+        json!({"shapes": [{
+            "kind": "circle",
+            "center": [0.5, 0.5],
+            "radius": radius,
+            "border": 0.05,
+        }]})
+    }
+
+    fn stored_blend(engine: &Engine) -> Option<lightamer_blend::BlendSettings> {
+        engine
+            .photo_settings("a")
+            .expect("snapshot")
+            .instances
+            .get("mod_a", 0)
+            .expect("instance")
+            .blend
+            .clone()
+    }
+
+    #[test]
+    fn set_stores_and_clears_the_drawn_mask() {
+        let mut engine = open_blend_draft();
+        // A mask without a blend creates one at full opacity.
+        engine
+            .execute("develop.set", &set_mask("mod_a", circle_mask_json(0.25)))
+            .expect("set mask runs");
+        let stored = stored_blend(&engine).expect("blend implied");
+        assert_eq!(stored.opacity.to_bits(), 100.0f32.to_bits());
+        let mask = stored.mask.expect("mask stored");
+        assert_eq!(mask.shapes.len(), 1);
+        assert_eq!(
+            mask,
+            lightamer_blend::MaskSpec::new(vec![lightamer_blend::MaskShapeSettings {
+                shape: lightamer_blend::mask::Shape::Circle(lightamer_blend::mask::CircleShape {
+                    center: [0.5, 0.5],
+                    radius: 0.25,
+                    border: 0.05,
+                }),
+                opacity: 1.0,
+                invert: false,
+            }])
+        );
+        // An opacity-only patch keeps the stored mask.
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 30.0})))
+            .expect("opacity patch runs");
+        let stored = stored_blend(&engine).expect("still blended");
+        assert_eq!(stored.opacity.to_bits(), 30.0f32.to_bits());
+        assert!(stored.mask.is_some(), "opacity-only patch dropped the mask");
+        // An explicit null clears the mask but keeps the blend.
+        engine
+            .execute("develop.set", &set_mask("mod_a", Value::Null))
+            .expect("clear runs");
+        let stored = stored_blend(&engine).expect("blend survives the clear");
+        assert!(stored.mask.is_none());
+        assert_eq!(stored.opacity.to_bits(), 30.0f32.to_bits());
+    }
+
+    #[test]
+    fn set_refuses_mask_without_the_flag() {
+        let mut engine = Engine::open_draft(["a"]);
+        engine.set_param_lookup(|_| Some(ParamsDesc::unset()));
+        engine.set_flag_lookup(|_| None);
+        let err = engine
+            .execute("develop.set", &set_mask("mod_a", circle_mask_json(0.2)))
+            .expect_err("flagless mask fails");
+        assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
+        assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
+    }
+
+    #[test]
+    fn set_refuses_malformed_mask() {
+        let mut engine = open_blend_draft();
+        for bad in [
+            json!({"shapes": []}),
+            json!({"shapes": [{"kind": "circle", "center": [0.5, 0.5], "radius": -0.2, "border": 0.0}]}),
+            json!({"shapes": [{"kind": "circle"}]}),
+            json!({"shapes": [{"kind": "triangle", "radius": 0.2}]}),
+            json!([0.5, 0.5]),
+            json!(7.0),
+        ] {
+            let err = engine
+                .execute("develop.set", &set_mask("mod_a", bad))
+                .expect_err("malformed mask fails");
+            assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
+        }
+        assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
+        // A cleared blend cannot carry a mask in the same command.
+        let mut params = serde_json::Map::new();
+        params.insert("ids".to_owned(), json!(["a"]));
+        params.insert("module".to_owned(), json!("mod_a"));
+        params.insert("patch".to_owned(), json!({}));
+        params.insert("blend".to_owned(), Value::Null);
+        params.insert("mask".to_owned(), circle_mask_json(0.2));
+        let err = engine
+            .execute("develop.set", &Value::Object(params))
+            .expect_err("clear+mask is contradictory");
+        assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
+        assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
     }
 
     #[test]

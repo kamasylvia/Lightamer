@@ -77,6 +77,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB] [--rgbcurve R;G;B;T;A;P[;C]]
                     [--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P] [--tonecurve L;A;B;T;M;U;P]
                     [--exposure EV] [--blend MOD:OPACITY ...]
+                    [--mask-circle CX,CY,R,B ...] [--mask-gradient AX,AY,ROT,COMP,CURV,LINEAR ...]
                      export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
@@ -141,6 +142,21 @@ impl Args {
     }
 
     /// Every occurrence of a repeatable flag, in order (`--blend` rides this).
+    /// Values of several flags in command-line order (a shape list must
+    /// follow the order the user wrote it).
+    fn values_in_order(&self, wanted: &[&str]) -> Result<Vec<(String, String)>, Failure> {
+        let mut out = Vec::new();
+        for (key, value) in &self.flags {
+            if wanted.contains(&key.as_str()) {
+                let Some(text) = value.clone() else {
+                    return Err(Failure::Usage(format!("{key} wants a value")));
+                };
+                out.push((key.clone(), text));
+            }
+        }
+        Ok(out)
+    }
+
     fn values(&self, flag: &str) -> Result<Vec<String>, Failure> {
         let mut out = Vec::new();
         for (key, value) in &self.flags {
@@ -779,6 +795,8 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--tonecurve",
         "--exposure",
         "--blend",
+        "--mask-circle",
+        "--mask-gradient",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -808,6 +826,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
     let tonecurve = tonecurve_opt(args)?;
     let exposure = exposure_opt(args)?;
     let blends = blends_opt(args)?;
+    let mask = mask_opt(args)?;
     develop_probe::run(&develop_probe::ProbeRequest {
         input: PathBuf::from(input),
         out: PathBuf::from(out),
@@ -821,6 +840,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         tonecurve,
         exposure,
         blends,
+        mask,
     })?;
     Ok(())
 }
@@ -1118,6 +1138,78 @@ fn parse_tonecurve(text: &str) -> Result<xmp::ToneCurveParams, Failure> {
     })
 }
 
+/// Reads the repeatable mask flags into one drawn mask, in flag order.
+/// The mask hangs on the single `--blend` module (see `apply_mask`); with no
+/// mask flag the request carries `None`.
+fn mask_opt(args: &Args) -> Result<Option<lightamer_blend::MaskSpec>, Failure> {
+    let mut shapes = Vec::new();
+    for (flag, text) in args.values_in_order(&["--mask-circle", "--mask-gradient"])? {
+        shapes.push(match flag.as_str() {
+            "--mask-circle" => parse_mask_circle(&text)?,
+            _ => parse_mask_gradient(&text)?,
+        });
+    }
+    if shapes.is_empty() {
+        return Ok(None);
+    }
+    let spec = lightamer_blend::MaskSpec::new(shapes);
+    spec.validate()
+        .map_err(|_| Failure::Usage("--mask-* is not renderable".to_owned()))?;
+    Ok(Some(spec))
+}
+
+fn mask_member(shape: lightamer_blend::mask::Shape) -> lightamer_blend::MaskShapeSettings {
+    lightamer_blend::MaskShapeSettings {
+        shape,
+        opacity: 1.0,
+        invert: false,
+    }
+}
+
+/// Parses `--mask-circle CX,CY,R,B`: normalized center, radius and border.
+fn parse_mask_circle(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Failure> {
+    let usage = || Failure::Usage("--mask-circle wants CX,CY,R,B".to_owned());
+    let parts: Vec<&str> = text.split(',').collect();
+    if parts.len() != 4 {
+        return Err(usage());
+    }
+    let value =
+        |index: usize| -> Result<f32, Failure> { parts[index].parse().map_err(|_| usage()) };
+    Ok(mask_member(lightamer_blend::mask::Shape::Circle(
+        lightamer_blend::mask::CircleShape {
+            center: [value(0)?, value(1)?],
+            radius: value(2)?,
+            border: value(3)?,
+        },
+    )))
+}
+
+/// Parses `--mask-gradient AX,AY,ROT,COMP,CURV,LINEAR` (`LINEAR` 0 or 1).
+fn parse_mask_gradient(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Failure> {
+    let usage = || Failure::Usage("--mask-gradient wants AX,AY,ROT,COMP,CURV,LINEAR".to_owned());
+    let parts: Vec<&str> = text.split(',').collect();
+    if parts.len() != 6 {
+        return Err(usage());
+    }
+    let value =
+        |index: usize| -> Result<f32, Failure> { parts[index].parse().map_err(|_| usage()) };
+    let linear = match parts[5] {
+        "0" => false,
+        "1" => true,
+        _ => return Err(usage()),
+    };
+    Ok(mask_member(lightamer_blend::mask::Shape::Gradient(
+        lightamer_blend::mask::GradientShape {
+            anchor: [value(0)?, value(1)?],
+            rotation: value(2)?,
+            compression: value(3)?,
+            steepness: 1.0,
+            curvature: value(4)?,
+            linear,
+        },
+    )))
+}
+
 /// Parses `--blend MOD:OPACITY`: the module id plus a 0–100 opacity in
 /// percent. Repeatable; repeats name the last opacity (last-wins).
 fn parse_blend(text: &str) -> Result<(String, f64), Failure> {
@@ -1406,7 +1498,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, Failure, blends_opt, exposure_opt, parse_blend};
+    use super::{Args, Failure, blends_opt, exposure_opt, mask_opt, parse_blend};
 
     fn args(flags: &[(&str, Option<&str>)]) -> Args {
         Args {
@@ -1480,6 +1572,31 @@ mod tests {
         for text in ["NaN", "inf", "abc"] {
             assert_usage(exposure_opt(&args(&[("--exposure", Some(text))])));
         }
+    }
+
+    #[test]
+    fn mask_shapes_keep_the_command_line_order() {
+        use lightamer_blend::mask::Shape;
+        let flags = args(&[
+            ("--mask-gradient", Some("0.5,0.5,0,0.1,0,0")),
+            ("--mask-circle", Some("0.5,0.5,0.2,0.05")),
+            ("--mask-gradient", Some("0.4,0.6,10,0.2,0.1,1")),
+        ]);
+        let spec = ok(mask_opt(&flags)).expect("mask parses");
+        let kinds: Vec<&str> = spec
+            .shapes
+            .iter()
+            .map(|member| match member.shape {
+                Shape::Circle(_) => "circle",
+                Shape::Gradient(_) => "gradient",
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            ["gradient", "circle", "gradient"],
+            "flag order is kept"
+        );
+        assert!(ok(mask_opt(&args(&[]))).is_none(), "no flag, no mask");
     }
 
     #[test]

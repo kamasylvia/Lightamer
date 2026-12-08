@@ -663,3 +663,25 @@ flags 带 `TILING | TILING_FULL_ROI | DISTORT`；`distort_transform`/`distort_ba
 Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分派，行带流式遇混合
 整段拒 `StreamRefusal::Blend`）。`develop.set`/`develop.updateInteraction` 的可选三态
 `blend` 参数：缺席保持、`null` 清回无混合、对象置 `BlendSettings`（`ModuleFlags::BLEND` 门控）。
+
+## 成形蒙版（B14-1a）
+
+`BlendSettings.mask: Option<MaskSpec>`（`lightamer-blend::mask`）携带画出来的蒙版：
+有序形状表（本波 circle 与 gradient），形状参数用输入图归一化坐标（center/anchor 除以宽高，
+radius/border 除以 `min(w,h)`，rotation 为度）。`apply_blend` 在整幅 ROI 上先光栅化
+（`rasterize` 在稀疏网格上求值再一次双线性插值，`grid = CLAMP((10·scale+2)/3, 1, 4)`，
+逐行照 `masks/circle.c:1151-1374` 与 `masks/gradient.c:1238-1386` 的运算次序），再逐像素
+`m = mask[i] · opacity/100` 走与均匀混合同一行函数（RGB / Lab 各一，Lab 仍 scale→lerp→rescale，
+`out[3] = m`）。折叠 = flexi 组的缺省 maximum（并集）：首形状就地、后续形状经一个整 ROI
+scratch，成员 opacity 与反转按上游 `_fold_first_maximum`/`dt_masks_combine_maximum` 的
+表达式折入。缺省后处理（羽化/模糊/对比亮度/细节阈值）经实读全为零操作，本波不实现。
+缓存键：带蒙版节点折 `b"mask"` + `MaskSpec::hash64()`（形状数、kind、每个 float、
+成员 opacity/invert、linear），没有蒙版的节点键逐位不变。
+
+**已知限制**：只实现恒等坐标空间（模块之前没有几何模块）。守卫是两道的：`build_chain`
+对带蒙版节点之前（及自身）的每个模块用两个非对称点做 `distort_transform` 行为探针，真
+移动点即类型化拒绝（`ChainError::MaskGeometry`，命名形变模块）——`rawprepare` 的 `DISTORT`
+旗但零裁剪恒等不误伤，`lens` 未启用校正（`method` 非 Lensfun）也不误伤，`flip` 0 方向
+节点同样不误伤；`apply_blend` 另对「输入 ROI 不是整幅 scale 1」的链做类型化拒绝（第二道，
+防缩放预览或 ROI 改变）。蒙版坐标变换归 B14-3a；不做完之前该组合不出错图、只出错误。
+`MaskSpace` trait 是那条接缝，接变换时只换传入实现，调用方不动。

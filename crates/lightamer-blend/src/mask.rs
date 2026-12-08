@@ -1,0 +1,841 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Drawn masks: the circle and gradient shape models and their rasterizers
+//! (B14-1a).
+//!
+//! Upstream counterpart: one flexi mask group whose members are the shapes
+//! listed here (`_group_get_mask_roi_flexi`, `src/develop/masks/group.c:1001`)
+//! folded with the default maximum operator, plus the two shape rasterizers
+//! (`_circle_get_mask_roi`, `src/develop/masks/circle.c:1151`;
+//! `_gradient_get_mask_roi`, `src/develop/masks/gradient.c:1238`). Shapes are
+//! stored in input-image normalized coordinates, darktable's unit: centers and
+//! anchors are fractions of width/height, radii and borders fractions of
+//! `min(width, height)`, rotations in degrees.
+//!
+//! Only the identity coordinate space exists this wave: it is upstream's
+//! behavior when no geometry module sits before the blended module. The
+//! non-identity cases (flip/crop/ashift/lens ahead) land with B14-3a; the
+//! pipeline refuses a shaped mask whose input region is not the whole frame
+//! rather than rendering wrong coordinates.
+//!
+//! Rasterization is not pixel-exact algebra: upstream evaluates the shapes on
+//! a sparse grid and bilinearly interpolates, so every expression below keeps
+//! the C operation order (left-associative multiplies, `f * f`, the
+//! `(grid - ii) * (grid - jj)` grouping) and the C macro semantics for
+//! `CLIP`/`MAX` (a NaN passes through `MAX`'s comparison, which Rust's
+//! `f32::max` would not do). The `mask_oracle` gate compares every sample's
+//! bits against the verbatim upstream functions.
+
+// Pixel geometry stays far below 2^24 and the C casts are truncations by
+// design (the verbatim expressions do the same), so both casts are exact in
+// the domain the pipeline feeds.
+#![expect(
+    clippy::cast_precision_loss,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss
+)]
+
+use serde::{Deserialize, Serialize};
+
+use crate::{BlendError, mask_ffi};
+
+/// One circle form (`dt_masks_point_circle_t`, `masks.h:232-238`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct CircleShape {
+    /// Center `[x, y]`, fractions of the image width/height.
+    pub center: [f32; 2],
+    /// Hard radius, fraction of the smaller image side.
+    pub radius: f32,
+    /// Feathering width outside the hard radius, same unit.
+    pub border: f32,
+}
+
+/// One gradient form (`dt_masks_point_gradient_t`, `masks.h:289-298`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct GradientShape {
+    /// Anchor `[x, y]`, fractions of the image width/height.
+    pub anchor: [f32; 2],
+    /// Rotation in degrees; the renderer evaluates `-rotation`.
+    pub rotation: f32,
+    /// Compression (the sigmoid width); the renderer floors it at 0.001.
+    pub compression: f32,
+    /// Steepness, stored but unused by the ROI renderer.
+    pub steepness: f32,
+    /// Curvature of the falloff line.
+    pub curvature: f32,
+    /// `dt_masks_gradient_states_t`: `true` = linear, `false` = sigmoidal.
+    pub linear: bool,
+}
+
+/// A drawn shape, tagged by `"kind"` on the wire.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum Shape {
+    /// A circle with quadratic falloff.
+    Circle(CircleShape),
+    /// A rotated, optionally curved gradient.
+    Gradient(GradientShape),
+}
+
+impl Shape {
+    fn tag(&self) -> u8 {
+        match self {
+            Shape::Circle(_) => 0,
+            Shape::Gradient(_) => 1,
+        }
+    }
+
+    /// Appends every float this shape carries (for the finiteness gate and
+    /// the cache hash).
+    fn for_each_float(&self, mut f: impl FnMut(f32)) {
+        match self {
+            Shape::Circle(circle) => {
+                for value in [
+                    circle.center[0],
+                    circle.center[1],
+                    circle.radius,
+                    circle.border,
+                ] {
+                    f(value);
+                }
+            }
+            Shape::Gradient(gradient) => {
+                for value in [
+                    gradient.anchor[0],
+                    gradient.anchor[1],
+                    gradient.rotation,
+                    gradient.compression,
+                    gradient.steepness,
+                    gradient.curvature,
+                ] {
+                    f(value);
+                }
+            }
+        }
+    }
+}
+
+/// One member shape plus its fold settings.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaskShapeSettings {
+    /// The shape, flattened onto this struct (`kind` picks the variant).
+    #[serde(flatten)]
+    pub shape: Shape,
+    /// Fold opacity, 0..1, default 1.
+    #[serde(default = "unit_opacity")]
+    pub opacity: f32,
+    /// `DT_MASKS_STATE_INVERSE`: fold `1 - value` instead of `value`.
+    #[serde(default)]
+    pub invert: bool,
+}
+
+fn unit_opacity() -> f32 {
+    1.0
+}
+
+/// A drawn mask: its members in fold order.
+///
+/// The fold is the flexi group's default maximum (union) this wave; the other
+/// operators arrive with B14-1c as an additive `#[serde(default)]` field.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct MaskSpec {
+    /// Member shapes, folded in this order.
+    pub shapes: Vec<MaskShapeSettings>,
+}
+
+impl MaskSpec {
+    /// Builds a mask from its members.
+    #[must_use]
+    pub fn new(shapes: Vec<MaskShapeSettings>) -> Self {
+        Self { shapes }
+    }
+
+    /// Rejects a mask that could not render: no shapes, a non-finite number,
+    /// a negative radius/border, or a member opacity outside 0..1.
+    ///
+    /// # Errors
+    ///
+    /// [`BlendError::MaskInvalid`] for any of the above.
+    pub fn validate(&self) -> Result<(), BlendError> {
+        if self.shapes.is_empty() {
+            return Err(BlendError::MaskInvalid);
+        }
+        for member in &self.shapes {
+            if !member.opacity.is_finite() || member.opacity < 0.0 || member.opacity > 1.0 {
+                return Err(BlendError::MaskInvalid);
+            }
+            if member.shape.has_non_finite() {
+                return Err(BlendError::MaskInvalid);
+            }
+            if let Shape::Circle(circle) = &member.shape {
+                // A zero-size circle has no outline to walk (upstream would
+                // build zero points and read uninitialized bounds); reject
+                // it instead of matching undefined behavior.
+                if circle.radius < 0.0
+                    || circle.border < 0.0
+                    || circle.radius + circle.border <= 0.0
+                {
+                    return Err(BlendError::MaskInvalid);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether any carried float is NaN or infinite: the settings writer
+    /// refuses these (a JSON `null` would never read back the same mask).
+    #[must_use]
+    pub fn has_non_finite(&self) -> bool {
+        self.shapes
+            .iter()
+            .any(|member| !member.opacity.is_finite() || member.shape.has_non_finite())
+    }
+
+    /// Stable 64-bit identity of the mask (FNV-1a over every field, floats by
+    /// bits): the pipeline folds it into the node's cache key, so two masks
+    /// that differ in any rendered value must differ here.
+    #[must_use]
+    pub fn hash64(&self) -> u64 {
+        let mut hash = 0xcbf2_9ce4_8422_2325u64;
+        let mut fold = |bytes: &[u8]| {
+            for byte in bytes {
+                hash ^= u64::from(*byte);
+                hash = hash.wrapping_mul(0x0100_0000_01b3);
+            }
+        };
+        fold(&(self.shapes.len() as u64).to_le_bytes());
+        for member in &self.shapes {
+            fold(&[member.shape.tag()]);
+            fold(&member.opacity.to_bits().to_le_bytes());
+            fold(&[u8::from(member.invert)]);
+            member.shape.for_each_float(|value| {
+                fold(&value.to_bits().to_le_bytes());
+            });
+            if let Shape::Gradient(gradient) = &member.shape {
+                fold(&[u8::from(gradient.linear)]);
+            }
+        }
+        hash
+    }
+}
+
+impl Shape {
+    fn has_non_finite(&self) -> bool {
+        let mut bad = false;
+        self.for_each_float(|value| {
+            if !value.is_finite() {
+                bad = true;
+            }
+        });
+        bad
+    }
+}
+
+/// The region a mask is rasterized over, plus the facts its coordinates need.
+///
+/// `x`/`y`/`width`/`height` are the module's output region in pipe pixels,
+/// `scale` its resolution factor, `image_width`/`image_height` the pipe input
+/// image (upstream `piece->pipe->iwidth/iheight`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RoiGeometry {
+    /// Left edge of the region.
+    pub x: i32,
+    /// Top edge of the region.
+    pub y: i32,
+    /// Region width in pixels.
+    pub width: i32,
+    /// Region height in pixels.
+    pub height: i32,
+    /// Resolution relative to the input image.
+    pub scale: f32,
+    /// Pipe input image width.
+    pub image_width: u32,
+    /// Pipe input image height.
+    pub image_height: u32,
+}
+
+/// Maps between the region's pixel coordinates and the input image's.
+///
+/// Upstream's `dt_dev_distort_transform_plus` / `_backtransform_plus` chain
+/// every distortion module before the blended one (`develop.c:3151-3210`).
+/// With none before it, the mapping is the identity and distances in the
+/// region are already input-image pixels.
+pub trait MaskSpace {
+    /// Region pixel → input-image pixel (`backtransform_plus`).
+    fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2];
+    /// Input-image pixel → region pixel (`transform_plus`).
+    fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2];
+}
+
+/// The identity space: no geometry module before the blended module.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct IdentitySpace;
+
+impl MaskSpace for IdentitySpace {
+    fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2] {
+        point
+    }
+
+    fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2] {
+        point
+    }
+}
+
+/// C `MAX` (glib): a NaN operand passes through, unlike `f32::max`.
+#[inline]
+fn max_c(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+/// C `MIN` (glib).
+#[inline]
+fn min_c(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+/// glib `CLAMP`: a NaN operand passes through (both comparisons false),
+/// which is what upstream's `CLAMP(ratio, 0.0f, 1.0f)` does at a zero-width
+/// feather (`border == 0` on the rim).
+#[inline]
+fn clamp_c(x: f32, low: f32, high: f32) -> f32 {
+    if x > high {
+        high
+    } else if x < low {
+        low
+    } else {
+        x
+    }
+}
+
+/// glib `CLAMP` on integers.
+#[inline]
+fn clamp_i(x: i32, low: i32, high: i32) -> i32 {
+    if x > high {
+        high
+    } else if x < low {
+        low
+    } else {
+        x
+    }
+}
+
+/// Upstream's scale-dependent grid step
+/// (`CLAMP((10.0f * roi->scale + 2.0f) / 3.0f, 1, 4)` assigned to `int`).
+fn grid_of(scale: f32) -> i32 {
+    let value = (10.0f32 * scale + 2.0f32) / 3.0f32;
+    // `scale` is validated finite and positive, so `clamp` and the C
+    // macro sequence agree; the assignment truncates toward zero.
+    value.clamp(1.0, 4.0) as i32
+}
+
+/// `dt_masks_roundup` (`masks.h:1845-1850`).
+fn roundup(num: i32, mult: i32) -> i32 {
+    let rem = num % mult;
+    if rem == 0 { num } else { num + mult - rem }
+}
+
+/// Rasterizes `spec` over `roi` into `out` (row-major, one value per pixel).
+///
+/// Shapes fold in list order with the default maximum operator, exactly like
+/// the flexi group's first-member fold: the first shape lands in place, later
+/// ones through a scratch plane, each scaled by its opacity and optionally
+/// inverted.
+///
+/// # Errors
+///
+/// [`BlendError::MaskInvalid`] for an invalid spec or region;
+/// [`BlendError::ShapeMismatch`] when `out` is not `width * height` long.
+pub fn rasterize(
+    spec: &MaskSpec,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
+    spec.validate()?;
+    if roi.width < 0 || roi.height < 0 || !roi.scale.is_finite() || roi.scale <= 0.0 {
+        return Err(BlendError::MaskInvalid);
+    }
+    let width = usize::try_from(roi.width).map_err(|_| BlendError::MaskInvalid)?;
+    let height = usize::try_from(roi.height).map_err(|_| BlendError::MaskInvalid)?;
+    let pixels = width.checked_mul(height).ok_or(BlendError::MaskInvalid)?;
+    if out.len() != pixels {
+        return Err(BlendError::ShapeMismatch);
+    }
+    if pixels == 0 {
+        return Ok(());
+    }
+    out.fill(0.0);
+    let mut members = spec.shapes.iter();
+    let Some(first) = members.next() else {
+        // `validate` refuses an empty list; keep the typed path anyway.
+        return Err(BlendError::MaskInvalid);
+    };
+    rasterize_shape(&first.shape, roi, space, out)?;
+    fold_shape(out, first.opacity, first.invert);
+    if members.len() > 0 {
+        let mut scratch = vec![0.0f32; pixels];
+        for member in members {
+            scratch.fill(0.0);
+            rasterize_shape(&member.shape, roi, space, &mut scratch)?;
+            fold_into(out, &scratch, member.opacity, member.invert);
+        }
+    }
+    Ok(())
+}
+
+/// First member fold (`_fold_first_maximum`, `group.c:905`): in place.
+fn fold_shape(out: &mut [f32], opacity: f32, invert: bool) {
+    for value in out.iter_mut() {
+        let mask = if invert {
+            opacity * (1.0f32 - *value)
+        } else {
+            opacity * *value
+        };
+        *value = max_c(0.0, mask);
+    }
+}
+
+/// Later member fold (`dt_masks_combine_maximum`, `group.c:643`).
+fn fold_into(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    for (value, raw) in out.iter_mut().zip(member) {
+        let mask = if invert {
+            opacity * (1.0f32 - *raw)
+        } else {
+            opacity * *raw
+        };
+        *value = max_c(*value, mask);
+    }
+}
+
+/// Rasterizes one shape into `out` (already zeroed; only the shape's drawn
+/// rectangle is written).
+fn rasterize_shape(
+    shape: &Shape,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
+    match shape {
+        Shape::Circle(circle) => rasterize_circle(circle, roi, space, out),
+        Shape::Gradient(gradient) => rasterize_gradient(gradient, roi, space, out),
+    }
+}
+
+/// `_circle_get_mask_roi` (`masks/circle.c:1151-1374`).
+#[expect(
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::indexing_slicing
+)]
+fn rasterize_circle(
+    circle: &CircleShape,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
+    let width = roi.width;
+    let height = roi.height;
+    let px = roi.x;
+    let py = roi.y;
+    let iscale = 1.0f32 / roi.scale;
+    let grid = grid_of(roi.scale);
+    let gw = (width + grid - 1) / grid + 1;
+    let gh = (height + grid - 1) / grid + 1;
+
+    let wi = i32::try_from(roi.image_width).map_err(|_| BlendError::MaskInvalid)?;
+    let hi = i32::try_from(roi.image_height).map_err(|_| BlendError::MaskInvalid)?;
+    let centerx = circle.center[0] * wi as f32;
+    let centery = circle.center[1] * hi as f32;
+    let mindim = wi.min(hi);
+    let mindim_f = mindim as f32;
+    // Left-associative, like the C expression: r*mindim*r*mindim.
+    let radius2 = circle.radius * mindim_f * circle.radius * mindim_f;
+    let total = (circle.radius + circle.border) * mindim_f;
+    let total2 = total * total;
+    let border2 = total2 - radius2;
+
+    let raw_points = min_c(360.0, std::f32::consts::TAU * total2);
+    // The cast to int truncates; the value is clamped to 360 above.
+    let circpts = roundup(raw_points as i32, 8) as usize;
+
+    let mut circ = vec![0.0f32; circpts * 2];
+    for n in 0..circpts / 8 {
+        let phi = (std::f32::consts::TAU * n as f32) / circpts as f32;
+        let x = total * phi.cos();
+        let y = total * phi.sin();
+        let cx = centerx;
+        let cy = centery;
+        let ix = 2 * n * 8;
+        let mut put = |index: usize, point: [f32; 2]| {
+            let mapped = space.input_to_roi(point);
+            circ[index] = mapped[0];
+            circ[index + 1] = mapped[1];
+        };
+        put(ix, [cx + x, cy + y]);
+        put(ix + 2, [cx + x, cy - y]);
+        put(ix + 4, [cx - x, cy + y]);
+        put(ix + 6, [cx - x, cy - y]);
+        put(ix + 8, [cx + y, cy + x]);
+        put(ix + 10, [cx + y, cy - x]);
+        put(ix + 12, [cx - y, cy + x]);
+        put(ix + 14, [cx - y, cy - x]);
+    }
+
+    let mut xmin = f32::MAX;
+    let mut ymin = f32::MAX;
+    let mut xmax = f32::MIN_POSITIVE;
+    let mut ymax = f32::MIN_POSITIVE;
+    for n in 0..circpts {
+        let (x, y) = (circ[2 * n], circ[2 * n + 1]);
+        if !(x.is_normal() && y.is_normal()) {
+            continue;
+        }
+        xmin = min_c(xmin, x);
+        ymin = min_c(ymin, y);
+        xmax = max_c(xmax, x);
+        ymax = max_c(ymax, y);
+    }
+
+    let bbxm = clamp_i(
+        (xmin / iscale - px as f32).floor() as i32 / grid - 1,
+        0,
+        gw - 1,
+    );
+    let bb_xmax = clamp_i(
+        (xmax / iscale - px as f32).ceil() as i32 / grid + 2,
+        0,
+        gw - 1,
+    );
+    let bbym = clamp_i(
+        (ymin / iscale - py as f32).floor() as i32 / grid - 1,
+        0,
+        gh - 1,
+    );
+    let bb_ymax = clamp_i(
+        (ymax / iscale - py as f32).ceil() as i32 / grid + 2,
+        0,
+        gh - 1,
+    );
+    let bbw = bb_xmax - bbxm + 1;
+    let bbh = bb_ymax - bbym + 1;
+    if bbw <= 1 || bbh <= 1 {
+        return Ok(());
+    }
+
+    let count = usize::try_from(bbw * bbh).map_err(|_| BlendError::MaskInvalid)?;
+    let mut points = vec![0.0f32; count * 2];
+    for j in bbym..=bb_ymax {
+        for i in bbxm..=bb_xmax {
+            let index = ((j - bbym) * bbw + i - bbxm) as usize;
+            let mapped = space.roi_to_input([
+                (grid * i + px) as f32 * iscale,
+                (grid * j + py) as f32 * iscale,
+            ]);
+            points[index * 2] = mapped[0];
+            points[index * 2 + 1] = mapped[1];
+        }
+    }
+
+    for j in 0..bbh {
+        for i in 0..bbw {
+            let index = (j * bbw + i) as usize;
+            let dx = points[2 * index] - centerx;
+            let dy = points[2 * index + 1] - centery;
+            let l2 = dx * dx + dy * dy;
+            let ratio = (total2 - l2) / border2;
+            let f = clamp_c(ratio, 0.0, 1.0);
+            points[2 * index] = f * f;
+        }
+    }
+
+    let endx = width.min(bb_xmax * grid);
+    let endy = height.min(bb_ymax * grid);
+    for j in (bbym * grid)..endy {
+        let jj = j % grid;
+        let mj = j / grid - bbym;
+        for i in (bbxm * grid)..endx {
+            let ii = i % grid;
+            let mi = i / grid - bbxm;
+            let mindex = (mj * bbw + mi) as usize;
+            let value = (points[mindex * 2] * (grid - ii) as f32 * (grid - jj) as f32
+                + points[(mindex + 1) * 2] * ii as f32 * (grid - jj) as f32
+                + points[(mindex + bbw as usize) * 2] * (grid - ii) as f32 * jj as f32
+                + points[(mindex + bbw as usize + 1) * 2] * ii as f32 * jj as f32)
+                / ((grid * grid) as f32);
+            out[(j * width + i) as usize] = value;
+        }
+    }
+    Ok(())
+}
+
+/// `_gradient_get_mask_roi` (`masks/gradient.c:1238-1386`) with
+/// `dt_gradient_lookup` (`:1069-1078`).
+#[expect(clippy::indexing_slicing)]
+fn rasterize_gradient(
+    gradient: &GradientShape,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
+    let width = roi.width;
+    let height = roi.height;
+    let px = roi.x;
+    let py = roi.y;
+    let iscale = 1.0f32 / roi.scale;
+    let grid = grid_of(roi.scale);
+    let gw = (width + grid - 1) / grid + 1;
+    let gh = (height + grid - 1) / grid + 1;
+
+    let count = usize::try_from(gw * gh).map_err(|_| BlendError::MaskInvalid)?;
+    let mut points = vec![0.0f32; count * 2];
+    for j in 0..gh {
+        for i in 0..gw {
+            let index = (j * gw + i) as usize;
+            let mapped = space.roi_to_input([
+                (grid * i + px) as f32 * iscale,
+                (grid * j + py) as f32 * iscale,
+            ]);
+            points[index * 2] = mapped[0];
+            points[index * 2 + 1] = mapped[1];
+        }
+    }
+
+    let wd = roi.image_width as f32;
+    let ht = roi.image_height as f32;
+    let hwscale = 1.0f32 / (wd * wd + ht * ht).sqrt();
+    let ihwscale = 1.0f32 / hwscale;
+    let v = (-gradient.rotation) * std::f32::consts::PI / 180.0f32;
+    let sinv = v.sin();
+    let cosv = v.cos();
+    let xoffset = cosv * gradient.anchor[0] * wd + sinv * gradient.anchor[1] * ht;
+    let yoffset = sinv * gradient.anchor[0] * wd - cosv * gradient.anchor[1] * ht;
+    let compression = if gradient.compression > 0.001f32 {
+        gradient.compression
+    } else {
+        0.001f32
+    };
+    let normf = 1.0f32 / compression;
+
+    let lutmax = (4.0f32 * compression * ihwscale).ceil() as i32;
+    let lutsize = usize::try_from(2 * lutmax + 2).map_err(|_| BlendError::MaskInvalid)?;
+    let mut lut = vec![0.0f32; lutsize];
+    for (n, slot) in lut.iter_mut().enumerate() {
+        let n_i = i32::try_from(n).map_err(|_| BlendError::MaskInvalid)?;
+        let distance = (n_i - lutmax) as f32 * hwscale;
+        let value = 0.5f32
+            + 0.5f32
+                * if gradient.linear {
+                    normf * distance
+                } else {
+                    mask_ffi::erf(distance / compression)
+                };
+        *slot = value.clamp(0.0, 1.0);
+    }
+
+    for j in 0..gh {
+        for i in 0..gw {
+            let index = (j * gw + i) as usize;
+            let x = points[index * 2];
+            let y = points[index * 2 + 1];
+            let x0 = (cosv * x + sinv * y - xoffset) * hwscale;
+            let y0 = (sinv * x - cosv * y - yoffset) * hwscale;
+            let distance = y0 - gradient.curvature * x0 * x0;
+            let value = if distance <= -4.0f32 * compression {
+                0.0f32
+            } else if distance >= 4.0f32 * compression {
+                1.0f32
+            } else {
+                let scaled = distance * ihwscale;
+                let bin0 = scaled.floor() as i32;
+                let bin1 = bin0 + 1;
+                let f = scaled - bin0 as f32;
+                // `clut = lut + lutmax`: the centered table shifts both bins.
+                let hi = usize::try_from(bin1 + lutmax).map_err(|_| BlendError::MaskInvalid)?;
+                let lo = usize::try_from(bin0 + lutmax).map_err(|_| BlendError::MaskInvalid)?;
+                lut[hi] * f + lut[lo] * (1.0f32 - f)
+            };
+            points[index * 2] = value;
+        }
+    }
+
+    for j in 0..height {
+        let jj = j % grid;
+        let mj = j / grid;
+        let grid_jj = grid - jj;
+        for i in 0..width {
+            let ii = i % grid;
+            let mi = i / grid;
+            let grid_ii = grid - ii;
+            let mindex = (mj * gw + mi) as usize;
+            out[(j * width + i) as usize] = (points[mindex * 2] * grid_ii as f32 * grid_jj as f32
+                + points[(mindex + 1) * 2] * ii as f32 * grid_jj as f32
+                + points[(mindex + gw as usize) * 2] * grid_ii as f32 * jj as f32
+                + points[(mindex + gw as usize + 1) * 2] * ii as f32 * jj as f32)
+                / ((grid * grid) as f32);
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
+    use super::{
+        CircleShape, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec, RoiGeometry, Shape,
+        rasterize,
+    };
+    use crate::BlendError;
+
+    fn circle(radius: f32) -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius,
+                border: 0.05,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    fn gradient() -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Gradient(GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: 12.0,
+                compression: 0.3,
+                steepness: 1.0,
+                curvature: 0.2,
+                linear: false,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    #[test]
+    fn validate_refuses_unrenderable_masks() {
+        assert_eq!(
+            MaskSpec::new(vec![]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        let mut member = circle(0.2);
+        member.opacity = 1.5;
+        assert_eq!(
+            MaskSpec::new(vec![member]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        let mut member = circle(0.2);
+        member.opacity = f32::NAN;
+        assert_eq!(
+            MaskSpec::new(vec![member]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        let mut member = circle(0.2);
+        if let Shape::Circle(ref mut circle) = member.shape {
+            circle.radius = -0.1;
+        }
+        assert_eq!(
+            MaskSpec::new(vec![member]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        let mut member = circle(0.0);
+        if let Shape::Circle(ref mut circle) = member.shape {
+            circle.border = 0.0;
+        }
+        assert_eq!(
+            MaskSpec::new(vec![member]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        // border = 0 with a real radius is legal: upstream's CLIP handles the
+        // resulting 0/0 at the rim (NaN compares false and gives 0).
+        let mut member = circle(0.2);
+        if let Shape::Circle(ref mut circle) = member.shape {
+            circle.border = 0.0;
+        }
+        assert_eq!(MaskSpec::new(vec![member]).validate(), Ok(()));
+    }
+
+    #[test]
+    fn hash_tracks_every_rendered_field() {
+        let base = MaskSpec::new(vec![circle(0.2), gradient()]);
+        let mut seen = std::collections::HashSet::new();
+        assert!(seen.insert(base.hash64()));
+        let mut variants = Vec::new();
+        let mut m = base.clone();
+        m.shapes[0].opacity = 0.5;
+        variants.push(m);
+        let mut m = base.clone();
+        m.shapes[0].invert = true;
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Circle(ref mut c) = m.shapes[0].shape {
+            c.center[0] = 0.4;
+        }
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Circle(ref mut c) = m.shapes[0].shape {
+            c.radius = 0.21;
+        }
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Circle(ref mut c) = m.shapes[0].shape {
+            c.border = 0.04;
+        }
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Gradient(ref mut g) = m.shapes[1].shape {
+            g.linear = true;
+        }
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Gradient(ref mut g) = m.shapes[1].shape {
+            g.rotation = 13.0;
+        }
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Gradient(ref mut g) = m.shapes[1].shape {
+            g.compression = 0.31;
+        }
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Gradient(ref mut g) = m.shapes[1].shape {
+            g.curvature = 0.21;
+        }
+        variants.push(m);
+        let mut m = base.clone();
+        if let Shape::Gradient(ref mut g) = m.shapes[1].shape {
+            g.anchor[1] = 0.6;
+        }
+        variants.push(m);
+        for variant in variants {
+            assert!(
+                seen.insert(variant.hash64()),
+                "two different masks hash alike"
+            );
+        }
+        assert_eq!(base.hash64(), base.clone().hash64());
+    }
+
+    #[test]
+    fn rasterize_refuses_a_wrong_sized_plane() {
+        let roi = RoiGeometry {
+            x: 0,
+            y: 0,
+            width: 4,
+            height: 3,
+            scale: 1.0,
+            image_width: 5760,
+            image_height: 3840,
+        };
+        let mut short = vec![0.0f32; 11];
+        assert_eq!(
+            rasterize(
+                &MaskSpec::new(vec![circle(0.2)]),
+                &roi,
+                &IdentitySpace,
+                &mut short
+            ),
+            Err(BlendError::ShapeMismatch)
+        );
+    }
+}

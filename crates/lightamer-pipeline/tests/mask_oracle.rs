@@ -1,0 +1,411 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Bit-exact gate: our drawn-mask rasterizer against the verbatim upstream
+//! `_circle_get_mask_roi` / `_gradient_get_mask_roi` (B14-1a).
+//!
+//! The C side is the extracted function run through `mask_tu.c`'s identity
+//! stubs (no geometry module on the modeled chain; the 22 MP full-chain gate
+//! covers that premise with the real baseline). Every sample compares by
+//! `to_bits`: an off-by-one in the sparse-grid math shows up as a different
+//! interpolation weight, so no tolerance is meaningful here.
+//!
+//! Covered: grid steps 4/3/2/1 (scale 1.0/0.7/0.5/0.25), region offsets,
+//! shapes fully inside / partly outside / fully outside, circle `border = 0`
+//! (the 0/0 rim), gradient linear and sigmoidal, rotation and curvature, and
+//! the compression floor (0.0005 behaves as 0.001). The fold gate composes
+//! two single-shape oracle outputs with the upstream group expressions and
+//! compares them to our two-member rasterization, including a first member
+//! drawn fully outside the region and member inversion.
+
+#![allow(
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    clippy::expect_used,
+    clippy::cast_sign_loss,
+    clippy::cast_possible_truncation
+)]
+
+use lightamer_blend::mask::{
+    CircleShape, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec, RoiGeometry, Shape,
+    rasterize,
+};
+use lightamer_oracle::{MaskRegion, probe_mask_circle_roi, probe_mask_gradient_roi};
+
+const IMAGE_W: u32 = 5760;
+const IMAGE_H: u32 = 3840;
+
+fn roi(x: i32, y: i32, width: i32, height: i32, scale: f32) -> RoiGeometry {
+    RoiGeometry {
+        x,
+        y,
+        width,
+        height,
+        scale,
+        image_width: IMAGE_W,
+        image_height: IMAGE_H,
+    }
+}
+
+fn region(r: &RoiGeometry) -> MaskRegion {
+    MaskRegion {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        scale: r.scale,
+        image_width: i32::try_from(r.image_width).unwrap(),
+        image_height: i32::try_from(r.image_height).unwrap(),
+    }
+}
+
+fn member(shape: Shape) -> MaskShapeSettings {
+    MaskShapeSettings {
+        shape,
+        opacity: 1.0,
+        invert: false,
+    }
+}
+
+/// Asserts bit equality and names the first differing pixel with both bit
+/// patterns, so a failure points at the math, not at "not equal".
+fn assert_bits_eq(ours: &[f32], theirs: &[f32], label: &str) {
+    assert_eq!(ours.len(), theirs.len(), "{label}: length");
+    for (index, (a, b)) in ours.iter().zip(theirs).enumerate() {
+        assert_eq!(
+            a.to_bits(),
+            b.to_bits(),
+            "{label}: pixel {index} differs (ours {:#010x} = {a}, oracle {:#010x} = {b})",
+            a.to_bits(),
+            b.to_bits()
+        );
+    }
+}
+
+#[test]
+fn circle_matches_oracle_bitwise() {
+    // The circle sits at the image center (rim at input x = 2880+960 and an
+    // outer edge at +1152); each region straddles the feather band so the
+    // grid interpolation is actually exercised, not an all-zero corner.
+    let cases: [(RoiGeometry, [f32; 2], f32, f32, &str); 7] = [
+        (
+            roi(3820, 1890, 64, 48, 1.0),
+            [0.5, 0.5],
+            0.25,
+            0.05,
+            "inside-grid4",
+        ),
+        (
+            roi(3830, 1900, 40, 30, 1.0),
+            [0.5, 0.5],
+            0.25,
+            0.05,
+            "offset-grid4",
+        ),
+        (
+            roi(5370, 3440, 16, 12, 1.0),
+            [0.9, 0.9],
+            0.05,
+            0.02,
+            "corner-grid4",
+        ),
+        (
+            roi(2670, 1340, 32, 24, 0.7),
+            [0.5, 0.5],
+            0.25,
+            0.05,
+            "half-grid3",
+        ),
+        (
+            roi(1900, 950, 32, 24, 0.5),
+            [0.5, 0.5],
+            0.25,
+            0.05,
+            "half-grid2",
+        ),
+        (
+            roi(945, 470, 16, 12, 0.25),
+            [0.5, 0.5],
+            0.25,
+            0.05,
+            "quarter-grid1",
+        ),
+        (roi(0, 0, 16, 12, 1.0), [-1.0, 0.2], 0.1, 0.01, "outside"),
+    ];
+    for (r, center, radius, border, label) in cases {
+        let circle = CircleShape {
+            center,
+            radius,
+            border,
+        };
+        let spec = MaskSpec::new(vec![member(Shape::Circle(circle))]);
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+        let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+        let extent = probe_mask_circle_roi(center, radius, border, &region(&r), &mut theirs)
+            .expect("oracle accepts the region");
+        eprintln!("mask-oracle: circle {label} extent {extent:?}");
+        if label != "outside" {
+            // A region that only saw the flat interior (or the flat outside)
+            // would let "both do nothing" pass: require the falloff band.
+            assert!(
+                theirs.iter().any(|v| *v > 0.0 && *v < 1.0),
+                "{label}: the region misses the feather band, gate is vacuous"
+            );
+            assert!(
+                extent[2] > extent[0] && extent[3] > extent[1],
+                "{label}: the shape drew nothing"
+            );
+        }
+        assert_bits_eq(&ours, &theirs, label);
+    }
+    // border = 0: a grid point exactly on the rim divides 0/0. Upstream's
+    // glib CLAMP passes the NaN through (both comparisons false), so a
+    // Rust f32::clamp (which returns NaN too) matches, but a CLIP-style
+    // clamp (NaN -> 0) does not. The ROI's y offset makes y == 1920 a grid
+    // node (grid 4), which is where the NaN is born.
+    let r = roi(3820, 1888, 64, 48, 1.0);
+    let circle = CircleShape {
+        center: [0.5, 0.5],
+        radius: 0.25,
+        border: 0.0,
+    };
+    let spec = MaskSpec::new(vec![member(Shape::Circle(circle))]);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+    probe_mask_circle_roi(circle.center, circle.radius, 0.0, &region(&r), &mut theirs).unwrap();
+    assert!(
+        theirs.iter().any(|v| v.is_nan()),
+        "border-zero: the rim's 0/0 NaN path was not exercised"
+    );
+    assert_bits_eq(&ours, &theirs, "border-zero");
+}
+
+#[test]
+fn gradient_matches_oracle_bitwise() {
+    // Gradient distances are normalized by the image diagonal, so a small
+    // region sees a nearly constant slice: these regions are wide enough
+    // (1200 px and more, or a tiny compression) for the falloff to sweep.
+    let cases: [(RoiGeometry, GradientShape, &str); 6] = [
+        (
+            roi(2600, 1700, 1200, 800, 1.0),
+            GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: 0.0,
+                compression: 0.1,
+                steepness: 1.0,
+                curvature: 0.0,
+                linear: false,
+            },
+            "sigmoid-grid4",
+        ),
+        (
+            roi(2000, 1200, 1200, 800, 1.0),
+            GradientShape {
+                anchor: [0.3, 0.7],
+                rotation: 30.0,
+                compression: 0.5,
+                steepness: 1.0,
+                curvature: 0.4,
+                linear: true,
+            },
+            "linear-rotated-curved",
+        ),
+        (
+            roi(650, 425, 300, 200, 0.25),
+            GradientShape {
+                anchor: [0.3, 0.7],
+                rotation: 30.0,
+                compression: 0.5,
+                steepness: 1.0,
+                curvature: 0.4,
+                linear: false,
+            },
+            "sigmoid-grid1",
+        ),
+        (
+            roi(0, 0, 1440, 960, 0.25),
+            GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: -70.0,
+                compression: 0.2,
+                steepness: 1.0,
+                curvature: -1.0,
+                linear: false,
+            },
+            "rotated-curved-full",
+        ),
+        (
+            roi(2600, 1700, 1200, 800, 1.0),
+            GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: 0.0,
+                compression: 0.0005,
+                steepness: 1.0,
+                curvature: 0.0,
+                linear: false,
+            },
+            "compression-floor",
+        ),
+        (
+            roi(1300, 850, 600, 400, 0.5),
+            GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: 0.0,
+                compression: 0.0005,
+                steepness: 1.0,
+                curvature: 0.0,
+                linear: false,
+            },
+            "compression-floor-grid2",
+        ),
+    ];
+    for (r, gradient, label) in cases {
+        let spec = MaskSpec::new(vec![member(Shape::Gradient(gradient))]);
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+        let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+        let extent = probe_mask_gradient_roi(
+            gradient.anchor,
+            gradient.rotation,
+            gradient.compression,
+            gradient.steepness,
+            gradient.curvature,
+            gradient.linear,
+            &region(&r),
+            &mut theirs,
+        )
+        .expect("oracle accepts the region");
+        eprintln!("mask-oracle: gradient {label} extent {extent:?}");
+        assert!(
+            theirs.iter().any(|v| v.to_bits() != theirs[0].to_bits()),
+            "{label}: the plane is uniform ({} at 0..3, min {:?} max {:?}), gate is vacuous",
+            theirs[0],
+            theirs.iter().copied().reduce(f32::min),
+            theirs.iter().copied().reduce(f32::max)
+        );
+        assert_bits_eq(&ours, &theirs, label);
+    }
+}
+
+/// The flexi group's maximum fold, written independently from the upstream
+/// expressions (`_fold_first_maximum` and `dt_masks_combine_maximum`).
+fn fold(first: &[f32], second: &[f32], op0: f32, inv0: bool, op1: f32, inv1: bool) -> Vec<f32> {
+    let mut out = Vec::with_capacity(first.len());
+    for (a, b) in first.iter().zip(second) {
+        let m0 = if inv0 { op0 * (1.0 - a) } else { op0 * a };
+        let mut value = if 0.0 > m0 { 0.0 } else { m0 };
+        let m1 = if inv1 { op1 * (1.0 - b) } else { op1 * b };
+        if m1 > value {
+            value = m1;
+        }
+        out.push(value);
+    }
+    out
+}
+
+#[test]
+fn multi_shape_fold_matches_the_group_expressions() {
+    // Two configurations: a first member drawn fully outside (so only the
+    // second folds onto the zero seed, and dropping it would leave a zero
+    // plane) and two overlapping members (so the in-place first fold and the
+    // later maximum both matter).
+    let area = roi(2600, 1700, 1200, 800, 1.0);
+    let pixels = (area.width * area.height) as usize;
+    let gradient = GradientShape {
+        anchor: [0.4, 0.6],
+        rotation: 12.0,
+        compression: 0.1,
+        steepness: 1.0,
+        curvature: 0.3,
+        linear: false,
+    };
+    let mut gradient_raw = vec![0.0f32; pixels];
+    probe_mask_gradient_roi(
+        gradient.anchor,
+        gradient.rotation,
+        gradient.compression,
+        gradient.steepness,
+        gradient.curvature,
+        gradient.linear,
+        &region(&area),
+        &mut gradient_raw,
+    )
+    .unwrap();
+    assert!(
+        gradient_raw.iter().any(|v| *v > 0.0 && *v < 1.0),
+        "the gradient must vary for the fold to be discriminating"
+    );
+
+    // (a) First member fully outside the region; second member inverted.
+    let outside = CircleShape {
+        center: [-1.0, 0.2],
+        radius: 0.1,
+        border: 0.01,
+    };
+    let mut outside_raw = vec![0.0f32; pixels];
+    probe_mask_circle_roi(
+        outside.center,
+        outside.radius,
+        outside.border,
+        &region(&area),
+        &mut outside_raw,
+    )
+    .unwrap();
+    assert!(
+        outside_raw.iter().all(|v| *v == 0.0),
+        "first member is outside"
+    );
+    let expected = fold(&outside_raw, &gradient_raw, 0.7, false, 0.4, true);
+    let spec = MaskSpec::new(vec![
+        MaskShapeSettings {
+            shape: Shape::Circle(outside),
+            opacity: 0.7,
+            invert: false,
+        },
+        MaskShapeSettings {
+            shape: Shape::Gradient(gradient),
+            opacity: 0.4,
+            invert: true,
+        },
+    ]);
+    let mut ours = vec![0.0f32; pixels];
+    rasterize(&spec, &area, &IdentitySpace, &mut ours).unwrap();
+    assert_bits_eq(&ours, &expected, "fold-second-only");
+
+    // (b) Both members overlap the region; the rim-crossing circle keeps the
+    // first-fold in-place path live.
+    let circle = CircleShape {
+        center: [0.5, 0.5],
+        radius: 0.25,
+        border: 0.05,
+    };
+    let mut circle_raw = vec![0.0f32; pixels];
+    probe_mask_circle_roi(
+        circle.center,
+        circle.radius,
+        circle.border,
+        &region(&area),
+        &mut circle_raw,
+    )
+    .unwrap();
+    assert!(
+        circle_raw.iter().any(|v| *v > 0.0 && *v < 1.0),
+        "the circle must cross its feather band inside the region"
+    );
+    let expected = fold(&circle_raw, &gradient_raw, 0.7, true, 0.4, false);
+    let spec = MaskSpec::new(vec![
+        MaskShapeSettings {
+            shape: Shape::Circle(circle),
+            opacity: 0.7,
+            invert: true,
+        },
+        MaskShapeSettings {
+            shape: Shape::Gradient(gradient),
+            opacity: 0.4,
+            invert: false,
+        },
+    ]);
+    let mut ours = vec![0.0f32; pixels];
+    rasterize(&spec, &area, &IdentitySpace, &mut ours).unwrap();
+    assert_bits_eq(&ours, &expected, "fold-overlapping");
+}

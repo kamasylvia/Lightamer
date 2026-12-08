@@ -324,6 +324,13 @@ impl ModuleInstance {
                     reason: "blend opacity outside 0-100",
                 });
             }
+            if let Some(mask) = &blend.mask {
+                mask.validate().map_err(|_| SettingsError::OutOfRange {
+                    module: self.module.clone(),
+                    param: "mask".to_owned(),
+                    reason: "drawn mask is not renderable",
+                })?;
+            }
         }
         let Some(fields) = params.fields else {
             return Ok(());
@@ -492,11 +499,13 @@ impl PhotoSettings {
             // Blend rides the same gate: a hand-built opacity smuggled past
             // `BlendSettings::checked` must refuse like a params float, never
             // serialize to `null` (m1).
-            if instance
-                .blend
-                .as_ref()
-                .is_some_and(|blend| !blend.opacity.is_finite())
-            {
+            if instance.blend.as_ref().is_some_and(|blend| {
+                !blend.opacity.is_finite()
+                    || blend
+                        .mask
+                        .as_ref()
+                        .is_some_and(lightamer_blend::MaskSpec::has_non_finite)
+            }) {
                 return Err(SettingsError::OutOfRange {
                     module: instance.module.clone(),
                     param: lightamer_iop_traits::BLEND_OPACITY_KEY.to_owned(),
@@ -664,7 +673,10 @@ mod tests {
             let mut settings = sample_settings();
             let instance = settings.instances.get("mod_a", 0).unwrap().clone();
             settings.instances.upsert(ModuleInstance {
-                blend: Some(BlendSettings { opacity: bad }),
+                blend: Some(BlendSettings {
+                    opacity: bad,
+                    mask: None,
+                }),
                 ..instance
             });
             let err = settings.validate_all(&|_| Some(desc)).unwrap_err();
@@ -681,13 +693,125 @@ mod tests {
         let mut settings = sample_settings();
         let instance = settings.instances.get("mod_a", 0).unwrap().clone();
         settings.instances.upsert(ModuleInstance {
-            blend: Some(BlendSettings { opacity: f32::NAN }),
+            blend: Some(BlendSettings {
+                opacity: f32::NAN,
+                mask: None,
+            }),
             ..instance
         });
         let err = settings.canonical_json().unwrap_err();
         assert!(
             matches!(err, SettingsError::OutOfRange { .. }),
             "NaN opacity refuses: {err}"
+        );
+    }
+
+    fn sample_mask(radius: f32) -> lightamer_blend::MaskSpec {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius,
+                border: 0.05,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }])
+    }
+
+    #[test]
+    fn absent_mask_writes_no_bytes_and_present_mask_round_trips() {
+        use lightamer_blend::BlendSettings;
+        let bare = sample_settings();
+        let mut blended = bare.clone();
+        let instance = blended.instances.get("mod_a", 0).unwrap().clone();
+        blended.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings {
+                opacity: 50.0,
+                mask: None,
+            }),
+            ..instance
+        });
+        let uniform = blended.canonical_json().unwrap();
+        assert!(
+            !uniform.contains("mask"),
+            "no mask key without one: {uniform}"
+        );
+        let mut masked = blended.clone();
+        let instance = masked.instances.get("mod_a", 0).unwrap().clone();
+        masked.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings {
+                opacity: 50.0,
+                mask: Some(sample_mask(0.25)),
+            }),
+            ..instance
+        });
+        let text = masked.canonical_json().unwrap();
+        assert!(text.contains("\"mask\""), "{text}");
+        let back = PhotoSettings::from_json(&text).unwrap();
+        assert_eq!(back, masked);
+        // The snapshot identity folds the mask.
+        assert_ne!(masked.hash64(), blended.hash64());
+        // A different shape rekeys again.
+        let mut other = masked.clone();
+        let instance = other.instances.get("mod_a", 0).unwrap().clone();
+        other.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings {
+                opacity: 50.0,
+                mask: Some(sample_mask(0.3)),
+            }),
+            ..instance
+        });
+        assert_ne!(other.hash64(), masked.hash64());
+    }
+
+    #[test]
+    fn validate_rejects_unrenderable_mask() {
+        use lightamer_blend::BlendSettings;
+        let desc = ParamsDesc::unset();
+        for mask in [lightamer_blend::MaskSpec::new(vec![]), sample_mask(-0.1)] {
+            let mut settings = sample_settings();
+            let instance = settings.instances.get("mod_a", 0).unwrap().clone();
+            settings.instances.upsert(ModuleInstance {
+                blend: Some(BlendSettings {
+                    opacity: 50.0,
+                    mask: Some(mask),
+                }),
+                ..instance
+            });
+            let err = settings.validate_all(&|_| Some(desc)).unwrap_err();
+            assert!(
+                matches!(err, SettingsError::OutOfRange { .. }),
+                "mask refuses: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn non_finite_mask_refuses_instead_of_mangling() {
+        use lightamer_blend::BlendSettings;
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        let mut settings = sample_settings();
+        let instance = settings.instances.get("mod_a", 0).unwrap().clone();
+        settings.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings {
+                opacity: 50.0,
+                mask: Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+                    shape: Shape::Circle(CircleShape {
+                        center: [f32::NAN, 0.5],
+                        radius: 0.2,
+                        border: 0.05,
+                    }),
+                    opacity: 1.0,
+                    invert: false,
+                }])),
+            }),
+            ..instance
+        });
+        let err = settings.canonical_json().unwrap_err();
+        assert!(
+            matches!(err, SettingsError::OutOfRange { .. }),
+            "NaN mask refuses: {err}"
         );
     }
 

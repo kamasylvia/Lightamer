@@ -442,6 +442,7 @@ fn run_pixel_variant(
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe");
     for (id, notices) in &report.notices {
@@ -528,6 +529,7 @@ fn run_order_probe(sample_file: &Path, work: &Path) {
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("order probe");
     for (id, notices) in &report.notices {

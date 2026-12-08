@@ -415,6 +415,7 @@ fn engine_geometry_export_matches_probe() {
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe");
     assert_eq!(

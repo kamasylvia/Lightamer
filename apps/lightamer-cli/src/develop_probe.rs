@@ -65,6 +65,9 @@ pub struct ProbeRequest {
     /// Uniform blends to hang on chain nodes: `(module id, opacity percent)`.
     /// Unknown modules and modules without blending are render errors.
     pub blends: Vec<(String, f64)>,
+    /// Drawn mask attached to the single `--blend` module (`None` = uniform
+    /// blending or no blending at all).
+    pub mask: Option<lightamer_blend::MaskSpec>,
 }
 
 /// What one probe printed, for callers that want the numbers back.
@@ -289,6 +292,41 @@ pub(crate) fn apply_blends(nodes: &mut [PipeNode], blends: &[(String, f64)]) -> 
                 .map_err(|err| Error(format!("develop-probe: --blend '{id}': {err}")))?,
         );
     }
+    Ok(())
+}
+
+/// Hangs one drawn mask on the single blended chain node. The mask belongs
+/// to the `--blend` module, so zero or several blends are a usage error: the
+/// caller cannot express which module owns the mask.
+pub(crate) fn apply_mask(
+    nodes: &mut [PipeNode],
+    mask: Option<&lightamer_blend::MaskSpec>,
+    blends: &[(String, f64)],
+) -> Result<(), Error> {
+    let Some(spec) = mask else {
+        return Ok(());
+    };
+    if blends.len() != 1 {
+        return Err(Error(
+            "develop-probe: --mask-* needs exactly one --blend MOD:OPACITY".to_owned(),
+        ));
+    }
+    let Some((id, _)) = blends.first() else {
+        return Err(Error(
+            "develop-probe: --mask-* needs exactly one --blend MOD:OPACITY".to_owned(),
+        ));
+    };
+    let Some(node) = nodes.iter_mut().find(|node| &node.id == id) else {
+        return Err(Error(format!(
+            "develop-probe: --mask module '{id}' is not on the chain"
+        )));
+    };
+    let Some(blend) = node.blend.as_mut() else {
+        return Err(Error(format!(
+            "develop-probe: --mask module '{id}' carries no blend"
+        )));
+    };
+    blend.mask = Some(spec.clone());
     Ok(())
 }
 
@@ -578,6 +616,7 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         req.exposure,
     );
     apply_blends(&mut nodes, &req.blends)?;
+    apply_mask(&mut nodes, req.mask.as_ref(), &req.blends)?;
     // The wanted frame comes from the dimensions row (a flip swaps it, a
     // crop truncates it); the probe always renders the Export kind.
     let final_out = lightamer_pipeline::final_frame_for(
@@ -866,7 +905,10 @@ mod tests {
             .expect("exposure node");
         assert_eq!(
             exposure.blend,
-            Some(lightamer_blend::BlendSettings { opacity: 75.0 })
+            Some(lightamer_blend::BlendSettings {
+                opacity: 75.0,
+                mask: None
+            })
         );
         let tonecurve = nodes
             .iter()
@@ -874,13 +916,61 @@ mod tests {
             .expect("tonecurve node");
         assert_eq!(
             tonecurve.blend,
-            Some(lightamer_blend::BlendSettings { opacity: 50.0 })
+            Some(lightamer_blend::BlendSettings {
+                opacity: 50.0,
+                mask: None
+            })
         );
         let colorin = nodes
             .iter()
             .find(|node| node.id == "colorin")
             .expect("colorin node");
         assert!(colorin.blend.is_none(), "untouched nodes keep no blend");
+    }
+
+    #[test]
+    fn apply_mask_hangs_on_the_single_blend() {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        let mut nodes = vec![
+            super::node("exposure", serde_json::Map::new()),
+            super::node("colorin", serde_json::Map::new()),
+        ];
+        super::apply_blends(&mut nodes, &[("exposure".to_owned(), 50.0)]).expect("blends");
+        let spec = lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius: 0.2,
+                border: 0.05,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }]);
+        super::apply_mask(&mut nodes, Some(&spec), &[("exposure".to_owned(), 50.0)])
+            .expect("mask applies");
+        assert!(
+            nodes[0]
+                .blend
+                .as_ref()
+                .and_then(|b| b.mask.as_ref())
+                .is_some()
+        );
+        assert!(nodes[1].blend.is_none());
+        // Zero or two blends cannot name the mask's owner.
+        assert!(
+            super::apply_mask(&mut nodes, Some(&spec), &[]).is_err(),
+            "mask without a blend is a usage error"
+        );
+        assert!(
+            super::apply_mask(
+                &mut nodes,
+                Some(&spec),
+                &[("exposure".to_owned(), 50.0), ("colorin".to_owned(), 50.0)]
+            )
+            .is_err(),
+            "two blends are ambiguous"
+        );
+        // No mask flag leaves the blends alone.
+        super::apply_mask(&mut nodes, None, &[]).expect("no mask is fine");
     }
 
     #[test]

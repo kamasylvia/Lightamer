@@ -541,6 +541,7 @@ fn run_pixel_variant(
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe");
     for (id, notices) in &report.notices {
@@ -630,6 +631,7 @@ fn assert_cross_discriminant(
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe with ashift");
     develop_probe::run(&ProbeRequest {
@@ -645,6 +647,7 @@ fn assert_cross_discriminant(
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe without ashift");
     let dt_on = work.join(format!("cross-dt-on-{}.png", variant.name));
@@ -824,6 +827,7 @@ fn run_roi_variant(
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe");
     let theirs_png = work.join(format!("dt-roi-{}.png", variant.name));
@@ -1118,6 +1122,7 @@ fn ashift_engine_export_matches_probe() {
         tonecurve: None,
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe");
     assert_eq!(

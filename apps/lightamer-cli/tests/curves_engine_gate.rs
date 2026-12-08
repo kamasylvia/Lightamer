@@ -262,6 +262,7 @@ fn curves_engine_export_matches_probe() {
         tonecurve: Some(variant.tonecurve),
         exposure: None,
         blends: Vec::new(),
+        mask: None,
     })
     .expect("probe");
     assert_eq!(

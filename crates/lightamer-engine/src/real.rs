@@ -398,6 +398,7 @@ pub(crate) fn develop_set(
                 args.enabled,
                 &args.patch,
                 &args.blend,
+                &args.mask,
             );
             let json = next
                 .canonical_json()
@@ -433,6 +434,7 @@ pub(crate) fn develop_set(
             args.enabled,
             &args.patch,
             &args.blend,
+            &args.mask,
         );
         let json = next
             .canonical_json()
@@ -913,6 +915,7 @@ pub(crate) fn develop_update(
         args.enabled,
         &args.patch,
         &args.blend,
+        &args.mask,
     );
     stack.update_interaction(Arc::new(next));
     if let Some(event) = engine.photo_event(&id) {

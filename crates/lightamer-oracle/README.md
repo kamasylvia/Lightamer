@@ -691,3 +691,26 @@ zero-initialize by construction.
   `oracle_blend_params_size` / `oracle_blend_params_layout` (24 slots:
   size + offsets in struct order); `src/lib.rs` gains the two
   `blend_params_*` callers. No chain row, no glue file, no `run_*` entry.
+## B14-1a additions (drawn masks: circle / gradient)
+
+- `csrc/mask_tu.c` compiles the verbatim `_circle_get_mask_roi`
+  (`masks/circle.c:1151-1374`), `dt_gradient_lookup` and `_gradient_get_mask_roi`
+  (`masks/gradient.c:1069-1078`, `:1238-1386`), and the helpers they call
+  (`dt_masks_roundup`, `CLIP`, `sqf`, `dt_fast_hypotf`, `deg2radf`,
+  `dt_isnormal`). `extract.sh` gains the `mask` module (14 lines), manifest
+  389 -> 403.
+- `csrc/mask_shim.h` carries only the fake pipe/module/roi/form/glib-list type
+  surface and the empty OpenMP macros; the point structs, the gradient state
+  enum, the refinement and the group point come from verbatim `.inc`
+  fragments, and the TU `_Static_assert`s their layout (group point 240 bytes,
+  `group_opacity` at 172, circle 16, gradient 28, refinement 28) so the XMP
+  fixture writer's bytes are pinned at compile time.
+- The two `dt_dev_distort_*` helpers are identity stubs. PREMISE: the modeled
+  chain has no geometry module before the mask, where upstream's transforms
+  are the identity; the 22 MP full-chain gate against the real baseline
+  proves that premise. The wrappers zero the buffer first, which is the flexi
+  group's first-member extent fold outside the drawn rectangle.
+- Probe entries `oracle_mask_circle_roi` / `oracle_mask_gradient_roi` take the
+  shape, the pipe image size and the region `(x, y, w, h, scale)`; `src/lib.rs`
+  gains `probe_mask_circle_roi` / `probe_mask_gradient_roi` (length-checked,
+  returning the drawn extent). No chain row, no glue file, no `run_*` entry.

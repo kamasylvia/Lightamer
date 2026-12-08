@@ -766,3 +766,27 @@ the bounded/remaining mode row functions (B14-2), the mask builders and
 Not extracted: the parametric point struct (B14-1), the legacy converters
 (`blend.c:2431-3016`, behavior covered by the end-to-end gate), the blob tail
 codec (`masks/blend_blob.c`, bare structs only this wave).
+
+## mask
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `mask_circle_roi.inc` | `src/develop/masks/circle.c` | `c3f95eb4` | 1151-1374 (`_circle_get_mask_roi`) |
+| `mask_gradient_lookup.inc` | `src/develop/masks/gradient.c` | `d33485b5` | 1069-1078 (`dt_gradient_lookup`) |
+| `mask_gradient_roi.inc` | `src/develop/masks/gradient.c` | `d33485b5` | 1238-1386 (`_gradient_get_mask_roi`) |
+| `mask_clip.inc` | `src/common/math.h` | `dea92cbe` | 75-76 (`CLIP`) |
+| `mask_isnormal.inc` | `src/common/math.h` | `dea92cbe` | 117-120 (`dt_isnormal`) |
+| `mask_sqf.inc` | `src/common/math.h` | `dea92cbe` | 338-343 (`sqf`) |
+| `mask_fast_hypot.inc` | `src/common/math.h` | `dea92cbe` | 432-438 (`dt_fast_hypotf`) |
+| `mask_deg2rad.inc` | `src/common/math.h` | `dea92cbe` | 842-845 (`deg2radf`) |
+| `mask_gradient_state.inc` | `src/develop/masks.h` | `f9d1d368` | 177-181 (`dt_masks_gradient_states_t`) |
+| `mask_circle_point.inc` | `src/develop/masks.h` | `f9d1d368` | 231-237 (`dt_masks_point_circle_t`) |
+| `mask_gradient_point.inc` | `src/develop/masks.h` | `f9d1d368` | 289-297 (`dt_masks_point_gradient_t`) |
+| `mask_refinement.inc` | `src/develop/masks.h` | `f9d1d368` | 310-319 (`dt_masks_refinement_t`, masks v7) |
+| `mask_group_point.inc` | `src/develop/masks.h` | `f9d1d368` | 325-342 (`dt_masks_point_group_t`, masks v7 layout) |
+| `mask_roundup.inc` | `src/develop/masks.h` | `f9d1d368` | 1844-1850 (`dt_masks_roundup`) |
+
+Not extracted: the flexi group fold (`masks/group.c:1001-1200`) and the blend
+post-operations (`blend.c:534-590`); the first is composed in the gate from
+the single-shape probes with the upstream group expressions, the second is a
+documented no-op at the default parameters.

@@ -227,3 +227,22 @@ preset 508，unbound 512，preserve 516）。
   `BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0)` 生成，偏移 4 = `03000000`，
   B14-0b 整链门用；`emit_xmp_with_blends` 输出与其逐字节相同）。`tonecurve` 侧同型号用
   `BlendColorspace::Lab`（偏移 4 = `02000000`）。
+
+## 成形蒙版（B14-1a）
+
+- `expected-g12-exposure-circle.xmp`：exposure +1EV 单条 + 圆蒙版（
+  `BlendParams::shaped(BlendColorspace::RgbDisplay, 100.0, 1)` +
+  `emit_xmp_with_masks` 的 `MaskGroup { formid: 1, members: [circle formid 2,
+  center (0.5, 0.5), radius 0.25, border 0.05] }`；B14-1a 逐字节钉）。
+- `darktable:masks_history` 行布局（钉子上可收、`mask_gate` 探针实测）：
+  - 每条历史可挂一组行，按 `mask_num` = 历史条目号（单条目夹具 = 0）。
+  - 组行：`mask_id` = 组的 formid（被 blend blob 的偏移 24 `mask_id` 引用）、
+    `mask_type = 4`、`mask_version = 7`、`mask_nb` = 1 + 成员数；`mask_points` =
+    240 字节标记（`state = 0x40000` `DT_MASKS_STATE_GROUP_MARKER`，opacity 1.0，
+    偏移 172 的 `group_opacity` = 1.0）后接每成员 240 字节组点（formid/parentid/
+    state/opacity/零 refinement/空 name/group_opacity/空 preset_note）。
+  - 成员行：圆 `mask_type = 1` + 16 字节 `{center[2], radius, border}`；
+    渐变 `mask_type = 16` + 28 字节 `{anchor[2], rotation, compression, steepness,
+    curvature, state}`（state 1 = linear、2 = sigmoid）。
+  - 每行都有 `mask_src`（12 个零字节即可，`exif.cc` 要求该键在场）。
+  - 字节布局由对照架 `mask_tu.c` 的 `_Static_assert` 钉死（240 / 172 / 16 / 28）。

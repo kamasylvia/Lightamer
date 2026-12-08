@@ -1287,6 +1287,37 @@ unsafe extern "C" {
     );
     fn oracle_blend_params_size() -> usize;
     fn oracle_blend_params_layout(out: *mut usize);
+    fn oracle_mask_circle_roi(
+        center: *const f32,
+        radius: f32,
+        border: f32,
+        iwidth: c_int,
+        iheight: c_int,
+        roi_x: c_int,
+        roi_y: c_int,
+        roi_w: c_int,
+        roi_h: c_int,
+        roi_scale: f32,
+        buffer: *mut f32,
+        extent_out: *mut c_int,
+    ) -> c_int;
+    fn oracle_mask_gradient_roi(
+        anchor: *const f32,
+        rotation: f32,
+        compression: f32,
+        steepness: f32,
+        curvature: f32,
+        state: c_int,
+        iwidth: c_int,
+        iheight: c_int,
+        roi_x: c_int,
+        roi_y: c_int,
+        roi_w: c_int,
+        roi_h: c_int,
+        roi_scale: f32,
+        buffer: *mut f32,
+        extent_out: *mut c_int,
+    ) -> c_int;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -7976,6 +8007,129 @@ pub fn probe_blend_lab_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32
             unused.as_ptr(),
         );
     }
+}
+
+/// One drawn-mask region for the two mask probes: `(x, y, width, height,
+/// scale)` plus the pipe input image size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskRegion {
+    /// Left edge in pipe pixels.
+    pub x: i32,
+    /// Top edge in pipe pixels.
+    pub y: i32,
+    /// Region width.
+    pub width: i32,
+    /// Region height.
+    pub height: i32,
+    /// Resolution relative to the input image.
+    pub scale: f32,
+    /// Pipe input image width (`piece->pipe->iwidth`).
+    pub image_width: i32,
+    /// Pipe input image height (`piece->pipe->iheight`).
+    pub image_height: i32,
+}
+
+/// Verbatim `_circle_get_mask_roi` (`src/develop/masks/circle.c:1151-1374`)
+/// at the identity transform: writes one value per region pixel and returns
+/// the drawn extent `(x0, y0, x1, y1)`.
+///
+/// The wrapper zeroes the whole buffer first, which is what the flexi
+/// group's first-member fold does outside the extent, so the result is the
+/// group mask for a single member at opacity 1.
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_circle_roi(
+    center: [f32; 2],
+    radius: f32,
+    border: f32,
+    region: &MaskRegion,
+    buffer: &mut [f32],
+) -> Result<[i32; 4], OracleError> {
+    let pixels = usize::try_from(region.width)
+        .ok()
+        .and_then(|w| usize::try_from(region.height).ok().map(|h| w * h))
+        .ok_or(OracleError::BadInput("mask region size"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput(
+            "mask buffer is not one value per pixel",
+        ));
+    }
+    let mut extent = [0i32; 4];
+    unsafe {
+        // SAFETY: the buffer holds exactly width*height f32; the TU writes
+        // only that window and fills the four extent slots.
+        oracle_mask_circle_roi(
+            center.as_ptr(),
+            radius,
+            border,
+            region.image_width,
+            region.image_height,
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            region.scale,
+            buffer.as_mut_ptr(),
+            extent.as_mut_ptr(),
+        );
+    }
+    Ok(extent)
+}
+
+/// Verbatim `_gradient_get_mask_roi` (`src/develop/masks/gradient.c:1238-1386`)
+/// at the identity transform; `state` is `dt_masks_gradient_states_t`
+/// (1 linear, 2 sigmoidal). Same contract as [`probe_mask_circle_roi`].
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+#[expect(clippy::too_many_arguments)] // one verbatim entry point; a struct would rename the upstream fields
+pub fn probe_mask_gradient_roi(
+    anchor: [f32; 2],
+    rotation: f32,
+    compression: f32,
+    steepness: f32,
+    curvature: f32,
+    linear: bool,
+    region: &MaskRegion,
+    buffer: &mut [f32],
+) -> Result<[i32; 4], OracleError> {
+    let pixels = usize::try_from(region.width)
+        .ok()
+        .and_then(|w| usize::try_from(region.height).ok().map(|h| w * h))
+        .ok_or(OracleError::BadInput("mask region size"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput(
+            "mask buffer is not one value per pixel",
+        ));
+    }
+    let state = if linear { 1 } else { 2 };
+    let mut extent = [0i32; 4];
+    unsafe {
+        // SAFETY: same sizing contract as the circle probe.
+        oracle_mask_gradient_roi(
+            anchor.as_ptr(),
+            rotation,
+            compression,
+            steepness,
+            curvature,
+            state,
+            region.image_width,
+            region.image_height,
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            region.scale,
+            buffer.as_mut_ptr(),
+            extent.as_mut_ptr(),
+        );
+    }
+    Ok(extent)
 }
 
 /// Verbatim `dt_develop_blend_params_t` blob length: `sizeof` in the

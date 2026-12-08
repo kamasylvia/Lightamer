@@ -10,8 +10,9 @@
 //! Scripts/machine-guard.sh
 //! cargo test --release -p lightamer-cli --test b140b_probe -- --ignored --nocapture
 //! ```
-//! The 420-byte blob is hand-rolled here (the `BlendParams` writer lands
-//! with the implementation); the design section cites this file's readings.
+//! The 420-byte blob is hand-rolled here; the production writer is
+//! `xmp::BlendParams` (pinned against the verbatim struct by
+//! `blend_params_tu.c`). The design section cites this file's readings.
 
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 use lightamer_cli::xmp::DtParamsEncoder as _;

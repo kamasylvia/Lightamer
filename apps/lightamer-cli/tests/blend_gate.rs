@@ -531,6 +531,7 @@ fn probe_request(sample: &Path, out: &Path, variant: &Variant) -> ProbeRequest {
         tonecurve,
         exposure,
         blends: vec![(module.to_owned(), variant.opacity)],
+        mask: None,
     }
 }
 

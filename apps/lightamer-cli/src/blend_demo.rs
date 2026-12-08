@@ -195,6 +195,7 @@ fn render_probe(
         tonecurve: None,
         exposure,
         blends,
+        mask: None,
     })?;
     Ok(path)
 }

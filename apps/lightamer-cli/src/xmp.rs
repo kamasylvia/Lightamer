@@ -61,12 +61,16 @@ pub enum BlendColorspace {
 /// and blends the same bytes (B14-0b probe).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlendParams {
-    /// `mask_mode`: 1 = uniform (`DEVELOP_MASK_ENABLED`); the uniform entry.
+    /// `mask_mode`: 1 = uniform (`DEVELOP_MASK_ENABLED`); 17 = a drawn flexi
+    /// mask (`DEVELOP_MASK_ENABLED | DEVELOP_MASK_FLEXI`).
     pub mask_mode: u32,
     /// Blend operator colorspace; `CS_NONE` would disable blending entirely.
     pub blend_cst: BlendColorspace,
     /// Mixing opacity in percent, darktable's unit.
     pub opacity: f32,
+    /// `mask_id`: the drawn mask group this history entry blends through,
+    /// `0` (`NO_MASKID`) for a uniform entry.
+    pub mask_id: i32,
 }
 
 impl BlendParams {
@@ -78,6 +82,19 @@ impl BlendParams {
             mask_mode: 1,
             blend_cst,
             opacity,
+            mask_id: 0,
+        }
+    }
+
+    /// Drawn-mask blend: `mask_mode = 17` plus the group id the entry's
+    /// `masks_history` rows carry.
+    #[must_use]
+    pub fn shaped(blend_cst: BlendColorspace, opacity: f32, mask_id: i32) -> Self {
+        Self {
+            mask_mode: 17,
+            blend_cst,
+            opacity,
+            mask_id,
         }
     }
 
@@ -92,7 +109,7 @@ impl BlendParams {
         out.extend_from_slice(&0.0f32.to_le_bytes()); // 12 blend_parameter
         out.extend_from_slice(&self.opacity.to_le_bytes()); // 16 opacity
         out.extend_from_slice(&0u32.to_le_bytes()); // 20 mask_combine = NORM_EXCL
-        out.extend_from_slice(&0i32.to_le_bytes()); // 24 mask_id
+        out.extend_from_slice(&self.mask_id.to_le_bytes()); // 24 mask_id
         out.extend_from_slice(&0u32.to_le_bytes()); // 28 blendif
         out.extend_from_slice(&0.0f32.to_le_bytes()); // 32 feathering_radius
         out.extend_from_slice(&5u32.to_le_bytes()); // 36 feathering_guide = IN_AFTER_BLUR
@@ -824,6 +841,256 @@ pub fn emit_xmp_with_blends(derived_from: &str, entries: &[BlendEntry]) -> Strin
     doc
 }
 
+/// Drawn-mask form type bits (`dt_masks_type_t`, `masks.h:36-52`).
+pub mod mask_type {
+    /// `DT_MASKS_CIRCLE` (`masks.h:39`).
+    pub const CIRCLE: u32 = 1;
+    /// `DT_MASKS_GROUP` (`masks.h:41`).
+    pub const GROUP: u32 = 1 << 2;
+    /// `DT_MASKS_GRADIENT` (`masks.h:44`).
+    pub const GRADIENT: u32 = 1 << 4;
+}
+
+/// `dt_masks_point_circle_t` (`masks.h:232-238`): the center is normalized
+/// by the image width/height, `radius`/`border` by `min(width, height)`.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CircleMask {
+    /// Center `[x, y]`, fractions of width/height.
+    pub center: [f32; 2],
+    /// Hard radius, fraction of the smaller side.
+    pub radius: f32,
+    /// Feathering width outside the hard radius, same unit.
+    pub border: f32,
+}
+
+impl CircleMask {
+    /// 16 little-endian bytes mirroring the verbatim point struct.
+    #[must_use]
+    pub fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(16);
+        for value in [self.center[0], self.center[1], self.radius, self.border] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// `dt_masks_point_gradient_t` (`masks.h:289-298`): anchor normalized by
+/// width/height, `rotation` in degrees (the renderer takes `-rotation`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct GradientMask {
+    /// Anchor `[x, y]`, fractions of width/height.
+    pub anchor: [f32; 2],
+    /// Rotation in degrees.
+    pub rotation: f32,
+    /// Compression (the sigmoid width), >= 0.001 at render.
+    pub compression: f32,
+    /// Steepness, stored but unused by the ROI renderer.
+    pub steepness: f32,
+    /// Curvature.
+    pub curvature: f32,
+    /// `dt_masks_gradient_states_t`: linear or sigmoidal falloff.
+    pub linear: bool,
+}
+
+impl GradientMask {
+    /// 28 little-endian bytes mirroring the verbatim point struct.
+    #[must_use]
+    pub fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(28);
+        for value in [
+            self.anchor[0],
+            self.anchor[1],
+            self.rotation,
+            self.compression,
+            self.steepness,
+            self.curvature,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        // DT_MASKS_GRADIENT_STATE_LINEAR = 1, SIGMOIDAL = 2 (`masks.h:180-184`).
+        let state: i32 = if self.linear { 1 } else { 2 };
+        out.extend_from_slice(&state.to_le_bytes());
+        out
+    }
+}
+
+/// One drawn shape of a mask group.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MaskShape {
+    /// A `DT_MASKS_CIRCLE` form.
+    Circle(CircleMask),
+    /// A `DT_MASKS_GRADIENT` form.
+    Gradient(GradientMask),
+}
+
+impl MaskShape {
+    /// The form's `dt_masks_type_t` bits.
+    #[must_use]
+    pub fn type_bits(&self) -> u32 {
+        match self {
+            MaskShape::Circle(_) => mask_type::CIRCLE,
+            MaskShape::Gradient(_) => mask_type::GRADIENT,
+        }
+    }
+
+    /// The form's point blob: one point, at masks version 7.
+    #[must_use]
+    pub fn points_le(&self) -> Vec<u8> {
+        match self {
+            MaskShape::Circle(circle) => circle.encode_le(),
+            MaskShape::Gradient(gradient) => gradient.encode_le(),
+        }
+    }
+}
+
+/// One member of a drawn-mask group: the shape plus its fold settings.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MaskMember {
+    /// The shape's own form id (must be > 0, distinct from the group's).
+    pub formid: i32,
+    /// The stored form name.
+    pub name: &'static str,
+    /// Circle or gradient.
+    pub shape: MaskShape,
+    /// Fold opacity, 0..1 (the member's `opacity` field).
+    pub opacity: f32,
+    /// `DT_MASKS_STATE_INVERSE` on the member's group entry.
+    pub invert: bool,
+}
+
+impl MaskMember {
+    /// The member's `dt_masks_point_group_t` record (`masks.h:325-343`),
+    /// masks version 7 layout, 240 bytes: `formid`, `parentid`, `state`,
+    /// `opacity`, the zeroed 28-byte refinement, a 128-byte name, the group
+    /// opacity and a 64-byte preset note.
+    #[must_use]
+    pub fn group_point_le(&self, parentid: i32) -> Vec<u8> {
+        let mut out = Vec::with_capacity(240);
+        out.extend_from_slice(&self.formid.to_le_bytes());
+        out.extend_from_slice(&parentid.to_le_bytes());
+        // DT_MASKS_STATE_INVERSE = 1 << 2, no combine bit in a flexi group.
+        let state: i32 = if self.invert { 1 << 2 } else { 0 };
+        out.extend_from_slice(&state.to_le_bytes());
+        out.extend_from_slice(&self.opacity.to_le_bytes());
+        out.extend_from_slice(&[0u8; 28]); // refinement: disabled, all zero
+        out.extend_from_slice(&[0u8; 128]); // name
+        out.extend_from_slice(&1.0f32.to_le_bytes()); // group_opacity (unused here)
+        out.extend_from_slice(&[0u8; 64]); // preset_note
+        debug_assert_eq!(out.len(), 240);
+        out
+    }
+}
+
+/// One drawn-mask group: the marker plus its members, written to
+/// `darktable:masks_history` for the magnitude-0 history entry.
+#[derive(Debug, Clone, PartialEq)]
+pub struct MaskGroup {
+    /// The group's form id: the `mask_id` a shaped blend blob names.
+    pub formid: i32,
+    /// Member shapes in fold order.
+    pub members: Vec<MaskMember>,
+}
+
+impl MaskGroup {
+    /// The group form's point blob: the marker record
+    /// (`DT_MASKS_STATE_GROUP_MARKER = 1 << 18`) followed by one record per
+    /// member, all at masks version 7 (240 bytes each).
+    #[must_use]
+    pub fn group_points_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(240 * (1 + self.members.len()));
+        // The marker carries the group's own settings: its id in its own
+        // list, no parent, maximum fold (no operator bits), opacity 1.
+        out.extend_from_slice(&self.formid.to_le_bytes());
+        out.extend_from_slice(&0i32.to_le_bytes());
+        out.extend_from_slice(&(1i32 << 18).to_le_bytes());
+        out.extend_from_slice(&1.0f32.to_le_bytes());
+        out.extend_from_slice(&[0u8; 28]);
+        out.extend_from_slice(&[0u8; 128]);
+        out.extend_from_slice(&1.0f32.to_le_bytes());
+        out.extend_from_slice(&[0u8; 64]);
+        for member in &self.members {
+            out.extend_from_slice(&member.group_point_le(self.formid));
+        }
+        out
+    }
+}
+
+/// One `darktable:masks_history` row: a stored form at masks version 7.
+fn emit_mask_row(
+    doc: &mut String,
+    formid: i32,
+    type_bits: u32,
+    name: &str,
+    points: &[u8],
+    nb_points: usize,
+) {
+    // `masks_history.num` is the history entry the form belongs to; every
+    // fixture carries one entry, so all rows sit at num 0.
+    doc.push_str("    <rdf:li\n");
+    doc.push_str("     darktable:mask_num=\"0\"\n");
+    let _ = writeln!(doc, "     darktable:mask_id=\"{formid}\"");
+    let _ = writeln!(doc, "     darktable:mask_type=\"{type_bits}\"");
+    let _ = writeln!(doc, "     darktable:mask_name=\"{name}\"");
+    doc.push_str("     darktable:mask_version=\"7\"\n");
+    let _ = writeln!(doc, "     darktable:mask_points=\"{}\"", hex_lower(points));
+    let _ = writeln!(doc, "     darktable:mask_nb=\"{nb_points}\"");
+    // source[3] floats, zero: the shape's anchor pick, unused by rendering.
+    let _ = writeln!(
+        doc,
+        "     darktable:mask_src=\"{}\"/>",
+        hex_lower(&[0u8; 12])
+    );
+}
+
+/// Emit the sidecar of [`emit_xmp_with_blends`] with the entry's drawn mask
+/// group in `darktable:masks_history` (group row first, then its members).
+///
+/// The history entries themselves are byte-identical to
+/// [`emit_xmp_with_blends`]; only the empty `<rdf:Seq/>` under
+/// `masks_history` is replaced, so the two writers cannot drift.
+///
+/// # Panics
+///
+/// When the shared prologue's empty `masks_history` literal is gone: that is
+/// a writer refactor that would silently drop the mask from the fixture.
+#[must_use]
+pub fn emit_xmp_with_masks(
+    derived_from: &str,
+    entries: &[BlendEntry],
+    group: &MaskGroup,
+) -> String {
+    let mut rows = String::with_capacity(1024);
+    emit_mask_row(
+        &mut rows,
+        group.formid,
+        mask_type::GROUP,
+        "group",
+        &group.group_points_le(),
+        1 + group.members.len(),
+    );
+    for member in &group.members {
+        emit_mask_row(
+            &mut rows,
+            member.formid,
+            member.shape.type_bits(),
+            member.name,
+            &member.shape.points_le(),
+            1,
+        );
+    }
+    let empty = "   <darktable:masks_history>\n    <rdf:Seq/>\n   </darktable:masks_history>\n";
+    let filled = format!(
+        "   <darktable:masks_history>\n    <rdf:Seq>\n{rows}    </rdf:Seq>\n   </darktable:masks_history>\n"
+    );
+    let mut doc = emit_xmp_with_blends(derived_from, entries);
+    // The one literal the prologue writes; a miss would silently drop the
+    // mask, so assert instead of returning an unshaped fixture.
+    assert!(doc.contains(empty), "masks_history prologue drifted");
+    doc = doc.replacen(empty, &filled, 1);
+    doc
+}
+
 /// Emit a minimal darktable sidecar: changed modules only, auto-presets off,
 /// no XML comments (a leading comment makes darktable reject the whole file).
 #[must_use]
@@ -948,6 +1215,77 @@ mod tests {
         let flip = FlipParams::horizontal();
         let doc = emit_xmp(GOLDEN_NAME, &[&exposure, &flip]);
         assert_eq!(doc, fixture("expected-g2-exposure-flip.xmp"));
+    }
+
+    fn g12_document() -> String {
+        let group = MaskGroup {
+            formid: 1,
+            members: vec![MaskMember {
+                formid: 2,
+                name: "circle",
+                shape: MaskShape::Circle(CircleMask {
+                    center: [0.5, 0.5],
+                    radius: 0.25,
+                    border: 0.05,
+                }),
+                opacity: 1.0,
+                invert: false,
+            }],
+        };
+        let exposure = ExposureParams::manual_plus_1ev();
+        emit_xmp_with_masks(
+            GOLDEN_NAME,
+            &[BlendEntry {
+                encoder: &exposure,
+                blend: Some(BlendParams::shaped(BlendColorspace::RgbDisplay, 100.0, 1)),
+            }],
+            &group,
+        )
+    }
+
+    #[test]
+    fn g12_matches_golden_byte_for_byte() {
+        assert_eq!(
+            g12_document(),
+            fixture("expected-g12-exposure-circle.xmp"),
+            "g12 exposure+circle mask drifted"
+        );
+    }
+
+    #[test]
+    fn masks_history_rows_carry_the_group_then_its_member() {
+        let aligned = g12_document();
+        assert!(aligned.contains("darktable:mask_id=\"1\""), "group row");
+        assert!(aligned.contains("darktable:mask_type=\"4\""), "group type");
+        assert!(aligned.contains("darktable:mask_id=\"2\""), "member row");
+        assert!(aligned.contains("darktable:mask_type=\"1\""), "circle type");
+        assert!(
+            aligned.contains("darktable:mask_version=\"7\""),
+            "masks version"
+        );
+        // 240-byte group record + 16-byte circle record, hex encoded.
+        let group_points = hex_lower(&{
+            let group = MaskGroup {
+                formid: 1,
+                members: vec![MaskMember {
+                    formid: 2,
+                    name: "circle",
+                    shape: MaskShape::Circle(CircleMask {
+                        center: [0.5, 0.5],
+                        radius: 0.25,
+                        border: 0.05,
+                    }),
+                    opacity: 1.0,
+                    invert: false,
+                }],
+            };
+            group.group_points_le()
+        });
+        assert_eq!(group_points.len(), (240 * 2) * 2, "group point bytes");
+        assert!(
+            aligned.contains(&group_points),
+            "group points in the document"
+        );
     }
 
     #[test]
@@ -1566,6 +1904,7 @@ mod tests {
                     _ => return None,
                 },
                 opacity: f32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?),
+                mask_id: i(24..28)?,
             })
         }
         for params in [
