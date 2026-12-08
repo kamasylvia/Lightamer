@@ -145,8 +145,9 @@ fn write_rgb8_png(
 /// Box-filter downsample to a `<= max_edge` long side, 8-bit RGB. The
 /// integer factor keeps it dependency-free and deterministic.
 #[expect(clippy::cast_possible_truncation)]
-// The f64 average of 0..=1 channels narrows to the 8-bit scale; the cast is
-// the quantization step, not a precision loss the caller can observe.
+// The box mean is f64 over 0..=1 channels; narrowing it back to f32 loses
+// ~1e-7 relative, far below the 1/255 evidence-quantizer step quant8 applies
+// next, so the rounding is unobservable downstream.
 fn thumbnail_rgb8(frame: &lightamer_raster::Frame, max_edge: u32) -> (u32, u32, Vec<u8>) {
     let extent = frame.extent();
     let (width, height) = (extent.width, extent.height);
