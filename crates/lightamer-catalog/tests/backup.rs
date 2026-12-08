@@ -47,6 +47,86 @@ fn db_row_counts(db: &std::path::Path) -> Result<Vec<(String, i64)>, Box<dyn std
     Ok(out)
 }
 
+/// The nine tables every row hash covers, in fixed order.
+const HASH_TABLES: [&str; 9] = [
+    "_meta",
+    "photos",
+    "snapshots",
+    "history_steps",
+    "keywords",
+    "photo_keywords",
+    "albums",
+    "album_photos",
+    "favorites",
+];
+
+/// FNV-1a 64 over bytes: the same offset basis and prime
+/// `PhotoSettings::hash64` uses (`lightamer-history/src/settings.rs`),
+/// applied here to row bytes instead of settings JSON. Hand-written so the
+/// test needs no new dependency and no cross-crate type coupling; never
+/// `std::hash::DefaultHasher` (its seed is process-local, unstable across runs).
+fn fnv1a_64(bytes: &[u8], mut hash: u64) -> u64 {
+    for byte in bytes {
+        hash ^= u64::from(*byte);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
+    }
+    hash
+}
+
+/// One table's content hash: every row in `rowid` order, every column in
+/// schema order, each value with a type tag so `1`, `1.0`, `"1"` and
+/// `NULL` never collide.
+fn table_row_hash(
+    conn: &rusqlite::Connection,
+    table: &str,
+) -> Result<u64, Box<dyn std::error::Error>> {
+    let mut stmt = conn.prepare(&format!("SELECT * FROM {table} ORDER BY rowid"))?;
+    let width = stmt.column_count();
+    let mut rows = stmt.query([])?;
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    while let Some(row) = rows.next()? {
+        for index in 0..width {
+            let value: rusqlite::types::Value = row.get(index)?;
+            match value {
+                rusqlite::types::Value::Null => {
+                    hash = fnv1a_64(&[0x00], hash);
+                }
+                rusqlite::types::Value::Integer(n) => {
+                    hash = fnv1a_64(&[0x01], hash);
+                    hash = fnv1a_64(&n.to_be_bytes(), hash);
+                }
+                rusqlite::types::Value::Real(f) => {
+                    hash = fnv1a_64(&[0x02], hash);
+                    hash = fnv1a_64(&f.to_bits().to_be_bytes(), hash);
+                }
+                rusqlite::types::Value::Text(s) => {
+                    hash = fnv1a_64(&[0x03], hash);
+                    let len = u64::try_from(s.len()).map_err(|_| "text length overflowed")?;
+                    hash = fnv1a_64(&len.to_be_bytes(), hash);
+                    hash = fnv1a_64(s.as_bytes(), hash);
+                }
+                rusqlite::types::Value::Blob(b) => {
+                    hash = fnv1a_64(&[0x04], hash);
+                    let len = u64::try_from(b.len()).map_err(|_| "blob length overflowed")?;
+                    hash = fnv1a_64(&len.to_be_bytes(), hash);
+                    hash = fnv1a_64(&b, hash);
+                }
+            }
+        }
+    }
+    Ok(hash)
+}
+
+/// Every table's row hash, in [`HASH_TABLES`] order.
+fn db_row_hashes(db: &std::path::Path) -> Result<Vec<(String, u64)>, Box<dyn std::error::Error>> {
+    let conn = rusqlite::Connection::open(db)?;
+    let mut out = Vec::new();
+    for table in HASH_TABLES {
+        out.push((table.to_owned(), table_row_hash(&conn, table)?));
+    }
+    Ok(out)
+}
+
 #[test]
 fn backup_duplicates_package_and_opens_directly() -> Result<(), Box<dyn std::error::Error>> {
     let scratch = ScratchDir::new("backup-ok")?;
@@ -270,5 +350,103 @@ fn restore_refuses_a_source_without_a_database() -> Result<(), Box<dyn std::erro
         "{err}"
     );
     assert!(!dest.exists(), "a refused restore touches nothing");
+    Ok(())
+}
+
+/// Plants one row in every hashed table without checkpointing, so every
+/// row below still sits in the WAL when the backup runs.
+fn plant_full_house(conn: &rusqlite::Connection) -> rusqlite::Result<()> {
+    conn.execute(
+        "INSERT INTO snapshots (hash, json) VALUES ('h1', '{\"process\": 1}')",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO photos (uuid, path, path_kind, file_name, imported_at, current_hash, process, cursor) VALUES ('uuid-1', 'Capture/a1.arw', 0, 'a1.arw', 1, 'h1', 1, 0)",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO history_steps (photo_id, idx, label, snapshot_hash, created_at) VALUES (1, 0, 'import', 'h1', 1)",
+        [],
+    )?;
+    conn.execute("INSERT INTO keywords (name) VALUES ('desert')", [])?;
+    conn.execute(
+        "INSERT INTO photo_keywords (photo_id, keyword_id) VALUES (1, 1)",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO albums (name, kind, created_at) VALUES ('Picks', 'album', 1)",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO album_photos (album_id, photo_id, position) VALUES (1, 1, 0)",
+        [],
+    )?;
+    conn.execute(
+        "INSERT INTO favorites (path, path_kind, name) VALUES ('/tmp/b12r-fav', 1, 'Fav')",
+        [],
+    )?;
+    Ok(())
+}
+
+/// Backup then restore keeps every table's row hash: the WAL tail the
+/// existing test leaves unmerged travels too. The old row-count comparison
+/// stays untouched below the hash one.
+#[test]
+fn backup_restore_keeps_every_row_hash() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = ScratchDir::new("backup-hashes")?;
+    let session = create_session(scratch.path(), "Studio", "test")?;
+    let root = session.root().to_path_buf();
+    plant_full_house(session.connection())?;
+    let backup = scratch.path().join("Vault");
+    backup_session(&root, &backup, true, &|_| {}, &|| false)?;
+    let restored = scratch.path().join("Back");
+    restore_package(&backup, &restored, &|_| {}, &|| false)?;
+    let restored_db = restored.join("Back.lmsessiondb");
+    assert_eq!(
+        db_row_counts(session.db_path())?,
+        db_row_counts(&restored_db)?,
+        "row counts still travel whole"
+    );
+    assert_eq!(
+        db_row_hashes(session.db_path())?,
+        db_row_hashes(&restored_db)?,
+        "every table hash travels whole, WAL tail included"
+    );
+    drop(session);
+    Ok(())
+}
+
+/// Reverse control: one more row in the source moves only its table's hash.
+#[test]
+fn row_hash_moves_when_the_source_moves() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = ScratchDir::new("backup-hash-moves")?;
+    let session = create_session(scratch.path(), "Studio", "test")?;
+    let root = session.root().to_path_buf();
+    plant_full_house(session.connection())?;
+    let backup = scratch.path().join("Vault");
+    backup_session(&root, &backup, true, &|_| {}, &|| false)?;
+    let restored = scratch.path().join("Back");
+    restore_package(&backup, &restored, &|_| {}, &|| false)?;
+    let restored_db = restored.join("Back.lmsessiondb");
+    let before = db_row_hashes(session.db_path())?;
+    assert_eq!(before, db_row_hashes(&restored_db)?, "starts equal");
+    session.connection().execute(
+        "INSERT INTO photos (uuid, path, path_kind, file_name, imported_at, current_hash, process, cursor) VALUES ('uuid-2', 'Capture/a2.arw', 0, 'a2.arw', 1, 'h1', 1, 0)",
+        [],
+    )?;
+    let after = db_row_hashes(session.db_path())?;
+    let after_restored = db_row_hashes(&restored_db)?;
+    assert_eq!(after.len(), HASH_TABLES.len());
+    for (((table, old), (_, new)), (_, kept)) in
+        before.iter().zip(after.iter()).zip(after_restored.iter())
+    {
+        if table == "photos" {
+            assert_ne!(new, old, "the touched table moves");
+        } else {
+            assert_eq!(new, old, "{table} stays");
+            assert_eq!(kept, old, "{table} restored stays");
+        }
+    }
+    drop(session);
     Ok(())
 }

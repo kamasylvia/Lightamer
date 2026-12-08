@@ -5,7 +5,8 @@
 mod common;
 
 use lightamer_catalog::{
-    Finding, Severity, VERIFY_INLINE_PATH_LIMIT, create_session, display_aux_write, verify_session,
+    Finding, Severity, VERIFY_INLINE_PATH_LIMIT, checkpoint, create_session, display_aux_write,
+    open_session, verify_session,
 };
 
 use common::ScratchDir;
@@ -194,6 +195,100 @@ fn verify_defers_path_check_above_limit() -> Result<(), Box<dyn std::error::Erro
         !codes.contains(&"missing_file"),
         "deferred means no per-file findings: {codes:?}"
     );
+    drop(session);
+    Ok(())
+}
+
+/// A torn page inside the database file (header intact, one table page
+/// damaged) opens but reports an `integrity` finding. Reverse control: the
+/// same library pristine verifies clean.
+#[test]
+fn verify_reports_torn_page_as_integrity_finding() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = ScratchDir::new("verify-torn-page")?;
+    let session = create_session(scratch.path(), "Studio", "test")?;
+    insert_snapshot(session.connection(), "h1", "{\"process\": 1}")?;
+    insert_photo(
+        session.connection(),
+        "uuid-1",
+        "Capture/a1.arw",
+        0,
+        "h1",
+        1,
+        0,
+    )?;
+    session.connection().execute(
+        "INSERT INTO history_steps (photo_id, idx, label, snapshot_hash, created_at) VALUES (1, 0, 'import', 'h1', 1)",
+        [],
+    )?;
+    std::fs::write(session.root().join("Capture/a1.arw"), "raw")?;
+    // Reverse control: pristine verifies clean.
+    let clean = verify_session(session.connection(), session.root(), false)?;
+    assert!(clean.findings.is_empty(), "{:?}", clean.findings);
+    // Merge the WAL so the byte flip lands on the database file itself.
+    checkpoint(session.connection())?;
+    // Tear an index page the content checks never traverse: the favorites
+    // autoindex root (looked up, never hard-coded). Tables stay readable, so
+    // verification returns a report with the damage as a finding instead of
+    // failing outright; the 100-byte header and page 1 stay intact. (A torn
+    // table page also opens, but the later content checks then fail outright
+    // instead of reporting: probed 2026-12-08, `photos` table page tears
+    // `open_session` yet fails `verify_session` past `check_integrity`.)
+    let target_page: i64 = session.connection().query_row(
+        "SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_favorites_1'",
+        [],
+        |row| row.get(0),
+    )?;
+    let page_size: i64 = session
+        .connection()
+        .query_row("PRAGMA page_size", [], |row| row.get(0))?;
+    let offset = usize::try_from((target_page - 1) * page_size)
+        .map_err(|_| "torn page offset overflowed")?;
+    let db_bytes = std::fs::read(session.db_path())?;
+    assert!(db_bytes.len() > offset + 1, "library too small to tear");
+    let mut torn = db_bytes;
+    torn[offset] ^= 0xFF;
+    torn[offset + 1] ^= 0xFF;
+    // Same session name under a second root (the database file must match
+    // its directory); the photo file travels so only integrity findings fire.
+    let torn_root = scratch.path().join("Torn");
+    std::fs::create_dir_all(torn_root.join("Capture"))?;
+    std::fs::write(torn_root.join("Torn.lmsessiondb"), &torn)?;
+    std::fs::write(torn_root.join("Capture/a1.arw"), "raw")?;
+    // Precheck: the raw check is not ok on this copy (loud failure, not a
+    // silent pass). A torn page either yields non-ok rows or aborts the
+    // query itself; both count as torn.
+    let raw = rusqlite::Connection::open(torn_root.join("Torn.lmsessiondb"))?;
+    let mut stmt = raw.prepare("PRAGMA integrity_check")?;
+    let mut scanned = stmt.query([])?;
+    let mut healthy = true;
+    loop {
+        match scanned.next() {
+            Ok(Some(row)) => {
+                let line: String = row.get(0)?;
+                healthy = healthy && line == "ok";
+            }
+            Ok(None) => break,
+            Err(_) => {
+                healthy = false;
+                break;
+            }
+        }
+    }
+    assert!(!healthy, "torn fixture still verifies clean");
+    // The torn library still opens (its `_meta` pages are intact).
+    let torn_session = open_session(&torn_root, "test")?;
+    let report = verify_session(torn_session.connection(), torn_session.root(), false)?;
+    let integrity: Vec<&Finding> = report
+        .findings
+        .iter()
+        .filter(|finding| finding.code == "integrity")
+        .collect();
+    assert_eq!(integrity.len(), 1, "{:?}", report.findings);
+    assert_eq!(report.findings.len(), 1, "{:?}", report.findings);
+    assert_eq!(integrity[0].severity, Severity::Error);
+    assert_eq!(integrity[0].repair, "session.restore");
+    assert!(!integrity[0].detail.is_empty(), "{:?}", integrity[0]);
+    drop(torn_session);
     drop(session);
     Ok(())
 }

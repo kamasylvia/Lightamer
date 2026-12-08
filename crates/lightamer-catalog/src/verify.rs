@@ -93,7 +93,7 @@ pub fn verify_session(
     unlocked: bool,
 ) -> Result<VerifyReport, CatalogError> {
     let mut findings = Vec::new();
-    check_integrity(conn, &mut findings)?;
+    check_integrity(conn, &mut findings);
     check_orphan_snapshots(conn, &mut findings)?;
     check_dangling(conn, &mut findings)?;
     check_cursors(conn, &mut findings)?;
@@ -166,20 +166,36 @@ fn capped<'a>(
 }
 
 /// `PRAGMA integrity_check`: healthy is exactly one row saying `ok`.
-fn check_integrity(conn: &Connection, out: &mut Vec<Finding>) -> Result<(), CatalogError> {
-    let mut stmt = conn.prepare("PRAGMA integrity_check")?;
-    let rows: Vec<String> = stmt
-        .query_map([], |row| row.get(0))?
-        .collect::<Result<_, _>>()?;
+///
+/// A database the check itself cannot read (a torn page: the query fails
+/// instead of returning rows) reports one `integrity` finding rather than
+/// failing verification: the unreadable check *is* the integrity signal.
+/// Still read-only: only `prepare` plus row reads, never a write.
+fn check_integrity(conn: &Connection, out: &mut Vec<Finding>) {
+    let rows: Result<Vec<String>, rusqlite::Error> = (|| {
+        let mut stmt = conn.prepare("PRAGMA integrity_check")?;
+        let rows = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    })();
+    let rows = match rows {
+        Ok(rows) => rows,
+        Err(source) => {
+            let mut capped = capped(out, Severity::Error, "integrity", "session.restore");
+            capped.push(format!("database integrity check refused: {source}"));
+            capped.finish();
+            return;
+        }
+    };
     if rows.len() == 1 && rows.first().is_some_and(|line| line == "ok") {
-        return Ok(());
+        return;
     }
     let mut capped = capped(out, Severity::Error, "integrity", "session.restore");
     for line in rows {
         capped.push(format!("database integrity check reports: {line}"));
     }
     capped.finish();
-    Ok(())
 }
 
 /// Snapshots no step references and no photo holds as current.
