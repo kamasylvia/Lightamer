@@ -268,24 +268,16 @@ pub fn run_file(
             continue;
         }
         let lineno = nth + 1;
-        match run_one_line(&mut engine, line) {
-            Ok((id, outcome)) => {
-                let photos = line_states(&engine, wants_session, &watched);
-                let digest = engine.state_digest_decimal();
-                emitter.push(format!(
-                    "line {lineno}: {id} ok outcome={outcome} photos=[{photos}] digest={digest}"
-                ));
-            }
-            Err((id, reason)) => {
-                emitter.report.failed += 1;
-                let photos = line_states(&engine, wants_session, &watched);
-                let digest = engine.state_digest_decimal();
-                emitter.push(format!(
-                    "line {lineno}: {id} FAIL {reason} photos=[{photos}] digest={digest}"
-                ));
-            }
-        }
-        drain_jobs(&mut engine, &seen, &mut taken, lineno, &mut emitter);
+        let _ = execute_line(
+            &mut engine,
+            &seen,
+            &mut taken,
+            lineno,
+            line,
+            &watched,
+            wants_session,
+            &mut emitter,
+        );
     }
     if hold_secs > 0 {
         hold_session(&mut engine, hold_secs, &mut emitter);
@@ -310,7 +302,9 @@ fn fresh_engine() -> (Engine, Rc<RefCell<Vec<Event>>>) {
 /// Runs one JSONL line against `engine`, prints its outcome line, then
 /// drains its jobs. The outcome row matches `run_file` (`line N: <id>
 /// ok|FAIL … photos=[…] digest=…`). Returns the ok outcome (`None` when
-/// the line failed); the printed row is unchanged either way.
+/// the line failed); the printed row is unchanged either way. `wants_session`
+/// selects the outcome-line photo states exactly like `run_file` does.
+#[expect(clippy::too_many_arguments)] // one line run with its engine, event tap, position, text, watch list, session flag, and sink; a params struct would just rename the args
 fn execute_line(
     engine: &mut Engine,
     seen: &Rc<RefCell<Vec<Event>>>,
@@ -318,11 +312,12 @@ fn execute_line(
     lineno: usize,
     line: &str,
     watched: &[String],
+    wants_session: bool,
     emitter: &mut Emitter<'_>,
 ) -> Option<serde_json::Value> {
     let outcome = match run_one_line(engine, line) {
         Ok((id, outcome)) => {
-            let photos = line_states(engine, true, watched);
+            let photos = line_states(engine, wants_session, watched);
             let digest = engine.state_digest_decimal();
             emitter.push(format!(
                 "line {lineno}: {id} ok outcome={outcome} photos=[{photos}] digest={digest}"
@@ -331,7 +326,7 @@ fn execute_line(
         }
         Err((id, reason)) => {
             emitter.report.failed += 1;
-            let photos = line_states(engine, true, watched);
+            let photos = line_states(engine, wants_session, watched);
             let digest = engine.state_digest_decimal();
             emitter.push(format!(
                 "line {lineno}: {id} FAIL {reason} photos=[{photos}] digest={digest}"
@@ -371,6 +366,7 @@ pub fn run_single_call(
         1,
         &line,
         &watched,
+        true,
         &mut emitter,
     );
     Ok(emitter.report)
@@ -413,6 +409,7 @@ pub fn run_session_call(
         1,
         &open_line,
         &watched,
+        true,
         &mut emitter,
     );
     let mid = execute_line(
@@ -422,6 +419,7 @@ pub fn run_session_call(
         2,
         &mid_line,
         &watched,
+        true,
         &mut emitter,
     );
     if engine.has_real_session() {
@@ -432,6 +430,7 @@ pub fn run_session_call(
             3,
             &close_line,
             &watched,
+            true,
             &mut emitter,
         );
     }
