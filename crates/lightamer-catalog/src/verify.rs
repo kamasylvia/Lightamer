@@ -78,15 +78,20 @@ pub struct VerifyReport {
     pub findings: Vec<Finding>,
 }
 
-/// Verifies the session behind `conn` (whose root is `root`): the database
-/// integrity check, orphan snapshots, dangling references, cursor bounds,
-/// the process mirror, the `display_aux` parse, and stored-file existence.
+/// Verifies the session behind `conn` (whose root is `root`): first the
+/// database integrity check, then (only while integrity is clean) orphan
+/// snapshots, dangling references, cursor bounds, the process mirror, the
+/// `display_aux` parse, and stored-file existence. An integrity finding
+/// short-circuits the rest: content checks assume a readable database.
 /// `unlocked` reports an open without its lock as a hint. Read-only: only
 /// `SELECT` plus `integrity_check`, never a write.
 ///
 /// # Errors
 ///
-/// [`CatalogError::Sql`] when SQLite refuses a read.
+/// [`CatalogError::Sql`] when SQLite refuses a read. A database too broken
+/// for the content checks still reports (its integrity finding is already
+/// in the report); content-check read failures error only while integrity
+/// is clean.
 pub fn verify_session(
     conn: &Connection,
     root: &Path,
@@ -94,12 +99,18 @@ pub fn verify_session(
 ) -> Result<VerifyReport, CatalogError> {
     let mut findings = Vec::new();
     check_integrity(conn, &mut findings);
-    check_orphan_snapshots(conn, &mut findings)?;
-    check_dangling(conn, &mut findings)?;
-    check_cursors(conn, &mut findings)?;
-    check_process_mirror(conn, &mut findings)?;
-    check_display_aux(conn, &mut findings)?;
-    check_paths(conn, root, &mut findings)?;
+    // check_integrity is the only writer above, so a non-empty vec means the
+    // integrity check fired: the content checks below assume a readable
+    // database and would only fail (discarding this report), so skip them.
+    let integrity_failed = !findings.is_empty();
+    if !integrity_failed {
+        check_orphan_snapshots(conn, &mut findings)?;
+        check_dangling(conn, &mut findings)?;
+        check_cursors(conn, &mut findings)?;
+        check_process_mirror(conn, &mut findings)?;
+        check_display_aux(conn, &mut findings)?;
+        check_paths(conn, root, &mut findings)?;
+    }
     if unlocked {
         findings.push(Finding {
             severity: Severity::Info,

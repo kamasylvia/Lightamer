@@ -292,3 +292,91 @@ fn verify_reports_torn_page_as_integrity_finding() -> Result<(), Box<dyn std::er
     drop(session);
     Ok(())
 }
+
+/// A torn `photos` table page makes the integrity check itself refuse (the
+/// query errors instead of returning rows): verification still returns a
+/// report with one `integrity` finding instead of failing outright.
+/// Reverse control: the same library pristine verifies clean.
+#[test]
+fn verify_reports_torn_table_page_as_integrity_finding() -> Result<(), Box<dyn std::error::Error>> {
+    let scratch = ScratchDir::new("verify-torn-table")?;
+    let session = create_session(scratch.path(), "Studio", "test")?;
+    insert_snapshot(session.connection(), "h1", "{\"process\": 1}")?;
+    insert_photo(
+        session.connection(),
+        "uuid-1",
+        "Capture/a1.arw",
+        0,
+        "h1",
+        1,
+        0,
+    )?;
+    session.connection().execute(
+        "INSERT INTO history_steps (photo_id, idx, label, snapshot_hash, created_at) VALUES (1, 0, 'import', 'h1', 1)",
+        [],
+    )?;
+    std::fs::write(session.root().join("Capture/a1.arw"), "raw")?;
+    // Reverse control: pristine verifies clean.
+    let clean = verify_session(session.connection(), session.root(), false)?;
+    assert!(clean.findings.is_empty(), "{:?}", clean.findings);
+    // Merge the WAL so the byte flip lands on the database file itself.
+    checkpoint(session.connection())?;
+    // Tear the `photos` table page (looked up, never hard-coded). Content
+    // checks traverse this page, so without the integrity short-circuit
+    // they fail the whole verification; the 100-byte header and page 1
+    // stay intact.
+    let target_page: i64 = session.connection().query_row(
+        "SELECT rootpage FROM sqlite_master WHERE name = 'photos'",
+        [],
+        |row| row.get(0),
+    )?;
+    assert!(
+        target_page > 1,
+        "photos rootpage unexpectedly low: {target_page}"
+    );
+    let page_size: i64 = session
+        .connection()
+        .query_row("PRAGMA page_size", [], |row| row.get(0))?;
+    let offset = usize::try_from((target_page - 1) * page_size)
+        .map_err(|_| "torn page offset overflowed")?;
+    let db_bytes = std::fs::read(session.db_path())?;
+    assert!(db_bytes.len() > offset + 1, "library too small to tear");
+    let mut torn = db_bytes;
+    torn[offset] ^= 0xFF;
+    torn[offset + 1] ^= 0xFF;
+    // Same session name under a second root (the database file must match
+    // its directory); the photo file travels so only integrity findings fire.
+    let torn_root = scratch.path().join("Torn");
+    std::fs::create_dir_all(torn_root.join("Capture"))?;
+    std::fs::write(torn_root.join("Torn.lmsessiondb"), &torn)?;
+    std::fs::write(torn_root.join("Capture/a1.arw"), "raw")?;
+    // Precheck: mirror check_integrity (prepare plus row reads in one
+    // closure) and require the query itself to refuse. A torn page that
+    // merely yields non-ok rows travels the old arm and fails this fixture
+    // loudly instead of passing silently.
+    let raw = rusqlite::Connection::open(torn_root.join("Torn.lmsessiondb"))?;
+    let probe: Result<Vec<String>, rusqlite::Error> = (|| {
+        let mut stmt = raw.prepare("PRAGMA integrity_check")?;
+        let rows = stmt
+            .query_map([], |row| row.get(0))?
+            .collect::<Result<_, _>>()?;
+        Ok(rows)
+    })();
+    let saw_err = probe.is_err();
+    assert!(
+        saw_err,
+        "torn fixture did not refuse integrity_check: {probe:?}"
+    );
+    // The torn library still opens (its `_meta` pages are intact).
+    let torn_session = open_session(&torn_root, "test")?;
+    let report = verify_session(torn_session.connection(), torn_session.root(), false)?;
+    assert_eq!(report.findings.len(), 1, "{:?}", report.findings);
+    let integrity = &report.findings[0];
+    assert_eq!(integrity.code, "integrity");
+    assert_eq!(integrity.severity, Severity::Error);
+    assert_eq!(integrity.repair, "session.restore");
+    assert!(!integrity.detail.is_empty(), "{integrity:?}");
+    drop(torn_session);
+    drop(session);
+    Ok(())
+}

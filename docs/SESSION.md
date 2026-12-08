@@ -162,7 +162,7 @@
 
 | code | 级别 | 修法 | 查什么 |
 |---|---|---|---|
-| `integrity` | error | `session.restore` | `integrity_check` 非 `ok` |
+| `integrity` | error | `session.restore` | `integrity_check` 非 `ok`（查询自己被拒也算） |
 | `orphan_snapshot` | info | （无） | 无任何步引用、也非任何照片当前快照 |
 | `dangling_reference` | error | `session.restore` | 步、当前快照、关键词、相册链接悬空 |
 | `cursor_out_of_range` | warning | `session.restore` | 游标越界 |
@@ -175,6 +175,7 @@
 
 校验自己不修任何东西：修是各命令的事。单项最多 200 条，超出折成一条
 `… and N more`。对同一会话校验前后库文件字节相同（有日志文件时先合并再比）。
+完整性一旦出发现就跳过其余内容检查、直接返回报告（`opened_unlocked` 照旧追加）。
 
 `display_aux` 写契约：写的时候不校验，原样存取（B12′-a 定）。所以以后写它的命令
 必须自己先校验是合法 JSON 再写。本波没有写它的命令。
