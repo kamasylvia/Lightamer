@@ -1,0 +1,50 @@
+FAIL / 2 error + 7 minor
+
+# B14-1a 独立只读复核（circle / gradient 画出来的蒙版）
+
+基线：工作区 HEAD `8c6dfd01f10b65e389b72e6b71dd18ee4142078a`；车道的全部改动都在工作区未提交（`M`/`??` 即复核对象）。未跑基线 `darktable-cli`、未跑任何 22 MP 门、未跑全套、未读图片/提示词/设计评审 stdout。复核期实跑：`CI=1 cargo fmt --all -- --check`（exit 0）、`tools/extract.sh mask --check`（14/14 OK）、`extract.sh --pincheck`（OK）、两次反向对照（见下）。
+
+1. **[error] 圆的 ratio 钳位用错 C 宏**：`crates/lightamer-blend/src/mask.rs:541` 调 `clip`（`:297`，即 `CLIP`，NaN→0），而上游逐字片段是 `CLAMP(ratio, 0.0f, 1.0f)`（`crates/lightamer-oracle/upstream/mask_circle_roi.inc:181`；glib `CLAMP` 对 NaN 走 `(x)` 分支，NaN 原样穿透）。`border = 0` 是合法输入（`mask.rs:173-175` 只拒 `radius + border <= 0`）：整幅 ROI、中心 (0.5,0.5)、radius 0.25、scale 1 时网格节点 (2880±960, 1920) 恰好落在圆环上出 `0/0`，上游得 NaN、我方得 0，`to_bits` 不同。设计评审第 6 条要求「拒绝 border=0 或照宏语义写」，两条都未做到；报告 §11「改 helper 会先红在 border-zero 例」不成立——`crates/lightamer-pipeline/tests/mask_oracle.rs:160-177` 的 border-zero 用例 ROI 取 (3820,1890)，网格节点没有踩中圆环，`to_bits` 抓不到。
+
+2. **[error] 几何守卫只认 ROI，认不出 ROI 不变的形变链**：`crates/lightamer-pipeline/src/render.rs:1131-1141` 只判「节点输入 ROI == 整幅且 scale 1」；`lens` 的输出 ROI 走默认 `roi_out` 原样回显输入（`crates/lightamer-iop-traits/src/module.rs:167-170`），却带 `DISTORT`（`crates/lightamer-iop-geom/src/modules/lens/mod.rs:200`）与非恒等 `distort_transform`（`:1188-1206`），且其 order 13 在 exposure（21）之前——`[lens(校正), exposure(mask)]` 的 exposure 输入仍是整幅 scale 1，守卫放行并按恒等坐标光栅化，与上游「backtransform 过 lens」结果不同，属静默错图。`docs/PIPELINE.md:681-683` 却写「模块之前有 flip/crop/ashift/lens … 不出错图、只出错误」；`render.rs:2206-2235` 的守卫测试只用偏移 ROI，没覆盖这一类（ashift 180°/纯 ROI 不变旋转同理）。
+
+3. **[minor] 折叠门对「后续成员」几乎无鉴别力**：`mask_oracle.rs:304-341` 的首成员是「整幅在外 + invert」，其原始平面全零 → 期望平面恒 0.7（`0.7*(1-0)`，第二成员 0.4·gradient 永远顶不过），因此 `fold_into`（`mask.rs:394-401`）如果整体丢掉第二成员或漏了它的 invert 仍然会绿；报告 §6.1 却把「首形状/后续、invert、opacity」都算作已覆盖。同一用例首成员因 invert 使上游 `use_extent` 为假，报告所说的「extent 清零分支」实际没有被走到。
+
+4. **[minor] 圆的 `outside` 用例是「两边都全零」**：`mask_oracle.rs:131` 与 `:146` 对 `outside` 跳过羽化带断言，两侧都是零平面，任何「整体返回零」的实现都能过；报告 §6.1「全部 ROI 跨羽化带（断言有中间值并 extent 非空）」对该用例不成立（其余六个用例确实非空洞）。
+
+5. **[minor] 报告结构/计数**：`B141A-REPORT.md:362` 的验收清单引用「§12 独立自审」，但全文没有 §12（现有 1-11、13、8）；`B141A-REPORT.md` §8 也排在 §13 之后。§8 写「新增测试函数 22 个」，实际非 ignore 新增为 21（既有文件 diff 15 + `mask.rs` 3 + `mask_oracle` 3），正好对上全套 +21 passed/+3 ignored，报告自己又注「差 1」，属笔误。
+
+6. **[minor] 探针形状顺序与文档不符**：`apps/lightamer-cli/src/main.rs:1126-1139` 先收集全部 `--mask-circle` 再收集全部 `--mask-gradient`，不是文档/报告说的「按给定（交错）flag 顺序」；两种 flag 交错时 shapes 序会变，折叠是 maximum 结果不变，但 `mask_id` 行序与将来非交换算子的输入序会受影响。
+
+7. **[minor] mask_gate 的渲染计数说明不准**：`apps/lightamer-cli/tests/mask_gate.rs:13` 写「three 22 MP exports per fixture」，实际探针是 empty+noblend+两形状 = 4 张；`:254` 说「nine baseline renders」，三个测试合计基线渲染是 4+2+1=7（`run_masked_variant` 每形状只跑 1 次基线）。不影响断言，只误导运行成本判断。
+
+8. **[minor] 非有限蒙版的诊断键写错**：`crates/lightamer-history/src/settings.rs:501-513` 对带非有限 mask 的实例报 `param: BLEND_OPACITY_KEY`（"blend.opacity"），而实际越界的是 mask 浮点；拒得对、键误导，与 `validate` 分支用 "mask"（`:327-331`）不一致。
+
+9. **[minor] 22 MP 探针读数无落盘证据**：报告 §1/§8 的探针（03:40，free=62%）与 04:44-04:58 的 52-54% 读数在树内没有可交叉核对的产物（`b14-evidence/` 只有 B14-0 的 5 张缩略图，无 B141A 日志/图片）；当前 `memory_pressure` 读数 56%，与所述区间不矛盾，但「已跑」只能以报告自述为准，未跑项的「未跑 + 读数」口径本身前后一致（全套 +3 ignored 与 3 个 22 MP 测试吻合）。
+
+其余核对（无发现）：设计评审 1-5、8-16 在代码里逐条落地——bbox 的 `/iscale - px` 与整数 `/grid ∓`（`mask.rs:494-517`）、`radius2` 左结合（`:447`）、gradient 全式（`mask.rs:617-637`）、`fmaxf(c,0.001)`（`:607-611`）、非严格表外钳与 `lut[bin1]*f + lut[bin0]*(1-f)`（`:644-650`）、`hash64` 覆盖 invert/linear/逐 float（`:197-219`，负测见 `cache.rs:673-703`）、SPECS/合并后校验（`develop.rs:66-72, 218-224, 388-430, 453-505`）、opacity-only 保留 mask（`:479-483` + 回归 `:1428-1434`）、14 个片段逐字（`--check`/`--pincheck` 亲证）、`_Static_assert` 240/172/16/28（`mask_tu.c:34-43`）、`erff` FFI 的 `#[expect(unsafe_code)]`+`SAFETY`（`mask_ffi.rs:8-20`）；`Cargo.lock` 零 diff、零新依赖、`Scripts/**` 与 `iop-traits`/`iop-*` 零改动、既有 gate 仅机械 `mask: None`（`git diff` 逐文件核，唯一非机械改动是 `b140b_probe.rs` 注释）。逐位细节另核过：grid 截断、`xmax/ymax=FLT_MIN`、双线性四项与 `/ (grid*grid)` 的次序、gradient 的 `ihwscale=1/hwscale`、`deg2radf(-rotation)` 左结合、LUT 下标的 `clut=lut+lutmax` 偏移，均与 `.inc` 一致。
+
+## reverse controls
+
+实验 1（报告 §7 行「circle 光栅化 … → `mask_oracle::circle_matches_oracle_bitwise`」）
+- 改动：`crates/lightamer-blend/src/mask.rs:542` `points[2 * index] = f * f;` → `points[2 * index] = f;`（去掉上游的 `f*f` 衰减）。
+- 命令：`cargo test -p lightamer-pipeline --test mask_oracle circle_matches_oracle_bitwise --locked`
+- 实见失败（前几行）：
+  `test circle_matches_oracle_bitwise ... FAILED`
+  `assertion `left == right` failed: inside-grid4: pixel 17 differs (ours 0x3f7fdba3 = 0.99944514, oracle 0x3f7fb75b = 0.99889153)`
+  `test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 2 filtered out`
+- 还原：实验前把 `mask.rs` 备份到仓库外，事后按字节拷回；`sha256sum` = `3d85678cacaa634a1cd9b65859fb4cd64fe07f3392a479a28cd04994c1340ec7`（实验前后同值），`git status --porcelain crates/lightamer-blend/src/mask.rs` → `?? crates/lightamer-blend/src/mask.rs`（与实验前一致）。
+
+实验 2（报告 §7 行「`MaskSpec::hash64` 全字段 → `cache mask_key_tracks_every_shape_field`」）
+- 改动：`crates/lightamer-blend/src/mask.rs:209` 删掉 `fold(&[u8::from(member.invert)]);`（hash 不再折成员 invert）。
+- 命令：`cargo test -p lightamer-pipeline mask_key_tracks_every_shape_field --locked`
+- 实见失败（前几行）：
+  `test cache::tests::mask_key_tracks_every_shape_field ... FAILED`
+  `assertion `left != right` failed: a changed mask field must rekey`
+  `left: [3814740290403791506]  right: [3814740290403791506]`
+  `test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 181 filtered out`
+- 还原：同上按字节拷回，`sha256sum` 回到 `3d85678c…`，`git status --porcelain crates/lightamer-blend/src/mask.rs` → `?? crates/lightamer-blend/src/mask.rs`，与实验前一致。
+
+说明：两次实验都落在**未跟踪**的新文件 `mask.rs` 上，且车道改动全部未提交；`git checkout -- <file>` 无法还原未跟踪文件、对已跟踪文件则会连带丢弃车道的未提交改动，故改用实验前字节备份还原，并用 sha256 + `git status` 对照证明树已回到原样（除本日志外无任何残留改动）。
+
+reviewed @ 8c6dfd01f10b65e389b72e6b71dd18ee4142078a
