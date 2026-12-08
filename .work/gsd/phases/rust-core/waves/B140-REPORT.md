@@ -270,3 +270,9 @@ TU `csrc/blend_tu.c`：shim（`DT_OMP_DECLARE_SIMD` 空宏、`dt_aligned_pixel_t
 
 自审备注（非 finding）：`-0.0/0.0` 分键属既有保守语义；技术细节（§1–§7）逐项核对
 无误；反向对照未做（硬隔离禁 cargo，日志“未验项”已声明）。
+
+## 塔台收割记录（2026-12-08）
+
+- 边界与日志：7 提交（`cd40176d..813b77ba`，60 文件）均在许可路径，仓外 18 文件仅机械 `blend: None,`，`Cargo.lock` 仅 7 行工作区内依赖；三份评审日志合法 UTF-8，编号与首行 1:1 吻合。对照架 `extract.sh blend --check` 3/3 OK + `--pincheck` OK。
+- 塔台审读与反向对照查出四处缺口，派短修复 lane **B14-0F**（`b19a8396..2941e102`）补齐后再合并验收推送：① `blend_oracle.rs:61` `OPACITIES` 错用 0–1 因子导致只测 0%–1%；② `run_tiled` 混合支 28 行零测试覆盖且未提前释放两张 `scratch` 缓冲；③ 缺引擎端到端渲染变化测与 `real.rs` 三处透传覆盖；④ `cache.rs` 重复注释 + `docs/PIPELINE.md` 命令说明。
+- 合并终态 `2941e102` 塔台独立验证：五处反向对照全红并还原干净；`blend_oracle` × 3 全绿；全套 **1459 / 0 / 49**（148 测试二进制、30 文档测试组，1393 s，0 警告行）；静态门（rustdoc / layers 31 / order-sync 97 / no-iop-names 97/4 / ashift-manual 13 / oracle-symbols 457 / deny 4 ok / budget PASS `target/` 19154 MB）全绿。合并收割通过。

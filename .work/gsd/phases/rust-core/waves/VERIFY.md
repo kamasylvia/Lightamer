@@ -2022,5 +2022,31 @@
 - **用时**：lane 50 分钟（时间盒 2 小时）；塔台收割约 30 分钟。
 - **下一步**：推双远端、记账，随后填基线占位派 **B14-0**（蒙版基础包第一条 lane）。
 
+## B14-0 + B14-0F：整图不透明度混合端到端与四处缺口补齐（2026-12-08；B14-0 lane 16:49 → 19:03，提交 `cd40176d..813b77ba` 7 个；B14-0F 短修复 lane 19:21 → 20:32，提交 `b19a8396..2941e102` 4 个）
+
+- **来源**：B14 蒙版基础包（用户 2026-12-08 裁决第 1 条「开」），经塔台预检（`waves/B14-preflight.md`）拆 8 条串行 lane，本节收割第一条 B14-0 及塔台收割查出四处缺口后加派的短修复 B14-0F。
+- **B14-0 交付（7 提交 `cd40176d..813b77ba`，60 文件 +1977/-23）**：
+  - `cd40176d` 对照架纯追加 `blend` case（3 个逐字 `.inc` 片段：`blend_rgb_normal_unbounded.inc` `blendif_rgb_hsl.c:387-403`、`blend_lab_normal_unbounded.inc` `blendif_lab.c:371-394`、`blend_lab_scale.inc` `blendif_lab.c:327-341`；`csrc/blend_tu.c` 双 flavor 胶水与非 static wrapper `oracle_blend_{rgb,lab}_normal`；manifest 守卫 381→384）。
+  - `27f6e9d8` `crates/lightamer-blend`（L1）填实：`BlendSettings { opacity: f32 }`、`BlendSettings::checked(f64)`（0–100 百分比，域外/非有限拒收、不静默钳位，显式登记为对上游 `CLIP(opacity/100)` 的偏离）、手写 `BlendError`（含 `std::error::Error`）、原位 `blend_uniform_rgb` / `blend_uniform_lab`（`out = a*(1-m) + b*m`，`out[3] = m`；Lab 按 scale→lerp→rescale 次序）；`lightamer-iop-traits`（L0）新增单源常量 `BLEND_OPACITY_{MIN,MAX}` / `BLEND_DEFAULT_OPACITY` / `BLEND_OPACITY_KEY` 与共享控件块 `BLEND_CONTROLS`（不动任何模块 `panel`）。
+  - `5755441f` `crates/lightamer-history`：`ModuleInstance.blend: Option<BlendSettings>`（`#[serde(default, skip_serializing_if = "Option::is_none")]`，缺席零字节、自动折入 `canonical_json` / `hash64`、`validate` + `canonical_json` 非有限双闸）；`merge_adjustments` 按模块粒整实例携带、参数粒留原位并文档注明。
+  - `16f8a787` `crates/lightamer-engine`：`develop.set` / `develop.updateInteraction` 可选三态 `blend` 参数（缺席保持、`null` 清回、`{"opacity": 0..=100}` 设，受 `ModuleFlags::BLEND` 门控；新增 `ParamKind::Object`）；`real.rs` 三处编辑路径与 `render.rs::sort_chain_for` 透传（禁用实例仍跳过）。
+  - `920e5f83` `crates/lightamer-pipeline`：`PipeNode` / `CommittedNode` 携带 `blend`；`build_chain` 空间门（Rgb/Hsl→RGB 路、Lab/Lch→Lab 路，Raw/JzCzhz/None 拒 `ChainError::BlendUnsupported`；8 个 `BLEND` 模块中 `highlights`/`hotpixels` 属 Raw 本批拒、挂账）；`chain_keys_with_image` 仅在席时折 `"blend"` + `opacity.to_bits()`；`run_untiled` / `run_tiled` `process` 后调用 `apply_blend`；`stream.rs` `admit` 遇混合拒 `StreamRefusal::Blend`；`Cargo.lock` 仅多 7 行工作区内依赖（零新增外部包/版本变更）；逐位门 `tests/blend_oracle.rs`。
+  - `c2a21d9a` 仓内其余 18 个文件（`apps/lightamer-cli`、`crates/lightamer-catalog/tests/common/mod.rs`、`crates/lightamer-testkit/tests/`）纯机械补 `blend: None,`（逐行筛过零其它增删）。
+  - `813b77ba` 报告与三份评审日志（首轮设计评审 `NO-GO / 16 issue`、二轮 `GO / 16 issue`、自审 `PASS / 0 error + 2 minor`，m1/m2 已收；全部合法 UTF-8）。
+- **塔台收割查出四处缺口 → 派短修复 B14-0F（4 提交 `b19a8396..2941e102`，9 文件 +475/-9）**：
+  1. `b19a8396`（Q1）：`blend_oracle.rs:61` `OPACITIES` 错写成 0–1 因子 `[0.0, 0.25, 0.5, 0.75, 1.0, 0.333]` 喂给 0–100 百分比接口（实际只测了 0%–1%，从未测 `m = 1.0` 对 Inf/NaN 边界）→ 改为 `[0.0, 25.0, 50.0, 75.0, 100.0, 33.3]`。
+  2. `f18fc72d`（Q2）：`run_tiled` 混合支原零测试覆盖（塔台反向对照整支禁用 177 测仍全绿）且两张 `scratch` 缓冲未提前释放 → 循环后先 `drop(scratch_in); drop(scratch_out);` 再申整面转换副本，补 `tiled_blend_matches_untiled_bitwise` 与 `tiled_blend_with_conversion_matches_untiled_bitwise` 两测（复用本地 `TiledGain`，断言 `process_calls > 1`、分块 == 整幅逐位、≠ 无混合）。
+  3. `4d8485b8`（Q3）：补 B14-0 任务书 Q6 要求的引擎端到端渲染变化测 `render_jobs.rs::develop_set_blend_changes_rendered_pixels_and_clears_back` 与覆盖 `real.rs` 三处透传（`:400` 快路径、`:435` 慢路径、`:915` 拖拽）及 SQLite 重开持久化的 `real_session_edits.rs::blend_rides_fast_slow_drag_and_survives_reopen`。
+  4. `2941e102`（Q4 + 报告）：删 `cache.rs` 重复注释；`docs/PIPELINE.md` 补 `## 均匀混合（B14-0）`；报告与两份评审日志（设计评审 `GO / 4 issues`、自审 `PASS / 0 error + 1 minor`，均合法 UTF-8）。
+- **塔台自己跑的（合并终态 `2941e102`）**：
+  - 五处反向对照全红并还原干净（`git status` 空）：① `apply_blend` 强制 RGB → `apply_blend_dispatches_on_lab` 败（1 败 7 过）；② `blend_uniform_lab` 去缩放往返 → `blend_oracle` 2 败 1 过；③ `run_tiled` 禁混合 → 2/2 新分块测全败；④ `real.rs` 三处 `&args.blend` 改 `&BlendPatch::Keep` → 真会话测败；⑤ `engine/src/render.rs:922` `blend: None` → 引擎端到端测败。
+  - 对照架：`LIGHTAMER_DT_REF=… extract.sh blend --check` 3/3 OK，`--pincheck` OK（`0217b5f1d5`）；`blend_oracle` × 3 遍全绿（3 passed × 3）。
+  - 全套 **1459 / 0 / 49**（基线 1432 + B14-0 23 + B14-0F 4；测试二进制 148 个、文档测试 30 组；`rust-test.sh` 1393 s，**0 警告/链接器行**；fmt / clippy / oracle-symbols OK）。
+  - 静态门全绿：rustdoc 0 警告（117 s）；`layers` 31；`check-order-sync` 97；`check-no-iop-names` 97 / 4；`check-ashift-manual` 13；`check-oracle-symbols` **457** 无重复（+2 探针）；`cargo deny check` 四项 ok（既有 yanked 警告未动）；`rust-budget.sh` overall PASS（`target/` 19154 MB ≤ 20 GB，贴近上限，推完在派 B14-0b 前先跑一次 `rust-target-gc.sh` 回收）。
+- **边界**：全部 11 提交（7 + 4）均在许可路径内，`Cargo.lock` 仅 7 行工作区内依赖，无 prompt 误入，无 `/tmp` 残留。
+- **仍欠**：61 MP 四件仍等内存线（21:08 读数：空闲 57%、交换区 10737 MB，线 < 8.5 GB 仍关）；RAW/JzCzhz 空间混合（`highlights`/`hotpixels`）归后续；`BLEND_CONTROLS` 静态数组无直接单测（常量单源）。
+- **用时**：B14-0 lane 134 分钟（盒 5 h）；B14-0F lane 71 分钟（盒 1.5 h）；塔台收割 + 合并重跑约 40 分钟。
+- **下一步**：推双远端、记账 → 空档跑 `Scripts/rust-target-gc.sh --delete --verify` 给 `target/` 腾出余量 → 填 `B140B-prompt.md` 四个基线占位并派 **B14-0b**（XMP v15 blend blob + 整链门 + 引擎路门 + `blend-demo`）。
+
 
 

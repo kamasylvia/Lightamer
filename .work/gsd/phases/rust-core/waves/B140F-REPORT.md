@@ -99,3 +99,9 @@
   `docs/PIPELINE.md`、`waves/B140F-REPORT.md`、
   `waves/B140F-design-review.log`、`waves/B140F-review.log`
   （`waves/B140F-prompt.md`、`waves/B140F-omp.log` 系派发附带落盘，不提交）。
+
+## 塔台收割记录（2026-12-08）
+
+- 边界与日志：4 提交（`b19a8396..2941e102`，9 文件 +475/-9）严格在许可路径内；设计评审 `GO / 4 issues` 与自审 `PASS / 0 error + 1 minor` 均合法 UTF-8。
+- 塔台复验反向对照全红并还原干净：`run_tiled` 禁混合 → 2/2 新分块测全败；`real.rs` 三处改 `Keep` → 真会话测败；`engine/src/render.rs:922` 去携带 → 引擎端到端测败。
+- 合并 B14-0 终态 `2941e102` 塔台独立重跑：`extract.sh blend --check` 3/3 OK + `--pincheck` OK；`blend_oracle` × 3 全绿；全套 **1459 / 0 / 49**（148 二进制 / 30 组文档测试，1393 s，0 警告行）；静态门全绿（`oracle-symbols` 457，`target/` 19154 MB PASS）。收割通过。
