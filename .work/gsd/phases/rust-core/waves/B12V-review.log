@@ -1,0 +1,89 @@
+PASS / 0 error + 1 minor
+
+MINOR-1: crates/lightamer-catalog/src/verify.rs crate-level doc (lines 5-8) still says verify_session runs every check. With the gate it runs integrity plus unlocked only when integrity fires (function rustdoc lines 81-94 now qualifies this). One-line follow-up wording fix. Behavior correct, non-blocking.
+
+Checks (all read from repo, no edits except the two sanctioned temp flips, both reverted):
+- Gate position: verify_session calls check_integrity at line 101, gate comment plus flag at lines 102-106, six content checks at lines 107-112 inside the if, opened_unlocked push at lines 114-122 after the if. check_integrity returns () (line 185) with no ?, so nothing leaks past the gate. All six ? sites sit inside the gate (orphan, dangling, cursors, process_mirror, display_aux, paths).
+- opened_unlocked single site: the only push is lines 114-122, order [integrity, opened_unlocked] preserved, torn-side call passes false (tests/verify.rs line 372).
+- check_integrity untouched: git diff for src/verify.rs has hunks only in the verify_session rustdoc (78-94) and the gate (99-113). check_integrity body lines 185-210 unchanged.
+- Function rustdoc matches behavior: lines 81-87 state first-integrity then content-only-while-clean plus short-circuit. Errors lines 91-94 state a too-broken DB still reports and content-check read failures error only while integrity is clean. Matches the !findings.is_empty() predicate.
+- SESSION.md two sentences: integrity row line 165 gains the query-refused wording, line 178 adds the short-circuit sentence with the opened_unlocked exception. Both match code.
+- New test takes the query-failure arm: tests/verify.rs lines 357-369 mirror the check_integrity closure in one closure, saw_err at 365, assert saw_err at 366-369 (not just not-healthy). Torn-side unlocked=false at 372. Asserts exactly 1 finding with code integrity, Error severity, session.restore repair, non-empty detail at 373-378.
+- Old cases untouched: git diff for tests/verify.rs is one hunk (pure append after line 294). B12R torn-index test lines 202-294 unchanged.
+- Design nails: B12V-REPORT.md gate sketch lines 28-44 landed verbatim (boolean flag, single unlocked site, only-writer comment). Fixture steps lines 55-60 landed (checkpoint, rootpage lookup with panic on page<=1, photo copy with matching names, mirrored precheck with saw_err, unlocked=false). Doc-sync lines 63-65 landed (function rustdoc first paragraph plus Errors, SESSION.md row plus table-bottom sentence).
+- Design-review closure: round-1 blocking precheck item closed by the mirrored closure plus saw_err assert. Round-1 checkpoint, rootpage, photo-copy, doc-sentence items all present at the lines cited above. Round-2 GO residual (name unlocked=false) closed at test line 372.
+
+Q3a reverse control (gate forced to always run content checks):
+Command: CI=1 cargo test -p lightamer-catalog --test verify --locked verify_reports_torn_table_page_as_integrity_finding
+Temp change: src/verify.rs line 105 to (let integrity_failed = false, TEMP-Q3a), reverted after.
+Output:
+   Compiling lightamer-catalog v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-catalog)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
+     Running tests/verify.rs (target/debug/build/lightamer-catalog/9d72c9f8f41c7b97/out/verify-9d72c9f8f41c7b97)
+
+running 1 test
+test verify_reports_torn_table_page_as_integrity_finding ... FAILED
+
+failures:
+
+---- verify_reports_torn_table_page_as_integrity_finding stdout ----
+Error: Sql(SqliteFailure(Error { code: DatabaseCorrupt, extended_code: 11 }, Some("database disk image is malformed")))
+
+
+failures:
+    verify_reports_torn_table_page_as_integrity_finding
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p lightamer-catalog --test verify`
+EXIT=101
+Verdict: red as designed (content check ? discards the report into Err).
+
+Q3b reverse control (query-failure arm silenced):
+Command: CI=1 cargo test -p lightamer-catalog --test verify --locked verify_reports_torn_table_page_as_integrity_finding
+Temp change: src/verify.rs Err arm to bare return (TEMP-Q3b), reverted after.
+Output:
+   Compiling lightamer-catalog v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-catalog)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
+     Running tests/verify.rs (target/debug/build/lightamer-catalog/9d72c9f8f41c7b97/out/verify-9d72c9f8f41c7b97)
+
+running 1 test
+test verify_reports_torn_table_page_as_integrity_finding ... FAILED
+
+failures:
+
+---- verify_reports_torn_table_page_as_integrity_finding stdout ----
+Error: Sql(SqliteFailure(Error { code: DatabaseCorrupt, extended_code: 11 }, Some("database disk image is malformed")))
+
+
+failures:
+    verify_reports_torn_table_page_as_integrity_finding
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 5 filtered out; finished in 0.03s
+
+error: test failed, to rerun pass `-p lightamer-catalog --test verify`
+EXIT=101
+Verdict: red as designed (gate sees empty findings, first content check ? turns the report into Err).
+
+Post-restore green run:
+Command: CI=1 cargo test -p lightamer-catalog --test verify
+Output:
+   Compiling lightamer-catalog v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-catalog)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
+     Running tests/verify.rs (target/debug/build/lightamer-catalog/9d72c9f8f41c7b97/out/verify-9d72c9f8f41c7b97)
+
+running 6 tests
+test verify_healthy_session_reports_nothing ... ok
+test verify_writes_nothing ... ok
+test verify_reports_each_planted_problem ... ok
+test verify_reports_torn_page_as_integrity_finding ... ok
+test verify_reports_torn_table_page_as_integrity_finding ... ok
+test verify_defers_path_check_above_limit ... ok
+
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.13s
+EXIT=0
+Restore proof: git diff has zero TEMP, git status --porcelain --untracked-files=no shows only src/verify.rs, tests/verify.rs, docs/SESSION.md.
+
+Notes (unnumbered, not counted):
+- B12R old comment at tests/verify.rs lines 232-235 says a torn table page fails verify outright. True before the gate, stale after. This lane kept old cases byte-identical per its pure-append rule, so the comment fix belongs to a later wave.
+- Q3a and Q3b share the same red signature (first content check ? throws malformed). Expected: both paths converge on the content checks. They differ only in the temp edit point, and both predict Err rather than a count mismatch.
