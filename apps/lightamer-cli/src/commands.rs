@@ -293,6 +293,147 @@ pub fn run_file(
     Ok(emitter.report)
 }
 
+/// A fresh sessionless engine with the CLI program name and one event tap.
+/// Both single-call entries share it, so `session`/`template` subcommands
+/// and `run --file` open the same kind of engine.
+fn fresh_engine() -> (Engine, Rc<RefCell<Vec<Event>>>) {
+    let mut engine = Engine::new();
+    engine.set_program("lightamer-cli");
+    let seen: Rc<RefCell<Vec<Event>>> = Rc::new(RefCell::new(Vec::new()));
+    let into = Rc::clone(&seen);
+    engine.subscribe(Rc::new(move |event, _| {
+        into.borrow_mut().push(event.clone());
+    }));
+    (engine, seen)
+}
+
+/// Runs one JSONL line against `engine`, prints its outcome line, then
+/// drains its jobs. The outcome row matches `run_file` (`line N: <id>
+/// ok|FAIL … photos=[…] digest=…`).
+fn execute_line(
+    engine: &mut Engine,
+    seen: &Rc<RefCell<Vec<Event>>>,
+    taken: &mut usize,
+    lineno: usize,
+    line: &str,
+    watched: &[String],
+    emitter: &mut Emitter<'_>,
+) {
+    match run_one_line(engine, line) {
+        Ok((id, outcome)) => {
+            let photos = line_states(engine, true, watched);
+            let digest = engine.state_digest_decimal();
+            emitter.push(format!(
+                "line {lineno}: {id} ok outcome={outcome} photos=[{photos}] digest={digest}"
+            ));
+        }
+        Err((id, reason)) => {
+            emitter.report.failed += 1;
+            let photos = line_states(engine, true, watched);
+            let digest = engine.state_digest_decimal();
+            emitter.push(format!(
+                "line {lineno}: {id} FAIL {reason} photos=[{photos}] digest={digest}"
+            ));
+        }
+    }
+    drain_jobs(engine, seen, taken, lineno, emitter);
+}
+
+/// Runs one session/template command in a fresh engine and drains its jobs.
+/// The establishing commands (`session.new`, `session.open`,
+/// `session.restore`): one line, same outcome row and job draining as
+/// `run --file`; the engine is dropped on return exactly like a `run --file`
+/// without `--hold`.
+///
+/// # Errors
+///
+/// Never fails itself: engine refusals land in the report's `failed` count,
+/// like one `run_file` line.
+#[expect(clippy::needless_pass_by_value)] // owned `Value` keeps `json!` call sites terse; cold path
+pub fn run_single_call(
+    id: &str,
+    params: serde_json::Value,
+    sink: &mut dyn FnMut(&str),
+) -> Result<RunReport, Error> {
+    let line = serde_json::json!({"id": id, "params": params}).to_string();
+    let watched = scan_photo_ids(&line);
+    let (mut engine, seen) = fresh_engine();
+    let mut taken = 0;
+    let mut emitter = Emitter::new(sink);
+    execute_line(
+        &mut engine,
+        &seen,
+        &mut taken,
+        1,
+        &line,
+        &watched,
+        &mut emitter,
+    );
+    Ok(emitter.report)
+}
+
+/// Runs one session-bound command against the session at `path`: opens it,
+/// runs the command, then closes it, draining each step's jobs. Every step
+/// runs even after a failure (like `run_file` lines), and the close step
+/// always runs so the lock is released. Serves `session.close`,
+/// `session.verify`, `session.backup`, and `template.save`, which need an
+/// open session no single-shot process could otherwise hold.
+///
+/// # Errors
+///
+/// Never fails itself: engine refusals land in the report's `failed` count,
+/// like three `run_file` lines.
+#[expect(clippy::needless_pass_by_value)] // owned `Value` keeps `json!` call sites terse; cold path
+pub fn run_session_call(
+    path: &Path,
+    id: &str,
+    params: serde_json::Value,
+    sink: &mut dyn FnMut(&str),
+) -> Result<RunReport, Error> {
+    let open_line =
+        serde_json::json!({"id": "session.open", "params": {"path": path.display().to_string()}})
+            .to_string();
+    let mid_line = serde_json::json!({"id": id, "params": params}).to_string();
+    let close_line = serde_json::json!({"id": "session.close", "params": {}}).to_string();
+    let watched = scan_photo_ids(&mid_line);
+    let (mut engine, seen) = fresh_engine();
+    let mut taken = 0;
+    let mut emitter = Emitter::new(sink);
+    // The open step is the only gate a fresh engine can meet: never the
+    // draft-gated `Disabled`. The close step runs only while a session is
+    // still open (`session.close --path` already closed it mid-run).
+    execute_line(
+        &mut engine,
+        &seen,
+        &mut taken,
+        1,
+        &open_line,
+        &watched,
+        &mut emitter,
+    );
+    execute_line(
+        &mut engine,
+        &seen,
+        &mut taken,
+        2,
+        &mid_line,
+        &watched,
+        &mut emitter,
+    );
+    if engine.has_real_session() {
+        execute_line(
+            &mut engine,
+            &seen,
+            &mut taken,
+            3,
+            &close_line,
+            &watched,
+            &mut emitter,
+        );
+    }
+    Ok(emitter.report)
+}
+
 /// Collects the report while streaming every line to the caller's sink as
 /// it is produced (so `--hold` announces itself before it sleeps, and a
 /// `--hold` holder is visible in its log while it holds).

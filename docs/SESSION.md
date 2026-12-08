@@ -190,13 +190,24 @@
 
 ## CLI
 
-`lightamer-cli run --file F [--photos a,b] [--hold S]`：
+两条路（同一输出格式、同一退出码）：
+
+- `lightamer-cli run --file F [--photos a,b] [--hold S]`：批量/确定性/CI——文件里每行一条命令，从头到尾一次跑完，
+  每行排空作业再走下一行；`--hold` 跑完握着真实会话等 S 秒再关（双开演示用）。
+- `lightamer-cli session …` / `lightamer-cli template …`：交互/单步——一次一行，七条与引擎命令一一对应：
+  `session new --name N --parent D` / `session open --path P` / `session close --path P` /
+  `session verify --path P` / `session backup --path P --dest D [--include-trash[=B]]` /
+  `session restore --backup B --dest D` / `template save --path P --name N`。
+  `--path` 是 CLI 定位器（非引擎参数）：`close/verify/backup/save` 先打开该处会话、执行、再关闭；
+  单调用进程结束即释锁（等同 `run --file` 无 `--hold` 的尾语义）。
+
+`run --file` 旧行为：
 
 - 含会话命令的文件不走草稿（无会话启动）；含 `new`/`open`/`restore` 的文件
   再带 `--photos` 被拒绝（exit 2）。
 - 每执行完一行，把引擎里还没完的作业做完（进度与完成事件逐行打印）再执行下一行；
   一份文件从头到尾是确定的。单行排空超 120 秒按失败记，不永久挂住。
-- `--hold S`：跑完后握着真实会话等 S 秒再关（双开演示用）；无真实会话则提示。
+- `--hold S`：跑完后握着真实会话等 S 秒再关；无真实会话则提示。
 - `template.save` 的目录默认 `~/Library/Application Support/Lightamer/Templates/`，
   环境变量 `LIGHTAMER_APP_SUPPORT_DIR` 直接替换这个 Templates 目录本身
   （文件落其下，不是其子目录）。测试一律指向临时目录，永不写真实目录。

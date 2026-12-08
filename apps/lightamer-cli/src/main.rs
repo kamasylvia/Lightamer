@@ -58,6 +58,15 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      capabilities
      commands [ID]                                       list engine commands
      run --file F [--photos a,b] [--hold S]              run JSONL calls (draft, or real sessions)
+     session new --name N --parent D               create a session package and open it
+     session open --path P                         open a session (its scan job drains first)
+     session close --path P                        checkpoint the session at P, then release its lock
+     session verify --path P                       read-only findings for the session at P
+     session backup --path P --dest D [--include-trash[=B]]  back the session up (job drains first)
+     session restore --backup B --dest D           restore a backup package and open it
+     template save --path P --name N               save album/favorite structure as a template
+     (--path locates the session: close/verify/backup/save open it, run, then close;
+     --include-trash bare means true, =false excludes Trash, absent means the engine default (true))
      bench setup --parent D --name N --photos K          plant K empty photos (dev tool, not import)
      bench paste --session S --photos K [--runs R]       time one paste over K photos, R rounds (dev tool)
      render-demo [--size N]                              B1 render pipeline demo on synthetic pixels
@@ -523,6 +532,141 @@ fn cmd_run(args: &Args) -> Result<(), Failure> {
         )));
     }
     Ok(())
+}
+
+/// Maps a single/session-call report to the process exit: any failed line is
+/// a check failure, worded exactly like `cmd_run`.
+fn finish_session_report(report: &commands::RunReport) -> Result<(), Failure> {
+    if report.failed > 0 {
+        return Err(Failure::Check(format!(
+            "{} of {} lines failed",
+            report.failed,
+            report.lines.len()
+        )));
+    }
+    Ok(())
+}
+
+/// Reads `--include-trash`: absent means the engine default (true), a bare
+/// flag means true, otherwise an explicit boolean.
+fn include_trash_opt(args: &Args) -> Result<Option<bool>, Failure> {
+    if !args.present("--include-trash") {
+        return Ok(None);
+    }
+    match args.value("--include-trash") {
+        Ok(Some(text)) => match text.to_ascii_lowercase().as_str() {
+            "true" => Ok(Some(true)),
+            "false" => Ok(Some(false)),
+            _ => Err(Failure::Usage(
+                "--include-trash wants true or false".to_owned(),
+            )),
+        },
+        Ok(None) => Ok(None),
+        Err(_) => Ok(Some(true)),
+    }
+}
+
+/// One required string flag.
+fn required_flag(args: &Args, flag: &str) -> Result<String, Failure> {
+    args.value(flag)?
+        .ok_or_else(|| Failure::Usage(format!("{flag} is required")))
+}
+
+fn cmd_session(args: &Args) -> Result<(), Failure> {
+    let Some(verb) = args.positionals.first() else {
+        return Err(Failure::Usage(
+            "session wants new/open/close/verify/backup/restore".to_owned(),
+        ));
+    };
+    if args.positionals.len() != 1 {
+        return Err(Failure::Usage("session takes one verb".to_owned()));
+    }
+    let mut print = |line: &str| {
+        println!("{line}");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    };
+    match verb.as_str() {
+        "new" => {
+            args.check_only(&["--name", "--parent"])?;
+            let params = serde_json::json!({
+                "name": required_flag(args, "--name")?,
+                "parent": required_flag(args, "--parent")?,
+            });
+            let report = commands::run_single_call("session.new", params, &mut print)?;
+            finish_session_report(&report)
+        }
+        "open" => {
+            args.check_only(&["--path"])?;
+            let params = serde_json::json!({"path": required_flag(args, "--path")?});
+            let report = commands::run_single_call("session.open", params, &mut print)?;
+            finish_session_report(&report)
+        }
+        "close" => {
+            args.check_only(&["--path"])?;
+            let path = required_flag(args, "--path")?;
+            let report = commands::run_session_call(
+                Path::new(&path),
+                "session.close",
+                serde_json::json!({}),
+                &mut print,
+            )?;
+            finish_session_report(&report)
+        }
+        "verify" => {
+            args.check_only(&["--path"])?;
+            let path = required_flag(args, "--path")?;
+            let report = commands::run_session_call(
+                Path::new(&path),
+                "session.verify",
+                serde_json::json!({}),
+                &mut print,
+            )?;
+            finish_session_report(&report)
+        }
+        "backup" => {
+            args.check_only(&["--path", "--dest", "--include-trash"])?;
+            let path = required_flag(args, "--path")?;
+            let dest = required_flag(args, "--dest")?;
+            let mut params = serde_json::json!({"dest": dest});
+            if let Some(include_trash) = include_trash_opt(args)? {
+                params["include_trash"] = serde_json::json!(include_trash);
+            }
+            let report =
+                commands::run_session_call(Path::new(&path), "session.backup", params, &mut print)?;
+            finish_session_report(&report)
+        }
+        "restore" => {
+            args.check_only(&["--backup", "--dest"])?;
+            let params = serde_json::json!({
+                "backup": required_flag(args, "--backup")?,
+                "dest": required_flag(args, "--dest")?,
+            });
+            let report = commands::run_single_call("session.restore", params, &mut print)?;
+            finish_session_report(&report)
+        }
+        other => Err(Failure::Usage(format!("unknown session verb {other}"))),
+    }
+}
+
+fn cmd_template(args: &Args) -> Result<(), Failure> {
+    let Some(verb) = args.positionals.first() else {
+        return Err(Failure::Usage("template wants save".to_owned()));
+    };
+    if args.positionals.len() != 1 {
+        return Err(Failure::Usage("template takes one verb".to_owned()));
+    }
+    if verb != "save" {
+        return Err(Failure::Usage(format!("unknown template verb {verb}")));
+    }
+    args.check_only(&["--path", "--name"])?;
+    let path = required_flag(args, "--path")?;
+    let params = serde_json::json!({"name": required_flag(args, "--name")?});
+    let mut print = |line: &str| {
+        println!("{line}");
+        let _ = std::io::Write::flush(&mut std::io::stdout());
+    };
+    let report = commands::run_session_call(Path::new(&path), "template.save", params, &mut print)?;
+    finish_session_report(&report)
 }
 
 fn cmd_render_demo(args: &Args) -> Result<(), Failure> {
@@ -1112,6 +1256,8 @@ fn run(raw: &[String]) -> Result<(), Failure> {
         "capabilities" => cmd_capabilities(&split_args(rest)),
         "commands" => cmd_commands(&split_args(rest)),
         "run" => cmd_run(&split_args(rest)),
+        "session" => cmd_session(&split_args(rest)),
+        "template" => cmd_template(&split_args(rest)),
         "bench" => cmd_bench(&split_args(rest)),
         "render-demo" => cmd_render_demo(&split_args(rest)),
         "display-demo" => cmd_display_demo(&split_args(rest)),
