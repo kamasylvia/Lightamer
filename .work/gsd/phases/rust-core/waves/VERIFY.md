@@ -2048,5 +2048,30 @@
 - **用时**：B14-0 lane 134 分钟（盒 5 h）；B14-0F lane 71 分钟（盒 1.5 h）；塔台收割 + 合并重跑约 40 分钟。
 - **下一步**：推双远端、记账 → 空档跑 `Scripts/rust-target-gc.sh --delete --verify` 给 `target/` 腾出余量 → 填 `B140B-prompt.md` 四个基线占位并派 **B14-0b**（XMP v15 blend blob + 整链门 + 引擎路门 + `blend-demo`）。
 
+## B14-0b + B14-0bF + B14-0bF2：XMP 按条带 blend blob、不透明度整链门、引擎路门与演示（2026-12-09；B14-0b lane 12-08 22:29 → 12-09 00:30，提交 `af250459..fa1fc900` 8 个；B14-0bF 短修复 lane 00:40 → 02:00，提交 `41206d82`、`1804965f`；B14-0bF2 短修复 lane 02:05 → 02:41，提交 `18dff910`）
+
+- **来源**：B14 第二条 lane（`waves/B140B-prompt.md`）与两条短修复。这一批的主要结论是一条**被我方夹具掩盖了的基线缺陷**，下面按发生顺序记。
+- **B14-0b 交付**（8 提交，42 文件 +2795/-57）：对照架 `blend-params` 条目（5 片段 + `csrc/blend_params_tu.c`：`sizeof == 420` + 23 个 `offsetof` + 布局探针；守卫 384 → 389）；`xmp.rs` 的 `BlendParams` / `BlendEntry` / `emit_xmp_with_blends`（旧 `emit_xmp` 委托，g1–g10 逐字节不变）+ g11；`develop-probe --exposure` 与可重复的 `--blend MOD:OPACITY`（`Cargo.lock` 只多 `"lightamer-blend"` 一行）；`tests/blend_gate.rs`（六档 + 判别两对 + 引擎路门 + `print_png_shas`）；`blend-demo` + `tests/blend_demo.rs` + `Scripts/rust-b14-blend-demo.sh`；文档三处。
+- **塔台收割审码查出五处 → B14-0bF**：① 自审修复提交 `228c65a3` 加 `print_png_shas` 时把 `export_prefs(&prefs_after)` 删了，`blend_22mp_matches_baseline` 跑完 20 次 22 MP 渲染后读偏好文件必 panic；② `develop_probe.rs`（`chain` 的 exposure 槽、`exposure_params`、`apply_blends`）与 `main.rs`（`parse_blend` / `exposure_opt` / `blends_opt` / `Args::values`）零单测；③ `blend-demo` 的禁用直通对没挂混合；④ `apps/lightamer-cli/README.md` 的 `--blend` 错误分类写错；⑤ `B140B-review.log` 漏提交，全工作区静态门一道没跑。
+- **B14-0bF**（`41206d82` 修复 + 9 条快测，`1804965f` 账本）：五处全落；全套 1472 / 0 / 53。22 MP 内存窗打开（空闲 73%）后按序实跑：探针过、引擎路门过、演示过，**`blend_22mp_matches_baseline` 首档 FAIL（`exposure-0: mean_lsb 7941.84`）**。lane 补测定位：我方 opacity 0 与「没有 exposure 节点」逐像素相同；基线 opacity 0 与「有 exposure、不混合」逐像素相同——基线根本没混合。lane 没改门、没放宽阈值，停线上交。
+- **根因（塔台读上游 `0217b5f1d5` 坐实；源头在塔台）**：blob 里 `blend_cst` 写的是 0。塔台在预检 §3.1 和 B14-0b 任务书 §1.1 里让 lane 把 `_default_blendop_params`（`blend.c:41-64`）原样写进 XMP、只改 `mask_mode` 与 `opacity`——那是模板；暗房给模块初始化 blend 参数走 `dt_develop_blend_init_blend_parameters`（`blend.c:121-127`、`imageop.c:104/454`），把 `blend_cst` 覆写成模块空间（`workflow=none` 下 RGB 模块 3、Lab 模块 2）。`dt_develop_blend_process` 的两个 `switch(blend_csp)`（`blend.c:1244-1275` 乘不透明度、`:1344-1365` 混合算子）对 0 都走 `default: break;`。lane 的探针「`mask_mode 1` 对 `17` 像素相等」两边都没混合，空过；`-d pipe` 的 `IOP_CS_NONE, BLEND_CS_NONE` 被读成「原地混合、无转换」；设计评审（`GO / 10 issue`）和自审（`PASS / 2 error + 8 minor`）都没看出来；lane 因为内存线没跑成整链门，报告里如实写了「未跑」。
+- **B14-0bF2 修复**（`18dff910`，8 文件 +365/-29）：`BlendColorspace { Lab = 2, RgbDisplay = 3 }`（`CS_NONE` 不可构造）；`BlendParams.blend_cst`；g11 偏移 4 改 `03000000`（其余逐字节不变）；`b140b_probe` 强断言「有 `IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`、无 `BLEND_CS_NONE`」；`blend_gate` 的 exposure 用 `RgbDisplay`、tonecurve 用 `Lab`；`docs/ORACLE-BASELINE.md` §18 与 `fixtures/oracle/README.md` 订正。`crates/**`、`Cargo.lock` 零改动。
+- **塔台独立验证（最终提交 `18dff910`）**：
+  - **先读门的新代码**：派重门之前读 `blend_gate.rs`，抓到上面第 ① 条（必 panic），省了一轮十分钟的白跑。
+  - **反向对照五处全红、还原后 `git status` 干净**：`xmp.rs` 偏移 4 改回 0 → `cargo test -p lightamer-cli --lib -- xmp::` 3 红 24 绿；`parse_blend` 上界改 200 → bin 测试 1 红；`apply_blends` 的查找改成永假、同时把 exposure 挪到 crop 后（两处一起）→ `develop_probe::` 3 红（挂载与末胜、槽位、拒错三道）；探针 blob 的 `blend_cst` 改回 0 → 探针断言红（`blend ran outside RGB display (mask1): … IOP_CS_NONE, BLEND_CS_NONE`）。
+  - **22 MP 三连**（空闲 59–61%，串行，前后 `defaults export org.darktable` 逐字节相同）：`b140b_probe` 1 passed（两路都是 `IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`，`mask1 == mask17`）；`blend_gate` 2 passed——六档最佳偏移全 `(0,0)`，`mean_lsb` 0.002137 / 0.002527 / 0.002728（exposure 0/50/100）、0.002651 / 0.004280 / 0.005563（tonecurve），max 1 / 1 / 1 / 1 / 12 / 24，`in_tol` 全 1.0；判别四对 `mean ≤ 0.001160`（exposure 两对逐像素相同）；引擎导出与探针 PNG 逐字节相同；`blend_demo` 1 passed。与 lane 的读数逐位相同。
+  - **全套** `CI=1 Scripts/rust-test.sh`：**1472 / 0 / 53**（基线 1459 + 13：`xmp::` 4、`develop_probe::` 4、bin 5；忽略 49 + 4：`b140b_probe` 1、`blend_gate` 2、`blend_demo` 1；150 个测试二进制 + 30 组文档测试，180 个结果块，零警告行）。
+  - 静态门全绿：fmt 0；rustdoc 0 警告（89 s）；`layers` 31；`check-order-sync` 97；`check-no-iop-names` 97 / 4；`check-ashift-manual` 13；`check-oracle-symbols` **459**（+2 布局探针）；对照架 `blend-params --check` 5/5、`blend --check` 3/3、`--pincheck` OK；`cargo deny check` 四项 ok（既有两条 yanked 警告未动）；`rust-budget.sh` overall PASS（`target/` 18166 MB ≤ 20 GB，贴线，派 B14-1a 前先回收）。
+- **评审日志**：`B140B-design-review.log` `GO / 10 issue`、`B140B-review.log` `PASS / 2 error + 8 minor`、`B140BF-review.log` `FAIL / 1 error + 3 minor`（error 是 README 的退出码，已修；minor 4 是「禁用实例带混合被跳过」没有快测，归 B14-1a Q0）、`B140BF2-review.log` `PASS / 0 error + 2 minor`（两条接受不改：探针首行没钉模块名、探针文件头注释过时）。四份都是合法 UTF-8，发现条数与首行对得上；`B140BF2` 那份把核对项也编了号，发现靠「(minor)」标出。四份评审都没有发现 `blend_cst` 的问题——只读评审看不出「两边都没生效时空过的门」。
+- **勘误**：`waves/B140B-REPORT.md` §0 (b) 与 §1 Q1 里「`blend_cst = CS_NONE`」「`IOP_CS_NONE, BLEND_CS_NONE` = 在显示 RGB 空间原地混合」是修前的读数，本节推翻，以 `docs/ORACLE-BASELINE.md` §18 为准（报告原文不改，它是 lane 的历史记录）。`waves/B14-preflight.md` §3.1 同一句已加勘误（塔台文件，不进 git）。
+- **边界**：三批共 11 提交（8 + 2 + 1），全在各自任务书的许可路径内；`crates/**` 只有对照架纯追加；`Cargo.lock` 一行工作区内依赖；没有 prompt 误入；`/tmp` 无残留。`waves/b14-evidence/` 的 5 张 CC0 缩略图（720×480，共 2016 KB）随本节入库（b10 / b11 的先例）。
+- **跨波挂账处置（按第 21 条对账）**：
+  - 不进 B14、归 C-6 / 界面波——B14 不做蒙版显示：`VERIFY.md` B5-2 那条里的「`gamma` 掩膜覆层归 B14」、B5 那条偏离 ④「蒙版显示的 alpha 拷贝腿归 B14」、`docs/PIPELINE.md`「掩膜 / 通道显示覆盖层归 B14」。这三处是上游 `pipe->mask_display` 置位时的显示腿，没有界面恒不触发。
+  - `dt_fast_hypotf`「对照架按 Release 的腿编」：钉子上 `src/common/math.h:432-438` 是无条件的单腿，挂账关闭；B14-1a 的 lane 核一眼后在报告里记一句。
+  - RAW / JzCzhz 空间的混合（`highlights` / `hotpixels`）：B14-0F 的 `ChainError::BlendUnsupported` 持有位，归 B14-2 或 C-6，本批没动。
+- **仍欠**：61 MP 四件仍等内存线（02:42 读数：空闲 60%、交换区 9129 MB，线 < 8.5 GB 仍关）；`print_png_shas` 没有测试（记录函数，删了门照过，靠评审守）；`b140b_probe` 的 `-d pipe` 断言取第一条 `blend without form` 行、没钉模块名（链上只有一个带混合的模块时成立）。
+- **用时**：B14-0b lane 161 分钟（盒 4 h）；B14-0bF 80 分钟（盒 1.5 h）；B14-0bF2 36 分钟（盒 1.5 h）；塔台收割 + 反向对照 + 重跑约 50 分钟。
+- **下一步**：推双远端 → 空档跑 `Scripts/rust-target-gc.sh --delete --verify` 给 `target/` 腾余量 → 派 **B14-1a**（先实测 oracle 吃哪种蒙版夹具，再落 `MaskSpec` 与 circle / gradient 的光栅化；Q0 并入「禁用实例带混合被跳过」的快测）。
+
 
 
