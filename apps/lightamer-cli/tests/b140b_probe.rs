@@ -32,7 +32,7 @@ fn blend_blob(mask_mode: u32, opacity: f32) -> Vec<u8> {
     let f = |v: f32| v.to_le_bytes();
     let i = |v: i32| v.to_le_bytes();
     out.extend_from_slice(&u(mask_mode)); // 0
-    out.extend_from_slice(&i(0)); // 4 blend_cst = CS_NONE
+    out.extend_from_slice(&i(3)); // 4 blend_cst = RGB_DISPLAY (workflow=none)
     out.extend_from_slice(&u(0x18)); // 8 blend_mode = NORMAL2
     out.extend_from_slice(&f(0.0)); // 12 blend_parameter
     out.extend_from_slice(&f(opacity)); // 16 opacity
@@ -201,6 +201,23 @@ fn probe_uniform_blend_pipe_leg() {
         for line in stdout.lines().filter(|l| l.contains("blend")) {
             eprintln!("{tag}: {line}");
         }
+        // A `blend_cst = 0` blob makes `dt_develop_blend_process` fall through
+        // both switch arms and pass the module through unmixed. The pipe log
+        // is the cheap witness that the stored colorspace reached the blend.
+        let blend_line = stdout.lines().find(|l| l.contains("blend without form"));
+        assert!(
+            blend_line.is_some(),
+            "no blend line in -d pipe ({tag}): {stderr}"
+        );
+        let blend_line = blend_line.unwrap_or_default();
+        assert!(
+            blend_line.contains("IOP_CS_RGB, BLEND_CS_RGB_DISPLAY"),
+            "blend ran outside RGB display ({tag}): {blend_line}"
+        );
+        assert!(
+            !stdout.contains("BLEND_CS_NONE"),
+            "baseline skipped blending ({tag}): CS_NONE passes the module through"
+        );
         eprintln!("--- {tag} exposure lines ---");
         for line in stdout.lines().filter(|l| l.contains("exposure")) {
             eprintln!("{tag}: {line}");

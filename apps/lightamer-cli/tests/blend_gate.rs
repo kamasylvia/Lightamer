@@ -41,7 +41,9 @@ use std::time::{Duration, Instant};
 use lightamer_cli::cmp;
 use lightamer_cli::develop_probe::{self, ProbeRequest, exposure_params};
 use lightamer_cli::raw_input::RawFileSource;
-use lightamer_cli::xmp::{self, BlendEntry, BlendParams, ExposureParams, ToneCurveParams};
+use lightamer_cli::xmp::{
+    self, BlendColorspace, BlendEntry, BlendParams, ExposureParams, ToneCurveParams,
+};
 use lightamer_engine::{Engine, RenderKind, SharedModuleSource};
 use serde_json::json;
 
@@ -220,14 +222,17 @@ fn write_variant_xmp(
             sample.file,
             &[BlendEntry {
                 encoder: &unit,
-                blend: Some(BlendParams::uniform(opacity as f32)),
+                blend: Some(BlendParams::uniform(
+                    BlendColorspace::RgbDisplay,
+                    opacity as f32,
+                )),
             }],
         ),
         Stage::Tonecurve(tone) => xmp::emit_xmp_with_blends(
             sample.file,
             &[BlendEntry {
                 encoder: tone,
-                blend: Some(BlendParams::uniform(opacity as f32)),
+                blend: Some(BlendParams::uniform(BlendColorspace::Lab, opacity as f32)),
             }],
         ),
     };

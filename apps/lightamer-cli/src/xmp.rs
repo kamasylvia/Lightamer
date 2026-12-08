@@ -28,27 +28,55 @@ pub const BLENDOP_PARAMS: &str = "gz14eJxjYIAACQYYOOHEgAYY0QVwggZ7CB6pfNoAAEkgGQ
 /// (`src/develop/blend.h:31`, pinned by the `blend-params` oracle entry).
 pub const BLENDOP_VERSION_V15: u32 = 15;
 
+/// `dt_develop_blend_colorspace_t` (`src/develop/blend.h:39-46`): the space
+/// the blend operator works in, stored as `blend_cst` in the blob.
+///
+/// `CS_NONE (0)` is deliberately not exposed: `dt_develop_blend_process`
+/// (`blend.c:1244-1275` and `:1344-1365`) falls through both its
+/// `switch (blend_csp)` arms to `default: break;`, skipping the mask ×
+/// opacity multiply and the blend operator, so the module's 100% output
+/// passes through unmixed. The darkroom always stores a real space
+/// (`dt_develop_blend_init_blend_parameters`, `blend.c:121-127`).
+///
+/// `Raw (1)` and `RgbScene (4)` land with the first wave that needs them;
+/// `RgbScene` also rewrites four `blendif_boost_factors` to `-6.64385619f`
+/// (`blend.c:100-119`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BlendColorspace {
+    /// `DEVELOP_BLEND_CS_LAB` (2): Lab modules (`tonecurve`, ...).
+    Lab = 2,
+    /// `DEVELOP_BLEND_CS_RGB_DISPLAY` (3): RGB modules under
+    /// `plugins/darkroom/workflow=none` (`exposure`, ...).
+    RgbDisplay = 3,
+}
+
 /// Strongly-typed uniform blend settings for one history entry's
 /// `blendop_params` blob (`dt_develop_blend_params_t`, v15, 420 bytes).
 ///
-/// Only the uniform case this wave: `mask_mode` and `opacity` are settable,
-/// every other field carries `_default_blendop_params` (`blend.c:41-64`).
+/// Only the uniform case this wave: `mask_mode`, `blend_cst` and `opacity`
+/// are settable, every other field carries `_default_blendop_params`
+/// (`blend.c:41-64`) as rewritten by `dt_develop_blend_init_blend_parameters`
+/// (`blend.c:121-127`), which stores the module's own blend colorspace.
 /// The baseline migrates a bare `mask_mode = 1` entry to flexi (17) on read
 /// and blends the same bytes (B14-0b probe).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BlendParams {
     /// `mask_mode`: 1 = uniform (`DEVELOP_MASK_ENABLED`); the uniform entry.
     pub mask_mode: u32,
+    /// Blend operator colorspace; `CS_NONE` would disable blending entirely.
+    pub blend_cst: BlendColorspace,
     /// Mixing opacity in percent, darktable's unit.
     pub opacity: f32,
 }
 
 impl BlendParams {
-    /// Uniform blend at this opacity: bare struct, no mask shapes.
+    /// Uniform blend at this opacity in this colorspace: bare struct, no
+    /// mask shapes.
     #[must_use]
-    pub fn uniform(opacity: f32) -> Self {
+    pub fn uniform(blend_cst: BlendColorspace, opacity: f32) -> Self {
         Self {
             mask_mode: 1,
+            blend_cst,
             opacity,
         }
     }
@@ -59,7 +87,7 @@ impl BlendParams {
     pub fn encode_le(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(420);
         out.extend_from_slice(&self.mask_mode.to_le_bytes()); // 0
-        out.extend_from_slice(&0i32.to_le_bytes()); // 4 blend_cst = CS_NONE
+        out.extend_from_slice(&(self.blend_cst as i32).to_le_bytes()); // 4 blend_cst
         out.extend_from_slice(&0x18u32.to_le_bytes()); // 8 blend_mode = NORMAL2
         out.extend_from_slice(&0.0f32.to_le_bytes()); // 12 blend_parameter
         out.extend_from_slice(&self.opacity.to_le_bytes()); // 16 opacity
@@ -1419,7 +1447,12 @@ mod tests {
     fn blend_blob_layout_matches_the_verbatim_tu() {
         // The authoritative geometry is the transcribed TU's `sizeof` plus
         // its 23 field offsets; the writer below must mirror them exactly.
-        assert_eq!(BlendParams::uniform(50.0).encode_le().len(), 420);
+        assert_eq!(
+            BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0)
+                .encode_le()
+                .len(),
+            420
+        );
         assert_eq!(lightamer_oracle::blend_params_size(), 420);
         assert_eq!(
             lightamer_oracle::blend_params_layout(),
@@ -1431,11 +1464,11 @@ mod tests {
     }
 
     #[test]
-    fn blend_uniform_encodes_defaults_with_two_live_fields() {
-        let bytes = BlendParams::uniform(50.0).encode_le();
+    fn blend_uniform_encodes_defaults_with_three_live_fields() {
+        let bytes = BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0).encode_le();
         assert_eq!(bytes.len(), 420);
         assert_eq!(&bytes[0..4], &1u32.to_le_bytes());
-        assert_eq!(&bytes[4..8], &0i32.to_le_bytes());
+        assert_eq!(&bytes[4..8], &3i32.to_le_bytes());
         assert_eq!(&bytes[8..12], &0x18u32.to_le_bytes());
         assert_eq!(&bytes[12..16], &0.0f32.to_le_bytes());
         assert_eq!(&bytes[16..20], &50.0f32.to_le_bytes());
@@ -1463,6 +1496,12 @@ mod tests {
         assert_eq!(&bytes[408..412], &0i32.to_le_bytes());
         assert_eq!(&bytes[412..416], &(-1i32).to_le_bytes());
         assert_eq!(&bytes[416..420], &0i32.to_le_bytes());
+
+        // Lab moves only the colorspace word; every other byte is identical.
+        let lab = BlendParams::uniform(BlendColorspace::Lab, 50.0).encode_le();
+        assert_eq!(&lab[4..8], &2i32.to_le_bytes());
+        assert_eq!(&lab[..4], &bytes[..4]);
+        assert_eq!(&lab[8..], &bytes[8..]);
     }
 
     #[test]
@@ -1484,7 +1523,8 @@ mod tests {
             let f_eq = |range: std::ops::Range<usize>, want: f32| -> Option<bool> {
                 Some(bytes.get(range)? == want.to_le_bytes())
             };
-            if u(4..8)? != 0 || u(8..12)? != 0x18 || u(20..24)? != 0 || u(28..32)? != 0 {
+            if !matches!(i(4..8)?, 2 | 3) || u(8..12)? != 0x18 || u(20..24)? != 0 || u(28..32)? != 0
+            {
                 return None;
             }
             if !f_eq(12..16, 0.0)? || !f_eq(32..36, 0.0)? || u(36..40)? != 5 {
@@ -1520,13 +1560,33 @@ mod tests {
             }
             Some(BlendParams {
                 mask_mode: u(0..4)?,
+                blend_cst: match i(4..8)? {
+                    2 => BlendColorspace::Lab,
+                    3 => BlendColorspace::RgbDisplay,
+                    _ => return None,
+                },
                 opacity: f32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?),
             })
         }
-        let params = BlendParams::uniform(50.0);
-        let decoded = decode(&params.encode_le()).expect("layout decodes");
-        assert_eq!(decoded, params);
+        for params in [
+            BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0),
+            BlendParams::uniform(BlendColorspace::Lab, 50.0),
+        ] {
+            let decoded = decode(&params.encode_le()).expect("layout decodes");
+            assert_eq!(decoded, params);
+        }
+        let params = BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0);
         assert_eq!(decode(&[0u8; 419]), None, "short blob refused");
+        let mut cs_none = params.encode_le();
+        cs_none[4..8].copy_from_slice(&0i32.to_le_bytes());
+        assert_eq!(
+            decode(&cs_none),
+            None,
+            "CS_NONE refused: the baseline skips blending in 0"
+        );
+        let mut bad_cst = params.encode_le();
+        bad_cst[4] = 4;
+        assert_eq!(decode(&bad_cst), None, "unexposed colorspace refused");
         let mut bad_mode = params.encode_le();
         bad_mode[8] = 0x19;
         assert_eq!(decode(&bad_mode), None, "bounded mode refused");
@@ -1542,7 +1602,7 @@ mod tests {
             "5G4A9394-compressed-lossless.DNG",
             &[BlendEntry {
                 encoder: &exposure,
-                blend: Some(BlendParams::uniform(50.0)),
+                blend: Some(BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0)),
             }],
         );
         assert_eq!(doc, fixture("expected-g11-exposure-blend50.xmp"));

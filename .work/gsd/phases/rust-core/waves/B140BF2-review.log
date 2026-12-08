@@ -1,0 +1,72 @@
+PASS / 0 error + 2 minor
+
+# B14-0bF2 独立只读复核
+
+基线：工作区 HEAD `1804965f`，未提交改动 = 6 个文件（`git status --porcelain` 非 `??` 行：`apps/lightamer-cli/src/xmp.rs`、`tests/b140b_probe.rs`、`tests/blend_gate.rs`、`docs/ORACLE-BASELINE.md`、`fixtures/oracle/README.md`、`fixtures/oracle/expected-g11-exposure-blend50.xmp`）。未跑基线二进制、未跑 `b140b_probe`/`blend_gate`、未跑全套、未读任何图片。
+
+## 核对项
+
+1. **根因链路（上游 `0217b5f1d5` 逐行核）** — 成立。
+   - `blend.c:121-127` `dt_develop_blend_init_blend_parameters` 先 memcpy `_default_blendop_params` 再 `blend_params->blend_cst = cst;`（实读 line 125），模板里的 0 被覆盖。
+   - `blend.c:66-93` `_blend_default_module_blend_colorspace`：`IOP_CS_LAB/IOP_CS_LCH → DEVELOP_BLEND_CS_LAB`，`IOP_CS_RGB → 场景参考 ? RGB_SCENE : RGB_DISPLAY`；`blend.h:41-48` 枚举值 `NONE=0 / RAW=1 / LAB=2 / RGB_DISPLAY=3 / RGB_SCENE=4`。
+   - 模块侧：`tonecurve.c:174-180` `default_colorspace` 返回 `IOP_CS_LAB`；`exposure.c:145-152` 返回 `IOP_CS_RGB`，且 `exposure.c:142-144` `flags()` 含 `IOP_FLAGS_SUPPORTS_BLENDING`；`format.c:90-94` `default_blend_colorspace` 原样转发 `default_colorspace`（iop 未自定义 blend 空间时即此处）→ 两者分别是 Lab(2) / RGB(3)。
+   - 显示参考判定：`utility.c:1255-1261` `dt_is_scene_referred` 只认四种 scene-referred workflow；两处夹具都传 `--conf plugins/darkroom/workflow=none`（`b140b_probe.rs:188`、`blend_gate.rs:280`）→ display-referred → RGB_DISPLAY=3。
+   - 0 的后果：`blend.c:1245-1269`（parametric make_mask）与 `:1343-1366`（混合算子）两个 `switch(blend_csp)` 对 0 落 `default: break;`，算子整段跳过，模块 100% 原样输出。引用区间与现代码实际行号偏 1（实为 1245/1343 起），覆盖内容无碍。
+   - 写口：`xmp.rs:45-52` `BlendColorspace { Lab = 2, RgbDisplay = 3 }`；`xmp.rs:76-83` `uniform(blend_cst, opacity)`；`xmp.rs:90` 偏移 4 写 `(self.blend_cst as i32).to_le_bytes()`。
+   - **0 不可达**：`BlendParams.blend_cst` 类型为两值枚举（`xmp.rs:67`），构造面只有 `uniform` 与结构体字面量，均无法给 0；全仓 `grep` 中 420B 写口只此一处（`b140b_probe.rs:35` 的独立手写夹具已改为 3），`xmp.rs` 其余 `0i32` 写点分别是 mask_id(24)、blend_mask_id(64)、raster_mask_instance(408)、raster_mask_invert(416)，与 cst 无关。
+
+2. **零字节回归** — g1–g10 未动，g11 只动偏移 4。
+   - `git status --porcelain fixtures/oracle`：仅 `expected-g11-exposure-blend50.xmp` 为 `M`，g1–g10 无改动。
+   - 非混合条目走 `emit_xmp` → `Match None` 分支（`xmp.rs:804-808`，v10 + 压缩默认 blob）逐字节未触；diff 内无该分支改动。
+   - 本机复跑 `CI=1 cargo test -p lightamer-cli --lib -- xmp::`：**27 passed / 0 failed**，含 `g1..g10_matches_golden_byte_for_byte` 与 `g11_…`（`--list` 实数 27 条，11 条 g 系列在列）。
+   - 夹具比对（`uv run python3` 解析 `darktable:blendop_params` hex，HEAD 版 vs 工作区版）：两版均 **420 字节**，差异偏移集合 = `[4]`，其余 412 字节全同；`word-level diffs = [1]`。
+
+3. **字节布局** — 0/4/8/12/16 语义与长度成立。
+   - `blend.h:187-236` 字段序：`mask_mode u32`、`blend_cst i32`、`blend_mode u32`、`blend_parameter f32`、`opacity f32`，对应偏移 0/4/8/12/16。
+   - `xmp.rs:1448-1462` 长度 420 与对照架 24 项布局表（含 0/4/8/12/16）断言；`xmp.rs:1500-1505` 「Lab 只移动 colorspace 字、其余逐字节相同」三条断言（`lab[4..8]==2`、`lab[..4]==rgb[..4]`、`lab[8..]==rgb[8..]`）。
+   - 夹具实测：`01000000 03000000 18000000 …`，2 与 3 只差字节 4..8。
+
+4. **测试质量** — 三项要求全部落地。
+   - 往返测试拒绝 0 与未暴露码：`xmp.rs:1582-1590` 显式把偏移 4 改 0 后断言 `decode == None`（文案「CS_NONE refused」）；`xmp.rs:1591-1593` `bad_cst[4] = 4` 断言 `None`；解码器本身 `matches!(i(4..8)?, 2 | 3)`（`xmp.rs:1526`）+ match 双保险。
+   - `b140b_probe.rs:205-219`：要求存在含 `blend without form` 的行、该行含 `IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`、且 stdout 不含 `BLEND_CS_NONE`；手写夹具偏移 4 = `3`（`b140b_probe.rs:35`）。字符串与上游 `_develop_blend_colorspace_to_str`（`blend.c:873-884`，`DEVELOP_BLEND_CS_RGB_DISPLAY → "BLEND_CS_RGB_DISPLAY"`）及 `imageop.c:4636-4637`（`IOP_CS_RGB → "IOP_CS_RGB"`）一致，pipe 行格式 `"%s, %s%s%s"`（`blend.c:1232-1238`）确认断言语义可达。
+   - `blend_gate.rs:221-237`：`Stage::Exposure → BlendColorspace::RgbDisplay`、`Stage::Tonecurve → BlendColorspace::Lab`（与 tonecurve 的 `IOP_CS_LAB` 一致）。
+   - 编译面：`CI=1 cargo test -p lightamer-cli --test b140b_probe --test blend_gate --no-run` 通过（两个 test 二进制均产出），未执行 22 MP 用例。
+
+5. **文档一致性** — 无与新行为矛盾的残留。
+   - `fixtures/oracle/README.md:203` 偏移 4 行改为「2 = LAB / 3 = RGB_DISPLAY；0 = CS_NONE 会让基线跳过混合」并引 `blend.c:1244-1275`/`:1344-1365`；`:227-229` g11 说明 `03000000`、tonecurve 用 Lab `02000000`，与夹具实测一致。
+   - `docs/ORACLE-BASELINE.md:411-427` 根因段（模板 0 不落地、两 switch 落 `default: break;`、B14-0b 写死 0 的 `IOP_CS_NONE, BLEND_CS_NONE` 历史读数）；`:437-446` B14-0bF2 实跑结论段（六档 mean/max、判别四对、引擎门、probe 两路 RGB）。
+   - 全仓 `CS_NONE` 检索：除上述两文档与代码注释/负测文案外，仅 `B140B-REPORT.md:12,39` 保留 pre-fix 历史读数（该文件属任务书禁改面，见残留风险）。
+
+6. **反向对照**（唯一一次，见下节）通过：写口改回 `0i32` → 3 条红；还原后 27 绿。
+
+7. **编码与工作区卫生**。
+   - `perl -MEncode -e 'decode("UTF-8", …, FB_CROAK)'`：`docs/ORACLE-BASELINE.md` 41376 字节/27220 字符 OK、`fixtures/oracle/README.md` 12886/10150 OK、`xmp.rs` 60360/60357 OK、`b140b_probe.rs` 10290/10290 OK、`blend_gate.rs` 28828/28828 OK、`expected-g11-exposure-blend50.xmp` 2030/2030 OK；本日志写入后同样按此校验。
+   - `git status --porcelain`（排除既有 `??`）最终仍只有上述 6 个 ` M`，无越界改动；`git diff --cached` 为空（无暂存）。
+
+## 反向对照
+
+- 操作：`apps/lightamer-cli/src/xmp.rs:90` 临时由 `&(self.blend_cst as i32).to_le_bytes()` 改为 `&0i32.to_le_bytes()`（备份为 `/tmp/b140bf2-xmp-backup.rs`），跑 `CI=1 cargo test -p lightamer-cli --lib -- xmp::`。
+- 观测：`test result: FAILED. 24 passed; 3 failed`。失败用例名（逐字）：
+  - `xmp::tests::blend_uniform_encodes_defaults_with_three_live_fields`（`xmp.rs:1471`，left `[0,0,0,0]` vs right `[3,0,0,0]`）
+  - `xmp::tests::blend_params_round_trip`（`xmp.rs:1575`，`layout decodes` —— 即 CS_NONE 拒收分支生效）
+  - `xmp::tests::g11_matches_golden_byte_for_byte`（`xmp.rs:1608`）
+- 还原：删除式回拷备份（`cp -p`）。还原后文件 sha256 = `eeb32dd73499a70766be113b5e096ae9579ab681a2959dd5b4af0d3a40c74e82`，与实验前一致；`git diff -- apps/lightamer-cli/src/xmp.rs | sha256sum` = `3b4c527c192834c3c73e53e5f4b08ff9b20c405064a0673fec69fda9491611d6`，与实验前同一值。
+- 还原后复跑同一过滤：**27 passed / 0 failed**。
+- 过程诚实记录：`cp -p` 把 mtime 也复原成更早值，第一次复跑命中 cargo 陈旧编译产物（仍报同 3 红）；对文件仅 `touch`（内容零改，sha256 不变）强制重编后得到 27 绿。工作区内容自始至终与实验前逐字节相同。
+
+## 残留风险
+
+1. **22 MP 门读数不可独立复核**：`b140b_probe`/`blend_gate` 按任务书禁跑，`docs/ORACLE-BASELINE.md:437-446` 的六档 `mean_lsb`（0.002137…0.005563）、`max` 1/1/1/1/12/24、判别四对与 probe 两路读数只能依赖执行者记录；截至复核时 `.work/gsd/phases/rust-core/waves/` 下**尚无 `B140BF2-REPORT.md`**（只有 `B140BF2-prompt.md`），这些数字暂无 lane 报告交叉印证。审计对象（写口与断言的代码路径）已核实可达、语义正确。
+2. **`b140b_probe` 断言的定位偏宽（minor）**：`tests/b140b_probe.rs:205` 用 `stdout.lines().find(|l| l.contains("blend without form"))` 取**第一条**匹配行，未钉到 exposure 模块行。当前 XMP `history_end=1`、链上只有 exposure，单条命中成立；若后续给 probe 增加第二个带混合的模块，断言可能匹配到别的模块行。非阻断。
+3. **probe 文件头注释陈旧（minor）**：`tests/b140b_probe.rs:17-18` 仍写「the `BlendParams` writer lands with the implementation」，而 B14-0b 已落地该写口；本波只改偏移值与断言，未顺手更正该句。非阻断。
+4. **`B140B-REPORT.md` 保留 pre-fix 读数**（`:12` `IOP_CS_NONE, BLEND_CS_NONE`、`:39` `blend_cst i32=0`）：该文件在任务书禁改面内，属历史执行记录；`docs/ORACLE-BASELINE.md:419` 已把它明确标注为「B14-0b 曾…」的历史事实，故不构成新行为矛盾，但单独阅读该报告者可能误读。
+5. 本复核未读任何图片、未跑基线二进制，`blend_0/50/100` 缩略图与 `b14-evidence/` 产物未复核（按禁读图约束，证据仅能依报告）。
+
+## 复核所用关键命令（均实际执行）
+
+- `git status --porcelain` / `git diff --stat` / `git diff -- <6 文件>`
+- `git -C <refs/dt-master> show 0217b5f1d5:{src/develop/blend.c,blend.h,format.c,src/iop/tonecurve.c,src/iop/exposure.c,src/common/utility.c,src/develop/imageop.c}`
+- `uv run python3`（解析 HEAD 版与工作区版 g11 hex，比长度/偏移）
+- `CI=1 cargo test -p lightamer-cli --lib -- xmp::`（27 绿）；反向对照同命令（3 红）后还原再跑（27 绿）
+- `CI=1 cargo test -p lightamer-cli --test b140b_probe --test blend_gate --no-run`
+- `perl -MEncode` UTF-8 严格解码校验；`grep -rn`（CS_NONE / blend_cst / uniform() / 0i32 写点）

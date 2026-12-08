@@ -190,14 +190,17 @@ preset 508，unbound 512，preserve 516）。
 
 出自上游 `src/develop/blend.h:187-236`（钉子 `0217b5f1d5`；对照架 `blend-params` 条目逐字抽取，
 `csrc/blend_params_tu.c` 以 `_Static_assert` 钉死 `sizeof == 420` 与全部 23 个 `offsetof`）。
-本批只写裸结构体（无 `dtmf` 尾巴；`blend_blob.c:21-47`）：`mask_mode = 1`（均匀）+ `opacity` 可设，
-其余取 `_default_blendop_params`（`blend.c:41-64`）。读入侧 hex 即裸解码（`exif.cc:4071-4135`），
+本批只写裸结构体（无 `dtmf` 尾巴；`blend_blob.c:21-47`）：`mask_mode = 1`（均匀）、
+`blend_cst`（模块自己的混合空间）与 `opacity` 可设，其余取 `_default_blendop_params`
+（`blend.c:41-64`）——暗房经 `dt_develop_blend_init_blend_parameters`（`blend.c:121-127`）
+把 `blend_cst` 写成 `dt_develop_blend_default_module_blend_colorspace` 的结果，
+**模板里的 0 从不落地**。读入侧 hex 即裸解码（`exif.cc:4071-4135`），
 `gz` 前缀才走压缩分支；基线把 `mask_mode = 1` 的均匀条目就地迁成 flexi（17）再渲染同值。
 
 | 偏移 | 字段 | C 类型 | 说明 |
 |---|---|---|---|
 | 0 | `mask_mode` | uint32 | 1 = 均匀（`DEVELOP_MASK_ENABLED`） |
-| 4 | `blend_cst` | int32 | 0 = `CS_NONE`（模块自带空间） |
+| 4 | `blend_cst` | int32 | 2 = `LAB` / 3 = `RGB_DISPLAY`（`workflow=none` 的 RGB 模块）；**0 = `CS_NONE` 会让基线跳过混合**（`blend.c:1244-1275`/`:1344-1365` 落 `default: break;`）|
 | 8 | `blend_mode` | uint32 | `0x18` = `NORMAL2`（不钳） |
 | 12 | `blend_parameter` | float | 0.0 |
 | 16 | `opacity` | float | 0–100（darktable 量纲） |
@@ -220,5 +223,7 @@ preset 508，unbound 512，preserve 516）。
 | 412 | `raster_mask_id` | int32 | -1 = `INVALID_MASKID` |
 | 416 | `raster_mask_invert` | int32 | 0 = FALSE |
 
-- `expected-g11-exposure-blend50.xmp`：exposure +1EV 单条 + 均匀 50（`BlendParams::uniform(50.0)` 生成，
-  B14-0b 整链门用；`emit_xmp_with_blends` 输出与其逐字节相同）。
+- `expected-g11-exposure-blend50.xmp`：exposure +1EV 单条 + 均匀 50（
+  `BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0)` 生成，偏移 4 = `03000000`，
+  B14-0b 整链门用；`emit_xmp_with_blends` 输出与其逐字节相同）。`tonecurve` 侧同型号用
+  `BlendColorspace::Lab`（偏移 4 = `02000000`）。

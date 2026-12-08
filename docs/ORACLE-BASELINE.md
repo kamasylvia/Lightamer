@@ -408,11 +408,21 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    420 字节与 23 个字段偏移由对照架 `blend-params` 条目逐字钉死
    （`csrc/blend_params_tu.c` 的 `_Static_assert(sizeof == 420)` + 全 `offsetof`；
    `blend.h:187-236` @ `0217b5f1d5`）。
-2. 基线行为（22 MP DNG 实测）：v15 裸结构体（`mask_mode = 1`、`opacity = 50`、
-   `NORMAL2`）被接受，`-d pipe` 报 `blend without form`（`IOP_CS_NONE /
-   BLEND_CS_NONE`，显示 RGB 工作空间原地混合，无转换）；读入时 `mask_mode = 1`
-   就地迁成 flexi（17），两条渲染同像素（`migrate_legacy.c` 的
-   `_migrate_to_uniform` + `blend.c:1157-1225` 空组 `fill 1.0`）。
+2. 基线行为（22 MP DNG 实测）：写口必须把 `blend_cst` 写成模块自己的混合
+   空间（`BlendColorspace`：Lab 模块如 `tonecurve` = `DEVELOP_BLEND_CS_LAB (2)`；
+   `workflow=none` 的 RGB 模块如 `exposure` = `DEVELOP_BLEND_CS_RGB_DISPLAY (3)`）。
+   上游 `_default_blendop_params` 里的 `CS_NONE (0)` 只是模板——暗房经
+   `dt_develop_blend_init_blend_parameters`（`blend.c:121-127`）覆盖成模块空间；
+   `dt_develop_blend_process` 的两个 `switch (blend_csp)`（`blend.c:1244-1275` 的
+   make_mask + `:1344-1365` 的混合算子）对 `0` 都落 `default: break;`，
+   **既不乘不透明度也不执行混合**，模块 100% 原样放过。B14-0b 曾把 0 写死，
+   `-d pipe` 因而是 `IOP_CS_NONE, BLEND_CS_NONE`（dt 侧完全没混合，B14-0bF
+   首个变体 `exposure-0: mean_lsb 7941.84` 即此）。修正后 `-d pipe` 实测报
+   `IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`（`b140b_probe` 强断言，且禁止
+   `BLEND_CS_NONE` 出现）；读入时 `mask_mode = 1` 就地迁成 flexi（17），
+   两条渲染同像素（`migrate_legacy.c` 的 `_migrate_to_uniform` +
+   `blend.c:1157-1225` 空组 `fill 1.0`）。`raw (1)` / `rgb_scene (4)` 暂不暴露，
+   后者还需同步四个 `blendif_boost_factors = -6.64385619f`（`blend.c:100-119`）。
 3. 门：`apps/lightamer-cli/tests/blend_gate.rs`（`exposure` +1EV ×
    不透明度 {0, 50, 100} 三档 + `tonecurve` RGB 联动 L × 同三档；
    Lab 缩放往返路在 tonecurve 三档里。四硬门 + 最佳偏移 + prefs 前后对，
@@ -424,3 +434,13 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    末胜；未知模块/无混合声明/域外一律类型化拒绝）。演示：
    `blend-demo --input RAW --out DIR [--evidence DIR]`（三档 0/50/100 +
    禁用/缺席直通对字节同；`Scripts/rust-b14-blend-demo.sh` 一键跑）。
+5. 实跑结论（2026-12-09 B14-0bF2，修正 `blend_cst` 后，22 MP）：
+   六档最佳偏移全 `(0,0)`，`mean_lsb` = exposure 0/50/100 依次
+   0.002137 / 0.002527 / 0.002728，tonecurve 依次 0.002651 / 0.004280 /
+   0.005563；`max` = 1/1/1/1/12/24；`in_tol` 恒 1.0、coverage 1.0。
+   判别四对：`exposure` at0-vs-empty 与 full-vs-noblend 均 0；`tonecurve`
+   at0-vs-empty 0.001160、full-vs-noblend 0.000416（`max` ≤ 1）。
+   引擎门：`Engine` 导出与探针 PNG 逐字节相同（5760×3840，16-bit）。
+   `b140b_probe`：`-d pipe` 两路（`mask_mode` 1/17）均报
+   `IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`，无 `BLEND_CS_NONE`，两渲染像素相等、
+   prefs 前后逐字节一致。
