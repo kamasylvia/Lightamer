@@ -1310,6 +1310,11 @@ fn run_tiled(
         run_tile(&mut run, tile, tight)?;
         calls += 1;
     }
+    // The tile loop is done (`run` is dead past this point): return the two
+    // scratch budgets before the whole-frame converted copy below asks the
+    // same budget for another full plane.
+    drop(scratch_in);
+    drop(scratch_out);
     if node.blend.is_some() {
         // Tiled blending still runs once over the whole assembled output
         // (upstream blends after tile assembly, not per tile). The module ate
@@ -1610,18 +1615,21 @@ mod tests {
     use lightamer_color::profile::{BuiltinProfile, Intent, LUT_SAMPLES, builtin_profile};
     use lightamer_color::transform::{LabConverter, LabDirection};
     use lightamer_geom::Roi as GeomRoi;
-    use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeState, WorkProfile};
+    use lightamer_iop_traits::{
+        ColorSpace, CommitData, ImageInfo, IopModule, ModuleDesc, ModuleFlags, PipeError,
+        PipeState, Plane, PlaneMut, Roi, TilingReq, WorkProfile, get_float,
+    };
     use lightamer_raster::{Frame, FrameExtent, PixelFormat};
     use lightamer_testkit::IdentityModule;
-    use serde_json::json;
+    use serde_json::{Map, Value, json};
     use std::sync::{Arc, Mutex};
 
     use super::{Pipe, RenderError, RenderRequest};
     use crate::chain::{BufGeometry, PipeNode, dimensions, forward};
     use crate::fakes::{
         FakeBackendFail, FakeBadRoi, FakeCopy, FakeFail, FakeGain, FakeMem, FakePosition,
-        FakeScale, FakeScaleCopy, FakeSource, FakeStateReader, FakeStateWriter, Probe, no_params,
-        table,
+        FakeScale, FakeScaleCopy, FakeSource, FakeStateReader, FakeStateWriter, Probe,
+        desc_with_flags, no_params, table,
     };
     use crate::kinds::PipeKind;
 
@@ -4717,5 +4725,216 @@ mod tests {
         assert_eq!(second.frame().as_slice(), first.frame().as_slice());
         assert_eq!(*processes.lock().unwrap(), vec![4.0, 4.0]);
         assert_eq!(*commits.lock().unwrap(), vec![2.0, 2.0]);
+    }
+
+    /// Gain with a heavy tiling request: [`FakeGain`] never tiles (its
+    /// default factor 2.0 trips the 2.2 no-gain gate), so the tiled blend leg
+    /// needs a gain that carries [`FakeMem`]'s factor 8.
+    struct TiledGain {
+        desc: ModuleDesc,
+        colors: Option<(ColorSpace, ColorSpace)>,
+    }
+
+    impl TiledGain {
+        fn new(id: &'static str) -> Self {
+            Self {
+                desc: desc_with_flags(id, Some(ModuleFlags::TILING)),
+                colors: None,
+            }
+        }
+
+        /// Overrides the colorspace pair this fake declares.
+        #[must_use]
+        fn with_colors(mut self, input: ColorSpace, output: ColorSpace) -> Self {
+            self.colors = Some((input, output));
+            self
+        }
+    }
+
+    #[derive(Debug)]
+    struct TiledGainCommit {
+        gain: f32,
+    }
+
+    impl IopModule for TiledGain {
+        fn desc(&self) -> &ModuleDesc {
+            &self.desc
+        }
+
+        fn colorspaces(&self) -> (ColorSpace, ColorSpace) {
+            self.colors.unwrap_or((ColorSpace::Rgb, ColorSpace::Rgb))
+        }
+
+        fn commit(
+            &self,
+            params: &Map<String, Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: PipeKind,
+        ) -> Result<CommitData, PipeError> {
+            #[expect(clippy::cast_possible_truncation)]
+            // test gains are small; the downcast cannot lose them
+            let gain = get_float(params, "gain")? as f32;
+            Ok(Arc::new(TiledGainCommit { gain }))
+        }
+
+        fn tiling(&self, _data: &CommitData, _rin: &Roi, _rout: &Roi) -> TilingReq {
+            TilingReq {
+                factor: 8.0,
+                maxbuf: 1.0,
+                overhead: 0,
+                overlap: 0,
+                align: 1,
+            }
+        }
+
+        fn process(
+            &self,
+            data: &CommitData,
+            input: &Plane<'_>,
+            output: &mut PlaneMut<'_>,
+            rin: Roi,
+            rout: Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), PipeError> {
+            let Some(commit) = data.downcast_ref::<TiledGainCommit>() else {
+                return Err(PipeError::Backend(
+                    "tiled gain opened a foreign commit".to_owned(),
+                ));
+            };
+            FakeCopy::copy_planes(input, output, rin, rout)?;
+            for y in 0..rout.height.max(0).cast_unsigned() {
+                let dst = output.row_mut(y)?;
+                for value in dst.iter_mut() {
+                    *value *= commit.gain;
+                }
+            }
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn tiled_blend_matches_untiled_bitwise() {
+        // 64x64 frame (65_536 bytes), factor 8: the same 200_000 budget as
+        // `tiled_copy_matches_untiled_bitwise` tiles 3x3; a 4 GiB budget
+        // stays untiled.
+        let tiled_lookup = table(vec![Arc::new(TiledGain::new("mod_g"))]);
+        let plain_lookup = table(vec![Arc::new(TiledGain::new("mod_g"))]);
+        let image = image();
+        let input = pattern_frame(64, 64);
+        let nodes = vec![blend_node("mod_g", 50.0)];
+        let mut tiled = Pipe::with_budget_and_floor(PipeKind::Full, 200_000, 0);
+        let tiled_out = render_ok(
+            &mut tiled,
+            &nodes,
+            &tiled_lookup,
+            &image,
+            &input,
+            geom(0, 0, 64, 64),
+        );
+        let mut plain = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let plain_out = render_ok(
+            &mut plain,
+            &nodes,
+            &plain_lookup,
+            &image,
+            &input,
+            geom(0, 0, 64, 64),
+        );
+        assert_eq!(tiled_out.frame().as_slice(), plain_out.frame().as_slice());
+        // The blend really ran on the tiled leg: without it the doubled
+        // face would survive untouched.
+        let mut bare = Pipe::with_budget_and_floor(PipeKind::Full, 200_000, 0);
+        let bare_out = render_ok(
+            &mut bare,
+            &[gain_node("mod_g", 2.0)],
+            &tiled_lookup,
+            &image,
+            &input,
+            geom(0, 0, 64, 64),
+        );
+        assert_ne!(tiled_out.frame().as_slice(), bare_out.frame().as_slice());
+        let trace = tiled.last_trace();
+        assert_eq!(trace.len(), 1);
+        assert!(trace[0].process_calls > 1);
+        let plain_trace = plain.last_trace();
+        assert_eq!(plain_trace.len(), 1);
+        assert_eq!(plain_trace[0].process_calls, 1);
+    }
+
+    #[test]
+    fn tiled_blend_with_conversion_matches_untiled_bitwise() {
+        // Same two-node conversion chain as
+        // `tiled_conversion_matches_the_whole_frame`, but the Lab node also
+        // doubles its lanes under opacity 50: the tiled leg blends the
+        // whole-frame converted copy, the untiled leg its per-node copy —
+        // bitwise equal only if both copy legs convert identically.
+        let lookup = table(vec![
+            Arc::new(
+                FakeCopy::new("mod_pub", Arc::new(Probe::new()))
+                    .with_work_profile(WorkProfile::Builtin(4)),
+            ),
+            Arc::new(TiledGain::new("mod_lab").with_colors(ColorSpace::Lab, ColorSpace::Lab)),
+        ]);
+        let image = image();
+        let input = pattern_frame(64, 64);
+        let mut lab_params = no_params();
+        lab_params.insert("gain".to_owned(), json!({"type": "float", "value": 2.0}));
+        let nodes = vec![
+            node("mod_pub"),
+            PipeNode {
+                id: "mod_lab".to_owned(),
+                multi: 0,
+                params: lab_params,
+                blend: Some(lightamer_blend::BlendSettings::checked(50.0).unwrap()),
+            },
+        ];
+        let no_cancel = || false;
+        let frame_bytes = 64 * 64 * 4 * 4;
+        // Four frames, not two and a half: the tiled blend leg holds the
+        // output plane and the whole-frame converted copy at once (plus tile
+        // scratch), while factor 8 + 1 (conversion) still forces tiles.
+        let mut tiled = Pipe::with_budget_and_floor(PipeKind::Full, frame_bytes * 4, 0);
+        let tiled_req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: geom(0, 0, 64, 64),
+            cancel: &no_cancel,
+        };
+        let tiled_out = tiled.render(&tiled_req).expect("tiled render");
+        assert!(
+            tiled
+                .last_trace()
+                .get(1)
+                .is_some_and(|report| report.process_calls > 1),
+            "the conversion step routes big frames to tiles"
+        );
+        let mut whole = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let whole_out = whole.render(&tiled_req).expect("whole render");
+        assert_eq!(
+            tiled_out.frame().as_slice(),
+            whole_out.frame().as_slice(),
+            "tiles and whole frame agree bitwise"
+        );
+        // The blend step is what the two legs share: the unblended tiled
+        // chain (same grid, doubled face untouched) differs.
+        let bare_nodes = [node("mod_pub"), gain_node("mod_lab", 2.0)];
+        let mut bare = Pipe::with_budget_and_floor(PipeKind::Full, frame_bytes * 4, 0);
+        let bare_req = RenderRequest {
+            nodes: &bare_nodes,
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: geom(0, 0, 64, 64),
+            cancel: &no_cancel,
+        };
+        let bare_out = bare.render(&bare_req).expect("bare render");
+        assert_ne!(tiled_out.frame().as_slice(), bare_out.frame().as_slice());
     }
 }
