@@ -52,7 +52,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
      fetch   --lock P [--cache-dir D]                    download + verify DMG\n\
      render  --image I [--xmp X] --out O [--backend cpu|opencl]\n\
              [--lock P] [--cache-dir D] [--log L] [--keep-tmp]\n\
-     cmp     A.png B.png [--tol F] [--max-mean F] [--min-in-tol F] [--mirror-x]\n\
+     cmp     A.png B.png [--tol F] [--max-mean F] [--min-in-tol F] [--mirror-x] [--worst N] [--radius R]\n\
      emit-xmp --image I [--exposure-ev F] [--flip-x] [--output O]\n\
      selftest [--lock P] [--cache-dir D] [--sample S] [--workdir W]\n\
      capabilities
@@ -229,9 +229,24 @@ fn parse_f64(flag: &str, value: Option<String>) -> Result<Option<f64>, Failure> 
 }
 
 fn cmd_cmp(args: &Args) -> Result<(), Failure> {
-    args.check_only(&["--tol", "--max-mean", "--min-in-tol", "--mirror-x"])?;
+    args.check_only(&[
+        "--tol",
+        "--max-mean",
+        "--min-in-tol",
+        "--mirror-x",
+        "--worst",
+        "--radius",
+    ])?;
     if args.positionals.len() != 2 {
         return Err(Failure::Usage("cmp wants exactly 2 PNGs".to_owned()));
+    }
+    // Display-only flags parse before any image reads, so flag misuse fails
+    // fast without touching the PNGs.
+    let worst =
+        cmp::parse_worst_count("--worst", args.value("--worst")?).map_err(Failure::Usage)?;
+    let radius = cmp::parse_radius("--radius", args.value("--radius")?).map_err(Failure::Usage)?;
+    if radius.is_some() && worst.is_none() {
+        return Err(Failure::Usage("--radius needs --worst".to_owned()));
     }
     let opts = cmp::Options {
         tol: parse_f64("--tol", args.value("--tol")?)?.unwrap_or(cmp::DEFAULT_TOL),
@@ -249,6 +264,23 @@ fn cmd_cmp(args: &Args) -> Result<(), Failure> {
         cmp::format_stats(&stats, &args.positionals[0], &args.positionals[1])
     );
     let violations = cmp::check_gates(&stats, &opts);
+    if let Some(n) = worst {
+        // Same pair, decoded once more for the dump only; the stats path
+        // above is untouched.
+        let a = cmp::read_png(Path::new(&args.positionals[0]))?;
+        let b = cmp::read_png(Path::new(&args.positionals[1]))?;
+        let samples = cmp::worst_samples(&a, &b, opts.mirror_x_b, n)?;
+        print!("{}", cmp::format_worst_section(&samples, n));
+        if let Some(r) = radius {
+            match samples.first() {
+                Some(top) => print!(
+                    "{}",
+                    cmp::format_neighborhood(&a, &b, opts.mirror_x_b, top.x, top.y, r)
+                ),
+                None => println!("neighborhood: none (empty worst list)"),
+            }
+        }
+    }
     if violations.is_empty() {
         println!("cmp: gates PASS");
         Ok(())

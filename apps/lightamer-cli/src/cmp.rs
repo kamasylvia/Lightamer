@@ -6,9 +6,18 @@
 
 use crate::util::{self, Error};
 use png::{BitDepth, ColorType};
+use std::cmp::Reverse;
+use std::collections::BinaryHeap;
+use std::fmt::Write as _;
 use std::fs;
 use std::io::BufReader;
 use std::path::Path;
+
+/// Largest `--worst N` kept (bounds the heap and the printed rows).
+pub const MAX_WORST: usize = 1000;
+
+/// Largest `--radius R` (bounds the printed neighborhood to 129² rows).
+pub const MAX_RADIUS: u32 = 64;
 
 /// Default tolerance in normalized units (1/255 ≈ 257 LSB16).
 pub const DEFAULT_TOL: f64 = 1.0 / 255.0;
@@ -49,6 +58,40 @@ impl Default for Options {
             min_in_tol: None,
             mirror_x_b: false,
         }
+    }
+}
+
+/// Parses `--worst N`: an integer 0..=`MAX_WORST` (`None` = flag absent).
+///
+/// `0` is legal (prints an empty section); anything else non-parsable or
+/// over the cap is a usage error. Unlike `parse_count` in `main.rs`, zero
+/// is accepted here.
+///
+/// # Errors
+///
+/// Returns the message for `Failure::Usage` when the value is missing-shaped.
+pub fn parse_worst_count(flag: &str, value: Option<String>) -> Result<Option<usize>, String> {
+    let Some(text) = value else {
+        return Ok(None);
+    };
+    match text.parse::<usize>() {
+        Ok(n) if n <= MAX_WORST => Ok(Some(n)),
+        _ => Err(format!("{flag} wants an integer 0..={MAX_WORST}")),
+    }
+}
+
+/// Parses `--radius R`: an integer 0..=`MAX_RADIUS` (`None` = flag absent).
+///
+/// # Errors
+///
+/// Returns the message for `Failure::Usage` when the value is missing-shaped.
+pub fn parse_radius(flag: &str, value: Option<String>) -> Result<Option<u32>, String> {
+    let Some(text) = value else {
+        return Ok(None);
+    };
+    match text.parse::<u32>() {
+        Ok(n) if n <= MAX_RADIUS => Ok(Some(n)),
+        _ => Err(format!("{flag} wants an integer 0..={MAX_RADIUS}")),
     }
 }
 
@@ -303,6 +346,118 @@ pub fn compare(a_path: &Path, b_path: &Path, opts: &Options) -> Result<Stats, Er
     compare_images(&a, &b, opts)
 }
 
+/// One worst sample: A-side coordinates, both native values, and the diff.
+///
+/// `serial` is the A-side row-major sample index; it only orders ties and
+/// never prints.
+#[derive(Clone, Copy, Debug)]
+pub struct WorstSample {
+    /// A-side x.
+    pub x: u32,
+    /// A-side y.
+    pub y: u32,
+    /// Channel index.
+    pub c: u8,
+    /// A-side native value.
+    pub a: u16,
+    /// B-side native value (mirrored x when `mirror_x_b`).
+    pub b: u16,
+    /// Absolute diff in native LSB units.
+    pub diff: u16,
+    /// A-side row-major sample index (tie order only).
+    pub serial: u64,
+}
+
+impl PartialEq for WorstSample {
+    fn eq(&self, other: &Self) -> bool {
+        (self.diff, self.serial) == (other.diff, other.serial)
+    }
+}
+
+impl Eq for WorstSample {}
+
+impl PartialOrd for WorstSample {
+    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
+impl Ord for WorstSample {
+    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
+        (self.diff, self.serial).cmp(&(other.diff, other.serial))
+    }
+}
+
+/// Top-`N` samples by absolute diff (descending diff, ascending serial).
+///
+/// Same geometry check and mirror rule as [`compare_images`]; `(x, y)` is
+/// always the A-side coordinate. One bounded-heap pass, O(N) memory.
+/// `n == 0` returns empty.
+///
+/// # Errors
+///
+/// Returns [`Error`] when geometry, depth, or channel count differ.
+#[expect(clippy::cast_possible_truncation)]
+// The u64 sample index addresses `samples` itself, so it always fits.
+pub fn worst_samples(
+    a: &Image,
+    b: &Image,
+    mirror_x_b: bool,
+    n: usize,
+) -> Result<Vec<WorstSample>, Error> {
+    if (a.width, a.height, a.bit_depth, a.channels) != (b.width, b.height, b.bit_depth, b.channels)
+    {
+        return Err(Error::new(format!(
+            "geometry mismatch: {}x{} d{} c{} vs {}x{} d{} c{}",
+            a.width, a.height, a.bit_depth, a.channels, b.width, b.height, b.bit_depth, b.channels
+        )));
+    }
+    if n == 0 {
+        return Ok(Vec::new());
+    }
+    let (width, height, channels) = (a.width, a.height, a.channels);
+    // Min-heap of the N largest: the top is the smallest kept, evicted
+    // when a larger sample arrives.
+    let mut heap: BinaryHeap<Reverse<WorstSample>> = BinaryHeap::with_capacity(n + 1);
+    for y in 0..height {
+        for x in 0..width {
+            let bx = if mirror_x_b { width - 1 - x } else { x };
+            for c in 0..channels {
+                // u64 index math (no narrowing casts); the index always fits:
+                // it addresses `samples`, which is already allocated.
+                let ia = (u64::from(y) * u64::from(width) + u64::from(x)) * u64::from(channels)
+                    + u64::from(c);
+                let ib = (u64::from(y) * u64::from(width) + u64::from(bx)) * u64::from(channels)
+                    + u64::from(c);
+                let va = *a
+                    .samples
+                    .get(ia as usize)
+                    .ok_or_else(|| short_image(ia as usize, a.samples.len()))?;
+                let vb = *b
+                    .samples
+                    .get(ib as usize)
+                    .ok_or_else(|| short_image(ib as usize, b.samples.len()))?;
+                let sample = WorstSample {
+                    x,
+                    y,
+                    c,
+                    a: va,
+                    b: vb,
+                    diff: va.abs_diff(vb),
+                    serial: ia,
+                };
+                heap.push(Reverse(sample));
+                if heap.len() > n {
+                    heap.pop();
+                }
+            }
+        }
+    }
+    let mut out: Vec<WorstSample> = heap.into_iter().map(|entry| entry.0).collect();
+    out.sort_by(|p, q| q.diff.cmp(&p.diff).then_with(|| p.serial.cmp(&q.serial)));
+    Ok(out)
+}
+
 /// Gate violations (`max_mean_lsb`, `min_in_tol`); empty means pass.
 #[must_use]
 pub fn check_gates(stats: &Stats, opts: &Options) -> Vec<String> {
@@ -357,6 +512,82 @@ pub fn format_stats(stats: &Stats, a_name: &str, b_name: &str) -> String {
         stats.mean_ch_a,
         stats.mean_ch_b,
     )
+}
+
+/// Worst-sample section for `--worst N` (exact literals; ends with newline).
+#[must_use]
+pub fn format_worst_section(samples: &[WorstSample], requested: usize) -> String {
+    let mut out = format!(
+        "worst requested={requested} reported={}\nx,y,ch,a,b,diff\n",
+        samples.len()
+    );
+    for sample in samples {
+        let _ = writeln!(
+            out,
+            "{},{},{},{},{},{}",
+            sample.x, sample.y, sample.c, sample.a, sample.b, sample.diff
+        );
+    }
+    out
+}
+
+/// Neighborhood section for `--radius R` around `(x, y)` (exact literals).
+///
+/// The window is `(2R+1)^2` clipped to the frame; rows print all channels
+/// space-separated (same caliber as [`compare_images`], alpha included).
+#[must_use]
+#[expect(clippy::many_single_char_names)]
+// A/B-side images and x/y/r read best short, matching `compare_images`.
+#[expect(clippy::cast_possible_truncation)]
+// The u64 window math addresses `samples` itself, so it always fits.
+pub fn format_neighborhood(
+    a: &Image,
+    b: &Image,
+    mirror_x_b: bool,
+    x: u32,
+    y: u32,
+    radius: u32,
+) -> String {
+    let (w, h) = (u64::from(a.width), u64::from(a.height));
+    if w == 0 || h == 0 {
+        return String::new();
+    }
+    let r = u64::from(radius);
+    let (x0, x1) = (
+        u64::from(x).saturating_sub(r),
+        (u64::from(x) + r).min(w - 1),
+    );
+    let (y0, y1) = (
+        u64::from(y).saturating_sub(r),
+        (u64::from(y) + r).min(h - 1),
+    );
+    let channels = usize::from(a.channels);
+    // Lengths were proven by `worst_samples` on the same pair (its `.get()`
+    // errors on short images); the clipped window is in-bounds by
+    // construction, so a miss here can only read 0, never panic.
+    let mut out = format!(
+        "neighborhood x={x} y={y} r={radius}{}\n",
+        if mirror_x_b { " mirrored" } else { "" },
+    );
+    for yy in y0..=y1 {
+        for xx in x0..=x1 {
+            let bx = if mirror_x_b { w - 1 - xx } else { xx };
+            let row = |img: &Image, xxx: u64| {
+                (0..channels)
+                    .map(|c| {
+                        img.samples
+                            .get(((yy * w + xxx) as usize) * channels + c)
+                            .copied()
+                            .unwrap_or(0)
+                            .to_string()
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            };
+            let _ = writeln!(out, "({xx},{yy}) A=[{}] B=[{}]", row(a, xx), row(b, bx));
+        }
+    }
+    out
 }
 
 #[cfg(test)]
@@ -475,5 +706,152 @@ mod tests {
         write_rgb16(&b_path, 2, 1, &[0, 0, 0, 0, 0, 0]);
         assert!(compare(&a_path, &b_path, &Options::default()).is_err());
         util::remove_dir_quiet(&dir);
+    }
+
+    fn worst_of(a: &Image, b: &Image, n: usize) -> Vec<WorstSample> {
+        worst_samples(a, b, false, n).unwrap()
+    }
+
+    fn tiny_pair(a_pixels: &[u16], b_pixels: &[u16]) -> (Image, Image) {
+        // 2x1 RGB16 pair built straight as `Image` (no PNG round trip).
+        let make = |pixels: &[u16]| Image {
+            width: 2,
+            height: 1,
+            bit_depth: 16,
+            channels: 3,
+            samples: pixels.to_vec(),
+        };
+        (make(a_pixels), make(b_pixels))
+    }
+
+    #[test]
+    fn worst_returns_top_n_sorted() {
+        // Diffs: pixel0 [0,10,20], pixel1 [5,20,1000]; serials 0..5.
+        let (a, b) = tiny_pair(
+            &[100, 100, 100, 200, 200, 200],
+            &[100, 110, 120, 205, 220, 1200],
+        );
+        let top = worst_of(&a, &b, 3);
+        assert_eq!(top.len(), 3);
+        assert_eq!((top[0].x, top[0].y, top[0].c), (1, 0, 2));
+        assert_eq!((top[0].a, top[0].b, top[0].diff), (200, 1200, 1000));
+        assert_eq!((top[1].diff, top[1].serial), (20, 2));
+        assert_eq!((top[2].diff, top[2].serial), (20, 4));
+        // serial breaks the 20/20 tie: channel 2 of pixel 0 first.
+        assert_eq!((top[1].x, top[1].c), (0, 2));
+        assert_eq!((top[2].x, top[2].c), (1, 1));
+    }
+
+    #[test]
+    fn worst_section_empty_exact_literal() {
+        assert_eq!(
+            format_worst_section(&[], 0),
+            "worst requested=0 reported=0\nx,y,ch,a,b,diff\n"
+        );
+        let (a, b) = tiny_pair(&[7, 7, 7, 7, 7, 7], &[7, 7, 7, 9, 7, 7]);
+        let top = worst_of(&a, &b, 1);
+        assert_eq!(top.len(), 1);
+        assert_eq!(
+            format_worst_section(&top, 1),
+            "worst requested=1 reported=1\nx,y,ch,a,b,diff\n1,0,0,7,9,2\n"
+        );
+    }
+
+    #[test]
+    fn mirror_worst_matches_unmirrored() {
+        // B is A flipped: mirror aligns them, worst must vanish.
+        let (a, b) = tiny_pair(&[1, 2, 3, 4, 5, 6], &[4, 5, 6, 1, 2, 3]);
+        let plain = worst_of(&a, &b, 6);
+        assert!(plain.iter().any(|s| s.diff > 0));
+        let aligned = worst_samples(&a, &b, true, 6).unwrap();
+        assert!(aligned.iter().all(|s| s.diff == 0));
+        assert_eq!(aligned.len(), 6);
+    }
+
+    #[test]
+    fn worst_geometry_mismatch_is_error() {
+        fn frame(width: u32, bit_depth: u8) -> Image {
+            Image {
+                width,
+                height: 1,
+                bit_depth,
+                channels: 3,
+                samples: vec![0; 6],
+            }
+        }
+        // Geometry differs while the buffers stay 2x1: mismatch first.
+        assert!(worst_samples(&frame(2, 16), &frame(1, 16), false, 3).is_err());
+        assert!(worst_samples(&frame(2, 16), &frame(2, 8), false, 3).is_err());
+        assert!(worst_samples(&frame(2, 16), &frame(2, 16), false, 3).is_ok());
+    }
+
+    #[test]
+    fn neighborhood_clips_at_edges() {
+        // 3x2 RGB16, values = serial (x + 3y per pixel, channel c).
+        let serial_frame: Vec<u16> = (0..18).collect();
+        let (a, b) = (
+            Image {
+                width: 3,
+                height: 2,
+                bit_depth: 16,
+                channels: 3,
+                samples: serial_frame.clone(),
+            },
+            Image {
+                width: 3,
+                height: 2,
+                bit_depth: 16,
+                channels: 3,
+                samples: serial_frame,
+            },
+        );
+        // Corner (0,0) r=3 clips to the 3x2 frame: 6 rows.
+        let corner = format_neighborhood(&a, &b, false, 0, 0, 3);
+        assert_eq!(corner.lines().count(), 1 + 6);
+        assert!(corner.starts_with("neighborhood x=0 y=0 r=3\n"));
+        assert!(corner.contains("(0,0) A=[0 1 2] B=[0 1 2]\n"));
+        assert!(corner.contains("(2,1) A=[15 16 17] B=[15 16 17]\n"));
+        // Center r=1 on 3x2 clips vertically: 3x2 = 6 rows; both sides equal.
+        let center = format_neighborhood(&a, &b, false, 1, 0, 1);
+        assert_eq!(center.lines().count(), 1 + 6);
+        // Mirror header carries the mark; values come from the flipped side.
+        let mirrored = format_neighborhood(&a, &b, true, 0, 0, 0);
+        assert!(mirrored.starts_with("neighborhood x=0 y=0 r=0 mirrored\n"));
+        assert!(mirrored.contains("(0,0) A=[0 1 2] B=[6 7 8]\n"));
+    }
+
+    #[test]
+    fn worst_count_rejects_over_cap() {
+        assert_eq!(parse_worst_count("--worst", None).unwrap(), None);
+        assert_eq!(
+            parse_worst_count("--worst", Some("20".to_owned())).unwrap(),
+            Some(20)
+        );
+        assert_eq!(
+            parse_worst_count("--worst", Some("0".to_owned())).unwrap(),
+            Some(0)
+        );
+        assert_eq!(
+            parse_worst_count("--worst", Some("1000".to_owned())).unwrap(),
+            Some(1000)
+        );
+        assert!(parse_worst_count("--worst", Some("1001".to_owned())).is_err());
+        assert!(parse_worst_count("--worst", Some("-1".to_owned())).is_err());
+        assert!(parse_worst_count("--worst", Some("20.5".to_owned())).is_err());
+    }
+
+    #[test]
+    fn radius_rejects_over_cap() {
+        assert_eq!(parse_radius("--radius", None).unwrap(), None);
+        assert_eq!(
+            parse_radius("--radius", Some("3".to_owned())).unwrap(),
+            Some(3)
+        );
+        assert_eq!(
+            parse_radius("--radius", Some("64".to_owned())).unwrap(),
+            Some(64)
+        );
+        assert!(parse_radius("--radius", Some("65".to_owned())).is_err());
+        assert!(parse_radius("--radius", Some("x".to_owned())).is_err());
     }
 }
