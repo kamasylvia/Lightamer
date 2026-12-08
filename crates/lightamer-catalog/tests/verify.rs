@@ -230,9 +230,9 @@ fn verify_reports_torn_page_as_integrity_finding() -> Result<(), Box<dyn std::er
     // autoindex root (looked up, never hard-coded). Tables stay readable, so
     // verification returns a report with the damage as a finding instead of
     // failing outright; the 100-byte header and page 1 stay intact. (A torn
-    // table page also opens, but the later content checks then fail outright
-    // instead of reporting: probed 2026-12-08, `photos` table page tears
-    // `open_session` yet fails `verify_session` past `check_integrity`.)
+    // table page likewise opens and still returns a report with one
+    // `integrity` finding — the integrity refusal is itself the signal; see
+    // the next test.)
     let target_page: i64 = session.connection().query_row(
         "SELECT rootpage FROM sqlite_master WHERE name = 'sqlite_autoindex_favorites_1'",
         [],

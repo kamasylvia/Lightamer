@@ -2,7 +2,8 @@
 //! Read-only session verification: structural and content checks that never
 //! write.
 //!
-//! [`verify_session`] runs every check against an open connection and
+//! [`verify_session`] runs the integrity check first against an open
+//! connection, then the content checks only while integrity is clean, and
 //! returns a [`VerifyReport`]: one [`Finding`] per problem with a severity,
 //! a stable code, a human-readable detail, and the id of the command that
 //! repairs it (empty for informational findings, which need no repair).
