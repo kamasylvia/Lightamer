@@ -407,7 +407,7 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `BlendParams::encode_le`；`exif.cc:4071-4135` 读入 hex 即裸解码）。
    420 字节与 23 个字段偏移由对照架 `blend-params` 条目逐字钉死
    （`csrc/blend_params_tu.c` 的 `_Static_assert(sizeof == 420)` + 全 `offsetof`；
-   `blend.h:187-238` @ `0217b5f1d5`）。
+   `blend.h:187-236` @ `0217b5f1d5`）。
 2. 基线行为（22 MP DNG 实测）：v15 裸结构体（`mask_mode = 1`、`opacity = 50`、
    `NORMAL2`）被接受，`-d pipe` 报 `blend without form`（`IOP_CS_NONE /
    BLEND_CS_NONE`，显示 RGB 工作空间原地混合，无转换）；读入时 `mask_mode = 1`
@@ -416,9 +416,10 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 3. 门：`apps/lightamer-cli/tests/blend_gate.rs`（`exposure` +1EV ×
    不透明度 {0, 50, 100} 三档 + `tonecurve` RGB 联动 L × 同三档；
    Lab 缩放往返路在 tonecurve 三档里。四硬门 + 最佳偏移 + prefs 前后对，
-   各三遍；另有基线侧判别两对：0 对空历史、100 对无 blend 同模块，
-   皆须过四硬门）。引擎路门：`develop.set` 置 exposure+blend →
-   `Engine` 导出与探针 PNG 逐字节相同（22 MP）。
+   单遍 + 逐 PNG sha256 确定性记录（`print_png_shas`；重跑对哈希）；
+   另有基线侧判别两对：0 对空历史、100 对无 blend 同模块，皆须过四硬门）。
+   引擎路门：`develop.set` 置 exposure+blend → `Engine` 导出与探针 PNG
+   逐字节相同（22 MP）。
 4. 探针选项：`develop-probe --exposure EV --blend MOD:OPACITY`（可重复，
    末胜；未知模块/无混合声明/域外一律类型化拒绝）。演示：
    `blend-demo --input RAW --out DIR [--evidence DIR]`（三档 0/50/100 +

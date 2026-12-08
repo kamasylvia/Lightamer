@@ -3,19 +3,19 @@
 //! `darktable-cli` at `Scripts/oracle-baseline.lock`'s pin, over the CC0
 //! 22 MP DNG.
 //!
-//! Six pixel variants: `exposure` (+1 EV) and `tonecurve` (RGB-linked L,
-//! the Lab scaling round-trip leg) each at opacity {0, 50, 100}. The XMP
+//! Six pixel variants: `exposure` (+1 EV) and `tonecurve` (RGB-linked L, the
+//! Lab scaling round-trip leg) each at opacity {0, 50, 100}. The XMP
 //! carries the entry's own v15 bare blob (`BlendParams::uniform`); the
 //! probe hangs the same opacity on the node via `--blend`. A baseline-side
 //! discriminant pairs opacity 0 against an entry-less XMP and opacity 100
 //! against the same entry without blend (both directions must pass the
 //! four hard gates, catching a blend stuck off or stuck on). An engine
 //! test exports exposure @ 50 through `Engine` and requires byte-identity
-//! with the probe PNG.
-//!
-//! `#[ignore]` on the rendering gates: twelve 22 MP renders per pass
-//! (six ours + six baseline), three passes, plus the discriminant and the
-//! engine pair. Run explicitly (prefer `--release`, one thread):
+//! with the probe PNG. Single pass per variant; determinism is recorded
+//! per-PNG sha256 (`print_png_shas`), reruns compare against those hashes.
+//! `#[ignore]` on the rendering gates: twelve renders (six variants, ours
+//! plus baseline each) plus the discriminant and engine pairs. Run explicitly
+//! (prefer `--release`, one thread):
 //!
 //! ```text
 //! Scripts/machine-guard.sh
@@ -431,19 +431,19 @@ fn coverage(ours: &cmp::Image, theirs: &cmp::Image, stats: &Residual) -> f64 {
     overlap as f64 / smaller as f64
 }
 
-/// The four hard gates at the best offset.
+/// The four hard gates at the best offset. Sizes are strictly equal here:
+/// every caller renders geometry-preserving stages (the call sites already
+/// assert `==` first; the predicate keeps the strict form so a future
+/// caller cannot silently admit a 1 px drift).
 fn assert_four_gates(ours: &cmp::Image, theirs: &cmp::Image, best: &Residual, label: &str) {
     assert_eq!(ours.bit_depth, 16, "{label}: hard gate 1: bit depth");
     assert_eq!(theirs.bit_depth, 16, "{label}: hard gate 1: bit depth");
     assert_eq!(ours.channels, 3, "{label}: hard gate 1: RGB channels");
     assert_eq!(theirs.channels, 3, "{label}: hard gate 1: RGB channels");
-    assert!(
-        ours.width.abs_diff(theirs.width) <= 1 && ours.height.abs_diff(theirs.height) <= 1,
-        "{label}: hard gate 1: sizes {}x{} vs {}x{} differ by more than one pixel",
-        ours.width,
-        ours.height,
-        theirs.width,
-        theirs.height
+    assert_eq!(
+        (ours.width, ours.height),
+        (theirs.width, theirs.height),
+        "{label}: hard gate 1: sizes differ",
     );
     assert!(
         best.mean_lsb < 1.0,
@@ -644,6 +644,34 @@ fn run_discriminant(
     }
 }
 
+/// Prints every PNG in the work dir with its sha256: the determinism
+/// record reruns compare against (the curves-chain-gate precedent).
+fn print_png_shas(work: &Path) {
+    let mut pngs: Vec<PathBuf> = std::fs::read_dir(work)
+        .expect("list work dir")
+        .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        .filter(|path| path.extension().is_some_and(|ext| ext == "png"))
+        .collect();
+    pngs.sort();
+    assert!(!pngs.is_empty(), "no PNGs to hash in {}", work.display());
+    for png in &pngs {
+        let output = Command::new("shasum")
+            .args(["-a", "256"])
+            .arg(png)
+            .output()
+            .expect("shasum runs");
+        assert!(
+            output.status.success(),
+            "shasum failed on {}",
+            png.display()
+        );
+        eprintln!(
+            "blend-gate: sha {}",
+            String::from_utf8_lossy(&output.stdout).trim()
+        );
+    }
+}
+
 #[test]
 #[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of rendering"]
 fn blend_22mp_matches_baseline() {
@@ -685,7 +713,7 @@ fn blend_22mp_matches_baseline() {
         "tonecurve",
         &work,
     );
-    export_prefs(&prefs_after);
+    print_png_shas(&work);
     assert_eq!(
         std::fs::read(&prefs_before).expect("read prefs before"),
         std::fs::read(&prefs_after).expect("read prefs after"),

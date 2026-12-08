@@ -13,10 +13,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use lightamer_decode::decode_file;
-use lightamer_pipeline::PipeKind;
-
-use crate::develop_probe::{self, render_chain};
+use crate::develop_probe::{self};
 use crate::raw_input::RawFileSource;
 use crate::util::Error;
 
@@ -75,92 +72,131 @@ fn write_rgb8_png(
 /// under the 5 MB evidence budget (the curve-demo precedent).
 const THUMB_EDGE: u32 = 800;
 
-/// Box-filter downsample to a `<= max_edge` long side, 8-bit RGB.
+/// Box-filter downsample of decoded 16-bit RGB samples to a `<= max_edge`
+/// long side, 8-bit RGB. The integer factor keeps it deterministic.
 #[expect(clippy::cast_possible_truncation)]
-// The box mean is f64 over 0..=1 channels; narrowing it back to f32 loses
-// ~1e-7 relative, far below the 1/255 evidence-quantizer step.
-fn thumbnail_rgb8(frame: &lightamer_raster::Frame, max_edge: u32) -> (u32, u32, Vec<u8>) {
-    let extent = frame.extent();
-    let (width, height) = (extent.width, extent.height);
+// Evidence-only downsampling: f64 box means narrowed to f32 lose ~1e-7
+// relative, far below the 1/255 evidence-quantizer step, so the rounding is
+// unobservable downstream.
+fn thumbnail_rgb8(width: u32, height: u32, samples: &[u16], max_edge: u32) -> (u32, u32, Vec<u8>) {
     let step = width.max(height).div_ceil(max_edge).max(1);
     let (ow, oh) = (width / step, height / step);
-    let pixels = frame.as_slice().as_chunks::<4>().0;
+    let pixels = samples.as_chunks::<3>().0;
     let stride = width as usize;
     let mut rgb = Vec::with_capacity((ow * oh * 3) as usize);
     for oy in 0..oh {
         for ox in 0..ow {
             let mut sum = [0.0f64; 3];
-            let mut count = 0u32;
+            let mut count = 0.0f64;
             for dy in 0..step {
                 for dx in 0..step {
                     let index = (oy * step + dy) as usize * stride + (ox * step + dx) as usize;
                     if let Some(pixel) = pixels.get(index) {
-                        let [r, g, b, _] = *pixel;
+                        let [r, g, b] = *pixel;
                         sum[0] += f64::from(r);
                         sum[1] += f64::from(g);
                         sum[2] += f64::from(b);
-                        count += 1;
+                        count += 1.0;
                     }
                 }
             }
-            let count = f64::from(count.max(1));
+            let count = count.max(1.0);
             for &channel in &sum {
-                rgb.push(quant8((channel / count) as f32));
+                rgb.push(quant8((channel / count / 65535.0) as f32));
             }
         }
     }
     (ow, oh, rgb)
 }
 
-/// 8-bit per-pixel luminance: the RGB mean through the evidence quantizer.
-fn luminance8(frame: &lightamer_raster::Frame) -> Vec<u8> {
-    frame
-        .as_slice()
-        .as_chunks::<4>()
+/// 8-bit per-pixel luminance from a decoded 16-bit PNG: the RGB mean through
+/// the evidence quantizer.
+#[expect(clippy::cast_possible_truncation)]
+// Evidence-only summary: the f64 mean narrowed to f32 loses ~1e-7 relative,
+// far below the 1/255 quantizer step.
+fn luminance8(samples: &[u16]) -> Vec<u8> {
+    samples
+        .as_chunks::<3>()
         .0
         .iter()
         .map(|pixel| {
-            let [r, g, b, _] = *pixel;
-            quant8((r + g + b) / 3.0)
+            let [r, g, b] = *pixel;
+            quant8(((f64::from(r) + f64::from(g) + f64::from(b)) / 3.0 / 65535.0) as f32)
         })
         .collect()
 }
 
-/// Renders one probe frame: the exposure stage at this opacity (`None`
-/// renders the chain without the exposure node at all).
-fn render_probe(
-    image: &lightamer_iop_traits::ImageInfo,
-    input: &lightamer_raster::Frame,
-    base: lightamer_geom::Roi,
-    opacity: Option<f64>,
-) -> Result<lightamer_raster::Frame, Error> {
-    let mut nodes = develop_probe::chain(
-        image,
-        false,
-        false,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        Some(1.0),
-    );
-    match opacity {
-        Some(opacity) => {
-            develop_probe::apply_blends(&mut nodes, &[("exposure".to_owned(), opacity)])?;
-        }
-        None => nodes.retain(|node| node.id != "exposure"),
+/// Reads one just-written demo PNG back for its summary numbers and
+/// evidence thumbnail (the demo renders through `develop_probe::run`, which
+/// owns its frames; the PNG is the shared contract).
+fn summarize_written(
+    report: &mut BlendReport,
+    evidence_dir: Option<&PathBuf>,
+    name: &str,
+    path: &std::path::Path,
+    baseline: &mut Option<Vec<u8>>,
+) -> Result<(), Error> {
+    let image = crate::cmp::read_png(path)
+        .map_err(|err| Error(format!("blend-demo: read back failed: {err}")))?;
+    let lum = luminance8(&image.samples);
+    let mut mean = 0.0f64;
+    let mut count = 0.0f64;
+    for &value in &lum {
+        mean += f64::from(value);
+        count += 1.0;
     }
-    let final_out = lightamer_pipeline::final_frame_for(
-        &develop_probe::lookup,
-        &nodes,
-        image,
-        PipeKind::Export,
-        &base,
-    )
-    .map_err(|err| Error(format!("blend-demo: final frame failed: {err}")))?;
-    Ok(render_chain(image, input, &nodes, final_out, "blend-demo")?.frame)
+    mean /= count.max(1.0);
+    let mad = baseline.as_ref().map_or(0.0, |base: &Vec<u8>| {
+        lum.iter()
+            .zip(base.iter())
+            .map(|(&v, &r)| f64::from(v.abs_diff(r)))
+            .sum::<f64>()
+            / count.max(1.0)
+    });
+    println!(
+        "blend-demo: variant {name} {}x{} mean={mean:.2} mad_vs_0={mad:.3}",
+        image.width, image.height,
+    );
+    if name == "0" {
+        *baseline = Some(lum);
+    }
+    if let Some(dir) = evidence_dir {
+        let (tw, th, thumb) = thumbnail_rgb8(image.width, image.height, &image.samples, THUMB_EDGE);
+        let thumb_path = dir.join(format!("blend_{name}_thumb.png"));
+        write_rgb8_png(&thumb_path, tw, th, &thumb)?;
+        report.evidence.push(thumb_path);
+    }
+    report
+        .variants
+        .push((name.to_owned(), image.width, image.height));
+    report.files.push(path.to_path_buf());
+    Ok(())
+}
+
+/// One probe leg through the shared `run()` entry: the exposure stage with
+/// this blend list (`None` exposure renders the chain without the node).
+fn render_probe(
+    req: &BlendRequest,
+    name: &str,
+    exposure: Option<f32>,
+    blends: Vec<(String, f64)>,
+) -> Result<PathBuf, Error> {
+    let path = req.out_dir.join(format!("blend_{name}.png"));
+    develop_probe::run(&develop_probe::ProbeRequest {
+        input: req.input.clone(),
+        out: path.clone(),
+        with_gamma: false,
+        with_lens: false,
+        flip: None,
+        crop: None,
+        ashift: None,
+        rgbcurve: None,
+        rgblevels: None,
+        tonecurve: None,
+        exposure,
+        blends,
+    })?;
+    Ok(path)
 }
 
 /// The engine exporting with the exposure instance disabled (the
@@ -220,20 +256,6 @@ fn render_engine_disabled(input: &std::path::Path) -> Result<lightamer_raster::F
 ///
 /// Decode, chain-commit, render, PNG-write, evidence, or engine failures.
 pub fn run(req: &BlendRequest) -> Result<BlendReport, Error> {
-    let decoded = decode_file(&req.input)
-        .map_err(|err| Error(format!("blend-demo: decode failed: {err}")))?;
-    let extent = lightamer_raster::FrameExtent::new(0, 0, decoded.meta.width, decoded.meta.height);
-    let (input, image) = decoded
-        .pipe_input(extent)
-        .map_err(|err| Error(format!("blend-demo: pipe input failed: {err}")))?;
-    let base = lightamer_geom::Roi::new(
-        0,
-        0,
-        i32::try_from(image.width).map_err(|_| Error("blend-demo: width overflows".into()))?,
-        i32::try_from(image.height).map_err(|_| Error("blend-demo: height overflows".into()))?,
-        1.0,
-    )
-    .map_err(|err| Error(format!("blend-demo: bad output region: {err}")))?;
     std::fs::create_dir_all(&req.out_dir)
         .map_err(|err| Error(format!("blend-demo: cannot create out dir: {err}")))?;
     if let Some(dir) = &req.evidence_dir {
@@ -245,56 +267,44 @@ pub fn run(req: &BlendRequest) -> Result<BlendReport, Error> {
         files: Vec::with_capacity(5),
         evidence: Vec::new(),
     };
-    let mut write_frame = |name: &str, frame: &lightamer_raster::Frame| -> Result<(), Error> {
-        let path = req.out_dir.join(format!("blend_{name}.png"));
-        develop_probe::write_rgb16_png(&path, frame)?;
-        if let Some(dir) = &req.evidence_dir {
-            let (tw, th, thumb) = thumbnail_rgb8(frame, THUMB_EDGE);
-            let thumb_path = dir.join(format!("blend_{name}_thumb.png"));
-            write_rgb8_png(&thumb_path, tw, th, &thumb)?;
-            report.evidence.push(thumb_path);
-        }
-        let extent = frame.extent();
-        report
-            .variants
-            .push((name.to_owned(), extent.width, extent.height));
-        report.files.push(path);
-        Ok(())
-    };
-    let mut zero_lum: Option<Vec<u8>> = None;
+    let mut baseline: Option<Vec<u8>> = None;
+    // The three opacity legs all ride the shared `run()` entry: the demo
+    // only names the module and opacity per leg, never assembles nodes.
     for (name, opacity) in [("0", 0.0), ("50", 50.0), ("100", 100.0)] {
-        let frame = render_probe(&image, &input, base, Some(opacity))?;
-        let lum = luminance8(&frame);
-        let mut mean = 0.0f64;
-        let mut count = 0.0f64;
-        for &value in &lum {
-            mean += f64::from(value);
-            count += 1.0;
-        }
-        mean /= count.max(1.0);
-        let mad = zero_lum.as_ref().map_or(0.0, |base: &Vec<u8>| {
-            lum.iter()
-                .zip(base.iter())
-                .map(|(&v, &r)| f64::from(v.abs_diff(r)))
-                .sum::<f64>()
-                / count.max(1.0)
-        });
-        println!(
-            "blend-demo: variant {name} {}x{} mean={mean:.2} mad_vs_0={mad:.3}",
-            frame.extent().width,
-            frame.extent().height,
-        );
-        if name == "0" {
-            zero_lum = Some(lum);
-        }
-        write_frame(name, &frame)?;
+        let path = render_probe(req, name, Some(1.0), vec![("exposure".to_owned(), opacity)])?;
+        summarize_written(
+            &mut report,
+            req.evidence_dir.as_ref(),
+            name,
+            &path,
+            &mut baseline,
+        )?;
     }
+    let absent_path = render_probe(req, "passthrough_absent", None, Vec::new())?;
+    summarize_written(
+        &mut report,
+        req.evidence_dir.as_ref(),
+        "passthrough_absent",
+        &absent_path,
+        &mut baseline,
+    )?;
     let disabled = render_engine_disabled(&req.input)?;
-    let absent = render_probe(&image, &input, base, None)?;
-    write_frame("passthrough_disabled", &disabled)?;
-    write_frame("passthrough_absent", &absent)?;
     let disabled_path = req.out_dir.join("blend_passthrough_disabled.png");
-    let absent_path = req.out_dir.join("blend_passthrough_absent.png");
+    develop_probe::write_rgb16_png(&disabled_path, &disabled)?;
+    if let Some(dir) = &req.evidence_dir {
+        let image = crate::cmp::read_png(&disabled_path)
+            .map_err(|err| Error(format!("blend-demo: read back failed: {err}")))?;
+        let (tw, th, thumb) = thumbnail_rgb8(image.width, image.height, &image.samples, THUMB_EDGE);
+        let thumb_path = dir.join("blend_passthrough_disabled_thumb.png");
+        write_rgb8_png(&thumb_path, tw, th, &thumb)?;
+        report.evidence.push(thumb_path);
+    }
+    report.variants.push((
+        "passthrough_disabled".to_owned(),
+        disabled.extent().width,
+        disabled.extent().height,
+    ));
+    report.files.push(disabled_path.clone());
     if std::fs::read(&disabled_path)
         .map_err(|err| Error(format!("blend-demo: read failed: {err}")))?
         != std::fs::read(&absent_path)

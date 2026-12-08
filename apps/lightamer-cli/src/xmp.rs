@@ -759,9 +759,17 @@ pub fn emit_xmp_with_blends(derived_from: &str, entries: &[BlendEntry]) -> Strin
         let params = hex_lower(&entry.encoder.encode_le());
         doc.push_str("     <rdf:li\n");
         let _ = writeln!(doc, "      darktable:num=\"{num}\"");
-        let _ = writeln!(doc, "      darktable:operation=\"{}\"", entry.encoder.operation());
+        let _ = writeln!(
+            doc,
+            "      darktable:operation=\"{}\"",
+            entry.encoder.operation()
+        );
         doc.push_str("      darktable:enabled=\"1\"\n");
-        let _ = writeln!(doc, "      darktable:modversion=\"{}\"", entry.encoder.modversion());
+        let _ = writeln!(
+            doc,
+            "      darktable:modversion=\"{}\"",
+            entry.encoder.modversion()
+        );
         let _ = writeln!(doc, "      darktable:params=\"{params}\"");
         doc.push_str("      darktable:multi_name=\"\"\n");
         doc.push_str("      darktable:multi_priority=\"0\"\n");
@@ -772,7 +780,10 @@ pub fn emit_xmp_with_blends(derived_from: &str, entries: &[BlendEntry]) -> Strin
             }
             Some(blend) => {
                 let blob = hex_lower(&blend.encode_le());
-                let _ = writeln!(doc, "      darktable:blendop_version=\"{BLENDOP_VERSION_V15}\"");
+                let _ = writeln!(
+                    doc,
+                    "      darktable:blendop_version=\"{BLENDOP_VERSION_V15}\""
+                );
                 let _ = writeln!(doc, "      darktable:blendop_params=\"{blob}\"/>");
             }
         }
@@ -791,7 +802,10 @@ pub fn emit_xmp_with_blends(derived_from: &str, entries: &[BlendEntry]) -> Strin
 pub fn emit_xmp(derived_from: &str, entries: &[&dyn DtParamsEncoder]) -> String {
     let wrapped: Vec<BlendEntry> = entries
         .iter()
-        .map(|encoder| BlendEntry { encoder: *encoder, blend: None })
+        .map(|encoder| BlendEntry {
+            encoder: *encoder,
+            blend: None,
+        })
         .collect();
     emit_xmp_with_blends(derived_from, &wrapped)
 }
@@ -1410,8 +1424,8 @@ mod tests {
         assert_eq!(
             lightamer_oracle::blend_params_layout(),
             [
-                420, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 324,
-                388, 408, 412, 416,
+                420, 0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 60, 64, 68, 324, 388,
+                408, 412, 416,
             ]
         );
     }
@@ -1434,11 +1448,15 @@ mod tests {
         assert_eq!(&bytes[56..60], &1u32.to_le_bytes());
         assert_eq!(&bytes[60..64], &0u32.to_le_bytes());
         assert_eq!(&bytes[64..68], &0i32.to_le_bytes());
-        for chunk in bytes[68..324].chunks_exact(16) {
-            assert_eq!(&chunk[0..4], &0.0f32.to_le_bytes());
-            assert_eq!(&chunk[4..8], &0.0f32.to_le_bytes());
-            assert_eq!(&chunk[8..12], &1.0f32.to_le_bytes());
-            assert_eq!(&chunk[12..16], &1.0f32.to_le_bytes());
+        let (pattern, rest) = bytes[68..324].as_chunks::<16>();
+        assert!(
+            rest.is_empty(),
+            "256 bytes split into sixteen 16-byte lanes"
+        );
+        // One blendif channel: {0.0, 0.0, 1.0, 1.0} as LE bytes.
+        let lane: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 63, 0, 0, 128, 63];
+        for chunk in pattern {
+            assert_eq!(chunk, &lane);
         }
         assert_eq!(&bytes[324..388], &vec![0u8; 64][..]);
         assert_eq!(&bytes[388..408], &vec![0u8; 20][..]);
@@ -1461,27 +1479,34 @@ mod tests {
             let i = |range: std::ops::Range<usize>| -> Option<i32> {
                 Some(i32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
             };
-            let f = |range: std::ops::Range<usize>| -> Option<f32> {
-                Some(f32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
+            // Field-exact byte compares (no float margin: the writer mirrors
+            // the verbatim struct's LE bytes, so any bit drift refuses).
+            let f_eq = |range: std::ops::Range<usize>, want: f32| -> Option<bool> {
+                Some(bytes.get(range)? == want.to_le_bytes())
             };
             if u(4..8)? != 0 || u(8..12)? != 0x18 || u(20..24)? != 0 || u(28..32)? != 0 {
                 return None;
             }
-            if f(12..16)? != 0.0 || f(32..36)? != 0.0 || u(36..40)? != 5 {
+            if !f_eq(12..16, 0.0)? || !f_eq(32..36, 0.0)? || u(36..40)? != 5 {
                 return None;
             }
-            if f(40..44)? != 0.0 || f(44..48)? != 0.0 || f(48..52)? != 0.0 || f(52..56)? != 0.0 {
+            if !f_eq(40..44, 0.0)?
+                || !f_eq(44..48, 0.0)?
+                || !f_eq(48..52, 0.0)?
+                || !f_eq(52..56, 0.0)?
+            {
                 return None;
             }
             if u(56..60)? != 1 || u(60..64)? != 0 || i(64..68)? != 0 {
                 return None;
             }
-            for chunk in bytes.get(68..324)?.chunks_exact(16) {
-                if f32::from_le_bytes(chunk.get(0..4)?.try_into().ok()?) != 0.0
-                    || f32::from_le_bytes(chunk.get(4..8)?.try_into().ok()?) != 0.0
-                    || f32::from_le_bytes(chunk.get(8..12)?.try_into().ok()?) != 1.0
-                    || f32::from_le_bytes(chunk.get(12..16)?.try_into().ok()?) != 1.0
-                {
+            let (pattern, rest) = bytes.get(68..324)?.as_chunks::<16>();
+            if !rest.is_empty() {
+                return None;
+            }
+            let lane: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 63, 0, 0, 128, 63];
+            for chunk in pattern {
+                if chunk != &lane {
                     return None;
                 }
             }
@@ -1495,7 +1520,7 @@ mod tests {
             }
             Some(BlendParams {
                 mask_mode: u(0..4)?,
-                opacity: f(16..20)?,
+                opacity: f32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?),
             })
         }
         let params = BlendParams::uniform(50.0);
@@ -1523,4 +1548,3 @@ mod tests {
         assert_eq!(doc, fixture("expected-g11-exposure-blend50.xmp"));
     }
 }
-
