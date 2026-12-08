@@ -58,7 +58,7 @@ fn faces(pixels: usize, seed: u32) -> (Vec<f32>, Vec<f32>) {
     (a, b)
 }
 
-const OPACITIES: [f64; 6] = [0.0, 0.25, 0.5, 0.75, 1.0, 0.333];
+const OPACITIES: [f64; 6] = [0.0, 25.0, 50.0, 75.0, 100.0, 33.3];
 
 fn assert_bits_equal(left: &[f32], right: &[f32], what: &str) {
     assert_eq!(left.len(), right.len(), "{what}: length");
