@@ -883,6 +883,7 @@ fn sort_chain_for(
                 name: None,
                 enabled: true,
                 params: entry.params.clone(),
+                blend: None,
             });
         }
     }
@@ -918,6 +919,7 @@ fn sort_chain_for(
             id: instance.module.clone(),
             multi: instance.multi,
             params: params_object(instance),
+            blend: instance.blend.clone(),
         });
     }
     if let (Some(source), Some((image, kind))) = (modules, defaults) {
@@ -944,6 +946,7 @@ fn sort_chain_for(
                 id: desc.id.to_owned(),
                 multi: 0,
                 params: answer.params,
+                blend: None,
             });
         }
         // Defaults arrive in chain order while settings nodes may lead
@@ -1704,6 +1707,7 @@ mod tests {
             name: None,
             enabled: true,
             params: BTreeMap::new(),
+            blend: None,
         };
         instance.params.insert(
             "gain".to_owned(),
@@ -1724,6 +1728,7 @@ mod tests {
             name: None,
             enabled,
             params: BTreeMap::new(),
+            blend: None,
         }
     }
 
@@ -1896,6 +1901,48 @@ mod tests {
         assert_eq!(skipped.len(), 1);
         assert_eq!(skipped[0].reason, SKIP_DISABLED);
         assert_eq!(asks.load(Ordering::SeqCst), 0);
+    }
+
+    #[test]
+    fn sort_carries_blend_and_disabled_blend_stays_skipped() {
+        let (a, _, _) = default_ids();
+        let (module, _) = TestDefault::named(a, always_on);
+        let modules = table_source(vec![Arc::new(module)]);
+        // Enabled with blend: the pipe node carries the opacity into the run.
+        let mut settings = PhotoSettings::default();
+        let mut blended = instance(a, 0, true);
+        blended.blend = Some(lightamer_blend::BlendSettings::checked(50.0).unwrap());
+        settings.instances.upsert(blended);
+        let (nodes, skipped) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            None,
+        );
+        assert_eq!(skipped.len(), 0);
+        assert_eq!(nodes.len(), 1);
+        assert_eq!(
+            nodes[0].blend.as_ref().map(|s| s.opacity.to_bits()),
+            Some(50.0f32.to_bits())
+        );
+        // Disabled with blend: still skipped, never rendered.
+        let mut settings = PhotoSettings::default();
+        let mut off = instance(a, 0, false);
+        off.blend = Some(lightamer_blend::BlendSettings::checked(50.0).unwrap());
+        settings.instances.upsert(off);
+        let (nodes, skipped) = super::sort_chain_for(
+            &settings,
+            Some(&modules),
+            false,
+            &BTreeMap::new(),
+            false,
+            None,
+        );
+        assert!(nodes.is_empty());
+        assert_eq!(skipped.len(), 1);
+        assert_eq!(skipped[0].reason, SKIP_DISABLED);
     }
 
     #[test]
@@ -2844,6 +2891,7 @@ mod tests {
                 name: None,
                 enabled: true,
                 params,
+                blend: None,
             });
         }
         settings
@@ -3017,6 +3065,7 @@ mod tests {
             id: module.to_owned(),
             multi: 0,
             params,
+            blend: None,
         }
     }
 

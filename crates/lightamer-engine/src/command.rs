@@ -67,6 +67,9 @@ pub enum ParamKind {
     /// An optional JSON array of selection strings: `module` (whole
     /// instances) or `module.param` (named parameters), one grain per call.
     Selection,
+    /// A JSON object whose shape the command documents (e.g. `develop.set`'s
+    /// `blend`: `{"opacity": number}` or `null` to clear).
+    Object,
 }
 
 impl ParamKind {
@@ -82,6 +85,7 @@ impl ParamKind {
             ParamKind::PhotoIds => "photo-ids",
             ParamKind::Patch => "patch",
             ParamKind::Selection => "selection",
+            ParamKind::Object => "object",
         }
     }
 }
@@ -413,5 +417,6 @@ mod tests {
         assert_eq!(ParamKind::Patch.kind_name(), "patch");
         assert_eq!(ParamKind::Enum { variants: &["a"] }.kind_name(), "enum");
         assert_eq!(ParamKind::Selection.kind_name(), "selection");
+        assert_eq!(ParamKind::Object.kind_name(), "object");
     }
 }

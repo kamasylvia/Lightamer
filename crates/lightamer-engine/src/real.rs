@@ -397,6 +397,7 @@ pub(crate) fn develop_set(
                 args.multi,
                 args.enabled,
                 &args.patch,
+                &args.blend,
             );
             let json = next
                 .canonical_json()
@@ -431,6 +432,7 @@ pub(crate) fn develop_set(
             args.multi,
             args.enabled,
             &args.patch,
+            &args.blend,
         );
         let json = next
             .canonical_json()
@@ -904,7 +906,14 @@ pub(crate) fn develop_update(
         .current()
         .cloned()
         .unwrap_or_else(|| Arc::new(lightamer_history::PhotoSettings::default()));
-    let next = merged_settings(&live, &args.module, args.multi, args.enabled, &args.patch);
+    let next = merged_settings(
+        &live,
+        &args.module,
+        args.multi,
+        args.enabled,
+        &args.patch,
+        &args.blend,
+    );
     stack.update_interaction(Arc::new(next));
     if let Some(event) = engine.photo_event(&id) {
         ctx.emit(event);

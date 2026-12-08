@@ -58,6 +58,12 @@ pub(crate) static SPECS: &[CommandSpec] = &[
                 required: false,
                 doc: "The instance switch (default keeps or enables).",
             },
+            ParamSpec {
+                name: "blend",
+                kind: ParamKind::Object,
+                required: false,
+                doc: "Uniform blend: {\"opacity\": 0-100}; null clears, absent keeps.",
+            },
         ],
         needs_session: true,
         enabled: command::always,
@@ -197,6 +203,12 @@ pub(crate) static SPECS: &[CommandSpec] = &[
                 required: false,
                 doc: "The instance switch (default keeps or enables).",
             },
+            ParamSpec {
+                name: "blend",
+                kind: ParamKind::Object,
+                required: false,
+                doc: "Uniform blend: {\"opacity\": 0-100}; null clears, absent keeps.",
+            },
         ],
         needs_session: true,
         enabled: command::always,
@@ -248,10 +260,59 @@ pub(crate) fn parse_patch(
     Ok(out)
 }
 
+/// How one `develop.set` call treats the blend setting: the `blend` command
+/// key is absent (keep), explicit `null` (clear back to no blending), or an
+/// object (store). The object carries exactly one number field, `opacity`.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum BlendPatch {
+    /// No `blend` key: keep the stored setting.
+    Keep,
+    /// Explicit `null`: clear back to no blending.
+    Clear,
+    /// Validated settings to store.
+    Set(lightamer_blend::BlendSettings),
+}
+
+/// Parses the optional `blend` command key (see [`BlendPatch`]).
+fn parse_blend(cmd: &str, params: &Map<String, Value>) -> Result<BlendPatch, CommandError> {
+    let bad = |reason: String| CommandError::BadParam {
+        cmd: cmd.to_owned(),
+        key: "blend".to_owned(),
+        reason,
+    };
+    let Some(raw) = params.get("blend") else {
+        return Ok(BlendPatch::Keep);
+    };
+    if raw.is_null() {
+        return Ok(BlendPatch::Clear);
+    }
+    let Value::Object(obj) = raw else {
+        return Err(bad("must be {\"opacity\": number} or null".to_owned()));
+    };
+    let Some(opacity) = obj.get("opacity") else {
+        return Err(bad(
+            "must carry exactly one number field \"opacity\"".to_owned()
+        ));
+    };
+    if obj.len() != 1 {
+        return Err(bad(
+            "must carry exactly one number field \"opacity\"".to_owned()
+        ));
+    }
+    let Some(number) = opacity.as_f64() else {
+        return Err(bad("opacity must be a number".to_owned()));
+    };
+    lightamer_blend::BlendSettings::checked(number)
+        .map(BlendPatch::Set)
+        .map_err(|_| bad("blend opacity outside 0-100".to_owned()))
+}
+
 /// Resolves the module id and validates the patch values against its declared
 /// fields (undeclared names pass through; an undescribed module takes all).
 /// Modules flagged `NO_HISTORY_STACK` are refused outright: they never sit
 /// on a photo stack (display assists go through `display.set` instead).
+/// A `blend` set/clear on a module without [`ModuleFlags::BLEND`] is
+/// refused: blending is a pipe step only BLEND modules declare.
 fn checked_instance(
     engine: &Engine,
     cmd: &str,
@@ -259,6 +320,7 @@ fn checked_instance(
     multi: u32,
     enabled: Option<bool>,
     patch: &[(String, SettingValue)],
+    blend: &BlendPatch,
 ) -> Result<ModuleInstance, CommandError> {
     if engine
         .flags_for(module)
@@ -277,12 +339,26 @@ fn checked_instance(
             reason: format!("unknown module '{module}'"),
         });
     };
+    let supports_blend = engine
+        .flags_for(module)
+        .is_some_and(|flags| flags.contains(ModuleFlags::BLEND));
+    if !supports_blend && !matches!(blend, BlendPatch::Keep) {
+        return Err(CommandError::BadParam {
+            cmd: cmd.to_owned(),
+            key: "blend".to_owned(),
+            reason: format!("module '{module}' declares no blending"),
+        });
+    }
     let instance = ModuleInstance {
         module: module.to_owned(),
         multi,
         name: None,
         enabled: enabled.unwrap_or(true),
         params: patch.iter().cloned().collect(),
+        blend: match blend {
+            BlendPatch::Set(settings) => Some(settings.clone()),
+            BlendPatch::Keep | BlendPatch::Clear => None,
+        },
     };
     instance
         .validate(desc)
@@ -295,13 +371,15 @@ fn checked_instance(
 }
 
 /// Merges one validated instance over `current`: named parameters overwrite,
-/// unmentioned ones survive, and the switch applies only when given.
+/// unmentioned ones survive, the switch applies only when given, and the
+/// blend setting follows its [`BlendPatch`] (keep, clear, or store).
 pub(crate) fn merged_settings(
     current: &PhotoSettings,
     module: &str,
     multi: u32,
     enabled: Option<bool>,
     patch: &[(String, SettingValue)],
+    blend: &BlendPatch,
 ) -> PhotoSettings {
     let mut next = current.clone();
     let mut instance = next
@@ -314,6 +392,7 @@ pub(crate) fn merged_settings(
             name: None,
             enabled: true,
             params: std::collections::BTreeMap::new(),
+            blend: None,
         });
     for (name, value) in patch {
         instance.params.insert(name.clone(), value.clone());
@@ -321,16 +400,22 @@ pub(crate) fn merged_settings(
     if let Some(flag) = enabled {
         instance.enabled = flag;
     }
+    match blend {
+        BlendPatch::Keep => {}
+        BlendPatch::Clear => instance.blend = None,
+        BlendPatch::Set(settings) => instance.blend = Some(settings.clone()),
+    }
     next.instances.upsert(instance);
     next
 }
 
-/// Extracts the shared `set`/`update` arguments: module, multi, switch, patch.
+/// Extracts the shared `set`/`update` arguments: module, multi, switch, patch, blend.
 pub(crate) struct SetArgs {
     pub(crate) module: String,
     pub(crate) multi: u32,
     pub(crate) enabled: Option<bool>,
     pub(crate) patch: Vec<(String, SettingValue)>,
+    pub(crate) blend: BlendPatch,
 }
 
 pub(crate) fn set_args(
@@ -343,12 +428,14 @@ pub(crate) fn set_args(
     let enabled = enabled_opt(cmd, params)?;
     let raw_patch = patch_req(cmd, params)?;
     let patch = parse_patch(cmd, &raw_patch)?;
-    checked_instance(engine, cmd, &module, multi, enabled, &patch)?;
+    let blend = parse_blend(cmd, params)?;
+    checked_instance(engine, cmd, &module, multi, enabled, &patch, &blend)?;
     Ok(SetArgs {
         module,
         multi,
         enabled,
         patch,
+        blend,
     })
 }
 
@@ -510,6 +597,7 @@ fn run_set(
             args.multi,
             args.enabled,
             &args.patch,
+            &args.blend,
         );
         stack.commit(CMD, Arc::new(next));
         if let Some(event) = engine.photo_event(id) {
@@ -749,7 +837,14 @@ fn run_update(
         .current()
         .cloned()
         .unwrap_or_else(|| Arc::new(PhotoSettings::default()));
-    let next = merged_settings(&live, &args.module, args.multi, args.enabled, &args.patch);
+    let next = merged_settings(
+        &live,
+        &args.module,
+        args.multi,
+        args.enabled,
+        &args.patch,
+        &args.blend,
+    );
     stack.update_interaction(Arc::new(next));
     if let Some(event) = engine.photo_event(&id) {
         ctx.emit(event);
@@ -816,7 +911,7 @@ fn run_cancel(
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use lightamer_history::SettingValue;
-    use lightamer_iop_traits::{ParamField, ParamType, ParamsDesc};
+    use lightamer_iop_traits::{ModuleFlags, ParamField, ParamType, ParamsDesc};
     use serde_json::{Value, json};
 
     use crate::engine::Engine;
@@ -1112,6 +1207,123 @@ mod tests {
             assert_eq!(out, Value::Null);
         }
         assert_eq!(engine.photo_len("a"), Some(1));
+    }
+
+    fn open_blend_draft() -> Engine {
+        let mut engine = Engine::open_draft(["a"]);
+        engine.set_param_lookup(|_| Some(ParamsDesc::unset()));
+        engine.set_flag_lookup(|_| Some(ModuleFlags::BLEND));
+        engine
+    }
+
+    fn set_blend(module: &str, blend: Value) -> Value {
+        let mut params = serde_json::Map::new();
+        params.insert("ids".to_owned(), json!(["a"]));
+        params.insert("module".to_owned(), json!(module));
+        params.insert("patch".to_owned(), json!({}));
+        params.insert("blend".to_owned(), blend);
+        Value::Object(params)
+    }
+
+    #[test]
+    fn set_stores_keeps_and_clears_blend() {
+        let mut engine = open_blend_draft();
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 50.0})))
+            .expect("set runs");
+        let get = |engine: &Engine| {
+            engine
+                .photo_settings("a")
+                .expect("snapshot")
+                .instances
+                .get("mod_a", 0)
+                .expect("instance")
+                .blend
+                .clone()
+                .map(|settings| settings.opacity.to_bits())
+        };
+        assert_eq!(get(&engine), Some(50.0f32.to_bits()));
+        // Absent keeps: a second set without the key leaves the opacity.
+        engine
+            .execute("develop.set", &set_params("mod_a", &json!({})))
+            .expect("keep runs");
+        assert_eq!(get(&engine), Some(50.0f32.to_bits()));
+        // Explicit null clears back to no blending.
+        engine
+            .execute("develop.set", &set_blend("mod_a", Value::Null))
+            .expect("clear runs");
+        assert!(
+            engine
+                .photo_settings("a")
+                .expect("snapshot")
+                .instances
+                .get("mod_a", 0)
+                .expect("instance")
+                .blend
+                .is_none()
+        );
+        assert_eq!(engine.photo_len("a"), Some(4));
+    }
+
+    #[test]
+    fn set_refuses_blend_without_the_flag() {
+        let mut engine = Engine::open_draft(["a"]);
+        engine.set_param_lookup(|_| Some(ParamsDesc::unset()));
+        engine.set_flag_lookup(|_| None);
+        let err = engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 50.0})))
+            .expect_err("flagless blend fails");
+        assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
+        assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
+    }
+
+    #[test]
+    fn set_refuses_malformed_blend() {
+        let mut engine = open_blend_draft();
+        for bad in [
+            json!({"opacity": 101.0}),
+            json!({"opacity": -0.5}),
+            json!({"opacity": "half"}),
+            json!({"opacity": 50.0, "extra": 1}),
+            json!({}),
+            json!([50.0]),
+            json!(50.0),
+        ] {
+            let err = engine
+                .execute("develop.set", &set_blend("mod_a", bad))
+                .expect_err("malformed blend fails");
+            assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
+        }
+        assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
+    }
+
+    #[test]
+    fn update_carries_blend_live_without_a_step() {
+        let mut engine = open_blend_draft();
+        engine
+            .execute("develop.beginInteraction", &json!({"id": "a"}))
+            .expect("begin");
+        engine
+            .execute(
+                "develop.updateInteraction",
+                &json!({"id": "a", "module": "mod_a", "patch": {}, "blend": {"opacity": 75.0}}),
+            )
+            .expect("update runs");
+        assert_eq!(engine.photo_len("a"), Some(1), "no step mid-drag");
+        let live = engine.photo_settings("a").expect("live snapshot");
+        assert_eq!(
+            live.instances
+                .get("mod_a", 0)
+                .expect("instance")
+                .blend
+                .as_ref()
+                .map(|settings| settings.opacity.to_bits()),
+            Some(75.0f32.to_bits())
+        );
+        engine
+            .execute("develop.endInteraction", &json!({"id": "a"}))
+            .expect("end");
+        assert_eq!(engine.photo_len("a"), Some(2), "one step on commit");
     }
 
     fn open_trio() -> Engine {

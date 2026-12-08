@@ -153,6 +153,7 @@ pub(crate) fn checked_entry(
         name: None,
         enabled: enabled.unwrap_or(true),
         params: patch.iter().cloned().collect(),
+        blend: None,
     }
     .validate(desc)
     .map_err(|err| CommandError::BadParam {
