@@ -51,6 +51,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/rgblevels_tu.c",
     "csrc/tonecurve_tu.c",
     "csrc/blend_tu.c",
+    "csrc/blend_params_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -429,6 +430,11 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/blend_rgb_normal_unbounded.inc",
     "upstream/blend_lab_normal_unbounded.inc",
     "upstream/blend_lab_scale.inc",
+    "upstream/blend_version.inc",
+    "upstream/blend_blendif_channels.inc",
+    "upstream/blend_params_struct.inc",
+    "upstream/blend_mask_id_type.inc",
+    "upstream/blend_operation_type.inc",
 ];
 
 fn main() {

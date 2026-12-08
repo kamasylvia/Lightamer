@@ -679,3 +679,15 @@ zero-initialize by construction.
   starting as a copy of the module output, per-pixel mask; the Lab leg
   passes zeroed `min`/`max`, which the unbounded row never reads). No chain
   row, no glue file, no `run_*` entry.
+
+## B14-0b additions (blend params struct, layout pins only)
+
+- `csrc/blend_params_tu.c` compiles the verbatim `dt_develop_blend_params_t`
+  (v15) plus the types its fields name (blendif channel enum for
+  `DEVELOP_BLENDIF_SIZE`, `dt_mask_id_t`, `dt_dev_operation_t`; `gboolean`
+  rides the shim's `typedef int gboolean`); `extract.sh` gains the
+  `blend-params` module (5 lines), manifest 384 -> 389. The TU pins
+  `sizeof == 420` and all 23 field `offsetof`s at compile time and exposes
+  `oracle_blend_params_size` / `oracle_blend_params_layout` (24 slots:
+  size + offsets in struct order); `src/lib.rs` gains the two
+  `blend_params_*` callers. No chain row, no glue file, no `run_*` entry.

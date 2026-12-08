@@ -1285,6 +1285,8 @@ unsafe extern "C" {
         min: *const f32,
         max: *const f32,
     );
+    fn oracle_blend_params_size() -> usize;
+    fn oracle_blend_params_layout(out: *mut usize);
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -7974,6 +7976,26 @@ pub fn probe_blend_lab_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32
             unused.as_ptr(),
         );
     }
+}
+
+/// Verbatim `dt_develop_blend_params_t` blob length: `sizeof` in the
+/// transcribed TU, not a Rust-side mirror (B14-0b layout gate).
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+pub fn blend_params_size() -> usize {
+    // SAFETY: the TU helper reads no memory, it returns a constant.
+    unsafe { oracle_blend_params_size() }
+}
+
+/// Verbatim `dt_develop_blend_params_t` layout: slot 0 is the blob size,
+/// then the 23 field offsets in struct order (B14-0b layout gate).
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+pub fn blend_params_layout() -> [usize; 24] {
+    let mut out = [0usize; 24];
+    // SAFETY: the TU helper writes exactly 24 slots into our live array.
+    unsafe { oracle_blend_params_layout(out.as_mut_ptr()) };
+    out
 }
 
 /// Level triples the rgblevels probes share: `[channel][black, grey, white]`.
