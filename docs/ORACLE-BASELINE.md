@@ -398,3 +398,28 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `curve_nodes` 缓存）；不可采样通道落恒等（verbatim 返错）；表下标
    `as` 饱和（C 未定义在值域内一致）；不可达 prophoto 回线性 Rec2020；
    旧版本 XMP 按长度拒（只认 v5 520 字节，temperature/highlights 同例）。
+
+## §18 混合对照面（B14-0b，均匀不透明度）
+
+1. 写口：`develop-probe` 的 XMP 写口按条带 blend blob——无蒙版条目沿用
+   `blendop_version="10"` + 压缩默认 blob（`blend.h` 缺省 = DISABLED，不混合）；
+   带不透明度条目写 `blendop_version="15"` + 小写 hex 裸结构体（420 字节，
+   `BlendParams::encode_le`；`exif.cc:4071-4135` 读入 hex 即裸解码）。
+   420 字节与 23 个字段偏移由对照架 `blend-params` 条目逐字钉死
+   （`csrc/blend_params_tu.c` 的 `_Static_assert(sizeof == 420)` + 全 `offsetof`；
+   `blend.h:187-238` @ `0217b5f1d5`）。
+2. 基线行为（22 MP DNG 实测）：v15 裸结构体（`mask_mode = 1`、`opacity = 50`、
+   `NORMAL2`）被接受，`-d pipe` 报 `blend without form`（`IOP_CS_NONE /
+   BLEND_CS_NONE`，显示 RGB 工作空间原地混合，无转换）；读入时 `mask_mode = 1`
+   就地迁成 flexi（17），两条渲染同像素（`migrate_legacy.c` 的
+   `_migrate_to_uniform` + `blend.c:1157-1225` 空组 `fill 1.0`）。
+3. 门：`apps/lightamer-cli/tests/blend_gate.rs`（`exposure` +1EV ×
+   不透明度 {0, 50, 100} 三档 + `tonecurve` RGB 联动 L × 同三档；
+   Lab 缩放往返路在 tonecurve 三档里。四硬门 + 最佳偏移 + prefs 前后对，
+   各三遍；另有基线侧判别两对：0 对空历史、100 对无 blend 同模块，
+   皆须过四硬门）。引擎路门：`develop.set` 置 exposure+blend →
+   `Engine` 导出与探针 PNG 逐字节相同（22 MP）。
+4. 探针选项：`develop-probe --exposure EV --blend MOD:OPACITY`（可重复，
+   末胜；未知模块/无混合声明/域外一律类型化拒绝）。演示：
+   `blend-demo --input RAW --out DIR [--evidence DIR]`（三档 0/50/100 +
+   禁用/缺席直通对字节同；`Scripts/rust-b14-blend-demo.sh` 一键跑）。

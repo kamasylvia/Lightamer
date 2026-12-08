@@ -20,8 +20,8 @@
 - **禁 XML 注释**：前导 `<!-- … -->` 致整读失败（`probe-comment.xmp` 复现）。
 - 参数 hex 小写直写；darktable **写出**时默认 `only large entries`——>100B 才压缩（`always` 则全压），
   ≤100B 直写；**读入**任意长度的不压缩 hex 都可以（`src/common/exif.cc:4136-4153`），
-  lens 356B / ashift 892B 均直写。blend 整块沿用
-  `blendop_version="10"` + `blendop_params="gz14eJxjYIAACQYYOOHEgAYY0QVwggZ7CB6pfNoAAEkgGQQ="`。
+  lens 356B / ashift 892B 均直写；420B 的 blend 块同样直写。无自带蒙版的条目沿用
+  `blendop_version="10"` + 压缩默认 blob（B14-0b 前全部条目；带不透明度的条目见「blend」节）。
 
 ## exposure：`dt_iop_exposure_params_t`，modversion 7，28 字节 LE
 
@@ -185,3 +185,40 @@ preset 508，unbound 512，preserve 516）。
   type 2，RGB 联动，unbound 开，AVERAGE）。
 - `expected-g10-tonecurve.xmp`：独立三通道单条（三通道三插值各不同，
   独立，unbound 关，NONE；与默认值每字节都不同）。
+
+## blend：`dt_develop_blend_params_t`，version 15，420 字节 LE（B14-0b）
+
+出自上游 `src/develop/blend.h:187-236`（钉子 `0217b5f1d5`；对照架 `blend-params` 条目逐字抽取，
+`csrc/blend_params_tu.c` 以 `_Static_assert` 钉死 `sizeof == 420` 与全部 23 个 `offsetof`）。
+本批只写裸结构体（无 `dtmf` 尾巴；`blend_blob.c:21-47`）：`mask_mode = 1`（均匀）+ `opacity` 可设，
+其余取 `_default_blendop_params`（`blend.c:41-64`）。读入侧 hex 即裸解码（`exif.cc:4071-4135`），
+`gz` 前缀才走压缩分支；基线把 `mask_mode = 1` 的均匀条目就地迁成 flexi（17）再渲染同值。
+
+| 偏移 | 字段 | C 类型 | 说明 |
+|---|---|---|---|
+| 0 | `mask_mode` | uint32 | 1 = 均匀（`DEVELOP_MASK_ENABLED`） |
+| 4 | `blend_cst` | int32 | 0 = `CS_NONE`（模块自带空间） |
+| 8 | `blend_mode` | uint32 | `0x18` = `NORMAL2`（不钳） |
+| 12 | `blend_parameter` | float | 0.0 |
+| 16 | `opacity` | float | 0–100（darktable 量纲） |
+| 20 | `mask_combine` | uint32 | 0 = `NORM_EXCL` |
+| 24 | `mask_id` | int32 | 0 |
+| 28 | `blendif` | uint32 | 0 |
+| 32 | `feathering_radius` | float | 0.0 |
+| 36 | `feathering_guide` | uint32 | 5 = `IN_AFTER_BLUR` |
+| 40 | `blur_radius` | float | 0.0 |
+| 44 | `contrast` | float | 0.0 |
+| 48 | `brightness` | float | 0.0 |
+| 52 | `details` | float | 0.0 |
+| 56 | `feather_version` | uint32 | 1 |
+| 60 | `mask_lock` | uint32 | 0 |
+| 64 | `blend_mask_id` | int32 | 0 = `NO_MASKID` |
+| 68 | `blendif_parameters[64]` | float×64 | 每通道 `{0.0, 0.0, 1.0, 1.0}` |
+| 324 | `blendif_boost_factors[16]` | float×16 | 全 0.0 |
+| 388 | `raster_mask_source[20]` | char×20 | 全 0 |
+| 408 | `raster_mask_instance` | int32 | 0 |
+| 412 | `raster_mask_id` | int32 | -1 = `INVALID_MASKID` |
+| 416 | `raster_mask_invert` | int32 | 0 = FALSE |
+
+- `expected-g11-exposure-blend50.xmp`：exposure +1EV 单条 + 均匀 50（`BlendParams::uniform(50.0)` 生成，
+  B14-0b 整链门用；`emit_xmp_with_blends` 输出与其逐字节相同）。
