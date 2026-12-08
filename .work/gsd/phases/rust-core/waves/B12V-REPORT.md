@@ -190,3 +190,13 @@ EXIT=0
 - `CI=1 cargo xtask layers` → `OK: 31 crates, no layering violations.`；`check-order-sync` → OK（97 modules）；`check-no-iop-names` → `OK (97 names, 4 roots clean)`；`check-ashift-manual` → OK（13 manual fields）；`check-oracle-symbols` → OK（3 archives, 455 symbols, no duplicates）。
 - `CI=1 cargo deny check` → `advisories ok, bans ok, licenses ok, sources ok`，exit 0。
 - `CI=1 Scripts/rust-budget.sh` → `overall PASS`，exit 0（`target/` 16479MB ≤ 20GB；iop-color check 1s UNRELIABLE advisory 一处，机器负载口径，与 B12R 同类）。
+
+## 塔台收割记录（2026-12-08 14:26 → 14:58；本节是塔台写的，上面各节保持 lane 原文）
+
+- **结论**：收下。上一条 lane 欠的「对照不成立」补上了——塔台自己做的两个反向对照都成立。
+- **塔台自己跑的**（最终提交；代码同 `9c212430`）：`verify` 测试 6 / 6；全套 **1429 / 0 / 48**（测试二进制 145 个、文档测试 30 组），`rust-test.sh` 全程 718 秒（含反向对照后的重编），零警告行；rustdoc、五个 xtask 检查、`cargo deny check` 四项、预算门（`target/` 16.5 GB）全过。
+- **反向对照两处，都成立**：(a) 短路去掉 → 恰好 `verify_reports_torn_table_page_as_integrity_finding` 变红（5 过 1 败，`Err: database disk image is malformed`）；(b) `check_integrity` 的 `Err(source)` 那一支改成静默返回 → 同样恰好这一道变红。两处还原后 `git status` 干净。
+- **CLI 实跑**：撕 `photos` 表页 → `line 2: session.verify ok outcome={"count":1,"findings":[{"code":"integrity","detail":"database integrity check refused: database disk image is malformed","repair":"session.restore","severity":"error"}]}`，退出码 0；撕 `favorites` 索引页的输出与修复前相同。
+- **评审日志三份核对**：首行 `NO-GO / 7 issue`、`GO / 1 issue`、`PASS / 0 error + 1 minor`；带编号条数与首行一致（7 / 1 / 1）；处置表按日志编号 1:1；三份都是合法 UTF-8（`perl -MEncode`）。自审实例自己跑的两个反向对照，输出在日志里，与塔台的结果一致。
+- **边界**：只动了允许的三个文件加报告与三份评审日志；没有提交 prompt。
+- **小项**：过时的注释两处（上面挂账节列的）归清理批；`session verify` 有 error 级发现时退出码仍是 0，待用户裁。

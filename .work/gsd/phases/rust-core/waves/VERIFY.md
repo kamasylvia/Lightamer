@@ -1962,5 +1962,29 @@
 - **仍欠**（接上一节）：61 MP 三件同链门一道；61 MP 离群像素定位；实拍 `curve-demo`；`ca_demo` 常跑测试；`thumbnail_rgb8` 的注释。
 - **用时**：lane 72 分钟（时间盒 3 小时）；塔台收割约 40 分钟。
 
+## B12V 短修复：坏库的完整性检查出发现即返回报告（2026-12-08；lane 13:45 → 14:25；提交 `9c212430` 修复 + 测试 + 文档、`7aea6f3c` 报告与三份评审日志）
+
+- **来源**：B12R 的 Q2 只交了一半（见上一节）。本条是 B12′ 残余的补完，在用户已批的范围内。
+- **交付**：
+  - `verify_session`：完整性检查出了发现就带着发现直接返回报告，不再跑六道内容检查；`opened_unlocked` 提示照旧追加。`check_integrity` 与其余检查函数零改动。函数文档注释与 `docs/SESSION.md` 的 Verify 表同步。
+  - 新测试 `verify_reports_torn_table_page_as_integrity_finding`（纯追加）：撕 `photos` 表页（`sqlite_master` 查 rootpage，不硬编码）；预检镜像 `check_integrity` 的闭包，断言**查询自己报错**，证明走的是查询失败那一支；`verify_session` 返回 `Ok`，发现恰好一条 `integrity` / error / `session.restore`；不损坏时零发现。
+- **设计评审**：首轮 `NO-GO / 7 issue`，其中 ERROR-1 抓得准——原设计的预检「行非 ok 或查询报错都算」，证不了走的是查询失败那一支，对照会空过；改成只接受「查询自己报错」。复评 `GO / 1 issue`（残留一条：`unlocked = false` 要写明，实现时补了）。自审 `PASS / 0 error + 1 minor`。条数、编号与报告一致；三份都是合法 UTF-8。
+- **自审实例这次跑了反向对照**（任务书开了例外：只许临时改那两处、跑完还原；那段时间执行 lane 不动文件）：两个对照都红，还原后 6 / 6 绿，输出贴在日志里。
+- **塔台自己跑的**（最终提交 `7aea6f3c`；代码同 `9c212430`）：
+  - `verify` 测试 6 / 6。
+  - 反向对照 (a)：短路去掉 → 恰好新测试变红（5 过 1 败，`Err: database disk image is malformed`）；(b)：查询失败那一支改成静默 → 同样恰好新测试变红。两处还原后 `git status` 干净。上一节那个「对照不成立」补上了。
+  - CLI 实跑：撕 `photos` 表页 → `line 2: session.verify ok outcome={"count":1,"findings":[{"code":"integrity","detail":"database integrity check refused: database disk image is malformed","repair":"session.restore","severity":"error"}]}`，退出码 0（上一节是 `FAIL`、退出码 1）；撕索引页的输出不变。打开那一步的扫描作业仍报失败（引擎没动）。
+  - 全套 **1429 / 0 / 48**（基线 1428 + 1；测试二进制 145 个、文档测试 30 组），`rust-test.sh` 全程 718 秒（含塔台反向对照后的重编），零警告行；fmt、clippy、oracle-symbols 过。
+  - 静态门全过：rustdoc 零警告；`layers` 31；`check-order-sync` 97；`check-no-iop-names` 97 / 4；`check-ashift-manual` 13；`check-oracle-symbols` 455 无重复；`cargo deny check` 四项 ok（yanked 与 duplicate 警告同上一节，属既有）；预算门 overall PASS，`target/` 16.5 GB。
+- **边界**：只动了允许的三个文件加报告与三份评审日志，这次没有把 prompt 提交进来。
+- **待用户裁**：`session verify` 报出 error 级发现时退出码仍是 0（两种撕页的库都是 0）。
+- **挂账（过时的注释，归清理批）**：
+  - `crates/lightamer-catalog/src/verify.rs` 模块级文档第 5–8 行还写着 `verify_session` runs every check，门后不准（自审 MINOR-1，一行措辞；lane 按「只许动 `verify_session`」的范围没改）。
+  - `crates/lightamer-catalog/tests/verify.rs` 里 B12R 索引页用例的注释（约第 232–235 行）写着撕表页时 `verify` 整体失败，门后已过时（纯追加规则不许动旧用例）。
+  - `thumbnail_rgb8` 的 `#[expect]` 理由注释说错对象（接 B11）。
+  - `execute_line` 与 `run_file` 的循环体重复一份结果行格式（接上一节）。
+- **仍欠**（接上一节）：61 MP 四件——三件同链门、离群像素定位、实拍 `curve-demo`、引擎路 `ashift` 门。14:47 读数：空闲 69%、交换区 10.4 GB，线关。
+- **用时**：lane 40 分钟（时间盒 1.5 小时）；塔台收割约 30 分钟。
+
 
 
