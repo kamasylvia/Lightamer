@@ -206,3 +206,16 @@ demo: ALL GREEN
 - `CI=1 cargo deny check` → `advisories ok, bans ok, licenses ok, sources ok`。
 - `CI=1 Scripts/rust-budget.sh` → `overall PASS`（两处 UNRELIABLE advisory：ui rebuild 100s、iop-color check 16s，机器负载口径；target/ 16440MB ≤ 20GB）。
 - `CI=1 Scripts/rust-session-demo.sh` → exit 0（约 12s；见上节输出；无残留目录/进程）。
+
+## 10 塔台收割记录（2026-12-08 13:12 → 13:50；本节是塔台写的，上面各节保持 lane 原文）
+
+- **结论**：Q0、Q1、Q3 收下。**Q2 只收下一半**：验收⑤的字面（夹具经 `verify` 检出）成立，但红线例外加出来的那一支代码没有测试碰到，它要修的情况（表页撕裂 → `verify` 整体失败）也没修掉。已排短修复 lane B12V。
+- **塔台自己跑的**（最终提交；代码同 `85ed9198`）：全套 **1428 / 0 / 48**（测试二进制 145 个、文档测试 30 组），`rust-test.sh` 全程 859 秒（含塔台做反向对照之后约 3 分半重编），零警告行；rustdoc、五个 xtask 检查（`layers` 31、`check-order-sync` 97、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、`check-oracle-symbols` 455）、`cargo deny check` 四项、预算门（`target/` 16.5 GB）全过；演示脚本手跑 12 秒 `ALL GREEN`，无残留。单项：`cmp` 13 / 13、`backup` 8 / 8、`verify` 5 / 5。
+- **评审日志五份核对**：首行 `NO-GO / 8 issue`、`GO / 0`、`GO / 0`、`GO / 0`、`PASS / 0 error + 0 minor`；带编号条数与首行一致；处置表按日志编号 1:1；五份都是合法 UTF-8（严格解码）。评审实例各自落盘，没有再出现上一条 lane 的覆盖问题。任务书里那条用 `iconv` 的核对命令本身有毛病（macOS 的 `/usr/bin/iconv` 输出重定向时对合法 UTF-8 也退 1），是塔台的错，以后换 `perl -MEncode`。
+- **反向对照两处**：
+  - Q0 成立。把 `Ord` 改回 `(diff, serial)`：`worst_boundary_tie_keeps_smaller_serials` 变红（12 过 1 败，首位是 (50, 4) 不是 (50, 0)），还原后 `git status` 干净。
+  - **Q2 不成立。** 把 `check_integrity` 的 `Err(source)` 那一支改成静默返回：`verify` 5 / 5 照样全绿。「Q2 追加发现」里换了夹具之后，新测试走的是「查询返回非 ok 的行」那条旧路，`src/verify.rs` 新增的那一支没有测试碰到。
+- **实跑**（`target/debug/lightamer-cli`，`/tmp` 临时会话，已清）：撕 `photos` 表页（`sqlite_master` 查到的 rootpage，页 4）→ `session verify --path` 打印 `line 2: session.verify FAIL session.verify: database error: database disk image is malformed`，退出码 1，没有发现、没有 `session.restore`；撕 `favorites` 索引页（页 27）→ `line 2: session.verify ok outcome={"count":1,"findings":[…]}`，退出码 0。前一种就是四评里放行例外要修的那种情况——没修掉。
+- **为什么评审链没发现**：四轮设计评审与自审都是只读实例，没人跑反向对照；自审日志把「夹具页选择理由成立」写成了通过项。
+- **重切**：文档提交 `b87574c8` → `8300d785`，去掉五份 prompt 文件（红线 8 写的是「`waves/` 下只加报告与评审日志」），其余逐字节不变。
+- **小项**：`execute_line` 与 `run_file` 的循环体重复一份结果行格式；`session verify` 有 error 级发现时退出码仍是 0（塔台任务书的设计缺口，待用户裁）；裸 `python3` 用了一次（lane 自报）。

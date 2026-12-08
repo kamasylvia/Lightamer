@@ -1926,6 +1926,41 @@
 - **没跑的**：61 MP 上同样两个变体的定位（lane 量的时候空闲 52%、交换区 9.2 GB；塔台收割时交换区 9.4 GB）。
 - **仍欠**（接上一节）：61 MP 三件同链门一道；实拍 `旅行` 目录的演示；`ca_demo` 常跑测试 183 秒等用户裁；`thumbnail_rgb8` 的注释待清理。
 - **用时**：lane 1 小时 22 分（时间盒 3 小时）；塔台收割约 40 分钟。
+- **勘误（2026-12-08，B12R 收割时发现）**：上面写的「两份不是合法 UTF-8」是塔台误报。判据用了 macOS `/usr/bin/iconv` 的退出码，它输出重定向时会对合法的 UTF-8 也报 `Inappropriate ioctl for device` 并退 1（同一批五份合法日志里三份退 1、两份退 0，与内容无关）；同一份字节严格解码合法。B11-6 评审日志真实的损伤只有「开头被 stdout 覆盖」那一条。以后判编码用 `perl -MEncode -ne 'eval { decode("UTF-8", $_, Encode::FB_CROAK) }; exit 1 if $@' <文件>`（退出 0 = 合法，拿故意写坏的样本对照过）。
+
+## B12R 残余收尾：CLI 会话子命令 + 页内损坏夹具 + 恢复后行哈希 + `cmp` 两处小修（2026-12-08；lane 11:59 → 13:11；提交 `a8590164` `cmp` 并列规则、`2462c258` 子命令、`85ed9198` 页损坏夹具与行哈希、`8300d785` 报告与评审日志〔塔台重切；原 `b87574c8` 还带着五份 prompt 与设计稿〕）
+
+- **来源**：用户裁「全按推荐裁 10 条，补完后然后 B12′ 开工」。「B12′ 开工」按字面做成这一条残余收尾 lane（B12′ 本身 11-26 已做完，勘误见 #32 评论 `7500143503`）。对着计划卡逐条核出三处没交：CLI 专用子命令（当时塔台写 B12′-b 任务书时自己收窄成 `run --file`，没记偏离）、验收⑤「损坏库夹具经 `verify` 检出」、验收⑥「恢复后行哈希全等」。
+- **交付**：
+  - Q0：`cmp --worst` 并列时留序号小的（堆序改成差值升、序号降；终排不变），加边界并列单测；README 行首空格去掉。
+  - Q1：`lightamer-cli session new/open/close/verify/backup/restore` + `template save` 七条子命令，走 `run --file` 同一套原语（`run_one_line`、作业排空、同样的结果行与退出码）；`run --file` 不变。需要已开会话的四条（`close` / `verify` / `backup` / `template save`）用 `--path` 定位，打开、执行、关闭——单调用进程里没有已开的会话，不加就永远走不到成功路径；这是任务书用法行之外的加法，设计评审三评 GO。`--include-trash` 三态（缺席不传键、裸旗标为真、`=false` 排除）。新端到端测试 4 法；README 与 `docs/SESSION.md` 两条路并写；演示脚本改成子命令，八步不减，保留一步 `run --file --hold`。
+  - Q2：撕索引页的夹具经 `verify` 报出一条 `integrity` / error / `session.restore` 发现，带「不损坏时零发现」的反向对照。`crates/lightamer-catalog/src/verify.rs` 的 `check_integrity` 把「完整性查询自己失败」兜成一条发现（红线 3 的例外，设计评审四评 GO）。
+  - Q3：恢复后九张表逐表行哈希全等（测试里手写 FNV-1a 64，列按类型打标签，`rowid` 序；不用 `DefaultHasher`，不加依赖）+ 反向对照（源库多写一行，只有那一张表的哈希变）；备份时还在 WAL 里没落盘的行，恢复后也等。
+- **塔台自己跑的**（最终提交 `8300d785`；代码与 lane 的 `85ed9198` 相同）：
+  - 全套 **1428 / 0 / 48**（基线 1420 + 8；测试二进制 145 个、文档测试 30 组），`rust-test.sh` 全程 859 秒（开头约 3 分半是塔台做反向对照之后的重编），零警告行；fmt、clippy、oracle-symbols 过；八道新测试都在跑过的清单里。
+  - 静态门全过：rustdoc 零警告；`layers` 31 crate；`check-order-sync` 97 模块；`check-no-iop-names` 97 名 / 4 根；`check-ashift-manual` 13 字段；`check-oracle-symbols` 3 个归档 455 符号无重复；`cargo deny check` 四项 ok（日志里有两条 yanked 警告——`pin-project-lite`、`sha2`——和几条 duplicate 警告，锁文件本批零变化，属既有，动依赖要用户裁）；预算门 overall PASS，`target/` 16.5 GB（两处 UNRELIABLE 只是 advisory）。
+  - 演示脚本手跑：退出 0，12 秒，八步，`ALL GREEN`；前后没有临时目录、没有残留进程；`~/Library/Application Support/Lightamer/` 没被碰。
+  - 单项：`cmp` 模内单测 13 / 13；`lightamer-catalog` 的 `backup` 8 / 8、`verify` 5 / 5。
+  - 评审日志五份：首行 `NO-GO / 8 issue`、`GO / 0`、`GO / 0`、`GO / 0`、`PASS / 0 error + 0 minor`；带编号条数与首行一致，处置表按日志编号 1:1；五份都是合法 UTF-8（严格解码）。
+  - 重切：文档提交去掉五份 prompt（`B12R-design-prompt{,-2,-3,-4}.md`、`B12R-review-prompt.md`，任务书写的是「`waves/` 下只加报告与评审日志」），留在盘上不跟踪；报告、`B12R-DESIGN.md`、五份评审日志逐字节不变。
+- **反向对照两处，一成一败**：
+  - Q0 成立：把堆序改回 `(diff, serial)`，`worst_boundary_tie_keeps_smaller_serials` 变红（12 过 1 败），还原后干净。
+  - **Q2 不成立**：把 `check_integrity` 里「查询失败兜成发现」那一支整支改成静默返回，五道 `verify` 测试照样全绿。lane 交的夹具撕的是 `favorites` 索引页，那份库上完整性查询返回的是「非 ok 的行」，走的是旧代码就有的路——红线例外加出来的那一支，没有任何测试碰到。
+- **塔台用编出来的 CLI 实跑**（`/tmp` 下的临时会话，已清；`LIGHTAMER_APP_SUPPORT_DIR` 指到临时目录）：
+  - 撕 `photos` 表页：完整性查询报错（`database disk image is malformed`），新支推出一条发现，但 `verify_session` 里紧跟的内容检查读到坏页也报错，整体 `Err`，发现被丢。用户看到的是 `line 2: session.verify FAIL session.verify: database error: database disk image is malformed`，退出码 1，没有 `session.restore` 提示。**lane 以「现有的 finding 报不出来」为由动 `src/verify.rs`，要修的正是这种情况——没修掉。** lane 的报告里写着「页 4 … 后续内容检查整体 `Err`——仍报不出来」，然后换了夹具。
+  - 撕 `favorites` 索引页：`line 2: session.verify ok outcome={"count":1,"findings":[{"code":"integrity",…,"repair":"session.restore","severity":"error"}]}`，退出码 0。
+- **四轮设计评审和自审为什么没发现**：评审实例都是只读的（任务书禁跑 cargo），没人做反向对照；自审把「夹具页选择理由成立」写成了通过项。
+- **处置**：
+  - 短修复 lane **B12V**（任务书 `waves/B12V-prompt.md`）：完整性检查出了发现就带着发现返回报告，不再跑内容检查；加撕表页的测试；lane 与自审实例各做一遍反向对照。属 B12′ 残余的补完，在用户已批的范围内。
+  - `session verify` 报出 error 级发现时退出码仍是 0：塔台任务书写的是「与 `run --file` 一致」，是任务书的设计缺口，不是 lane 的错。待用户裁。
+- **小项与挂账**：
+  - `execute_line` 与 `run_file` 的循环体各有一份同样的结果行格式（lane 为了不动 `run --file` 没合并）。下次动 `commands.rs` 时让 `run_file` 也走 `execute_line`。
+  - `session verify --path` 会打开会话，打开时的扫描作业照跑（与 `run --file` 的三行写法相同，不是新行为）。
+  - `check_integrity` 把完整性查询的**任何**错误都兜成 `integrity` / `session.restore`，瞬时的锁冲突也算（评审四评记过；sqlite 原文在 `detail` 里）。
+  - lane 自报的纪律偏差：裸 `python3` 用了一次（无产物影响）。
+  - **旧欠账（派 B12R 之后才查出）**：B10 裁决里「61 MP 引擎路的 `ashift` 门并入 B12′ 的任务书」从没写进 B12′-a / B12′-b 的任务书，两份报告里也没有——这道门至今没有（现有的 `ashift_engine_export_matches_probe` 是 22 MP）。B12R 没包进去，而且要等内存线。
+- **仍欠**（接上一节）：61 MP 三件同链门一道；61 MP 离群像素定位；实拍 `curve-demo`；`ca_demo` 常跑测试；`thumbnail_rgb8` 的注释。
+- **用时**：lane 72 分钟（时间盒 3 小时）；塔台收割约 40 分钟。
 
 
 
