@@ -1,0 +1,7 @@
+GO / 0 issue
+确认：Q2-例外成立，动法最小且仍只读，SESSION.md Verify 表覆盖查询被拒，未把修做成瞒。
+- 例外成立：`verify.rs:169-173` `prepare→query_map→collect` 三处 `?` 任一失败即 `verify_session` 整体 `Err`（`run_verify` 经 `store_err` 落 FAIL，无报告）；页 4 放行分支下查询自身撞坏页返 `rusqlite::Error`（`database disk image is malformed`）正是该路径，非测试写法问题；页 2/3 走 open 拒绝、到不了 verify，取页 4 正确。
+- 最小：只动 `check_integrity` 查询失败分支→一条 `integrity`/error/`session.restore`（detail 含 sqlite 原文），仍 `prepare`+行读零写；`verify_session` 签名、其它检查、`Finding` 形状、`run_verify`、表/迁移/锁/依赖全不动。`SESSION.md` Verify 行 `integrity_check 非 ok` 含查询被拒（连 `ok` 单行都拿不到即非 ok），依据成立。
+- 非瞒：兜限 `check_integrity` 内 integrity_check 查询自身的 `rusqlite::Error`，其它检查仍 `?` 上抛；code/severity/repair 与 Verify 表同值，detail 带原文可分诊。残留说明（非 issue）：瞬时错误（如 locked）亦落同码，但单写者持锁下 verify 无竞争，原文在 detail 中足以区分。
+- 技能冲突记一笔：ohmyrust 要跑 audit/gate，本 lane 禁 cargo，以任务书为准，未跑；rust-best-practices 的 `?` 上抛惯例让位于 verify 诊断语义（检查自身的失败即发现，非静默丢弃）；ponytail 最小改动一致，无新增抽象/依赖。
+跳过/未验：未重跑实测（按任务书只核逻辑）；未跑 cargo/未读禁区文件。
