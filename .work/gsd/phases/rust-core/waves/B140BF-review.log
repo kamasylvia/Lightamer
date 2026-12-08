@@ -1,0 +1,58 @@
+FAIL / 1 error + 3 minor
+
+审阅对象：产品 HEAD fa1fc900 的五处未提交改动（apps/lightamer-cli/{src/develop_probe.rs, src/main.rs, src/blend_demo.rs, tests/blend_gate.rs, README.md}）。只读代码 + 快测 + 两处反向对照；未改产品代码，未跑 ignore 门，未碰用户照片库。
+
+## 发现
+
+1. **error — apps/lightamer-cli/README.md:15**：新增的错误分类把「未知模块/无混合声明/不在链上」标成「报渲染错〔退出码 1〕」，与实现不符，实际退出码 2；且该错误在渲染之前抛出，不是「渲染错」。
+   - 证据（静态链）：`develop_probe::apply_blends` 返回 `crate::util::Error`（`src/develop_probe.rs:269-293`），在 `run()` 内调用（`src/develop_probe.rs:580`，位于 `final_frame_for`/`render_chain`/`write_rgb16_png` 之前）；`cmd_develop_probe` 用 `develop_probe::run(...)?` 直接传播，`?` 走 `impl From<util::Error> for Failure`（`src/main.rs:44-48`）= **`Failure::Usage`**；`main` 把 Usage 映射为 `ExitCode::from(2)`、前缀 `lightamer-cli: error:`（`src/main.rs:1391-1404`）。`Check`→1 只用于 gates/verify/prefs/selftest。
+   - 证据（实测）：用 CC0 22 MP DNG 跑真机，三条目标错误全部 exit=2 且 stderr 前缀为 `error:`：
+     - `--blend nosuchmodule:50` → `exit=2`，`lightamer-cli: error: develop-probe: --blend module 'nosuchmodule' is unknown`
+     - `--blend rawprepare:50` → `exit=2`，`… declares no blending`
+     - `--blend exposure:50`（未给 `--exposure`）→ `exit=2`，`… is not on the chain`
+     - 对照 `--blend exposure:abc` → `exit=2`，`--blend wants MOD:OPACITY`（这半边 README 写对了）
+   - 证据（历史对照）：HEAD 版本该句为「未知模块/无混合声明/域外一律 usage 错，挂在 `run()` 层」——本来正确，本次改动把它拆成 2/1 两档时引入了错误。
+   - 建议（二选一，推荐前者）：(a) 最小修 = README 改成「…在 `develop_probe::apply_blends`（`run()` 层）报 `Error`，经 `From<util::Error> for Failure` 落成 usage 形态、退出码 2」，删「渲染错」；与 `src/main.rs:1-5` 的退出码定义（2 = usage/IO error）一致，且全仓 20+ 处 `util::Error` 同款转换不变，`Scripts/` 无脚本依赖 develop-probe 退出码（已 grep 确认）。(b) 若确实要 2/1 两档：在 `cmd_develop_probe` 显式 `map_err(|e| Failure::Check(e.0))?`，但那会把 decode/PNG/字体等全部 probe 运行期错误一并改 1，需同步 `src/develop_probe.rs:265-268` 的「render errors」注释与本 README，并新增退出码钉死测试（体例 `tests/decode_dump.rs:109`）。注意 apply_blends 分支需要可解码 RAW 才能构造，纯 parse 分支可无样张钉死。
+
+2. **minor — apps/lightamer-cli/src/develop_probe.rs:813-828**：`exposure_params_carry_the_manual_cells` 断言了 mode/exposure/black/两个 compensate + `len()==7`，但没断 `deflicker_percentile=50.0` / `deflicker_target_level=-4.0`（手动档实际写出的另两个 cell）。若这两个值被误改，`len()==7` 仍绿。
+   - 建议：补两行断言（与同测试其余字段同风格）。
+
+3. **minor — apps/lightamer-cli/src/develop_probe.rs:879-907**：`apply_blends_rejects_bad_targets` 三类负例只断 `is_err()`，不区分「unknown module / declares no blending / not on the chain」三个分支；错误文案未被钉死（例如把 unknown 分支的 `lookup` 换掉、或文案写错，测试仍绿）。
+   - 说明：分支**行为**是有掩护的——`chain()` 恒含 rawprepare/colorin/colorout（:169-174/:190/:200），删掉 `ModuleFlags::BLEND` 检查会变成给这三个节点挂 blend → `is_err()` 失败，所以该回归抓得住；缺的只是类型/文案精度。
+   - 建议：每个负例断言消息片段（`unknown` / `declares no blending` / `not on the chain`）。
+
+4. **minor — 「disabled 实例 + blend 被跳过」在快测层无锚**：该语义只有 on-demand 22MP 演示覆盖（`src/blend_demo.rs:300-320` 的字节对 + `tests/blend_demo.rs:99-112` 的 disabled vs absent 断言）与静态逻辑（`crates/lightamer-engine/src/render.rs:901-906`：`if !instance.enabled { skipped.push(…); continue; }` 在节点与 blend 落地之前）。
+   - 建议：若要快锚，在 `render.rs` 的 `sort_chain_for` 单测族加一例「实例 enabled=false 且带 blend → 进 skipped、无 PipeNode」，无需渲染。
+
+## 五点逐项核对
+
+1. **blend_gate.rs 配对 — 通过**：`export_prefs(&prefs_before)` 在变体循环前（`tests/blend_gate.rs:695`，`variants_22mp()` 之前）；`export_prefs(&prefs_after)` 在 `print_png_shas(&work)`（:716）之后、`read(prefs_before)==read(prefs_after)` 断言（:718-722）之前（:717）。`print_png_shas` 只调 `shasum`（:646-679），不动 prefs；两处 `export_prefs` 都在 `blend_22mp_matches_baseline` 同一函数体内，无第二处遗漏。与既有先例 `curves_chain_gate.rs:718/725`、`ashift_gate.rs` 同形。仅静态核对，未跑 22 MP。
+2. **develop_probe.rs 快测 — 通过（含上述 minor 2/3）**：`exposure_slot_sits_between_flip_and_crop`（:768）用 flip=6 + crop + exposure=1.0 断 `ids == [rawprepare, temperature, highlights, demosaic, flip, exposure, crop, colorin, colorout]` 并断 `exposure.params == exposure_params(1.0)`，与 `chain()` 的插入点（:181-189：flip 之后、crop 之前）一致；`apply_blends_hangs_opacity_and_last_wins`（:831）覆盖合法 + 末胜（25/50/75 → exposure=75、tonecurve=50）+ 未触及节点 blend=None；`apply_blends_rejects_bad_targets`（:879）覆盖未知模块、无 BLEND 三模块、合法但不在链、域外 -0.1/100.1/NaN/INF。`BlendSettings::checked` 确拒非有限与域外（`crates/lightamer-blend/src/lib.rs:49-61`），`exposure`/`tonecurve` 确声明 BLEND（`crates/lightamer-iop-display/src/modules/{exposure,tonecurve}/mod.rs:101/117`），rawprepare/colorin/colorout 未声明。
+3. **main.rs 快测 — 通过**：`parse_blend` 正例 0/50/100/12.5，负例 无冒号/空模块/非数/-1/100.1/NaN/inf（`src/main.rs:1123-1134` 的实现与之相符：`split_once(':')`、空模块拒、`parse::<f64>`、`!(0.0..=100.0).contains(&opacity)` 对 NaN/±inf 均为 false→拒）；`exposure_opt` 覆盖 None/-1.5/1.0 与 NaN/inf/abc（实现 :830-841，含 `is_finite` 门）；`blends_opt` 覆盖空、三次出现保序、裸 flag usage；`Args::values` 覆盖重复保序、缺席为空 vec、裸 flag usage（:144-155）。九条新测试全部实际执行（见下测试输出），非 ignore。
+4. **blend_demo.rs — 通过（静态）**：`render_engine_disabled` 现在同一 `develop.set` 里同时给 `"enabled": false` 与 `"blend": {"opacity": 50.0}`（:216-221）；引擎侧接受该组合——`exposure` 声明 BLEND（故 `checked_instance` 的 blend 门放行，`crates/lightamer-engine/src/develop.rs:341-350`），`merged_settings` 把 blend 存进实例（:406）；渲染时 `sort_chain_for` 先按 `!instance.enabled` 跳过并用 `SKIP_DISABLED` 记账（`crates/lightamer-engine/src/render.rs:901-906`），节点根本不进 pipe，故 blend 不可能生效；演示自身对 `passthrough_disabled` 与 `passthrough_absent` 做逐字节比较并在不等时报错（`src/blend_demo.rs:312-320`），测试侧复核同对（`tests/blend_demo.rs:109-112`）。即：新加的 blend 让这条对子从「缺席 vs 禁用」升级为「禁用节点被跳过而非被混合」，直通像素预期不变。22 MP 演示（12 次渲染）未跑，属资源/任务边界内不做。
+5. **README 第 15 行 — 不通过**：见发现 1（退出码 1 的表述错误）。parse 侧〔退出码 2〕表述正确。
+
+## 实际跑过的命令与结果
+
+1. `git status --short` / `git diff --stat`：5 处 M（README、blend_demo.rs、develop_probe.rs、main.rs、blend_gate.rs），+262/-3；343 条预存在 untracked（与本 lane 无关）。
+2. `CI=1 cargo test -p lightamer-cli --bins --lib` → **绿**：lib `97 passed; 0 failed`，bin `5 passed; 0 failed`（新 9 条全数执行）。
+3. `CI=1 cargo test -p lightamer-cli --lib -- exposure_ apply_blends` → 5 passed（其中 4 条为本批新增：`exposure_params_carry_the_manual_cells`、`exposure_slot_sits_between_flip_and_crop`、`apply_blends_hangs_opacity_and_last_wins`、`apply_blends_rejects_bad_targets`）。
+4. `cargo fmt --all --check` → exit 0（无输出）。
+5. `CI=1 CARGO_INCREMENTAL=0 cargo clippy -p lightamer-cli --all-targets --locked -- -D warnings -D clippy::perf -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented` → **绿**（Finished in 11.04s；`--all-targets` 同时证明 blend_gate.rs 的新增调用可编译）。注：`src/main.rs` 与 `src/lib.rs` 本身带 crate 级 `clippy::panic` 允许，故测试 helper 里的 `panic!` 不触门。
+6. `CI=1 cargo build -p lightamer-cli --bin lightamer-cli` → 绿（1.31s），用于下面的退出码实测。
+7. 退出码实测（CC0 样张 `~/Library/Application Support/Lightamer/TestRAW/5G4A9394-compressed-lossless.DNG`，输出落自建 mktemp 目录并已删除）：
+   - `develop-probe --input DNG --out out.png --blend nosuchmodule:50` → exit 2
+   - `… --blend rawprepare:50` → exit 2
+   - `… --blend exposure:50` → exit 2
+   - `… --blend exposure:abc` → exit 2
+8. `grep -rn "develop-probe" Scripts/` → 无脚本引用其退出码（支撑「改 README」的最小修法）。
+
+## 反向对照与还原核验
+
+- 对照 1（动态，允许的两处之一）：`sed -i '' '1130s/0\.0\.\.=100\.0/0.0..=200.0/' apps/lightamer-cli/src/main.rs`（放开 `parse_blend` 上界）→ `CI=1 cargo test -p lightamer-cli --bin lightamer-cli` **红**：`tests::parse_blend_rejects_bad_forms` 在 `src/main.rs:1433` panic「expected usage error, got Ok」，`4 passed; 1 failed`。证明该测试真钉住域外拒绝。
+- 对照 2（静态，另一处）：`blend_gate.rs` 的 `export_prefs(&prefs_after)` 存在性与配对，按上文逐行核对（:695/:716/:717/:718-722）；不真渲染 22 MP。
+- **还原方式与说明**：未用 `git checkout --`——五个文件都处于未提交状态，checkout 会连同本 lane 的新代码一起丢弃。改用精确回写原行还原，并以哈希核验前后逐字节一致：
+  - 破坏前：`sha256(main.rs)=5b0ea22a77ca12463d3e7e2b6d2154eff110af0a5a9cd46c8d608da332ac2d9f`，`sha256(git diff main.rs)=98bc16382fc2af6bb1d9e4330b61ff6703bf5793237d9e1f68fc6845a031a009`
+  - 还原后：两值**完全相同**；`git status --porcelain apps/lightamer-cli/src/main.rs` 仍为预期的 ` M`；`git status --porcelain` 非 untracked 项仍是原来的 5 个 ` M`，untracked 仍 343 条（未新增/未删除任何文件）。
+  - 还原后又跑一次 `CI=1 cargo test -p lightamer-cli --bins --lib` → 绿（97 + 5）。
+- 临时目录：`/tmp/b14-0bf-review.*` 已 `rm -rf`，复检不存在。

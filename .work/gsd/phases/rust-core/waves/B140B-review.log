@@ -1,0 +1,292 @@
+PASS / 2 error + 8 minor
+
+说明：本文件是 B14-0b 的只读自审（review）日志。报告 B140B-REPORT.md 是「设计 + 已取得的实测读数」
+文档（它随 af250459 提交，正文自陈「实现未动」），实现面 = af250459..HEAD 五个提交。下面所有判定
+都是「实现 vs 设计处置」或「文档 vs 事实」的对照，不是对报告的逐句复读。
+
+评审范围（实读）：waves/B140B-REPORT.md 全文、waves/B140B-design-review.log 全文、
+git log/show af250459..HEAD（da45de4b / 05f9117b / 03da0846 / 446bc393 / 9f4a1b2a）、
+上游 0217b5f1d5 的 blend.h:31/131-183/187-236、darktable.h:202-204、settings.h:40、
+blend.c:35-70/1010-1025/1150-1248/3090-3111、masks/migrate_legacy.c:582/1060-1100/1099、
+masks/blend_blob.c:15-50、本仓 xmp.rs、develop_probe.rs、main.rs、blend_demo.rs、
+tests/blend_gate.rs、tests/blend_demo.rs、csrc/blend_params_tu.c、stubs/dt_shim.h、
+build.rs、tools/extract.sh、lib.rs、README/MANIFEST/ORACLE-BASELINE。
+
+================================================================================
+一、issue 清单
+================================================================================
+
+1. [error] GO 条件 #10 没有落地记录，且设计写死的「停线分支」也没有留痕。
+   位置：B140B-REPORT.md:5-16（§0 末条）与 :104-108（「评审 #10（GO 条件）」）vs HEAD 五个实现提交。
+   事实：§0 写「(c) mask_mode 1 vs 17 … 像素 rerun 待内存窗（51% 不足，见 §7）」；§1「评审 #10」
+   把处置写成「实现第一步即 rerun；不等则停线回审（备选：XMP blob 改写 mask_mode=17 直供）」。
+   仓库里没有任何后续记录证明该 rerun 跑过：B140B-REPORT.md 自 af250459 起未被改动
+   （`git log -1 --format=%H -- waves/B140B-REPORT.md` = af250459c8eac），b140b_probe.rs 亦未在
+   本批 diff 内改动（它的像素比对腿 `cmp::read_png(mask1)/read_png(mask17)` 在 af250459 就已存在，
+   见该文件 :217-229）。也就是说：设计自己认定的「进六档门的前置条件」既没有执行记录，也没有
+   「不等 → 停线 / 走 17 直供」的裁决记录，实现却按 mask_mode=1 一路推进到底。
+   判定：error（流程证据缺口，不是代码缺陷）。六档门 + 两侧判别确实能把「blob 被忽略」或
+   「mask 恒 1」抓出来（见第二部分第 5 条），所以这不是「结论错」，是「前置门未被记录地跳过」。
+   修复：补跑该像素比对（内存窗内、22 MP，属 lane 可跑范围）并把读数追加进报告；或由塔台
+   书面裁「以六档门 + 判别对替代 (c)」，把该裁决写进报告 §0。两种都可，静默跳过不可。
+
+2. [error] 「六档各三遍」在三处文档里写着，代码只跑一遍；连带渲染量估计与实现不符。
+   位置：tests/blend_gate.rs:16-17（doc：「twelve 22 MP renders per pass … three passes」）、
+   :669-681（实际 `for variant in &variants` 单遍）、B140B-REPORT.md:89-96（§「Q4 修订」：六档各三遍）、
+   docs/ORACLE-BASELINE.md §18 第 3 条（「各三遍」）。
+   事实：`blend_22mp_matches_baseline` 对 6 个变体各调用一次 `run_pixel_variant`（每个 = 我方 1 次 +
+   基线 1 次），共 12 次渲染；两路判别 4 次/路 = 8 次；引擎路 2 次 → 全程 22 次 22 MP 渲染。
+   报告 §1 Q4 修订估算的是「六档×3 遍×2 + 判别 4 + 引擎 2 = 42 次」。三遍没有任何实现。
+   另外 curves_chain_gate 的同类门有 `print_png_shas(&work)`（:518-530/720-733）作为跨轮确定性
+   记录，blend_gate 没有对应物（见 issue 5）。
+   判定：error（三处文档声称的门强度不存在；review 与 docs 都据此写「各三遍」，会误导下一批
+   的验收口径）。注意：单遍并不弱于 curves_chain_gate 的既有口径，所以修复方向二选一：
+   (a) 照设计补三遍循环（成本 22→42 次渲染，仍需内存窗）；(b) 把 doc/docstring/报告口径改成
+   「单遍 + 确定性 sha 记录」，并补 issue 5 的 print_png_shas。**不能只改一处**。
+
+3. [minor] blend-demo 没有走 run()/ProbeRequest，与设计写死的方案相反，且重复了 run() 的编排。
+   位置：apps/lightamer-cli/src/blend_demo.rs:131-165（`render_probe` 直接调
+   `develop_probe::chain(...)` + `develop_probe::apply_blends(...)` + 自己算 `final_frame_for` +
+   `render_chain`）vs B140B-REPORT.md:79-88（§「Q2 修订」：「`blend-demo` 走 `run()`/`ProbeRequest`
+   （不直调 `chain()`），`--blend` 通路演示全覆盖」）与 §2 处置表第 3 行（「写死」）。
+   事实：演示确实复用了变异函数 `apply_blends`（run() 内部同一个），但 (a) `--blend` 的解析/三态
+   路由（parse_blend / blends_opt / ProbeRequest.blends）在演示里完全没被走到——覆盖那一段的
+   只有 blend_gate 的 `ProbeRequest` 字面量；(b) `chain → apply_blends → final_frame_for →
+   render_chain → write_rgb16_png` 这一串在 run() 与 blend_demo 里各写了一份，未来 run() 加一步
+   （例如 nodes 后处理）演示不会跟着动。
+   判定：minor。修复：passthrough/三档两腿都塞进 `ProbeRequest`（三档用 `blends: vec![("exposure",op)]`，
+   缺席腿用 `exposure: None`），把 `render_probe` 换成 `develop_probe::run`。
+
+4. [minor] 几何保持的严格相等只落在调用点，共享门的尺寸谓词仍是 `abs_diff <= 1`。
+   位置：tests/blend_gate.rs:435-441（`assert_four_gates` 里 `<= 1`）vs B140B-REPORT.md:89-96
+   （§「Q4 修订」：「尺寸谓词 `==`（几何保持）」）。
+   事实：`run_pixel_variant`（:575-585）与 `run_discriminant`（:631-638）都在调 `assert_four_gates`
+   之前先 `assert_eq!` 尺寸，所以本批的实际判定是严格相等，结论无偏差。但严格性挂在调用点而非
+   谓词本身：以后新加的调用点若忘了前置断言，`<=1` 会静默放行 1 px 漂移。
+   判定：minor。修复：给几何保持门另写 `assert_same_size`（`==`）在 `assert_four_gates` 内，或把
+   共享谓词加一个 `strict_size: bool`；也可只在函数注释里写明「尺寸已由调用点断言」以防误用。
+
+5. [minor] blend_gate 缺 `print_png_shas` 这一确定性记录，门体例与 curves_chain_gate 有出入。
+   位置：tests/blend_gate.rs:669-694（测试尾只有 prefs 对 + 删目录）vs
+   tests/curves_chain_gate.rs:519-538（调用点 :724/:757）。
+   事实：curves 门在 `export_prefs(after)` 之前打印工作目录里每个 PNG 的 sha256，作为「重跑逐字节」
+   的可记录证据；blend 门没有。与 issue 2 一起看：设计承诺的「三遍」本意是确定性，而体例里
+   现成的确定性记录也被漏掉了。
+   判定：minor。修复：照搬 `print_png_shas(&work)`（同函数名同输出格式），或按 issue 2(b) 的口径
+   改文档并把该函数补上。
+
+6. [minor] docs/ORACLE-BASELINE.md §18 引 `blend.h:187-238`，钉住的抽取范围是 187-236。
+   位置：docs/ORACLE-BASELINE.md 新增节第 1 条（`blend.h:187-238` @ 0217b5f1d5）vs
+   tools/extract.sh 的 `blend-params` 行（187-236）与 upstream/blend_params_struct.inc（已实读，
+   逐字节等于上游 187-236）。
+   事实：结构性注释块（`blend_mask_id` 那两段注释）确实到 236 结束；238 是下一段代码的开始空行区。
+   判定：minor（引用漂移，不影响抽取）。修复：改成 187-236，与 extract.sh / MANIFEST / README 对齐。
+
+7. [minor] 提交 03da0846 的正文写「15 chain() call sites」，实数 16。
+   位置：git show 03da0846 提交正文。
+   事实：`git grep -c -E "(^|[^_a-zA-Z.])chain\(" 05f9117b -- 'apps/lightamer-cli/src/*.rs'` 得
+   develop_probe.rs 13（含 `fn chain` 定义 1 + 调用 12：run() 1 + 自测 11）、ashift/crop/curve/lens_demo
+   各 1（ca_demo 的 2 处是它自己的局部 `chain`，不属 develop_probe::chain）。合计 12+4 = 16 处被
+   同批改签名。23 处 `ProbeRequest {` 字面量核对无误（`git grep` 24 含结构体定义 1 处）。
+   判定：minor（提交正文事实错误，代码本身完整）。修复：不必改写历史，在后续提交或报告里注明 16。
+
+8. [minor] 报告 §0 把 `_migrate_to_uniform` 的调用点写成 migrate_legacy.c:1080。
+   位置：B140B-REPORT.md:12-16（「`migrate_legacy.c:1080` `_migrate_to_uniform`」）。
+   事实：该文件里 `_migrate_to_uniform` 定义在 :582，调用点在 :775/:894/:908/:1099；
+   「classic uniform（mask_mode==ENABLED=1）→ flexi」那条正是 :1097-1100。
+   判定：minor（机制对、行号错）。修复：引 :1099（或 :1097-1100），与 blend.c:3101 的
+   `dt_develop_blend_migrate_classic_mask` 一起引。
+
+9. [minor] 报告 §0 引「见 §7」，报告只有 §0/§1/§2。
+   位置：B140B-REPORT.md:5-16（「像素 rerun 待内存窗（51% 不足，见 §7）」）。
+   事实：`grep -n "^## \|^### " B140B-REPORT.md` 只有 :5 §0、:18 §1（+ 子节 :25/42/53/66/73/79/89/97/104）、
+   :109 §2。§7 不存在（推测是从任务书或另一份草稿搬来的指针）。
+   判定：minor（指向死链，评审会把「§7」当成被裁掉的一节）。修复：删掉该指针，或补写那一节
+   （issue 1 修完就有内容可填）。
+
+10. [minor] docs 的「纯追加」口径有一处例外：CLI README 的探针行是原地重写。
+    位置：apps/lightamer-cli/README.md（`3 +-`：删 1 行、加 2 行）vs B140B-REPORT.md:97-103
+    （§「Q5 修订」：「文档（纯追加）」）。
+    事实：其余三处（docs/ORACLE-BASELINE.md、fixtures/oracle/README.md 的 blend 节、
+    crates/lightamer-oracle/README.md、MANIFEST.md）都是尾部纯追加；只有 CLI README 的
+    「探针」行是按批扩展的既有列表行，必须就地改（`fixtures/oracle/README.md` 的 blob 段
+    也顺手把旧的两行压缩说明改成三行，属同性质）。
+    判定：minor（与该文件「每批在行内续写」的既有惯例一致，实际可接受）。修复：把文档口径写成
+    「除 CLI README 探针行按惯例行内续写外，其余纯追加」，免得下一批评审拿「纯追加」当硬门。
+
+================================================================================
+二、对照核验（逐项结论；实读/实跑，不采信报告转述）
+================================================================================
+
+1. 报告照抄检查 → 通过（10:10）。B140B-design-review.log 首行 `GO / 10 issue`，正文 10 条编号；
+   B140B-REPORT.md §2 表格 10 行，编号 1:1，每行「意见要点」与该条正文的「判定/修复」对得上
+   （抽查 #1 churn、#4 委托、#7 尺寸谓词、#10 GO 条件四项逐字对比）。自审之外没有另立一节
+   的自补意见（报告本身就没有「自审节」——实现面自审是本次这份日志）。唯一口径小瑕：issue #5
+   说的是 Q3（片段与 TU），报告把它归在「§1 Q1 修订（评审 #4/#5）」标题下（见 issue 10 一并）。
+
+2. 对照架 → 通过。
+   - 五个片段 `diff` 上游 0217b5f1d5 逐字节相同：blend_version=blend.h:31；blend_blendif_channels=
+     blend.h:131-183（枚举含 `DEVELOP_BLENDIF_SIZE = 16`，起止大括号闭合）；blend_params_struct=
+     blend.h:187-236（`typedef struct … { … } dt_develop_blend_params_t;` 闭合）；
+     blend_mask_id_type=darktable.h:202（`typedef int32_t dt_mask_id_t;`）；
+     blend_operation_type=settings.h:40（`typedef char dt_dev_operation_t[20];`）。四条路径的 blob
+     哈希与 extract.sh 钉子逐一对上（f96a17de / ddd30bdde / 374cea26）。
+   - 类型自足性：TU 先 `dt_shim.h`（`typedef int gboolean;` 在 :21）→ `<stddef.h>/<stdint.h>` →
+     mask_id → operation → blendif 枚举 → 结构体，`int32_t/uint32_t/size_t` 全部有主，无隐式依赖。
+   - `_Static_assert`：`DEVELOP_BLEND_VERSION == 15`、`sizeof(gboolean) == 4`、`sizeof(struct) == 420` +
+     23 个 `offsetof`（0/4/8/12/16/20/24/28/32/36/40/44/48/52/56/60/64/68/324/388/408/412/416），
+     与 Q1 表、与 `blend_params_layout()` 的 24 槽逐项一致。TU 在 `-std=c11 -w` 下真编过
+     （xmp 布局测试实跑绿，见第三部分）。
+   - build.rs：`VERBATIM_TUS` +1、`UPSTREAM_SOURCES` +5，rerun 循环自动覆盖；README/MANIFEST 均为
+     尾部纯追加；extract.sh 守卫 384→389，且 `blend-params` 分支结构正确（前置 arms 的 `EOF/;;`
+     未被破坏）。
+
+3. XMP 写口 → 通过。
+   - `BlendParams::encode_le` 逐字段实读与 Q1 表一致：68 字节头（17×4）→ 16 通道 `{0,0,1,1}`
+     （+256=324）→ boost 16×f32（+64=388）→ raster_mask_source 20 零（+20=408）→ instance(408) /
+     id=-1(412) / invert=0(416) → 420。缺省值与上游 `_default_blendop_params`（blend.c:41-64）
+     逐项核对：`CS_NONE=0`（blend.h:43）、`NORMAL2=0x18`（:76）、`NORM_EXCL=0`（:117）、
+     `GUIDE_IN_AFTER_BLUR=5`（:127）、`feather_version=1`、`mask_lock=0`、`blend_mask_id=NO_MASKID=0`
+     （darktable.h:204）、`raster_mask_id=INVALID_MASKID=-1`（:203）、blendif 通道模式 `{0,0,1,1}`×16、
+     boost 全 0 —— 全对。
+   - `emit_xmp` 委托：`emit_xmp` 只把条目包成 `blend: None` 再调新函数，None 支的输出与旧实现
+     逐字节同（g1–g10 全绿；反向对照 B 证明这 10 条 golden 对委托是逐字节敏感的）。
+   - g1–g10 未动：`git diff --stat af250459..HEAD -- fixtures/oracle/` 只有 README.md（+41/-2，
+     内容为 blob 段与 g11 行）与 expected-g11-exposure-blend50.xmp（+35，新增）。
+   - 三测试覆盖 Q3：`blend_blob_layout_matches_the_verbatim_tu`（TU 24 槽 == 手写表 + 长度 420）、
+     `blend_uniform_encodes_defaults_with_two_live_fields`（每个字段落在 Q1 表偏移上）、
+     `blend_params_round_trip`（Q1 偏移读回 + 域外拒）；三件 + g11 构成「表 ↔ TU ↔ 字节 ↔ golden」
+     闭环。
+   - blendif/opacity 语义（读上游确认，非推演）：`DEVELOP_MASK_FLEXI = 1<<4`（blend.h:107）→
+     `mask_mode=1` 读入被 `dt_develop_blend_migrate_classic_mask`（blend.c:3092-3101）经
+     `dt_masks_migrate_classic_to_flexi` → `_migrate_to_uniform`（migrate_legacy.c:1099）迁成 17；
+     渲染走 `mode_drawn = mask_mode & (MASK|FLEXI)`（blend.c:1018）→ 空组 fill 1.0
+     （blend.c:1209-1217，`inverted=false`）→ 之后乘 global opacity。报告 §0 的机制注记成立。
+
+4. 探针 → 通过（churn 实数见 issue 7）。
+   - `--blend` 三态：未知模块 → 「is unknown」；已知但无 `ModuleFlags::BLEND` → 「declares no
+     blending」；有 BLEND 但不在链上 → 「is not on the chain」；`checked` 失败 → map_err 成探针
+     `Error`。域外/非有限在 CLI 层先拒（`parse_blend` 的 `(0.0..=100.0).contains` 顺带拒 NaN/inf；
+     `exposure_opt` 显式 `is_finite`）→ 与设计一致。
+   - 末胜：`apply_blends` 顺序覆盖同一 node.blend，后写胜；`parse_blend` 的 doc 写明 last-wins；
+     HELP 与 README 探针行都带 `--blend MOD:OPACITY ...`。
+   - multi 恒 0：`node()` 固定 `multi: 0`，按 id 找节点（探针链无多实例）→ 与设计一致。
+   - `exposure` 插位：`chain()` 在 flip 之后、crop 之前 push；registry 夹具实数 flip 16.0 →
+     exposure 21.0 → crop 24.5 → colorin 28.0，插位与上游 v30/v50 一致。
+   - 23 处字面量齐（`git grep` 24 含定义）；15 处调用实为 16 处（issue 7）。
+
+5. 门 → 内容通过，强度口径见 issue 2/4/5。
+   - 六档 = exposure（RGB 路）+ tonecurve（Lab 路）× {0,50,100}；两路的「路」是实的：tonecurve
+     模块 `default_space/input/output = ColorSpace::Lab`（lightamer-iop-display/.../tonecurve/mod.rs:134-136），
+     而 blob 里 `blend_cst = CS_NONE` 让混合落在模块自身空间 → RGB 与 Lab 两路都被覆盖。
+   - 判别方向与设计一致（两对皆须过四硬门）：at0-vs-empty（抓 stuck-at-1）、full-vs-noblend
+     （抓 stuck-at-0）；且这条判别真的能抓「blob 被基线静默忽略」——那时 @0 变成整模块生效、
+     与空历史必不同，硬门 2/3 会红。
+   - 引擎路写腿/尺寸/字节三处齐：`write_rgb16_png`（探针同款写腿）→ `(width,height)` 对
+     `report.width/height` → 文件字节 `assert_eq!`；前置 `assert_sample_meta`，与
+     curves_engine_gate 同构（照抄体例正确）。
+   - 门体例：四硬门/coverage≥0.99/九偏移搜索/prefs 前后对/链序/`calls == 1`/非零偏移 WARNING
+     与 curves_chain_gate 同口径；差 `print_png_shas`（issue 5）与「三遍」（issue 2）。
+   - clippy 敏感点合规：实跑 `cargo clippy -p lightamer-cli --lib --bin lightamer-cli
+     --test blend_gate --test blend_demo -- -D warnings` 干净（pedantic=warn 已在 workspace lints 里，
+     `-D warnings` 即全开）；`#[expect(clippy::large_enum_variant)]` 直接挂在 enum 上、
+     `expect(c+ast_*)/allow` 都在正确位置，断言形状无 float 相等比较（`mad_of == 0.0` 未触发
+     float_cmp，已验证）。
+
+6. 演示与文档 → 演示逻辑成立，直通对是真的「三处齐」。
+   - 直通对：engine 腿（`develop.set` 把 exposure 置 `enabled:false` + `patch`）与 probe 腿
+     （`chain(...).retain(id != "exposure")`）都过 `write_rgb16_png`（同一写腿 → 尺寸/编码/无元数据
+     三处同源），再 `std::fs::read` 二进制比对（blend_demo.rs:298-310），不等即 error；
+     tests/blend_demo.rs 再断言一次。这比设计要求的「两链节点 id 序逐项相等」更强（字节等蕴含
+     组成等），可接受。
+   - 汇总行：`variant {name} {w}x{h} mean={m:.2} mad_vs_0={d:.3}`，与 §Q5 修订的字段一致（多一个
+     dict 名，测试解析器按 `variant {name} ` + `mad_vs_0=` 取数，自洽）；仅展示不设门。
+   - 外壳 `Scripts/rust-b14-blend-demo.sh`：guard → release 构建 → 两遍跑 → 五个文件断
+     5760x3840 → 两遍 `cmp` → 证据数=5/≤5MB；照 rust-b10-ashift-demo.sh 体例，产物落仓库外。
+   - 文档键名/行号：fixtures/oracle/README.md 的 23 行布局表与 TU/Q1 表逐项一致；g11 行说明真；
+     两处行号漂移见 issue 6、issue 8；CLI README 见 issue 10。
+
+7. 红线面 → 干净。
+   - 五个提交的改动路径全部落在红线 5 白名单内（apps/lightamer-cli/**、crates/lightamer-oracle/**、
+     fixtures/oracle/**、docs/ORACLE-BASELINE.md、Scripts/rust-b14-blend-demo.sh、Cargo.lock、
+     waves/B140B-*）；无越界文件。
+   - `Cargo.lock` 只多一行（lightamer-cli 的 dependencies 里 `+ "lightamer-blend",`），无版本/校验和
+     变动；`apps/lightamer-cli/Cargo.toml` +2（注释 + path 依赖，工作区内已存在的 crate，不是新外部依赖）。
+   - `cargo xtask check-no-iop-names` → `OK (97 names, 4 roots clean)`（四个根 =
+     pipeline/engine/registry/history，新代码不在这些根里）。
+
+================================================================================
+三、反向对照（两处，均实跑）
+================================================================================
+
+基线状态先记录：开工时 `git status --porcelain --untracked-files=no` =
+` M apps/lightamer-cli/src/xmp.rs`（lane 自己的 rustfmt 改动，非本审所为）；
+`md5 -q apps/lightamer-cli/src/xmp.rs` = fc5502600792b7f53f4b3bbd3b7eea36。
+还原手段用「先备份再拷回」而不是 `git checkout --`——因为 lane 的工作区本来就有未提交改动，
+checkout 会连带丢掉它。
+
+【对照 A：blend_uniform 系数（Q1 表实测）】
+改动：`BlendParams::encode_le` 里 `36 feathering_guide` 由 `5u32` 改 `6u32`（只此一处）。
+命令与读数：
+  $ cargo test -p lightamer-cli --lib xmp::tests::blend
+    running 3 tests
+    test xmp::tests::blend_blob_layout_matches_the_verbatim_tu ... ok
+    test xmp::tests::blend_uniform_encodes_defaults_with_two_live_fields ... FAILED
+    test xmp::tests::blend_params_round_trip ... FAILED
+      panicked at apps/lightamer-cli/src/xmp.rs:1446:
+      assertion `left == right` failed
+        left: [6, 0, 0, 0]
+       right: [5, 0, 0, 0]
+    test result: FAILED. 1 passed; 2 failed
+  $ cargo test -p lightamer-cli --lib xmp::tests::g11
+    test xmp::tests::g11_matches_golden_byte_for_byte ... FAILED
+    test result: FAILED. 0 passed; 1 failed
+读数解读（与任务书的预期有出入，按实测记）：会红的是**系数测试 + 往返测试 + g11 golden**，
+**布局门 `blend_blob_layout_matches_the_verbatim_tu` 保持绿**——这是设计使然：布局门比的是
+TU 的 `offsetof` 与手写偏移表（偏移不变），不看字段值；字段值由系数测试/golden 守。也就是说
+「写错一个缺省值」有三条独立腿会抓，覆盖没问题，只是抓它的不是布局门。
+
+【对照 B：emit_xmp 委托（旧 golden）】
+改动：`emit_xmp` 里把 `blend: None` 改成 `blend: Some(BlendParams::uniform(100.0))`
+（模拟「旧函数不再复现旧字节」这一破坏）。
+命令与读数：
+  $ cargo test -p lightamer-cli --lib xmp::tests::g
+    test xmp::tests::g3 ... FAILED      test xmp::tests::g2 ... FAILED
+    test xmp::tests::g1 ... FAILED      test xmp::tests::g4 ... FAILED
+    test xmp::tests::g7 ... FAILED      test xmp::tests::g8 ... FAILED
+    test xmp::tests::g9 ... FAILED      test xmp::tests::g10 ... FAILED
+    test xmp::tests::g5 ... FAILED      test xmp::tests::g6 ... FAILED
+    test xmp::tests::g11_matches_golden_byte_for_byte ... ok
+    test result: FAILED. 1 passed; 10 failed
+读数解读：g1–g10 十份旧 golden 全部对委托逐字节敏感（设计评审 #4 要求的回归门确实存在且有效），
+g11 不受影响（它走 `emit_xmp_with_blends`，与委托无关）。
+
+还原与复查：
+  $ cp /tmp/b140b-xmp-baseline.rs apps/lightamer-cli/src/xmp.rs
+  $ md5 -q apps/lightamer-cli/src/xmp.rs → fc5502600792b7f53f4b3bbd3b7eea36（与开工一致）
+  $ git status --porcelain --untracked-files=no → ` M apps/lightamer-cli/src/xmp.rs`（只剩 lane 自己那处）
+  $ rm /tmp/b140b-xmp-baseline.rs （临时文件已删）
+还原后基线复验（只跑被审对象自己的快测）：
+  $ cargo test -p lightamer-cli --lib xmp::
+    running 27 tests
+    test result: ok. 27 passed; 0 failed; 0 ignored
+
+================================================================================
+四、未验项（本次明确未做，含原因）
+================================================================================
+
+1. 22 MP 六档门、两路判别、引擎逐字节门（tests/blend_gate.rs 的 `#[ignore]` 三项）：**未跑**。
+   本审禁启基线二进制（darktable-cli）/禁读用户与样张目录，故 `blend_22mp_matches_baseline` 与
+   `blend_engine_export_matches_probe` 的实测值（mean_lsb / in_tol / coverage / 最佳偏移 / 字节等）
+   一律未取。归 lane 在内存窗内补跑并把读数贴进报告。
+2. GO 条件 #10 的 (c) 像素 rerun（mask_mode 1 vs 17）：**未跑**，同上（需基线）。
+   issue 1 要求的是 lane 补跑 + 落记录。
+3. `blend-demo` 的实机跑（`Scripts/rust-b14-blend-demo.sh` 与 tests/blend_demo.rs，均 22 MP × 多遍）：
+   **未跑**。演示的直通对字节同、两遍确定性、证据 5 张/≤5MB 全部只有代码级核对，无实测数字。
+4. `tests/b140b_probe.rs` 的 22 MP 读数（§0(a)(b)(c)）：**未跑**，只核了它的代码形态
+   （像素比对腿存在、prefs 前后对存在）。
+5. 基线对 v15 裸 blob 的「接受」本身：只有报告 §0(a)(b) 的转述（stderr 无 `can't open XMP`、
+   有 `blend without form` + `IOP_CS_RGB` 行）。本审读码确认了 `blend_cst=CS_NONE`→模块空间混合、
+   空组 fill 1.0→乘 opacity 的机制，但「基线确实没把 420 字节当坏数据丢掉」这一条仍属 lane 实测面。
+
+—— 自审实例（B14-0b review），只读评审，未改任何产品代码与设计。
