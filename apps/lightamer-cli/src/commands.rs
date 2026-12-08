@@ -309,7 +309,8 @@ fn fresh_engine() -> (Engine, Rc<RefCell<Vec<Event>>>) {
 
 /// Runs one JSONL line against `engine`, prints its outcome line, then
 /// drains its jobs. The outcome row matches `run_file` (`line N: <id>
-/// ok|FAIL … photos=[…] digest=…`).
+/// ok|FAIL … photos=[…] digest=…`). Returns the ok outcome (`None` when
+/// the line failed); the printed row is unchanged either way.
 fn execute_line(
     engine: &mut Engine,
     seen: &Rc<RefCell<Vec<Event>>>,
@@ -318,14 +319,15 @@ fn execute_line(
     line: &str,
     watched: &[String],
     emitter: &mut Emitter<'_>,
-) {
-    match run_one_line(engine, line) {
+) -> Option<serde_json::Value> {
+    let outcome = match run_one_line(engine, line) {
         Ok((id, outcome)) => {
             let photos = line_states(engine, true, watched);
             let digest = engine.state_digest_decimal();
             emitter.push(format!(
                 "line {lineno}: {id} ok outcome={outcome} photos=[{photos}] digest={digest}"
             ));
+            Some(outcome)
         }
         Err((id, reason)) => {
             emitter.report.failed += 1;
@@ -334,9 +336,11 @@ fn execute_line(
             emitter.push(format!(
                 "line {lineno}: {id} FAIL {reason} photos=[{photos}] digest={digest}"
             ));
+            None
         }
-    }
+    };
     drain_jobs(engine, seen, taken, lineno, emitter);
+    outcome
 }
 
 /// Runs one session/template command in a fresh engine and drains its jobs.
@@ -360,7 +364,7 @@ pub fn run_single_call(
     let (mut engine, seen) = fresh_engine();
     let mut taken = 0;
     let mut emitter = Emitter::new(sink);
-    execute_line(
+    let _ = execute_line(
         &mut engine,
         &seen,
         &mut taken,
@@ -389,7 +393,7 @@ pub fn run_session_call(
     id: &str,
     params: serde_json::Value,
     sink: &mut dyn FnMut(&str),
-) -> Result<RunReport, Error> {
+) -> Result<(RunReport, Option<serde_json::Value>), Error> {
     let open_line =
         serde_json::json!({"id": "session.open", "params": {"path": path.display().to_string()}})
             .to_string();
@@ -402,7 +406,7 @@ pub fn run_session_call(
     // The open step is the only gate a fresh engine can meet: never the
     // draft-gated `Disabled`. The close step runs only while a session is
     // still open (`session.close --path` already closed it mid-run).
-    execute_line(
+    let _ = execute_line(
         &mut engine,
         &seen,
         &mut taken,
@@ -411,7 +415,7 @@ pub fn run_session_call(
         &watched,
         &mut emitter,
     );
-    execute_line(
+    let mid = execute_line(
         &mut engine,
         &seen,
         &mut taken,
@@ -421,7 +425,7 @@ pub fn run_session_call(
         &mut emitter,
     );
     if engine.has_real_session() {
-        execute_line(
+        let _ = execute_line(
             &mut engine,
             &seen,
             &mut taken,
@@ -431,7 +435,26 @@ pub fn run_session_call(
             &mut emitter,
         );
     }
-    Ok(emitter.report)
+    Ok((emitter.report, mid))
+}
+
+/// Counts the `session.verify` findings at `error` severity in one command
+/// outcome (`severity` is the lowercase name from `Severity::name`). A
+/// missing or non-array `findings` counts 0: the engine always emits the
+/// array, and an unexpected shape must not invent a failure.
+#[must_use]
+pub fn count_error_findings(outcome: &serde_json::Value) -> usize {
+    outcome
+        .get("findings")
+        .and_then(serde_json::Value::as_array)
+        .map_or(0, |findings| {
+            findings
+                .iter()
+                .filter(|finding| {
+                    finding.get("severity").and_then(serde_json::Value::as_str) == Some("error")
+                })
+                .count()
+        })
 }
 
 /// Collects the report while streaming every line to the caller's sink as

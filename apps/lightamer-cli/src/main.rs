@@ -604,7 +604,7 @@ fn cmd_session(args: &Args) -> Result<(), Failure> {
         "close" => {
             args.check_only(&["--path"])?;
             let path = required_flag(args, "--path")?;
-            let report = commands::run_session_call(
+            let (report, _) = commands::run_session_call(
                 Path::new(&path),
                 "session.close",
                 serde_json::json!({}),
@@ -615,13 +615,21 @@ fn cmd_session(args: &Args) -> Result<(), Failure> {
         "verify" => {
             args.check_only(&["--path"])?;
             let path = required_flag(args, "--path")?;
-            let report = commands::run_session_call(
+            let (report, outcome) = commands::run_session_call(
                 Path::new(&path),
                 "session.verify",
                 serde_json::json!({}),
                 &mut print,
             )?;
-            finish_session_report(&report)
+            finish_session_report(&report)?;
+            let errors = outcome.map_or(0, |value| commands::count_error_findings(&value));
+            if errors > 0 {
+                return Err(Failure::Check(format!(
+                    "session verify reported {errors} error-severity finding{}",
+                    if errors == 1 { "" } else { "s" }
+                )));
+            }
+            Ok(())
         }
         "backup" => {
             args.check_only(&["--path", "--dest", "--include-trash"])?;
@@ -631,7 +639,7 @@ fn cmd_session(args: &Args) -> Result<(), Failure> {
             if let Some(include_trash) = include_trash_opt(args)? {
                 params["include_trash"] = serde_json::json!(include_trash);
             }
-            let report =
+            let (report, _) =
                 commands::run_session_call(Path::new(&path), "session.backup", params, &mut print)?;
             finish_session_report(&report)
         }
@@ -665,7 +673,8 @@ fn cmd_template(args: &Args) -> Result<(), Failure> {
         println!("{line}");
         let _ = std::io::Write::flush(&mut std::io::stdout());
     };
-    let report = commands::run_session_call(Path::new(&path), "template.save", params, &mut print)?;
+    let (report, _) =
+        commands::run_session_call(Path::new(&path), "template.save", params, &mut print)?;
     finish_session_report(&report)
 }
 

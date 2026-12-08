@@ -5,7 +5,7 @@
 - 类：exempt 开发工具，不受分层约束（见 `crates/README.md` 总表 `lightamer-cli` 一行）。
 - 主要入口：`lightamer-cli` 二进制（`fetch` / `render` / `cmp` / `run` / `decode --dump` / `render-demo` / `stream-demo` / `ca-demo` / `lens-demo` / `crop-demo` 等，`--help` 看全表）。
 - 会话子命令：`session new/open/close/verify/backup/restore` + `template save`（与引擎命令一一对应，一次一行；`close/verify/backup/save`
-  用 `--path` 定位会话＝打开、执行、关闭；多行确定性流程走 `run --file`）。
+  用 `--path` 定位会话＝打开、执行、关闭；多行确定性流程走 `run --file`）。`session verify` 在报告含至少一条 `error` 级发现时退出 1（stderr 一行说明，打印的三行不变；`info`/`warning` 不改退出码；`run --file` 的退出码只看行失败）。
 - 演示：`lens-demo --input RAW --out DIR`（B8-4c：合成网格 + GFX100S 四角畸变前后，`Scripts/rust-b8-lens-demo.sh` 一键跑）。
 - 演示：`crop-demo --input RAW --out DIR`（B9-2：22 MP DNG 四裁剪变体出图，`Scripts/rust-b9-crop-demo.sh` 一键跑并断言尺寸）。
 - 演示：`ashift-demo --input RAW --out DIR [--evidence DIR]`（B10-3：24 MP RW2 原图 / 旋转 2° / 竖移 0.2 / 竖移后裁剪四变体，`Scripts/rust-b10-ashift-demo.sh` 一键跑、断言手算尺寸与两遍逐字节；`--evidence` 另写 8 位缩略图与 800 px 局部裁切对）。

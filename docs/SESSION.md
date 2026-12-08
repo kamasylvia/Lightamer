@@ -177,6 +177,8 @@
 `… and N more`。对同一会话校验前后库文件字节相同（有日志文件时先合并再比）。
 完整性一旦出发现就跳过其余内容检查、直接返回报告（`opened_unlocked` 照旧追加）。
 
+退出码（CLI 子命令 `session verify`）：报告含至少一条 `error` 级发现时退出 1，并在 stderr 印一行 `session verify reported N error-severity finding(s)`（打印的三行不变）；只有 `info`/`warning` 发现时仍退出 0。
+
 `display_aux` 写契约：写的时候不校验，原样存取（B12′-a 定）。所以以后写它的命令
 必须自己先校验是合法 JSON 再写。本波没有写它的命令。
 
@@ -191,7 +193,7 @@
 
 ## CLI
 
-两条路（同一输出格式、同一退出码）：
+两条路（同一输出格式；退出码见本节末与 Verify 一节）：
 
 - `lightamer-cli run --file F [--photos a,b] [--hold S]`：批量/确定性/CI——文件里每行一条命令，从头到尾一次跑完，
   每行排空作业再走下一行；`--hold` 跑完握着真实会话等 S 秒再关（双开演示用）。
@@ -212,6 +214,7 @@
 - `template.save` 的目录默认 `~/Library/Application Support/Lightamer/Templates/`，
   环境变量 `LIGHTAMER_APP_SUPPORT_DIR` 直接替换这个 Templates 目录本身
   （文件落其下，不是其子目录）。测试一律指向临时目录，永不写真实目录。
+- 退出码：`run --file` 的退出码只看行失败（含会话命令的三行同理：同样三行经 `run --file` 仍退出 0，不是子命令 `session verify` 的退出码规则）；`session verify` 子命令另见 Verify 一节的退出码（报告含 `error` 级发现即退出 1）。
 
 ## Holder Hint
 
