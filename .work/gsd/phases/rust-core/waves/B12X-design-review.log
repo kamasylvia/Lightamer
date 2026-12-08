@@ -1,0 +1,10 @@
+GO / 2 issue
+范围: 只读评审,未改文件未跑 cargo;对象=B12X-REPORT ## Design(Q1+Q5),对照 commands.rs/main.rs/session.rs/run_verify/verify.rs;禁区均未碰。
+Q1 形状判定 PASS: tuple(Option<Value> 随行)比 RunReport 加字段最小——RunReport/failed/lines/Emitter 零动,format! 行字节不动;调用方交代齐:run_single_call 全丢弃(let _)、run_session_call 仅 verify 读、close/backup/template.save 解构丢弃(run_session_call  documented serve 四者,template.save 见 main.rs:668)、run --file 不调计数器退出维持 failed-only。顺序要求:verify 臂须先 finish_session_report(旧 Check)再查 error 数,FAIL 路径仍走旧 Check,None(中线 FAIL)不掩盖。
+count=0 判定:见下条 1。
+stderr/退出码判定 PASS:复用 Failure::Check,main.rs:1288-1293 已印一行 `check failed:`+exit 1,无新码无额外打印,stdout 三行不变;文案 `session verify reported {n} error-severity finding(s)` 满足“加一行、退出 1”。
+Q5 等价性判定 PASS:execute_line 今硬编码 line_states(true),run_file 循环内联 line_states(wants_session 变量);改后 execute_line 取 wants_session 参,run_file 透传文件级 wants_session、run_single_call 与 run_session_call 三处传 true=今日硬编码值,逐字节同一;run_single_call 内 session.new 开真会话边界不变(前后皆 true,has_real_session 分支一致);skip(空行/#)、drain_jobs、hold 仍留 run_file,无行为差。
+测试判定:撕页(查 sqlite_master 取 photos rootpage 改前两字节,不硬编码页号,镜像 catalog verify.rs 手法)→error  Integrity(verify.rs:185-210 Severity::Error)可达;run --file 同三行退出 0 对照钉行为不变;反向(删 severity 条件变红)钉门有效。缺口见下条 2。
+1. [minor 非阻塞] count 缺席/非数组计 0 fail-open:引擎恒发数组(session.rs:278-290 json! findings vec;Severity::name 见 verify.rs:49-59 "error"),今日风险低;但形状回归时 CLI 静默 exit 0,verify 作为安全门宜 fail-closed。接受设计取舍(不为意外形状发明失败),实现时补一单测钉死 `missing/non-array findings → 0`(与本设计字面一致),把取舍变成可治理断言;若未来引擎加新 error 形,此测即改测哨兵。
+2. [minor 非阻塞] 缺 warning/info-only 退出 0 对照:healthy(0 findings)+torn(error) 无法区分 count_errors 与 count_all 误实现(两者在该二元组下表现同一)。加一例 warning/info-only(如 unlocked info,verify.rs:114-122,或任一 warning 级)仍 exit 0,判别子才是“仅 error 触发”。实现时顺手加,无需另起设计。
+结论: GO,按设计实现,1+2 随实现批补测,不需复审。
