@@ -296,6 +296,7 @@ fn render_display_png(
         id: module.to_owned(),
         multi: 0,
         params: params.clone(),
+        blend: None,
     }];
     let base = GeomRoi::new(0, 0, 64, 48, 1.0)?;
     let final_out =

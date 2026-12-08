@@ -46,6 +46,7 @@ fn flip_node(orientation: u32) -> PipeNode {
             .as_object()
             .expect("obj")
             .clone(),
+        blend: None,
     }
 }
 
@@ -59,6 +60,7 @@ fn ashift_node(rotation: f32) -> PipeNode {
             .as_object()
             .expect("obj")
             .clone(),
+        blend: None,
     }
 }
 
@@ -77,6 +79,7 @@ fn crop_node() -> PipeNode {
         .as_object()
         .expect("obj")
         .clone(),
+        blend: None,
     }
 }
 

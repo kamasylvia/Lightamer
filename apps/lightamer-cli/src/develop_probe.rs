@@ -133,6 +133,7 @@ fn node(id: &str, params: Map<String, Value>) -> PipeNode {
         id: id.to_owned(),
         multi: 0,
         params,
+        blend: None,
     }
 }
 
@@ -912,6 +913,7 @@ mod tests {
                     multi: node.multi,
                     module,
                     data,
+                    blend: None,
                 });
             }
             negotiate(&committed).steps

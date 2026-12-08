@@ -511,6 +511,7 @@ fn probe_mirror_nodes(variant: &Variant) -> Vec<lightamer_pipeline::PipeNode> {
             id: id.to_owned(),
             multi: 0,
             params,
+            blend: None,
         }
     }
     let mut nodes = vec![

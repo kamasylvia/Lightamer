@@ -74,6 +74,7 @@ fn node_for() -> PipeNode {
         id: "cacorrect".to_owned(),
         multi: 0,
         params: params.as_object().cloned().expect("object literal"),
+        blend: None,
     }
 }
 

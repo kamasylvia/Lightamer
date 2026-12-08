@@ -97,6 +97,7 @@ fn nodes_with(crop: &CropParams, a: &AshiftParams) -> Vec<PipeNode> {
             .as_object()
             .expect("obj")
             .clone(),
+            blend: None,
         },
         PipeNode {
             id: "crop".to_owned(),
@@ -112,6 +113,7 @@ fn nodes_with(crop: &CropParams, a: &AshiftParams) -> Vec<PipeNode> {
             .as_object()
             .expect("obj")
             .clone(),
+            blend: None,
         },
     ]
 }

@@ -29,6 +29,7 @@ fn swap_crop_nodes() -> Vec<lightamer_pipeline::PipeNode> {
                 .as_object()
                 .expect("obj")
                 .clone(),
+            blend: None,
         },
         lightamer_pipeline::PipeNode {
             id: "crop".to_owned(),
@@ -44,6 +45,7 @@ fn swap_crop_nodes() -> Vec<lightamer_pipeline::PipeNode> {
             .as_object()
             .expect("obj")
             .clone(),
+            blend: None,
         },
     ]
 }
@@ -177,11 +179,13 @@ fn forward_threads_scaled_final_out_through_crop_and_rescale() {
             .as_object()
             .expect("obj")
             .clone(),
+            blend: None,
         },
         lightamer_pipeline::PipeNode {
             id: "finalscale".to_owned(),
             multi: 0,
             params: serde_json::Map::new(),
+            blend: None,
         },
     ];
     let chain =

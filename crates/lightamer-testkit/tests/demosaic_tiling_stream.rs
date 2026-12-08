@@ -67,6 +67,7 @@ fn demosaic_node() -> PipeNode {
         id: "demosaic".to_owned(),
         multi: 0,
         params: params.as_object().cloned().expect("object literal"),
+        blend: None,
     }
 }
 

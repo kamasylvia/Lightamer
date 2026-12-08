@@ -27,6 +27,7 @@ fn nodes() -> Vec<PipeNode> {
                 .as_object()
                 .expect("obj")
                 .clone(),
+            blend: None,
         },
         PipeNode {
             id: "crop".to_owned(),
@@ -42,6 +43,7 @@ fn nodes() -> Vec<PipeNode> {
             .as_object()
             .expect("obj")
             .clone(),
+            blend: None,
         },
     ]
 }

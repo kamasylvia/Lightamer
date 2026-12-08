@@ -83,6 +83,7 @@ fn node_for(mode: i32) -> PipeNode {
         id: "highlights".to_owned(),
         multi: 0,
         params: params.as_object().cloned().expect("object literal"),
+        blend: None,
     }
 }
 

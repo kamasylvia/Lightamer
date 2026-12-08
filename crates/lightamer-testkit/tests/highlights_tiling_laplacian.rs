@@ -96,6 +96,7 @@ fn laplacian_node() -> PipeNode {
         id: "highlights".to_owned(),
         multi: 0,
         params: params.as_object().cloned().expect("object literal"),
+        blend: None,
     }
 }
 

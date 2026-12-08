@@ -726,6 +726,7 @@ fn probe_mirror_nodes(variant: &Variant) -> Vec<PipeNode> {
             id: id.to_owned(),
             multi: 0,
             params,
+            blend: None,
         }
     }
     vec![
@@ -1138,6 +1139,7 @@ fn render_ashift_png(params: &Map<String, Value>) -> Result<Vec<u8>, Box<dyn std
         id: "ashift".to_owned(),
         multi: 0,
         params: params.clone(),
+        blend: None,
     }];
     let base = GeomRoi::new(0, 0, 64, 48, 1.0)?;
     let final_out =

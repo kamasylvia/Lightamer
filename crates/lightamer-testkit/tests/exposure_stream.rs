@@ -211,11 +211,13 @@ fn run_case(name: &str, params: Map<String, Value>) {
             id: "mod_expand".to_owned(),
             multi: 0,
             params: Map::new(),
+            blend: None,
         },
         PipeNode {
             id: "exposure".to_owned(),
             multi: 0,
             params,
+            blend: None,
         },
     ];
     let edge_i32 = i32::try_from(EDGE).expect("edge fits");

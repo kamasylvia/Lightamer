@@ -109,6 +109,7 @@ pub fn settings_json(
         name: None,
         enabled: true,
         params,
+        blend: None,
     });
     Ok(settings.canonical_json()?)
 }

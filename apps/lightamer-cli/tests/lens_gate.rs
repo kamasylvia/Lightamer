@@ -467,6 +467,7 @@ fn lens_geometric_leg_renders_single_chain_through_render() {
         id: "lens".to_owned(),
         multi: 0,
         params,
+        blend: None,
     }];
     let lookup = HashMap::from([("lens".to_owned(), module)]);
     // The head input for a sub-box output grows outward (the oracle pins the
@@ -601,16 +602,19 @@ fn highlights_window_rides_single_chain_through_render() {
             id: "highlights".to_owned(),
             multi: 0,
             params: serde_json::Map::new(),
+            blend: None,
         },
         PipeNode {
             id: "demosaic".to_owned(),
             multi: 0,
             params: serde_json::Map::new(),
+            blend: None,
         },
         PipeNode {
             id: "lens".to_owned(),
             multi: 0,
             params: gf45_params(),
+            blend: None,
         },
     ];
     let lookup = HashMap::from([
