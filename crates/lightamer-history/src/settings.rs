@@ -498,19 +498,27 @@ impl PhotoSettings {
             }
             // Blend rides the same gate: a hand-built opacity smuggled past
             // `BlendSettings::checked` must refuse like a params float, never
-            // serialize to `null` (m1).
-            if instance.blend.as_ref().is_some_and(|blend| {
-                !blend.opacity.is_finite()
-                    || blend
-                        .mask
-                        .as_ref()
-                        .is_some_and(lightamer_blend::MaskSpec::has_non_finite)
-            }) {
-                return Err(SettingsError::OutOfRange {
-                    module: instance.module.clone(),
-                    param: lightamer_iop_traits::BLEND_OPACITY_KEY.to_owned(),
-                    reason: "non-finite float",
-                });
+            // serialize to `null` (m1). The drawn mask is a separate field, so
+            // a non-finite shape float names `mask`, not the opacity key.
+            if let Some(blend) = instance.blend.as_ref() {
+                if !blend.opacity.is_finite() {
+                    return Err(SettingsError::OutOfRange {
+                        module: instance.module.clone(),
+                        param: lightamer_iop_traits::BLEND_OPACITY_KEY.to_owned(),
+                        reason: "non-finite float",
+                    });
+                }
+                if blend
+                    .mask
+                    .as_ref()
+                    .is_some_and(lightamer_blend::MaskSpec::has_non_finite)
+                {
+                    return Err(SettingsError::OutOfRange {
+                        module: instance.module.clone(),
+                        param: "mask".to_owned(),
+                        reason: "non-finite float",
+                    });
+                }
             }
         }
         Ok(serde_json::to_string(self)?)
@@ -810,8 +818,11 @@ mod tests {
         });
         let err = settings.canonical_json().unwrap_err();
         assert!(
-            matches!(err, SettingsError::OutOfRange { .. }),
-            "NaN mask refuses: {err}"
+            matches!(
+                &err,
+                SettingsError::OutOfRange { param, .. } if param == "mask"
+            ),
+            "NaN mask refuses under the mask key: {err}"
         );
     }
 
