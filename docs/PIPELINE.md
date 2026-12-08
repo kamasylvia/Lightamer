@@ -656,3 +656,10 @@ flags 带 `TILING | TILING_FULL_ROI | DISTORT`；`distort_transform`/`distort_ba
 单链真几何（B9-0 起；收缩链与基线同形，几何信任模块级 oracle 门）。
 `crates/lightamer-iop-geom/tests/lens_oracle.rs` 对上游逐位比对（B8-4a 17 门 + B8-4c distort 3 门）；
 整链门见 `apps/lightamer-cli/tests/lens_gate.rs`（B8-4c）。
+
+## 均匀混合（B14-0）
+
+均匀不透明度混合（`lightamer-blend` 两条路：RGB/HSL 走 `blend_uniform_rgb`，
+Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分派，行带流式遇混合
+整段拒 `StreamRefusal::Blend`）。`develop.set`/`develop.updateInteraction` 的可选三态
+`blend` 参数：缺席保持、`null` 清回无混合、对象置 `BlendSettings`（`ModuleFlags::BLEND` 门控）。

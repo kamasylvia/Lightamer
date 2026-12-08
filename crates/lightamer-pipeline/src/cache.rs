@@ -625,8 +625,6 @@ mod tests {
         // fold nothing, so `None` is indistinguishable from never-blended.
         let bare = chain_keys(PipeKind::Full, 7, 1, &[node("mod_a")], &geos);
         assert_ne!(half, bare);
-        // Clearing back to no blending restores the bare key: the fold reads
-        // only the current `blend`, so `None` is byte-identical to never-blended.
         let cleared = chain_keys(PipeKind::Full, 7, 1, &[node("mod_a")], &geos);
         assert_eq!(cleared, bare);
     }
