@@ -37,8 +37,8 @@ use std::process::Command;
 use lightamer_cli::cmp;
 use lightamer_cli::develop_probe;
 use lightamer_cli::xmp::{
-    self, BlendColorspace, BlendEntry, BlendParams, CircleMask, ExposureParams, GradientMask,
-    MaskGroup, MaskMember, MaskShape,
+    self, BlendColorspace, BlendEntry, BlendParams, CircleMask, EllipseMask, ExposureParams,
+    GradientMask, MaskGroup, MaskMember, MaskShape,
 };
 
 /// One gate sample: file name under the CC0 corpus plus its decoded size.
@@ -882,6 +882,222 @@ fn mask_engine_export_matches_probe() {
         "engine export and probe are not byte-identical"
     );
     eprintln!("mask-gate: engine == probe at {width}x{height}");
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// One ellipse variant: the spec our rasterizer consumes and the XMP form
+/// row the baseline reads, built from the same numbers.
+fn ellipse_variant(
+    name: &'static str,
+    radius: [f32; 2],
+    rotation: f32,
+    border: f32,
+    proportional: bool,
+) -> MaskVariant {
+    let ellipse = EllipseMask {
+        center: [0.5, 0.5],
+        radius,
+        rotation,
+        border,
+        proportional,
+    };
+    let spec = lightamer_blend::MaskSpec::new(vec![lightamer_blend::MaskShapeSettings {
+        shape: lightamer_blend::mask::Shape::Ellipse(lightamer_blend::mask::EllipseShape {
+            center: ellipse.center,
+            radius: ellipse.radius,
+            rotation: ellipse.rotation,
+            border: ellipse.border,
+            proportional: ellipse.proportional,
+        }),
+        opacity: 1.0,
+        invert: false,
+    }]);
+    let group = MaskGroup {
+        formid: 1,
+        members: vec![MaskMember {
+            formid: 2,
+            name: "ellipse",
+            shape: MaskShape::Ellipse(ellipse),
+            opacity: 1.0,
+            invert: false,
+        }],
+    };
+    MaskVariant { name, spec, group }
+}
+
+#[test]
+#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + four masked renders)"]
+fn ellipse_matches_baseline() {
+    let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir("ellipse");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+
+    // The two references: no module at all, and exposure +1 without blending.
+    let empty = work.join("empty.png");
+    run_baseline(&binary, &sample, None, &empty, &work, false);
+    let encoder = exposure_entry();
+    let noblend_xmp = work.join("noblend.xmp");
+    std::fs::write(&noblend_xmp, xmp::emit_xmp(DNG22.file, &[&encoder])).expect("write noblend");
+    let noblend = work.join("noblend.png");
+    run_baseline(&binary, &sample, Some(&noblend_xmp), &noblend, &work, false);
+    let empty_img = cmp::read_png(&empty).expect("empty png");
+    let noblend_img = cmp::read_png(&noblend).expect("noblend png");
+
+    // The ellipse normalizes against the uncropped 5920x3950 frame and the
+    // loader crop (140, 96) shifts it into the 5760x3840 output: the center
+    // lands at (2820, 1879), not at the active-area center.
+    let center = (2820u32, 1879u32);
+    // Far outside both ellipses' outer edges (max 1382.5 px from the center).
+    let blank = (100u32, 100u32);
+    for variant in [
+        ellipse_variant("ellipse-equidistant", [0.30, 0.18], 30.0, 0.05, false),
+        ellipse_variant("ellipse-proportional", [0.18, 0.30], -20.0, 0.05, true),
+    ] {
+        run_masked_variant(&binary, &DNG22, &variant, &work);
+        // Region controls read the baseline's masked plane, not our probe:
+        // a cross-implementation 2 LSB residual would make >100 a false pass.
+        let masked =
+            cmp::read_png(&work.join(format!("dt-{}.png", variant.name))).expect("masked png");
+        let inside = pixel_diff(&masked, &noblend_img, center.0, center.1);
+        let outside = pixel_diff(&masked, &empty_img, blank.0, blank.1);
+        let inside_off = pixel_diff(&masked, &empty_img, center.0, center.1);
+        let outside_on = pixel_diff(&masked, &noblend_img, blank.0, blank.1);
+        let vs_noblend = mean_abs_diff(&masked, &noblend_img);
+        let vs_empty = mean_abs_diff(&masked, &empty_img);
+        eprintln!(
+            "mask-gate: {} opaque {inside}/{inside_off} blank {outside}/{outside_on} mean {vs_noblend:.3}/{vs_empty:.3}",
+            variant.name
+        );
+        assert!(
+            inside <= 2 && outside <= 2,
+            "{}: region control failed (opaque {inside}, blank {outside})",
+            variant.name
+        );
+        assert!(
+            inside_off > 100 && outside_on > 100,
+            "{}: the ellipse is not where the blend is (center {inside_off}, blank {outside_on})",
+            variant.name
+        );
+        assert!(
+            vs_noblend > 100.0 && vs_empty > 100.0,
+            "{}: the masked render equals a reference (blend off or module off)",
+            variant.name
+        );
+    }
+
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// `develop.set` with an ellipse mask through the engine, byte-identical to
+/// the probe PNG (22 MP, (E1)).
+#[test]
+#[ignore = "needs the baseline binary, the CC0 22 MP DNG and two renders (probe + engine)"]
+fn mask_engine_ellipse_export_matches_probe() {
+    use lightamer_cli::raw_input::RawFileSource;
+    use lightamer_engine::{Engine, RenderKind, SharedModuleSource};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir("engine-ellipse");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+    let variant = ellipse_variant("ellipse-equidistant", [0.30, 0.18], 30.0, 0.05, false);
+    let ours = work.join("ours-engine-ellipse.png");
+    let probed = work.join("probe-engine-ellipse.png");
+
+    let photo = sample.to_string_lossy().into_owned();
+    let mut engine = Engine::open_draft([photo.clone()]);
+    engine.set_input_source(Arc::new(RawFileSource::new()));
+    let source: SharedModuleSource =
+        Arc::new(|id: &str| lightamer_registry::lookup_implemented(id));
+    engine.set_module_source(source);
+    engine
+        .execute(
+            "develop.set",
+            &json!({
+                "ids": [photo.clone()],
+                "module": "exposure",
+                "multi": 0,
+                "patch": develop_probe::exposure_params(1.0),
+                "blend": {"opacity": 100.0},
+                "mask": {
+                    "shapes": [{
+                        "kind": "ellipse",
+                        "center": [0.5, 0.5],
+                        "radius": [0.30, 0.18],
+                        "rotation": 30.0,
+                        "border": 0.05,
+                        "proportional": false
+                    }]
+                }
+            }),
+        )
+        .expect("set exposure with an ellipse mask");
+    let ret = engine
+        .execute("render.request", &json!({"photo": photo, "kind": "export"}))
+        .expect("request");
+    let job = ret
+        .get("job")
+        .and_then(serde_json::Value::as_u64)
+        .expect("job");
+    let start = Instant::now();
+    loop {
+        engine.collect();
+        if engine
+            .job(job)
+            .is_some_and(|info| info.status.is_terminal())
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_mins(30),
+            "render timed out"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let image = engine
+        .rendered_image(&photo, RenderKind::Export)
+        .expect("pixels");
+    let (width, height) = (image.width, image.height);
+    let frame = lightamer_raster::Frame::from_parts(
+        image.to_vec(),
+        lightamer_raster::FrameExtent::new(0, 0, width, height),
+        lightamer_raster::PixelFormat::RgbaF32Premul,
+    )
+    .expect("reframe");
+    develop_probe::write_rgb16_png(&ours, &frame).expect("write png");
+
+    let report =
+        develop_probe::run(&masked_probe_request(&sample, &probed, &variant.spec)).expect("probe");
+    assert_eq!(
+        (width, height),
+        (report.width, report.height),
+        "engine and probe sizes"
+    );
+    assert_eq!(
+        std::fs::read(&ours).expect("read engine png"),
+        std::fs::read(&probed).expect("read probe png"),
+        "engine export and probe are not byte-identical"
+    );
+    eprintln!("mask-gate: engine == probe at {width}x{height} (ellipse)");
     export_prefs(&prefs_after);
     assert_eq!(
         std::fs::read(&prefs_before).expect("prefs before"),

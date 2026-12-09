@@ -1391,6 +1391,17 @@ mod tests {
         }]})
     }
 
+    fn ellipse_mask_json() -> Value {
+        json!({"shapes": [{
+            "kind": "ellipse",
+            "center": [0.5, 0.5],
+            "radius": [0.30, 0.18],
+            "rotation": 30.0,
+            "border": 0.05,
+            "proportional": false,
+        }]})
+    }
+
     fn stored_blend(engine: &Engine) -> Option<lightamer_blend::BlendSettings> {
         engine
             .photo_settings("a")
@@ -1439,6 +1450,72 @@ mod tests {
         let stored = stored_blend(&engine).expect("blend survives the clear");
         assert!(stored.mask.is_none());
         assert_eq!(stored.opacity.to_bits(), 30.0f32.to_bits());
+    }
+
+    #[test]
+    fn set_stores_and_clears_an_ellipse_mask() {
+        use lightamer_blend::mask::{EllipseShape, MaskShapeSettings, Shape};
+        let mut engine = open_blend_draft();
+        engine
+            .execute("develop.set", &set_mask("mod_a", ellipse_mask_json()))
+            .expect("set ellipse mask runs");
+        let stored = stored_blend(&engine).expect("blend implied");
+        assert_eq!(
+            stored.mask,
+            Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+                shape: Shape::Ellipse(EllipseShape {
+                    center: [0.5, 0.5],
+                    radius: [0.30, 0.18],
+                    rotation: 30.0,
+                    border: 0.05,
+                    proportional: false,
+                }),
+                opacity: 1.0,
+                invert: false,
+            }]))
+        );
+        // The `proportional` flag rides the wire (serde default is false).
+        engine
+            .execute(
+                "develop.set",
+                &set_mask(
+                    "mod_a",
+                    json!({"shapes": [{
+                        "kind": "ellipse",
+                        "center": [0.5, 0.5],
+                        "radius": [0.18, 0.30],
+                        "rotation": -20.0,
+                        "border": 0.05,
+                        "proportional": true,
+                    }]}),
+                ),
+            )
+            .expect("set proportional ellipse runs");
+        let stored = stored_blend(&engine).expect("still blended");
+        assert_eq!(
+            stored.mask,
+            Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+                shape: Shape::Ellipse(EllipseShape {
+                    center: [0.5, 0.5],
+                    radius: [0.18, 0.30],
+                    rotation: -20.0,
+                    border: 0.05,
+                    proportional: true,
+                }),
+                opacity: 1.0,
+                invert: false,
+            }])),
+            "proportional and both radii ride the wire"
+        );
+        engine
+            .execute("develop.set", &set_mask("mod_a", Value::Null))
+            .expect("clear runs");
+        assert!(
+            stored_blend(&engine)
+                .expect("blend survives")
+                .mask
+                .is_none()
+        );
     }
 
     #[test]

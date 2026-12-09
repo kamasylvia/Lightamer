@@ -510,6 +510,7 @@ mod tests {
     use crate::chain::NodeGeometry;
     use crate::fakes::no_params;
     use crate::kinds::PipeKind;
+    use lightamer_blend::mask::{EllipseShape, Shape};
 
     fn node(id: &str) -> PipeNode {
         PipeNode {
@@ -637,7 +638,9 @@ mod tests {
     }
 
     fn mask_spec(radius: f32, invert: bool, linear: bool) -> lightamer_blend::MaskSpec {
-        use lightamer_blend::mask::{CircleShape, GradientShape, MaskShapeSettings, Shape};
+        use lightamer_blend::mask::{
+            CircleShape, EllipseShape, GradientShape, MaskShapeSettings, Shape,
+        };
         lightamer_blend::MaskSpec::new(vec![
             MaskShapeSettings {
                 shape: Shape::Circle(CircleShape {
@@ -656,6 +659,17 @@ mod tests {
                     steepness: 1.0,
                     curvature: 0.0,
                     linear,
+                }),
+                opacity: 1.0,
+                invert: false,
+            },
+            MaskShapeSettings {
+                shape: Shape::Ellipse(EllipseShape {
+                    center: [0.5, 0.5],
+                    radius: [0.3, 0.2],
+                    rotation: 30.0,
+                    border: 0.05,
+                    proportional: false,
                 }),
                 opacity: 1.0,
                 invert: false,
@@ -703,6 +717,27 @@ mod tests {
                 &geos,
             );
             assert_ne!(masked_key, rekeyed, "a changed mask field must rekey");
+        }
+        // The ellipse's own fields fold too (B14-1b).
+        for edit in [
+            (|ellipse: &mut EllipseShape| ellipse.proportional = true) as fn(&mut EllipseShape),
+            |ellipse| ellipse.radius[0] = 0.31,
+            |ellipse| ellipse.radius[1] = 0.21,
+            |ellipse| ellipse.rotation = 31.0,
+            |ellipse| ellipse.border = 0.04,
+        ] {
+            let mut changed = base.clone();
+            if let Shape::Ellipse(ellipse) = &mut changed.shapes[2].shape {
+                edit(ellipse);
+            }
+            let rekeyed = chain_keys(
+                PipeKind::Full,
+                7,
+                1,
+                &[masked_node("mod_a", changed)],
+                &geos,
+            );
+            assert_ne!(masked_key, rekeyed, "a changed ellipse field must rekey");
         }
         // Clearing the mask returns the uniform key, which differs from the
         // masked one but equals the never-masked opacity-100 key.

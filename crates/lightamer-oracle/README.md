@@ -722,3 +722,22 @@ zero-initialize by construction.
   shape, the pipe image size and the region `(x, y, w, h, scale)`; `src/lib.rs`
   gains `probe_mask_circle_roi` / `probe_mask_gradient_roi` (length-checked,
   returning the drawn extent). No chain row, no glue file, no `run_*` entry.
+## B14-1b additions (ellipse)
+
+- `csrc/mask_tu.c` compiles the verbatim `_fill_mask`
+  (`masks/ellipse.c:1472-1537`) and `_ellipse_get_mask_roi` (`:1790-1998`), the
+  ellipse point struct and its flags enum (`masks.h:240-247`, `:200-204`).
+  `extract.sh`'s `mask` entry gains four fragments (16 -> 20 lines, manifest
+  405 -> 409; the `--pins` total-guard moves with it).
+- The TU `_Static_assert`s `sizeof(dt_masks_point_ellipse_t) == 28` and
+  `offsetof(..., flags) == 24`, so the XMP writer's 28-byte member row is
+  pinned at compile time next to the circle (16) and gradient (28) rows.
+- `run_ellipse` / `oracle_mask_ellipse_roi` follow `run_circle`: the buffer is
+  zeroed, the extent pointer is passed, and the two `dt_dev_distort_*` stubs
+  carry the loader crop through the verbatim rawprepare fragments.
+- `src/lib.rs` gains `probe_mask_ellipse_roi(center, radius, rotation,
+  border, proportional, region, buffer)` (length-checked, returns the drawn
+  extent). `proportional` selects `DT_MASKS_ELLIPSE_PROPORTIONAL`.
+- The Rust rasterizer keeps the ROI leg's rules: no axis swap, no 90-degree
+  rotation shift, `M_PI` in the outline-count expression runs in double, and
+  the feather ratio uses upstream `CLIP` (NaN -> 0) rather than glib `CLAMP`.

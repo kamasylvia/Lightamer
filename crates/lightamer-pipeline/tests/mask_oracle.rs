@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Bit-exact gate: our drawn-mask rasterizer against the verbatim upstream
-//! `_circle_get_mask_roi` / `_gradient_get_mask_roi` (B14-1a).
+//! `_circle_get_mask_roi` / `_gradient_get_mask_roi` / `_ellipse_get_mask_roi`
+//! (B14-1a, ellipse B14-1b).
 //!
 //! The C side is the extracted function run through `mask_tu.c`'s crop
 //! stubs: the modeled chain has exactly one transform, the loader crop, and
@@ -25,14 +26,17 @@
     clippy::unwrap_used,
     clippy::expect_used,
     clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
     clippy::cast_possible_truncation
 )]
 
 use lightamer_blend::mask::{
-    CircleShape, CropSpace, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec, RoiGeometry,
-    Shape, rasterize,
+    CircleShape, CropSpace, EllipseShape, GradientShape, IdentitySpace, MaskShapeSettings,
+    MaskSpace, MaskSpec, RoiGeometry, Shape, rasterize,
 };
-use lightamer_oracle::{MaskRegion, probe_mask_circle_roi, probe_mask_gradient_roi};
+use lightamer_oracle::{
+    MaskRegion, probe_mask_circle_roi, probe_mask_ellipse_roi, probe_mask_gradient_roi,
+};
 
 const IMAGE_W: u32 = 5760;
 const IMAGE_H: u32 = 3840;
@@ -574,4 +578,299 @@ fn multi_shape_fold_matches_the_group_expressions() {
     let mut ours = vec![0.0f32; pixels];
     rasterize(&spec, &area, &IdentitySpace, &mut ours).unwrap();
     assert_bits_eq(&ours, &expected, "fold-overlapping");
+}
+
+// ---------------------------------------------------------------------------
+// Ellipse (B14-1b): the same bit-exact contract, plus the loader-crop frame
+// and the `CLIP` (NaN -> 0) rim.
+// ---------------------------------------------------------------------------
+
+/// The 61 MP sample's frames: the shape normalizes against the uncropped
+/// sensor while the region covers the active area (borders cropped, no
+/// left/top offset), so a wrong normalization shows up as a different plane.
+const A7R5_UNCROPPED: (u32, u32) = (9728, 6656);
+const A7R5_ACTIVE: (u32, u32) = (9568, 6376);
+
+/// A region straddling the ellipse's feather band on its longer axis: the
+/// midpoint between the hard ellipse and the outer edge, converted to region
+/// pixels (`(input - crop) * scale`), minus half the window.
+fn ellipse_window(
+    shape: &EllipseShape,
+    image: (u32, u32),
+    crop: [i32; 2],
+    scale: f32,
+    width: i32,
+    height: i32,
+) -> RoiGeometry {
+    let (wi, hi) = (image.0 as f32, image.1 as f32);
+    let mindim = wi.min(hi);
+    let center = [shape.center[0] * wi, shape.center[1] * hi];
+    let hard = [shape.radius[0] * mindim, shape.radius[1] * mindim];
+    let total = |radius: f32| {
+        (if shape.proportional {
+            radius * (1.0 + shape.border)
+        } else {
+            radius + shape.border
+        }) * mindim
+    };
+    let ta = total(shape.radius[0]);
+    let tb = total(shape.radius[1]);
+    let alpha = shape.rotation.to_radians();
+    let (direction, mid) = if ta >= tb {
+        ([alpha.cos(), alpha.sin()], f32::midpoint(hard[0], ta))
+    } else {
+        ([-alpha.sin(), alpha.cos()], f32::midpoint(hard[1], tb))
+    };
+    let x = (center[0] + mid * direction[0] - crop[0] as f32) * scale;
+    let y = (center[1] + mid * direction[1] - crop[1] as f32) * scale;
+    RoiGeometry {
+        x: x as i32 - width / 2,
+        y: y as i32 - height / 2,
+        width,
+        height,
+        scale,
+        image_width: image.0,
+        image_height: image.1,
+    }
+}
+
+fn ellipse_spec(shape: EllipseShape) -> MaskSpec {
+    MaskSpec::new(vec![member(Shape::Ellipse(shape))])
+}
+
+/// One ellipse case: our rasterizer against the verbatim function, with the
+/// band/extent non-triviality checks (the "both planes are constant" trap).
+fn assert_ellipse_matches(
+    shape: &EllipseShape,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    crop: [i32; 2],
+    label: &str,
+    expect_band: bool,
+) {
+    let spec = ellipse_spec(*shape);
+    let mut ours = vec![0.0f32; (roi.width * roi.height) as usize];
+    rasterize(&spec, roi, space, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (roi.width * roi.height) as usize];
+    let extent = probe_mask_ellipse_roi(
+        shape.center,
+        shape.radius,
+        shape.rotation,
+        shape.border,
+        shape.proportional,
+        &region_with_crop(roi, crop),
+        &mut theirs,
+    )
+    .expect("oracle accepts the region");
+    eprintln!("mask-oracle: ellipse {label} extent {extent:?}");
+    if expect_band {
+        assert!(
+            theirs.iter().any(|v| *v > 0.0 && *v < 1.0),
+            "{label}: the region misses the feather band, gate is vacuous"
+        );
+        assert!(
+            extent[2] > extent[0] && extent[3] > extent[1],
+            "{label}: the ellipse drew nothing"
+        );
+    }
+    assert_bits_eq(&ours, &theirs, label);
+}
+
+#[test]
+fn ellipse_matches_oracle_bitwise() {
+    let base = EllipseShape {
+        center: [0.5, 0.5],
+        radius: [0.25, 0.15],
+        rotation: 0.0,
+        border: 0.05,
+        proportional: false,
+    };
+    // Grid steps 4/3/2/1: the same scale sweep as the circle gate.
+    for (scale, width, height) in [(1.0, 64, 48), (0.7, 46, 34), (0.5, 32, 24), (0.25, 16, 12)] {
+        let r = ellipse_window(&base, (IMAGE_W, IMAGE_H), [0, 0], scale, width, height);
+        assert_ellipse_matches(
+            &base,
+            &r,
+            &IdentitySpace,
+            [0, 0],
+            &format!("axis-major-grid{scale}"),
+            true,
+        );
+    }
+    // Rotation moves the band; the sign is pinned by the verbatim function.
+    let rotated = EllipseShape {
+        rotation: 30.0,
+        ..base
+    };
+    let r = ellipse_window(&rotated, (IMAGE_W, IMAGE_H), [0, 0], 1.0, 64, 48);
+    assert_ellipse_matches(&rotated, &r, &IdentitySpace, [0, 0], "rotation-30", true);
+    // radius[0] < radius[1]: the ROI leg does not swap axes or shift 90°.
+    let tall = EllipseShape {
+        radius: [0.15, 0.25],
+        rotation: -75.0,
+        ..base
+    };
+    let r = ellipse_window(&tall, (IMAGE_W, IMAGE_H), [0, 0], 1.0, 64, 48);
+    assert_ellipse_matches(&tall, &r, &IdentitySpace, [0, 0], "rotation--75-tall", true);
+    // Proportional: the border scales with the radius instead of the side.
+    let proportional = EllipseShape {
+        radius: [0.18, 0.30],
+        border: 0.05,
+        proportional: true,
+        ..base
+    };
+    let r = ellipse_window(&proportional, (IMAGE_W, IMAGE_H), [0, 0], 1.0, 64, 48);
+    assert_ellipse_matches(
+        &proportional,
+        &r,
+        &IdentitySpace,
+        [0, 0],
+        "proportional",
+        true,
+    );
+    // A window off the grid alignment (the bbox `-1`/`+2` clamp is exercised).
+    let mut r = ellipse_window(&base, (IMAGE_W, IMAGE_H), [0, 0], 1.0, 64, 48);
+    r.x += 3;
+    r.y += 3;
+    assert_ellipse_matches(&base, &r, &IdentitySpace, [0, 0], "offset-3", true);
+    // Partly outside: the outline has negative coordinates, the bbox clamps.
+    let corner = EllipseShape {
+        center: [0.0, 0.0],
+        radius: [0.01, 0.01],
+        border: 0.01,
+        ..base
+    };
+    let r = roi(0, 0, 64, 48, 1.0);
+    assert_ellipse_matches(&corner, &r, &IdentitySpace, [0, 0], "part-outside", true);
+    // Fully outside: both planes are zero; no extent/band claim is made.
+    let outside = EllipseShape {
+        center: [-1.0, 0.2],
+        radius: [0.1, 0.05],
+        border: 0.01,
+        ..base
+    };
+    let r = roi(0, 0, 16, 12, 1.0);
+    assert_ellipse_matches(&outside, &r, &IdentitySpace, [0, 0], "outside", false);
+
+    // border = 0 with equal radii: the grid node (3840, 1920) sits exactly on
+    // the rim, so `(total2 - l2) / (total2 - radius2)` is 0/0. Upstream's
+    // `CLIP` sends NaN to 0; a NaN-passthrough clamp would poison the
+    // bilinear neighbors instead. The window's y offset makes y == 1920 a
+    // grid node (grid 4).
+    let rim = EllipseShape {
+        center: [0.5, 0.5],
+        radius: [0.25, 0.25],
+        rotation: 0.0,
+        border: 0.0,
+        proportional: false,
+    };
+    let r = roi(3820, 1888, 64, 48, 1.0);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&ellipse_spec(rim), &r, &IdentitySpace, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+    probe_mask_ellipse_roi(
+        rim.center,
+        rim.radius,
+        rim.rotation,
+        rim.border,
+        rim.proportional,
+        &region(&r),
+        &mut theirs,
+    )
+    .expect("oracle accepts the region");
+    assert!(
+        theirs.iter().all(|v| v.is_finite()),
+        "border-zero: CLIP should have zeroed the rim's 0/0"
+    );
+    assert_eq!(
+        theirs[32 * 64 + 20].to_bits(),
+        0.0f32.to_bits(),
+        "border-zero: the rim node must read 0"
+    );
+    assert_bits_eq(&ours, &theirs, "border-zero");
+}
+
+#[test]
+fn cropped_ellipse_matches_oracle_bitwise() {
+    let shape = EllipseShape {
+        center: [0.5, 0.5],
+        radius: [0.30, 0.18],
+        rotation: 30.0,
+        border: 0.05,
+        proportional: false,
+    };
+    let crop_space = CropSpace::new(CROP[0], CROP[1]);
+    for (scale, width, height) in [(1.0, 64, 48), (0.5, 32, 24), (0.25, 16, 12)] {
+        let r = ellipse_window(
+            &shape,
+            (UNCROPPED_W, UNCROPPED_H),
+            CROP,
+            scale,
+            width,
+            height,
+        );
+        let label = format!("crop-grid{scale}");
+        assert_ellipse_matches(&shape, &r, &crop_space, CROP, &label, true);
+
+        // Positive control: B14-1a's active-area frame with no shift. It is
+        // checked against the oracle in its own right, then must differ.
+        let control_roi = RoiGeometry {
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+            scale: r.scale,
+            image_width: IMAGE_W,
+            image_height: IMAGE_H,
+        };
+        assert_ellipse_matches(
+            &shape,
+            &control_roi,
+            &IdentitySpace,
+            [0, 0],
+            &format!("{label}-control"),
+            true,
+        );
+        let spec = ellipse_spec(shape);
+        let mut shifted = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &crop_space, &mut shifted).unwrap();
+        let mut control = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &control_roi, &IdentitySpace, &mut control).unwrap();
+        assert_shift_matters(&shifted, &control, &label);
+    }
+
+    // Crop zero but uncropped != active (the 61 MP sample): only a wrong
+    // normalization frame makes this case differ.
+    let a7r5 = EllipseShape {
+        center: [0.5, 0.5],
+        radius: [0.25, 0.25],
+        rotation: 0.0,
+        border: 0.05,
+        proportional: false,
+    };
+    let r = ellipse_window(&a7r5, A7R5_UNCROPPED, [0, 0], 1.0, 64, 48);
+    assert_ellipse_matches(&a7r5, &r, &IdentitySpace, [0, 0], "a7r5-uncropped", true);
+    let control_roi = RoiGeometry {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        scale: r.scale,
+        image_width: A7R5_ACTIVE.0,
+        image_height: A7R5_ACTIVE.1,
+    };
+    assert_ellipse_matches(
+        &a7r5,
+        &control_roi,
+        &IdentitySpace,
+        [0, 0],
+        "a7r5-active-control",
+        true,
+    );
+    let spec = ellipse_spec(a7r5);
+    let mut correct = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &IdentitySpace, &mut correct).unwrap();
+    let mut control = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &control_roi, &IdentitySpace, &mut control).unwrap();
+    assert_shift_matters(&correct, &control, "a7r5-normalization");
 }

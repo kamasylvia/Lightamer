@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Glue shim for the verbatim `_circle_get_mask_roi` / `_gradient_get_mask_roi`
-// fragments. It carries only the type surface those functions touch plus the
-// helper macros they expect; the point structs, the gradient state enum, the
-// refinement and the group point come from verbatim `.inc` fragments.
+// Glue shim for the verbatim `_circle_get_mask_roi` /
+// `_ellipse_get_mask_roi` / `_gradient_get_mask_roi` fragments. It carries
+// only the type surface those functions touch plus the helper macros they
+// expect; the point structs, the gradient state enum, the refinement and the
+// group point come from verbatim `.inc` fragments.
 //
 // The two transform stubs (defined in mask_tu.c, not here) model the loader
 // crop: the pipe input is the whole raw buffer and rawprepare shifts mask

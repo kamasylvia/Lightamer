@@ -827,6 +827,39 @@ mod tests {
     }
 
     #[test]
+    fn non_finite_ellipse_refuses_under_the_mask_key() {
+        use lightamer_blend::BlendSettings;
+        use lightamer_blend::mask::{EllipseShape, MaskShapeSettings, Shape};
+        let mut settings = sample_settings();
+        let instance = settings.instances.get("mod_a", 0).unwrap().clone();
+        settings.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings {
+                opacity: 50.0,
+                mask: Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+                    shape: Shape::Ellipse(EllipseShape {
+                        center: [0.5, 0.5],
+                        radius: [0.3, 0.2],
+                        rotation: f32::INFINITY,
+                        border: 0.05,
+                        proportional: false,
+                    }),
+                    opacity: 1.0,
+                    invert: false,
+                }])),
+            }),
+            ..instance
+        });
+        let err = settings.canonical_json().unwrap_err();
+        assert!(
+            matches!(
+                &err,
+                SettingsError::OutOfRange { param, .. } if param == "mask"
+            ),
+            "non-finite ellipse refuses under the mask key: {err}"
+        );
+    }
+
+    #[test]
     fn unknown_fields_ignored_and_missing_take_defaults() {
         let value = json!({
             "top_level_future": {"anything": [1, 2]},

@@ -849,6 +849,8 @@ pub mod mask_type {
     pub const GROUP: u32 = 1 << 2;
     /// `DT_MASKS_GRADIENT` (`masks.h:44`).
     pub const GRADIENT: u32 = 1 << 4;
+    /// `DT_MASKS_ELLIPSE` (`masks.h:45`).
+    pub const ELLIPSE: u32 = 1 << 5;
 }
 
 /// `dt_masks_point_circle_t` (`masks.h:232-238`): the center is normalized
@@ -922,6 +924,47 @@ pub enum MaskShape {
     Circle(CircleMask),
     /// A `DT_MASKS_GRADIENT` form.
     Gradient(GradientMask),
+    /// A `DT_MASKS_ELLIPSE` form.
+    Ellipse(EllipseMask),
+}
+
+/// `dt_masks_point_ellipse_t` (`masks.h:240-247`): the center is normalized
+/// by width/height, both radii and `border` by `min(width, height)`;
+/// `flags` is `DT_MASKS_ELLIPSE_EQUIDISTANT` (0) or `_PROPORTIONAL` (1).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EllipseMask {
+    /// Center `[x, y]`, fractions of width/height.
+    pub center: [f32; 2],
+    /// Hard radii `[x, y]`, fractions of the smaller side.
+    pub radius: [f32; 2],
+    /// Rotation in degrees.
+    pub rotation: f32,
+    /// Feathering width outside the hard radii.
+    pub border: f32,
+    /// `DT_MASKS_ELLIPSE_PROPORTIONAL`: the border scales with the radius.
+    pub proportional: bool,
+}
+
+impl EllipseMask {
+    /// 28 little-endian bytes mirroring the verbatim point struct.
+    #[must_use]
+    pub fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(28);
+        for value in [
+            self.center[0],
+            self.center[1],
+            self.radius[0],
+            self.radius[1],
+            self.rotation,
+            self.border,
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        // DT_MASKS_ELLIPSE_EQUIDISTANT = 0, _PROPORTIONAL = 1 (`masks.h:200-204`).
+        let flags: i32 = i32::from(self.proportional);
+        out.extend_from_slice(&flags.to_le_bytes());
+        out
+    }
 }
 
 impl MaskShape {
@@ -931,6 +974,7 @@ impl MaskShape {
         match self {
             MaskShape::Circle(_) => mask_type::CIRCLE,
             MaskShape::Gradient(_) => mask_type::GRADIENT,
+            MaskShape::Ellipse(_) => mask_type::ELLIPSE,
         }
     }
 
@@ -940,6 +984,7 @@ impl MaskShape {
         match self {
             MaskShape::Circle(circle) => circle.encode_le(),
             MaskShape::Gradient(gradient) => gradient.encode_le(),
+            MaskShape::Ellipse(ellipse) => ellipse.encode_le(),
         }
     }
 }
@@ -1244,11 +1289,71 @@ mod tests {
     }
 
     #[test]
-    fn g12_matches_golden_byte_for_byte() {
+    fn g13_matches_golden_byte_for_byte() {
         assert_eq!(
-            g12_document(),
-            fixture("expected-g12-exposure-circle.xmp"),
-            "g12 exposure+circle mask drifted"
+            g13_document(),
+            fixture("expected-g13-exposure-ellipse.xmp"),
+            "g13 exposure+ellipse mask drifted"
+        );
+    }
+
+    fn g13_document() -> String {
+        let group = MaskGroup {
+            formid: 1,
+            members: vec![MaskMember {
+                formid: 2,
+                name: "ellipse",
+                shape: MaskShape::Ellipse(EllipseMask {
+                    center: [0.5, 0.5],
+                    radius: [0.30, 0.18],
+                    rotation: 30.0,
+                    border: 0.05,
+                    proportional: false,
+                }),
+                opacity: 1.0,
+                invert: false,
+            }],
+        };
+        let exposure = ExposureParams::manual_plus_1ev();
+        emit_xmp_with_masks(
+            GOLDEN_NAME,
+            &[BlendEntry {
+                encoder: &exposure,
+                blend: Some(BlendParams::shaped(BlendColorspace::RgbDisplay, 100.0, 1)),
+            }],
+            &group,
+        )
+    }
+
+    #[test]
+    fn ellipse_member_writes_the_28_byte_point_at_type_32() {
+        let shape = MaskShape::Ellipse(EllipseMask {
+            center: [0.5, 0.5],
+            radius: [0.30, 0.18],
+            rotation: 30.0,
+            border: 0.05,
+            proportional: false,
+        });
+        assert_eq!(shape.type_bits(), 32);
+        let bytes = shape.points_le();
+        assert_eq!(bytes.len(), 28);
+        assert_eq!(&bytes[0..4], &0.5f32.to_le_bytes(), "center x");
+        assert_eq!(&bytes[8..12], &0.30f32.to_le_bytes(), "radius x");
+        assert_eq!(&bytes[16..20], &30.0f32.to_le_bytes(), "rotation");
+        assert_eq!(&bytes[24..28], &0i32.to_le_bytes(), "equidistant flags");
+        let proportional = MaskShape::Ellipse(EllipseMask {
+            center: [0.5, 0.5],
+            radius: [0.30, 0.18],
+            rotation: 30.0,
+            border: 0.05,
+            proportional: true,
+        });
+        let prop_bytes = proportional.points_le();
+        assert_eq!(&prop_bytes[..24], &bytes[..24], "flags are the last word");
+        assert_eq!(
+            &prop_bytes[24..28],
+            &1i32.to_le_bytes(),
+            "proportional flags"
         );
     }
 

@@ -78,6 +78,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
                     [--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P] [--tonecurve L;A;B;T;M;U;P]
                     [--exposure EV] [--blend MOD:OPACITY ...]
                     [--mask-circle CX,CY,R,B ...] [--mask-gradient AX,AY,ROT,COMP,CURV,LINEAR ...]
+                    [--mask-ellipse CX,CY,RX,RY,ROT,B,PROP ...]
                      export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
@@ -797,6 +798,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--blend",
         "--mask-circle",
         "--mask-gradient",
+        "--mask-ellipse",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -1143,10 +1145,13 @@ fn parse_tonecurve(text: &str) -> Result<xmp::ToneCurveParams, Failure> {
 /// mask flag the request carries `None`.
 fn mask_opt(args: &Args) -> Result<Option<lightamer_blend::MaskSpec>, Failure> {
     let mut shapes = Vec::new();
-    for (flag, text) in args.values_in_order(&["--mask-circle", "--mask-gradient"])? {
+    for (flag, text) in
+        args.values_in_order(&["--mask-circle", "--mask-gradient", "--mask-ellipse"])?
+    {
         shapes.push(match flag.as_str() {
             "--mask-circle" => parse_mask_circle(&text)?,
-            _ => parse_mask_gradient(&text)?,
+            "--mask-gradient" => parse_mask_gradient(&text)?,
+            _ => parse_mask_ellipse(&text)?,
         });
     }
     if shapes.is_empty() {
@@ -1206,6 +1211,32 @@ fn parse_mask_gradient(text: &str) -> Result<lightamer_blend::MaskShapeSettings,
             steepness: 1.0,
             curvature: value(4)?,
             linear,
+        },
+    )))
+}
+
+/// Parses `--mask-ellipse CX,CY,RX,RY,ROT,B,PROP` (`PROP` = 0 equidistant,
+/// 1 proportional).
+fn parse_mask_ellipse(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Failure> {
+    let usage = || Failure::Usage("--mask-ellipse wants CX,CY,RX,RY,ROT,B,PROP".to_owned());
+    let parts: Vec<&str> = text.split(',').collect();
+    if parts.len() != 7 {
+        return Err(usage());
+    }
+    let value =
+        |index: usize| -> Result<f32, Failure> { parts[index].parse().map_err(|_| usage()) };
+    let proportional = match parts[6] {
+        "0" => false,
+        "1" => true,
+        _ => return Err(usage()),
+    };
+    Ok(mask_member(lightamer_blend::mask::Shape::Ellipse(
+        lightamer_blend::mask::EllipseShape {
+            center: [value(0)?, value(1)?],
+            radius: [value(2)?, value(3)?],
+            rotation: value(4)?,
+            border: value(5)?,
+            proportional,
         },
     )))
 }
@@ -1589,6 +1620,7 @@ mod tests {
             .map(|member| match member.shape {
                 Shape::Circle(_) => "circle",
                 Shape::Gradient(_) => "gradient",
+                Shape::Ellipse(_) => "ellipse",
             })
             .collect();
         assert_eq!(
@@ -1597,6 +1629,54 @@ mod tests {
             "flag order is kept"
         );
         assert!(ok(mask_opt(&args(&[]))).is_none(), "no flag, no mask");
+    }
+
+    #[test]
+    fn ellipse_mask_keeps_the_command_line_order_and_flags() {
+        use super::parse_mask_ellipse;
+        use lightamer_blend::mask::Shape;
+        let flags = args(&[
+            ("--mask-ellipse", Some("0.5,0.5,0.3,0.18,30,0.05,0")),
+            ("--mask-circle", Some("0.5,0.5,0.2,0.05")),
+            ("--mask-ellipse", Some("0.4,0.6,0.18,0.3,-20,0.05,1")),
+        ]);
+        let spec = ok(mask_opt(&flags)).expect("mask parses");
+        let kinds: Vec<&str> = spec
+            .shapes
+            .iter()
+            .map(|member| match member.shape {
+                Shape::Circle(_) => "circle",
+                Shape::Gradient(_) => "gradient",
+                Shape::Ellipse(_) => "ellipse",
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            ["ellipse", "circle", "ellipse"],
+            "flag order is kept"
+        );
+        match &spec.shapes[0].shape {
+            Shape::Ellipse(ellipse) => {
+                assert_eq!(ellipse.radius, [0.3, 0.18]);
+                assert_eq!(ellipse.rotation, 30.0);
+                assert!(!ellipse.proportional);
+            }
+            _ => panic!("first shape must be the ellipse"),
+        }
+        match &spec.shapes[2].shape {
+            Shape::Ellipse(ellipse) => {
+                assert_eq!(ellipse.radius, [0.18, 0.3]);
+                assert!(ellipse.proportional);
+            }
+            _ => panic!("third shape must be the ellipse"),
+        }
+        for text in [
+            "0.5,0.5,0.3,0.18,30,0.05",
+            "0.5,0.5,0.3,0.18,30,0.05,2",
+            "a,b,c,d,e,f,0",
+        ] {
+            assert_usage(parse_mask_ellipse(text));
+        }
     }
 
     #[test]

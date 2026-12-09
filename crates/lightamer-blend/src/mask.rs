@@ -66,6 +66,23 @@ pub struct GradientShape {
     pub linear: bool,
 }
 
+/// One ellipse form (`dt_masks_point_ellipse_t`, `masks.h:240-247`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct EllipseShape {
+    /// Center `[x, y]`, fractions of the image width/height.
+    pub center: [f32; 2],
+    /// Hard radii `[x, y]`, fractions of the smaller image side.
+    pub radius: [f32; 2],
+    /// Rotation in degrees; the ROI renderer uses it as-is (no 90° shift).
+    pub rotation: f32,
+    /// Feathering width outside the hard radii, same unit as `radius`.
+    pub border: f32,
+    /// `DT_MASKS_ELLIPSE_PROPORTIONAL`: the border is a fraction of the
+    /// radius instead of the smaller image side.
+    #[serde(default)]
+    pub proportional: bool,
+}
+
 /// A drawn shape, tagged by `"kind"` on the wire.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -74,6 +91,8 @@ pub enum Shape {
     Circle(CircleShape),
     /// A rotated, optionally curved gradient.
     Gradient(GradientShape),
+    /// A rotated ellipse with per-axis radii.
+    Ellipse(EllipseShape),
 }
 
 impl Shape {
@@ -81,6 +100,7 @@ impl Shape {
         match self {
             Shape::Circle(_) => 0,
             Shape::Gradient(_) => 1,
+            Shape::Ellipse(_) => 2,
         }
     }
 
@@ -106,6 +126,18 @@ impl Shape {
                     gradient.compression,
                     gradient.steepness,
                     gradient.curvature,
+                ] {
+                    f(value);
+                }
+            }
+            Shape::Ellipse(ellipse) => {
+                for value in [
+                    ellipse.center[0],
+                    ellipse.center[1],
+                    ellipse.radius[0],
+                    ellipse.radius[1],
+                    ellipse.rotation,
+                    ellipse.border,
                 ] {
                     f(value);
                 }
@@ -177,6 +209,26 @@ impl MaskSpec {
                     return Err(BlendError::MaskInvalid);
                 }
             }
+            if let Shape::Ellipse(ellipse) = &member.shape {
+                // Same rule as the circle, axis by axis: reject only when
+                // neither axis has an outline (zero points, `l == 0`). One
+                // degenerate axis is a drawable line segment, and a zero
+                // radius with a positive equidistant border is a disc.
+                let total = |radius: f32| {
+                    if ellipse.proportional {
+                        radius * (1.0 + ellipse.border)
+                    } else {
+                        radius + ellipse.border
+                    }
+                };
+                if ellipse.radius[0] < 0.0
+                    || ellipse.radius[1] < 0.0
+                    || ellipse.border < 0.0
+                    || (total(ellipse.radius[0]) <= 0.0 && total(ellipse.radius[1]) <= 0.0)
+                {
+                    return Err(BlendError::MaskInvalid);
+                }
+            }
         }
         Ok(())
     }
@@ -212,6 +264,9 @@ impl MaskSpec {
             });
             if let Shape::Gradient(gradient) = &member.shape {
                 fold(&[u8::from(gradient.linear)]);
+            }
+            if let Shape::Ellipse(ellipse) = &member.shape {
+                fold(&[u8::from(ellipse.proportional)]);
             }
         }
         hash
@@ -362,6 +417,19 @@ fn clamp_i(x: i32, low: i32, high: i32) -> i32 {
     }
 }
 
+/// Upstream `CLIP` (`common/math.h:75-76`): NaN compares false and lands on
+/// `0.0`. Deliberately not [`clamp_c`]: glib's `CLAMP` passes NaN through,
+/// which the circle's rim ratio needs; the ellipse's `0/0` feather ratio
+/// must give zero instead.
+#[inline]
+fn clip_c(x: f32) -> f32 {
+    if x >= 0.0 {
+        if x <= 1.0 { x } else { 1.0 }
+    } else {
+        0.0
+    }
+}
+
 /// Upstream's scale-dependent grid step
 /// (`CLAMP((10.0f * roi->scale + 2.0f) / 3.0f, 1, 4)` assigned to `int`).
 fn grid_of(scale: f32) -> i32 {
@@ -461,6 +529,7 @@ fn rasterize_shape(
     match shape {
         Shape::Circle(circle) => rasterize_circle(circle, roi, space, out),
         Shape::Gradient(gradient) => rasterize_gradient(gradient, roi, space, out),
+        Shape::Ellipse(ellipse) => rasterize_ellipse(ellipse, roi, space, out),
     }
 }
 
@@ -720,12 +789,181 @@ fn rasterize_gradient(
     Ok(())
 }
 
+/// `_ellipse_get_mask_roi` (`masks/ellipse.c:1790-1998`) with `_fill_mask`
+/// (`:1472-1537`): the outline point walk, the sparse grid `_fill_mask`
+/// evaluates, and the bilinear replay.
+#[expect(
+    clippy::similar_names,
+    clippy::too_many_lines,
+    clippy::indexing_slicing
+)]
+fn rasterize_ellipse(
+    ellipse: &EllipseShape,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
+    let width = roi.width;
+    let height = roi.height;
+    let px = roi.x;
+    let py = roi.y;
+    let iscale = 1.0f32 / roi.scale;
+    let grid = grid_of(roi.scale);
+    let gw = (width + grid - 1) / grid + 1;
+    let gh = (height + grid - 1) / grid + 1;
+
+    let wi = i32::try_from(roi.image_width).map_err(|_| BlendError::MaskInvalid)?;
+    let hi = i32::try_from(roi.image_height).map_err(|_| BlendError::MaskInvalid)?;
+    let mindim_f = wi.min(hi) as f32;
+    let centerx = ellipse.center[0] * wi as f32;
+    let centery = ellipse.center[1] * hi as f32;
+    let radius_x = ellipse.radius[0] * mindim_f;
+    let radius_y = ellipse.radius[1] * mindim_f;
+    // `flags & PROPORTIONAL` changes `total` only; the hard radii never move.
+    let total_x = if ellipse.proportional {
+        ellipse.radius[0] * (1.0f32 + ellipse.border)
+    } else {
+        ellipse.radius[0] + ellipse.border
+    } * mindim_f;
+    let total_y = if ellipse.proportional {
+        ellipse.radius[1] * (1.0f32 + ellipse.border)
+    } else {
+        ellipse.radius[1] + ellipse.border
+    } * mindim_f;
+
+    let alpha = ellipse.rotation * std::f32::consts::PI / 180.0f32;
+    let cosa = alpha.cos();
+    let sina = alpha.sin();
+
+    // `l` runs in double (`M_PI`) and truncates to int; the `3 * lambda * lambda`
+    // grouping is C's left-associative product.
+    let lambda = (total_x - total_y) / (total_x + total_y);
+    let three_l2 = 3.0f32 * lambda * lambda;
+    let frac = three_l2 / (10.0f32 + (4.0f32 - three_l2).sqrt());
+    let outline_count =
+        (std::f64::consts::PI * f64::from(total_x + total_y) * f64::from(1.0f32 + frac)) as i32;
+    let ellpts = outline_count.min(360);
+
+    let mut ell = vec![0.0f32; ellpts as usize * 2];
+    for n in 0..ellpts {
+        let phi = (std::f32::consts::TAU * n as f32) / ellpts as f32;
+        let cosp = phi.cos();
+        let sinp = phi.sin();
+        let point = space.input_to_roi([
+            centerx + total_x * cosa * cosp - total_y * sina * sinp,
+            centery + total_x * sina * cosp + total_y * cosa * sinp,
+        ]);
+        ell[2 * n as usize] = point[0];
+        ell[2 * n as usize + 1] = point[1];
+    }
+
+    let mut xmin = f32::MAX;
+    let mut ymin = f32::MAX;
+    let mut xmax = f32::MIN_POSITIVE;
+    let mut ymax = f32::MIN_POSITIVE;
+    for n in 0..ellpts as usize {
+        let (x, y) = (ell[2 * n], ell[2 * n + 1]);
+        if !(x.is_normal() && y.is_normal()) {
+            continue;
+        }
+        xmin = min_c(xmin, x);
+        ymin = min_c(ymin, y);
+        xmax = max_c(xmax, x);
+        ymax = max_c(ymax, y);
+    }
+
+    let bbxm = clamp_i(
+        (xmin / iscale - px as f32).floor() as i32 / grid - 1,
+        0,
+        gw - 1,
+    );
+    let bb_xmax = clamp_i(
+        (xmax / iscale - px as f32).ceil() as i32 / grid + 2,
+        0,
+        gw - 1,
+    );
+    let bbym = clamp_i(
+        (ymin / iscale - py as f32).floor() as i32 / grid - 1,
+        0,
+        gh - 1,
+    );
+    let bb_ymax = clamp_i(
+        (ymax / iscale - py as f32).ceil() as i32 / grid + 2,
+        0,
+        gh - 1,
+    );
+    let bbw = bb_xmax - bbxm + 1;
+    let bbh = bb_ymax - bbym + 1;
+    if bbw <= 1 || bbh <= 1 {
+        return Ok(());
+    }
+
+    let count = usize::try_from(bbw * bbh).map_err(|_| BlendError::MaskInvalid)?;
+    let mut points = vec![0.0f32; count * 2];
+    for j in bbym..=bb_ymax {
+        for i in bbxm..=bb_xmax {
+            let index = ((j - bbym) * bbw + i - bbxm) as usize;
+            let mapped = space.roi_to_input([
+                (grid * i + px) as f32 * iscale,
+                (grid * j + py) as f32 * iscale,
+            ]);
+            points[index * 2] = mapped[0];
+            points[index * 2 + 1] = mapped[1];
+        }
+    }
+
+    // `_fill_mask` with `out_scale == 1`: results overwrite the points in
+    // place, and `CLIP` (not `CLAMP`) sends the rim's `0/0` to zero.
+    let a2 = radius_x * radius_x;
+    let b2 = radius_y * radius_y;
+    let ta2 = total_x * total_x;
+    let tb2 = total_y * total_y;
+    let cos_alpha = alpha.cos();
+    let sin_alpha = alpha.sin();
+    for index in 0..count {
+        let x = points[2 * index] - centerx;
+        let y = points[2 * index + 1] - centery;
+        let l2 = x * x + y * y;
+        let dist = l2.sqrt();
+        let x_norm = if dist == 0.0 { 0.0 } else { x / dist };
+        let y_norm = if dist == 0.0 { 1.0 } else { y / dist };
+        let x_rot = x_norm * cos_alpha + y_norm * sin_alpha;
+        let y_rot = -x_norm * sin_alpha + y_norm * cos_alpha;
+        let cosv2 = x_rot * x_rot;
+        let sinv2 = y_rot * y_rot;
+        let radius2 = a2 * b2 / (a2 * sinv2 + b2 * cosv2);
+        let total2 = ta2 * tb2 / (ta2 * sinv2 + tb2 * cosv2);
+        let ratio = (total2 - l2) / (total2 - radius2);
+        let f = clip_c(ratio);
+        points[2 * index] = f * f;
+    }
+
+    let endx = width.min(bb_xmax * grid);
+    let endy = height.min(bb_ymax * grid);
+    for j in (bbym * grid)..endy {
+        let jj = j % grid;
+        let mj = j / grid - bbym;
+        for i in (bbxm * grid)..endx {
+            let ii = i % grid;
+            let mi = i / grid - bbxm;
+            let mindex = (mj * bbw + mi) as usize;
+            let value = (points[mindex * 2] * (grid - ii) as f32 * (grid - jj) as f32
+                + points[(mindex + 1) * 2] * ii as f32 * (grid - jj) as f32
+                + points[(mindex + bbw as usize) * 2] * (grid - ii) as f32 * jj as f32
+                + points[(mindex + bbw as usize + 1) * 2] * ii as f32 * jj as f32)
+                / ((grid * grid) as f32);
+            out[(j * width + i) as usize] = value;
+        }
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
-        CircleShape, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec, RoiGeometry, Shape,
-        rasterize,
+        CircleShape, EllipseShape, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec,
+        RoiGeometry, Shape, rasterize,
     };
     use crate::BlendError;
 
@@ -750,6 +988,20 @@ mod tests {
                 steepness: 1.0,
                 curvature: 0.2,
                 linear: false,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    fn ellipse_member() -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Ellipse(EllipseShape {
+                center: [0.5, 0.5],
+                radius: [0.3, 0.2],
+                rotation: 30.0,
+                border: 0.05,
+                proportional: false,
             }),
             opacity: 1.0,
             invert: false,
@@ -858,6 +1110,97 @@ mod tests {
             );
         }
         assert_eq!(base.hash64(), base.clone().hash64());
+    }
+
+    #[test]
+    fn ellipse_validate_refuses_negative_or_empty_shapes() {
+        for edit in [
+            (|ellipse: &mut EllipseShape| ellipse.radius[0] = -0.1) as fn(&mut EllipseShape),
+            |ellipse| ellipse.radius[1] = -0.1,
+            |ellipse| ellipse.border = -0.01,
+        ] {
+            let mut member = ellipse_member();
+            if let Shape::Ellipse(value) = &mut member.shape {
+                edit(value);
+            }
+            assert_eq!(
+                MaskSpec::new(vec![member]).validate(),
+                Err(BlendError::MaskInvalid)
+            );
+        }
+        // Both axes empty: the outline has zero points (upstream's `l == 0`).
+        let mut member = ellipse_member();
+        if let Shape::Ellipse(value) = &mut member.shape {
+            value.radius = [0.0, 0.0];
+            value.border = 0.0;
+        }
+        assert_eq!(
+            MaskSpec::new(vec![member]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        // Proportional scales the border by the radius, so a zero radius
+        // stays empty even with a positive border.
+        let mut member = ellipse_member();
+        if let Shape::Ellipse(value) = &mut member.shape {
+            value.radius = [0.0, 0.0];
+            value.border = 0.05;
+            value.proportional = true;
+        }
+        assert_eq!(
+            MaskSpec::new(vec![member]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        // One degenerate axis is a drawable segment; a zero radius with an
+        // equidistant border is a disc.
+        for edit in [
+            (|ellipse: &mut EllipseShape| ellipse.radius = [0.0, 0.2]) as fn(&mut EllipseShape),
+            |ellipse| {
+                ellipse.radius = [0.0, 0.0];
+                ellipse.border = 0.05;
+            },
+        ] {
+            let mut member = ellipse_member();
+            if let Shape::Ellipse(value) = &mut member.shape {
+                edit(value);
+            }
+            assert_eq!(MaskSpec::new(vec![member]).validate(), Ok(()));
+        }
+    }
+
+    #[test]
+    fn ellipse_hash_tracks_every_rendered_field() {
+        let base = MaskSpec::new(vec![ellipse_member()]);
+        let mut seen = std::collections::HashSet::new();
+        assert!(seen.insert(base.hash64()));
+        for edit in [
+            (|ellipse: &mut EllipseShape| ellipse.center[0] = 0.4) as fn(&mut EllipseShape),
+            |ellipse| ellipse.center[1] = 0.6,
+            |ellipse| ellipse.radius[0] = 0.31,
+            |ellipse| ellipse.radius[1] = 0.21,
+            |ellipse| ellipse.rotation = 31.0,
+            |ellipse| ellipse.border = 0.04,
+            |ellipse| ellipse.proportional = true,
+        ] {
+            let mut variant = base.clone();
+            if let Shape::Ellipse(value) = &mut variant.shapes[0].shape {
+                edit(value);
+            }
+            assert!(
+                seen.insert(variant.hash64()),
+                "two different ellipses hash alike"
+            );
+        }
+    }
+
+    #[test]
+    fn old_circle_snapshot_hash_is_pinned() {
+        // B14-1a's fold order (len, tag, opacity, invert, four floats); the
+        // ellipse addition must not move it, so old snapshots keep their
+        // pipeline cache keys bit for bit.
+        assert_eq!(
+            MaskSpec::new(vec![circle(0.2)]).hash64(),
+            0xa3bc_09d7_b097_7e4a
+        );
     }
 
     #[test]

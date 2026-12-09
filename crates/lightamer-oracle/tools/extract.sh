@@ -523,6 +523,8 @@ EOF
 dt|0217b5f1d5|src/iop/rawprepare.c|79f724dec7cdbe24286dd694fb14a0d7d7c167c4|208-231|mask_rawprepare_transform.inc
 dt|0217b5f1d5|src/iop/rawprepare.c|79f724dec7cdbe24286dd694fb14a0d7d7c167c4|233-256|mask_rawprepare_backtransform.inc
 dt|0217b5f1d5|src/develop/masks/circle.c|c3f95eb49a0d8ee92ca50b4efafc9943e76e7a18|1151-1374|mask_circle_roi.inc
+dt|0217b5f1d5|src/develop/masks/ellipse.c|b4b99a2e4a7222fffadacb7d596eea96230f5da4|1472-1537|mask_ellipse_fill.inc
+dt|0217b5f1d5|src/develop/masks/ellipse.c|b4b99a2e4a7222fffadacb7d596eea96230f5da4|1790-1998|mask_ellipse_roi.inc
 dt|0217b5f1d5|src/develop/masks/gradient.c|d33485b51ea07a0c6fb7fd48c29cc8daad4aebad|1069-1078|mask_gradient_lookup.inc
 dt|0217b5f1d5|src/develop/masks/gradient.c|d33485b51ea07a0c6fb7fd48c29cc8daad4aebad|1238-1386|mask_gradient_roi.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|75-76|mask_clip.inc
@@ -531,7 +533,9 @@ dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|338-343
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|432-438|mask_fast_hypot.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|842-845|mask_deg2rad.inc
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|177-181|mask_gradient_state.inc
+dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|200-204|mask_ellipse_flags.inc
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|231-237|mask_circle_point.inc
+dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|240-247|mask_ellipse_point.inc
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|289-297|mask_gradient_point.inc
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|310-319|mask_refinement.inc
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|325-342|mask_group_point.inc
@@ -574,7 +578,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "405" ]; then echo "extract.sh: manifest has $n lines, want 405" >&2; exit 1; fi
+  if [ "$n" != "409" ]; then echo "extract.sh: manifest has $n lines, want 409" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

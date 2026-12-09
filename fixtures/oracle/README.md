@@ -230,6 +230,11 @@ preset 508，unbound 512，preserve 516）。
 
 ## 成形蒙版（B14-1a）
 
+- `expected-g13-exposure-ellipse.xmp`（B14-1b）：exposure +1EV 单条 + 椭圆蒙版（
+  `BlendParams::shaped(BlendColorspace::RgbDisplay, 100.0, 1)` +
+  `emit_xmp_with_masks` 的 `MaskGroup { formid: 1, members: [ellipse formid 2,
+  center (0.5, 0.5), radius [0.30, 0.18], rotation 30, border 0.05, flags 0] }`；
+  逐字节钉）。
 - `expected-g12-exposure-circle.xmp`：exposure +1EV 单条 + 圆蒙版（
   `BlendParams::shaped(BlendColorspace::RgbDisplay, 100.0, 1)` +
   `emit_xmp_with_masks` 的 `MaskGroup { formid: 1, members: [circle formid 2,
@@ -243,6 +248,7 @@ preset 508，unbound 512，preserve 516）。
     state/opacity/零 refinement/空 name/group_opacity/空 preset_note）。
   - 成员行：圆 `mask_type = 1` + 16 字节 `{center[2], radius, border}`；
     渐变 `mask_type = 16` + 28 字节 `{anchor[2], rotation, compression, steepness,
-    curvature, state}`（state 1 = linear、2 = sigmoid）。
+    curvature, state}`（state 1 = linear、2 = sigmoid）；椭圆 `mask_type = 32` + 28 字节
+    `{center[2], radius[2], rotation, border, flags}`（flags 0 = equidistant、1 = proportional）。
   - 每行都有 `mask_src`（12 个零字节即可，`exif.cc` 要求该键在场）。
   - 字节布局由对照架 `mask_tu.c` 的 `_Static_assert` 钉死（240 / 172 / 16 / 28）。

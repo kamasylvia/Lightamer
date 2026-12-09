@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Glue: the verbatim circle/gradient ROI rasterizers plus the direct-entry
-// probes the `mask_oracle` gate compares against the Rust rasterizer.
+// Glue: the verbatim circle/ellipse/gradient ROI rasterizers plus the
+// direct-entry probes the `mask_oracle` gate compares against the Rust
+// rasterizer.
 //
 // The .inc fragments are byte-for-byte upstream (`0217b5f1d5`):
-// `_circle_get_mask_roi` (masks/circle.c), `dt_gradient_lookup` and
+// `_circle_get_mask_roi` (masks/circle.c), `_fill_mask` and
+// `_ellipse_get_mask_roi` (masks/ellipse.c), `dt_gradient_lookup` and
 // `_gradient_get_mask_roi` (masks/gradient.c), and the helpers they call
 // (`dt_masks_roundup`, `CLIP`, `sqf`, `dt_fast_hypotf`, `deg2radf`,
 // `dt_isnormal`). File-top `#pragma GCC optimize` legs are not extracted: the
@@ -24,6 +26,8 @@
 #include "blend_mask_id_type.inc" // typedef int32_t dt_mask_id_t
 #include "mask_gradient_state.inc"
 #include "mask_circle_point.inc"
+#include "mask_ellipse_flags.inc"
+#include "mask_ellipse_point.inc"
 #include "mask_gradient_point.inc"
 #include "mask_refinement.inc"
 #include "mask_group_point.inc"
@@ -33,6 +37,8 @@
 // misread by the baseline.
 _Static_assert(sizeof(dt_mask_id_t) == 4, "mask id width drift");
 _Static_assert(sizeof(dt_masks_point_circle_t) == 16, "circle point size drift");
+_Static_assert(sizeof(dt_masks_point_ellipse_t) == 28, "ellipse point size drift");
+_Static_assert(offsetof(dt_masks_point_ellipse_t, flags) == 24, "ellipse flags offset");
 _Static_assert(sizeof(dt_masks_point_gradient_t) == 28, "gradient point size drift");
 _Static_assert(sizeof(dt_masks_refinement_t) == 28, "refinement size drift");
 _Static_assert(sizeof(dt_masks_point_group_t) == 240, "group point size drift");
@@ -101,6 +107,8 @@ static inline gboolean dt_dev_distort_backtransform_plus(dt_develop_t *dev,
 }
 
 #include "mask_circle_roi.inc"
+#include "mask_ellipse_fill.inc"
+#include "mask_ellipse_roi.inc"
 #include "mask_gradient_lookup.inc"
 #include "mask_gradient_roi.inc"
 
@@ -202,6 +210,57 @@ static void run_gradient(const float anchor[2],
   extent_out[3] = extent.y1;
 }
 
+static void run_ellipse(const float center[2],
+                        const float radius[2],
+                        const float rotation,
+                        const float border,
+                        const int proportional,
+                        const int iwidth,
+                        const int iheight,
+                        const int crop_x,
+                        const int crop_y,
+                        const dt_iop_roi_t *roi,
+                        float *buffer,
+                        int extent_out[4])
+{
+  dt_masks_point_ellipse_t point;
+  point.center[0] = center[0];
+  point.center[1] = center[1];
+  point.radius[0] = radius[0];
+  point.radius[1] = radius[1];
+  point.rotation = rotation;
+  point.border = border;
+  point.flags = proportional ? DT_MASKS_ELLIPSE_PROPORTIONAL : DT_MASKS_ELLIPSE_EQUIDISTANT;
+
+  GList node;
+  node.data = &point;
+  node.next = NULL;
+
+  dt_masks_form_t form;
+  memset(&form, 0, sizeof(form));
+  form.points = &node;
+  strcpy(form.name, "ellipse");
+
+  dt_dev_pixelpipe_t pipe;
+  pipe.iwidth = iwidth;
+  pipe.iheight = iheight;
+  pipe.crop_x = crop_x;
+  pipe.crop_y = crop_y;
+  dt_dev_pixelpipe_iop_t piece;
+  piece.pipe = &pipe;
+  dt_iop_module_t module;
+  module.dev = NULL;
+  module.iop_order = 0;
+
+  dt_masks_extent_t extent = {0, 0, -1, -1};
+  memset(buffer, 0, sizeof(float) * (size_t)roi->width * (size_t)roi->height);
+  _ellipse_get_mask_roi(&module, &piece, &form, roi, buffer, &extent);
+  extent_out[0] = extent.x0;
+  extent_out[1] = extent.y0;
+  extent_out[2] = extent.x1;
+  extent_out[3] = extent.y1;
+}
+
 int oracle_mask_circle_roi(const float center[2],
                            const float radius,
                            const float border,
@@ -244,5 +303,28 @@ int oracle_mask_gradient_roi(const float anchor[2],
   const dt_iop_roi_t roi = {roi_x, roi_y, roi_w, roi_h, roi_scale};
   run_gradient(anchor, rotation, compression, steepness, curvature, state, iwidth,
                iheight, crop_x, crop_y, &roi, buffer, extent_out);
+  return 1;
+}
+
+int oracle_mask_ellipse_roi(const float center[2],
+                            const float radius[2],
+                            const float rotation,
+                            const float border,
+                            const int proportional,
+                            const int iwidth,
+                            const int iheight,
+                            const int crop_x,
+                            const int crop_y,
+                            const int roi_x,
+                            const int roi_y,
+                            const int roi_w,
+                            const int roi_h,
+                            const float roi_scale,
+                            float *const buffer,
+                            int extent_out[4])
+{
+  const dt_iop_roi_t roi = {roi_x, roi_y, roi_w, roi_h, roi_scale};
+  run_ellipse(center, radius, rotation, border, proportional, iwidth, iheight,
+              crop_x, crop_y, &roi, buffer, extent_out);
   return 1;
 }

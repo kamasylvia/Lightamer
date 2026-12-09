@@ -1322,6 +1322,24 @@ unsafe extern "C" {
         buffer: *mut f32,
         extent_out: *mut c_int,
     ) -> c_int;
+    fn oracle_mask_ellipse_roi(
+        center: *const f32,
+        radius: *const f32,
+        rotation: f32,
+        border: f32,
+        proportional: c_int,
+        iwidth: c_int,
+        iheight: c_int,
+        crop_x: c_int,
+        crop_y: c_int,
+        roi_x: c_int,
+        roi_y: c_int,
+        roi_w: c_int,
+        roi_h: c_int,
+        roi_scale: f32,
+        buffer: *mut f32,
+        extent_out: *mut c_int,
+    ) -> c_int;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -8013,7 +8031,7 @@ pub fn probe_blend_lab_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32
     }
 }
 
-/// One drawn-mask region for the two mask probes: `(x, y, width, height,
+/// One drawn-mask region for the mask probes: `(x, y, width, height,
 /// scale)`, the uncropped pipe input size, and the loader crop
 /// (rawprepare's `left`/`top`).
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -8131,6 +8149,59 @@ pub fn probe_mask_gradient_roi(
             steepness,
             curvature,
             state,
+            region.image_width,
+            region.image_height,
+            region.crop_x,
+            region.crop_y,
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            region.scale,
+            buffer.as_mut_ptr(),
+            extent.as_mut_ptr(),
+        );
+    }
+    Ok(extent)
+}
+
+/// Verbatim `_ellipse_get_mask_roi` (`src/develop/masks/ellipse.c:1790-1998`)
+/// with `_fill_mask` (`:1472-1537`) and the loader crop as the chain's one
+/// transform. `proportional` selects `DT_MASKS_ELLIPSE_PROPORTIONAL`; the
+/// radii are normalized by `min(image_width, image_height)` like upstream.
+/// Same contract as [`probe_mask_circle_roi`].
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_ellipse_roi(
+    center: [f32; 2],
+    radius: [f32; 2],
+    rotation: f32,
+    border: f32,
+    proportional: bool,
+    region: &MaskRegion,
+    buffer: &mut [f32],
+) -> Result<[i32; 4], OracleError> {
+    let pixels = usize::try_from(region.width)
+        .ok()
+        .and_then(|w| usize::try_from(region.height).ok().map(|h| w * h))
+        .ok_or(OracleError::BadInput("mask region size"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput(
+            "mask buffer is not one value per pixel",
+        ));
+    }
+    let mut extent = [0i32; 4];
+    unsafe {
+        // SAFETY: same sizing contract as the circle probe.
+        oracle_mask_ellipse_roi(
+            center.as_ptr(),
+            radius.as_ptr(),
+            rotation,
+            border,
+            c_int::from(proportional),
             region.image_width,
             region.image_height,
             region.crop_x,
