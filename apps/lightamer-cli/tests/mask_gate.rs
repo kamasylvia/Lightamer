@@ -61,6 +61,13 @@ const RW2: Sample = Sample {
     height: 4016,
 };
 
+/// Cropped side borders (uncropped 9728x6656): the fast `fill_facts` guard.
+const A7R5: Sample = Sample {
+    file: "7RM5-LosslessCompressedLarge.ARW",
+    width: 9568,
+    height: 6376,
+};
+
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
@@ -257,6 +264,79 @@ fn blend_line(stdout: &str) -> Option<&str> {
     stdout
         .lines()
         .find(|line| line.contains("blend with form") || line.contains("blend without form"))
+}
+
+/// `fill_facts` must take the uncropped size from the metadata, not rebuild
+/// it from the active area: the A7R5 sensor is 9728x6656 with a 9568x6376
+/// active area (borders cropped, no left/top offset), so the two can only
+/// agree by accident. Metadata-only probe: no pixels decoded.
+#[test]
+fn decode_facts_carry_the_uncropped_sensor_size() {
+    let Some(sample) = sample_path(&A7R5) else {
+        return;
+    };
+    let mut image = lightamer_decode::RawImage::open(&sample).expect("open the ARW");
+    let meta = image.probe_metadata().expect("metadata probe");
+    let facts = lightamer_decode::pipe::pipe_image(&meta).expect("pipe facts");
+    let raw = facts.raw.expect("RAW facts");
+    assert_eq!((raw.p_width, raw.p_height), (9568, 6376), "active area");
+    assert_eq!(
+        (raw.uncropped_width, raw.uncropped_height),
+        (9728, 6656),
+        "uncropped sensor"
+    );
+    assert_eq!((raw.crop_x, raw.crop_y), (0, 0), "no top/left crop");
+}
+
+/// The two new sensor facts take part in `RawFacts`' bitwise equality and
+/// hash (the engine/probe drift checks compare whole `ImageInfo`s).
+#[test]
+fn raw_facts_compare_and_hash_the_uncropped_size() {
+    use std::hash::{DefaultHasher, Hash as _, Hasher as _};
+    let base = lightamer_iop_traits::RawFacts {
+        black: [0; 4],
+        white: 1,
+        wb: [1.0; 4],
+        xyz_to_cam_d65: None,
+        cam_to_xyz_d65: None,
+        cfa: lightamer_iop_traits::CfaPattern::Bayer([
+            lightamer_iop_traits::CfaColor::Red,
+            lightamer_iop_traits::CfaColor::Green,
+            lightamer_iop_traits::CfaColor::Green,
+            lightamer_iop_traits::CfaColor::Blue,
+        ]),
+        crop_x: 0,
+        crop_y: 0,
+        p_width: 160,
+        p_height: 90,
+        uncropped_width: 200,
+        uncropped_height: 100,
+        linear_response_limit: 1.0,
+        iso: 0.0,
+        hdr: false,
+        four_bayer: false,
+        s_raw: false,
+        monochrome: false,
+        monochrome_bayer: false,
+        load_ok: true,
+        camera_missing_sample: false,
+    };
+    let hash = |facts: &lightamer_iop_traits::RawFacts| {
+        let mut hasher = DefaultHasher::new();
+        facts.hash(&mut hasher);
+        hasher.finish()
+    };
+    let mut width = base;
+    width.uncropped_width = 201;
+    let mut height = base;
+    height.uncropped_height = 101;
+    for flipped in [width, height] {
+        assert_ne!(
+            base, flipped,
+            "a changed uncropped size must compare unequal"
+        );
+        assert_ne!(hash(&base), hash(&flipped), "and must hash apart");
+    }
 }
 
 #[test]
