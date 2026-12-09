@@ -21,9 +21,10 @@
    量内存线 → 引擎导出 → 探针链 → 尺寸相等 + PNG 逐字节相等 → 尾量内存线。
    引擎 = `develop.set` 写 `develop_probe::ashift_params(&engine_ashift)` → **`run_engine_export_retained`**
    （探针 16 位写盘器；先 `set_render_config` 把 `kept_bytes_limit` 抬到 4 GiB，理由见下一条）。
-   探针 = `ProbeRequest` 字段照抄 22 MP 引擎门（`:1114-1140`）：`with_gamma:false`、`with_lens:false`、
+   探针 = `ProbeRequest` 字面量照 22 MP 引擎门（`:1112-1126`）：`with_gamma:false`、`with_lens:false`、
    `flip` 取 `variant.flip`、`crop:None`、`rgbcurve/rgblevels/tonecurve/exposure:None`、
-   `blends:Vec::new()`、`mask:None`，只有 `ashift: Some(variant.ashift)` 取变体。
+   `blends:Vec::new()`、`mask:None`，只有 `ashift: Some(variant.ashift)` 取变体（字面量写死 `flip:None`；
+   两个新门传入的变体 flip 都是 None，等价）。
    耗时（只打印不断言）：引擎侧 `Instant` 包导出、探针侧打 `report.total_ms`、末尾打两段合计。
 3. 保留上限（第二轮 `[9]` 处置）：引擎默认 `kept_bytes_limit` = 1 GiB（`crates/lightamer-engine/src/render.rs:138`、
    缺省装配 `:164`）。61 MP 导出帧 rot3 = 9888×6867×16 = 1,086,414,336 B、rot2-shift = 1,129,180,304 B，
@@ -140,6 +141,10 @@ swap 8548.00 MiB。
 | `Scripts/rust-test.sh` 那条 clippy（`CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets --locked -j6 -- -D warnings …`） | 通过，1 m 14 s，无警告 |
 | `CI=1 cargo test -p lightamer-cli --test ashift_gate --locked`（常跑部分） | `1 passed; 0 failed; 8 ignored` |
 
+自审修正后复跑（仅 SKIPPED 分支与报告文字，02:02–02:03）：`cargo fmt --all --check` OK、
+`build --release … --test ashift_gate` Finished 54.05 s（无警告）、常跑 `1 passed / 8 ignored`、
+同一条 clippy Finished 54.31 s 退出 0。两道 61 MP 门未重跑（线关，改动不在断言路径）。
+
 **全套（`CI=1 Scripts/rust-test.sh`，约 26 分钟）、rustdoc、四项 xtask、`cargo deny`、预算门：未跑，塔台收割时跑**，
 预期 1520 / 0 / 61（本批 +2 忽略 → 61）。对照架 `extract.sh` 与 `cargo deny` 本批不动依赖与对照架，未重跑。
 
@@ -160,8 +165,12 @@ swap 8548.00 MiB。
   对超线的图落地后立刻清掉。
 - 于是 61 MP 导出帧在默认配置下取不回来：rot3 = 9888×6867×16 = 1,086,414,336 B、rot2-shift = 1,129,180,304 B，
   都超过 1,073,741,824 B——作业状态完成、`RenderReady` 事件照发，`rendered_image` 却返回 `None`。
-- 今天能走到这条路的产品入口是 `lightamer-cli blend-demo`（`apps/lightamer-cli/src/blend_demo.rs:224-246`，
-  用默认配置，会报 `engine rendered no pixels`）；仓库里没有任何嵌入方改过这个上限。
+- 产品入口可达性（自审核实，见 §10 [1]）：`lightamer-cli blend-demo` 的引擎腿是原生分辨率 Export、
+  只加 exposure（`apps/lightamer-cli/src/blend_demo.rs:186-196` `ashift: None`），样本 22 MP，出图
+  9568×6376×16 = 976,089,088 B < 1 GiB，落地不逐出——**按现文照做触发不了这个缺陷**。缺陷是引擎语义层
+  （出图 > 上限即逐出），要触发需 ≥100 MP 级输入或带放大的几何；仓库里没有任何嵌入方改过这个上限
+  （`stream_demo`/`stream_jobs` 两处 `set_render_config` 均未抬该值）。「现成产品入口」未证实，
+  塔台立项时先定入口。
 - **默认上限量一次：未量 + 读数。** 两道门收尾后 swap 已用 8556.00 MiB > 8500 MiB（01:29:12 free=57%、
   01:31:41 free=62%/swap 8548.00 MiB），线关；按任务书不重试、不等线。塔台在线开时的做法：
   临时把 `run_engine_export_retained` 里的 `kept_bytes_limit: GATE_KEPT_BYTES_LIMIT` 一行删掉（其余不动），
@@ -183,7 +192,18 @@ swap 8548.00 MiB。
 
 ## 10 自审处置
 
-（自审实例结论见下；本节按日志逐条处置）
+自审实例 `waves/ASH61-review.log`：首行 `FAIL / 1 error + 4 minor`，33 行。
+
+| # | 级别 | 意见 | 处置 |
+|---|---|---|---|
+| 1 | error | §8 的「产品入口 = blend-demo，会报 `engine rendered no pixels`」不成立：blend-demo 引擎腿无几何放大、样本 22 MP，出图 976,089,088 B < 1 GiB，不逐出 | 已改 §8：改为「引擎语义层缺陷；blend-demo 现路径触发不了，需 ≥100 MP 或放大；产品入口未证实」 |
+| 2 | minor | SKIPPED 行打 `Option` 的 Debug（`free=Some(45)%`） | 已改：SKIPPED 行改用 `describe_memory`（`free=45% swap_used=… MiB`）；仅改未起跑分支，断言路径未触 |
+| 3 | minor | 报告把 22 MP 引擎门字面量指针写成 `:1114-1140`，实际 `:1112-1126` 且 `flip:None` | 已改指针与表述（两门变体 flip 均 None，等价） |
+| 4 | minor | §10 为空、§11 未列 | 本节已填；§11 追加自审项 |
+| 5 | minor | ORACLE-BASELINE §12 第 5 条已改 40%，而旧三门 `#[ignore]` 仍 55% | 保留 40%（用户裁决为全局线；旧三门文案在纯追加红线外，报告 §7.1/§9 已披露并留塔台） |
+
+处置后复跑：`cargo build --release -p lightamer-cli --test ashift_gate --locked`、`cargo fmt --all --check`、
+clippy、常跑部分见 §6；两道 61 MP 门未重跑（线关；改动只在 SKIPPED 分支，不在断言路径）。
 
 ## 11 验收清单
 
@@ -196,4 +216,5 @@ swap 8548.00 MiB。
 - [x] 两轮设计评审 11 条逐条处置（§2）。
 - [x] fmt / clippy / 常跑测试通过（§6）。
 - [ ] 反向对照、默认上限量：线关未做（§5/§8），塔台补。
+- [x] 自审实例跑过、结论头/条数/UTF-8 核过，5 条逐条处置（§10）。
 - [ ] 全套、rustdoc、xtask、deny、预算门：塔台收割时跑。

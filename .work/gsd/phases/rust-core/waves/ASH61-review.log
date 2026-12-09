@@ -1,0 +1,33 @@
+FAIL / 1 error + 4 minor
+
+范围：只读审 `59c9c96`（`git show --numstat`：6 文件，`ashift_gate.rs` 225/0、`docs/ORACLE-BASELINE.md` 13/1、`apps/lightamer-cli/README.md` 1/0、报告 199/0、两份评审日志 11/0 与 12/0）。本批禁跑 cargo，构建/fmt/clippy/测试为只读核对报告声明，未复跑。
+
+[1] error — 报告 §8:163-164 的复现入口断言不成立：「今天能走到这条路的产品入口是 `lightamer-cli blend-demo`（`blend_demo.rs:224-246`，用默认配置，会报 `engine rendered no pixels`）」。实测代码链：默认上限 1,073,741,824 B（`crates/lightamer-engine/src/render.rs:138`），`blend_demo` 的引擎腿是原生分辨率 Export 且全链无几何放大（`blend_demo.rs:186-196` `ashift: None`，只加 exposure），61 MP 出图 9568×6376×16 = 976,089,088 B < 1,073,741,824 B，落地后不逐出；其自带演示样本是 22 MP（`apps/lightamer-cli/README.md:14`）。该句只在「导出帧 > 1 GiB」时成立（需 100 MP 级输入，或 ashift 放大），按现文照做不可复现。同源过宽表述另见 §8 标题「默认保留上限下 61 MP 导出取不回来」（:156）、提交正文「a default-config 61 MP export is not retrievable」、`docs/ORACLE-BASELINE.md:254-255`「不代表默认配置下 61 MP 导出取得回来——默认配置下取不回来」。机制本身经代码核实无误（`apply_delivery` `render.rs:1547` 起；cap 在 `engine.rs:769` 从 `render_config` 读；`rendered_image` `engine.rs:689-692` 取 `slot.latest`；rot3 1,086,414,336 B、rot2-shift 1,129,180,304 B 确 > 上限）。修法：把范围限定为「出图 > 1 GiB（本批 rot3 / rot2-shift 两帧）」，blend-demo 一句补输入条件；提交正文已入库，是否 amend 由塔台裁。
+
+[2] minor — `apps/lightamer-cli/tests/ashift_gate.rs:1279-1282` 的 SKIPPED 行用 `{free:?}`/`{swap_used:?}` 打 `Option` 的 Debug，实际输出 `free=Some(45)% swap_used=Some(8086.62) MiB`；同函数 :1275-1277 用的 `describe_memory` 已给 `free=45% swap_used=8086.62 MiB` 形，与设计 §1.5 的 `(free=…% swap_used=… MiB)` 形态也不一致。grep 契约不受影响（README:17、docs:249 只承诺前缀 `SKIPPED below memory line`）。
+
+[3] minor — 报告 §1.2（:24）把 22 MP 引擎门的 `ProbeRequest` 字面量标成 `:1114-1140` 且写「照抄 … `flip` 取 `variant.flip`」：字面量实际在 `ashift_gate.rs:1112-1126`，其中 `flip: None`（:1117）。两个新门传入的变体 flip 都是 None（`variants_22mp` :115-158 全 None；`rotation_and_shift(None, …)` :164-173），故行为等价、断言不受影响，仅指针与「照抄」表述不准。
+
+[4] minor — 报告 §10（:184-186）只有一句「（自审实例结论见下；本节按日志逐条处置）」，无任何处置条目，`§11` 也未列 §10——属未填节（全文无「待填/TBD」字样）。
+
+[5] minor — `docs/ORACLE-BASELINE.md:230`（§12 第 5 条）本次已把 55% 改成 40%，而该条所指的三个旧 61 MP 门的 `#[ignore]` 仍写 `free >=55%`（`ashift_gate.rs:927`、`:963`、`:997`）。改动前的文档与代码一致，本次改动后这三句与文档不一致；报告 §7.1 已披露并留给塔台，但现状是 40%（文档）/ 55%（代码）并存。
+
+[核] 纯追加成立：`ashift_gate.rs` 225 插入 0 删除，单 hunk `@@ -1139,6 +1139,231 @@`；`run_engine_export`（:1040-1080，仍 `.expect("pixels")`）与其它既有 helper 零改动。产品代码、对照架、`Cargo.toml`/`Cargo.lock`、`Scripts/` 全部零 diff（提交 6 文件 = 允许的三处 + 报告 + 两份评审日志）。
+
+[核] 门名/变体/文案：`ashift_engine_export_61mp_matches_probe`（:1352-1356，`variants_22mp()[0]`）与 `ashift_engine_export_61mp_chain_matches_probe`（:1361-1365，`rotation_and_shift(None, "rot2-shift")`）与报告 §1.1/§3 逐字一致；两条 `#[ignore]` 均为 `(free >=40%, swap used <8.5 GB)`，均不提 pinned binary，末段分别 `two 61 MP renders` / `two 61 MP chain renders`。
+
+[核] 断言只有两条：尺寸相等（:1338-1342）+ 16 位 PNG 逐字节相等（:1343-1351）；探针字段与 22 MP 引擎门逐项一致（`with_gamma/with_lens: false`、`crop/rgbcurve/rgblevels/tonecurve/exposure: None`、`blends: Vec::new()`、`mask: None`，`ashift: Some(variant.ashift)`；`flip` 见 [3]），引擎侧走 `develop.set` 写 `develop_probe::ashift_params(&engine_ashift)`（:1288-1299）。
+
+[核] 保留上限：`run_engine_export_retained` 在 `render.request` 之前 `set_render_config` 抬 `kept_bytes_limit` 到 `GATE_KEPT_BYTES_LIMIT = 4 GiB`（:1202、:1217-1221），cap 在 `collect` 时读（`engine.rs:769`）故生效；1 GiB 默认与逐出语义经 `render.rs:138`/`:164`/`:1547` 核实，与报告 §1.3/§8 一致；`stream_demo`/`stream_jobs` 两处 `set_render_config` 均未抬该上限，故「没有嵌入方改过这个上限」成立。
+
+[核] 内存线口径与脚本一致：free 取 `memory_pressure` 的 `System-wide memory free percentage:` 行去 `%`（本机实测该行无前导空白，`strip_prefix` 成立；与 `Scripts/machine-guard.sh:22` 同源）；swap 取 `sysctl -n vm.swapusage` 的 `used` 值（本机实测 `used = 8460.00M`，解析保留小数，与 `Scripts/rust-budget.sh:79` 同源）；任一 `None` → `memory_line_open` 返 false（:1192-1197）fail-closed。阈值 40% / 8500 MiB（:1149-1151）严于 machine-guard 的 30% 底线。
+
+[核] 打印节律：起跑一次读数（:1273-1277）、收尾一次读数（:1330-1334）；引擎 `Instant` 包整段导出、探针 `report.total_ms`、末尾两段合计只打印不断言（:1297、:1323-1326）。
+
+[核] 报告内部自洽：§4 四次读数（64%/7234.62、46%/8086.62、45%/8086.62、48%/8556.00）与 §0、§5、§8 引用的三次 swap 值一致；§4 的 21.5 s / 20.8 s 与 `42.87 s` 自洽；门尾 swap 8556.00/8548.00 均 > 8500 而 free 48%/57%/62% 在线，故「线关、未做反控与默认上限量」自洽。SKIPPED 未被记成过门（§1.5 明写不计入，§11 写「本次未触发，线内起跑」）。
+
+[核] 第二轮 3 条处置到位：`[1]` 数字与 9568×6376 逐一相符（61,005,568 px、×4 = 244,022,272 B、×16 = 976,089,088 B，最紧节点 976,089,088+1,129,180,304+268,435,456 = 2,373,704,848 B < 2,748,779,069 B），佐证节点在代码里只打 `demosaic`/`ashift`（:1320-1324），且都实测 calls = 1；`[9]` 4 GiB 上限入 §1.3、§1.4 写「新增三样」、复用清单为 `run_engine_export_retained`；`[结构]` §2 存在且为 §2.1（8 行）+ §2.2（3 行）= 11 条。
+
+[核] 第一轮 8 条在 §2.1 逐条有落点，且落点内容与代码对应：§1.6 预算/整幅前提、§1.2 耗时、§1.9 文档、§1.4 口径与 fail-closed、§1.5 SKIPPED 定式、§1.1 ignore 文案（现值 40%，对应 2026-12-10 裁决）、§1.8 反控只改引擎实参（`ashift_cells(2.01, 0.2, …)` 与 `rotation_and_shift` 的 13 格只差首格 2.0→2.01，:164-173 核实）、§1.2 探针字段。
+
+[核] 文档：`docs/ORACLE-BASELINE.md:245-256` 第 6 条含两名门、40% 线、`SKIPPED below memory line` + 不重试、不跑基线/不比对偏好、整幅前提（quota 2,748,779,069 B 与 `render.rs:4251` 钉值、`kinds.rs:82` 同源；`NO_GAIN_FACTOR = 2.2` 在 `tiling.rs:43`；factor 2.113/2.157 = 1 + 出/入面积比 67,900,896/61,005,568 与 70,573,769/61,005,568，自洽）、4 GiB 上限与「不代表默认配置」注记。`README.md:17` 的过滤串 `ashift_engine_export_61mp` 恰命中两新门、不命中 22 MP 门（:1082），线关说法与代码一致（数值只在 ORACLE 第 6 条，README 未重述，无冲突）。

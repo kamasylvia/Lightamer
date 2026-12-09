@@ -1277,7 +1277,8 @@ fn run_engine_61mp_gate(tag: &str, variant: &Variant, engine_ashift: AshiftParam
     );
     if !memory_line_open(free, swap_used) {
         eprintln!(
-            "ashift-gate: SKIPPED below memory line (free={free:?}% swap_used={swap_used:?} MiB)"
+            "ashift-gate: SKIPPED below memory line ({})",
+            describe_memory(free, swap_used)
         );
         return;
     }
