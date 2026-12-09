@@ -31,8 +31,13 @@
 _Static_assert(sizeof(dt_masks_point_path_t) == 36, "path point size drift");
 _Static_assert(offsetof(dt_masks_point_path_t, state) == 32, "path state offset");
 
-// The loader-crop fragment lives above the stub so the stub can call it.
-#include "mask_rawprepare_transform.inc"
+// The loader-crop fragment is compiled once, in mask_tu.c; this TU links its
+// definition instead of including the bytes a second time (duplicate global
+// symbol otherwise).
+gboolean distort_transform(dt_iop_module_t *self,
+                           dt_dev_pixelpipe_iop_t *piece,
+                           float *points,
+                           size_t points_count);
 
 // Same single-transform model as mask_tu.c: rawprepare with the loader crop,
 // pipeline scaling 1 (`buf_in.scale / iscale`).
