@@ -1,0 +1,102 @@
+FAIL / 6 error + 9 minor
+
+只读评审：对象 = RA1-REPORT.md + RA1-evidence/00..11 + /tmp/ra1-spike-20261210（repo/ 拷贝、work/{mini,mini2b,mask,blend}、logs/、home/）。未跑 cargo、未跑 rust-anything、未改任何被评审文件。
+
+1. §1 第 1 条「record/diff/fuzz/bench/gate 五件在 mask 与 blend 两个真探针上都跑通」
+   证据：报告 §7 自述「bench 对 blend 探针…未做」；RA1-evidence 全 12 份无 blend bench 记录；logs/ 无 blend bench 日志。
+   判定：ERROR——与 §7 自相矛盾，blend 的 bench 从未跑过，§1 的「五件×两个探针」不成立（实际 = mask 五件、blend 四件）。
+
+2. Q1 指针参数形态（长度紧邻、hex 缓冲、尺寸整数占位、留在 C 的函数）
+   证据：work/mini2b/src/port.rs 脚手架（r2_get(in,&…,i)、r2_copy(in,out)、r2_inplace(buf,k)）；logs/1-inputs.jsonl（r2_get 行 ["0101",0] 长度 n 已从 args 消失；r2_copy 行 ["aabbccdd",n]；r2_inplace 行 [尺码,k]）；RA1-evidence/01 的 js_only 三条与 mini2 rejects；work/mask/cases.jsonl 首行 args=[hex,4,5760,3840,0,0,0,4096,4096,0,0]（nodes_bytes 与两个缓冲尺寸从端口签名消失，余下按尺寸整数零初始化）；work/mask/.rust-anything/driver_c.py:102-131 as_bytes/bytes(n) 零填 + create_string_buffer 记录写回。
+   判定：PASS。附带 MINOR：报告举例「r2_inplace 的 args=[5,1]」「r2_copy 的 args=[hex,100]」与实际录制的 1-inputs.jsonl 不符——inplace 实际为 [5,35]，copy 的尺寸实际为 0..19，无 100；形态描述对，示例数字是编的。
+
+3. Q2 --inputs/--generator 接管输入
+   证据：RA1-evidence/03（坏行/非零退出/种子连续/3 行对 cases=5 照收/220 轮）；10-help.txt（--inputs/--generator 定义）；RA1-evidence/06（未知函数报错列出 exports）；logs/1-record-badarity*.log（参数数不校验，1 case 0 threw）；logs/1-record-badhex*.log（坏 hex 存成错误用例）。
+   判定：PASS（退出码部分见第 17 条）。
+
+4. Q3 ±0/次正规/1 ulp/NaN 的存储形式与容差结论
+   证据：RA1-evidence/02（-0 存 {"$num":"-0"}、poszero 存 0.0、三个 NaN 全存 {"$num":"NaN"}、subnormal 1.401298464324817E-45、a/b 值）；04（32/33、9/33、30/33、1e-7 仍 32/33 且 0 条落容差、1e-6 33/33 且 21/1 条落容差）；work/mini/cases.jsonl 同款（22 行版本，见第 21 条）。
+   判定：PASS，逐项数字与证据一致。
+
+5. Q3 末句「真探针同理…mask 59/59…（含负坐标、NaN 坐标的 C 端不 NaN 路径）」
+   证据：RA1-evidence/07 第二节「NaN divergence (fuzz)」= 50/51，失败用例 got {"error":"crash: SIGABRT"}；logs/2-fuzz.log:3 同款（同一 seed 11）；随后 logs/2-fuzz-clean.log 同 seed 11 才 200/200（port.rs 于 02:58 修改，fuzz 于 02:56/02:57）。
+   判定：ERROR——报告 §1/§2/§6 全篇未提这次实测崩溃及为它改端口；Q3 的「NaN 坐标」一句与 07 的 50/51 直接冲突，属漏报负面结果（且这是本轮唯一发现真缺陷的 fuzz 轮，应进 §6 偏差）。
+
+6. Q4 录制值来自原函数
+   证据：work/mask/.rust-anything/original.so 存在（51096 B，02:57:34）；logs/2-record-nonan.log 记录 59 例（bridge 脚手架先建、port.rs 于 02:58 才改）；RA1-evidence/06 的 59/59 由 driver_c.py ctypes 加载两侧 .so；cases.jsonl 内确有 counts=(40,0)/(40,40) 与首点 (2880.0,1920.0)。
+   判定：PASS（结论成立）；附带 MINOR：报告 Q4 第 2 条所述「用 uv run python3 直接 ctypes 调该 .so，三条样例逐字节相同」在 06 与 logs/ 无任何脚本或输出记录——original.so 存在与 ctypes 通路可由 record/diff 间接证明，但该条是未落证的断言。
+
+7. Q5 编译命令/整目录 ./c 编译/int* 表达/手工行数
+   证据：logs/1-cc.log（cc -shared -fPIC -O1 -w -o …/original.so -I<ROOT> <unit> -lm）；logs/2-cc-fuzz2.log（43 个 .c）、logs/2-cc-bench.log（44 个 .c）、logs/2b-cc.log（45 个 .c）；RA1-evidence/05（shim 41 行、cc 包装、生成器 27）；work/mask/src/port.rs 96 行、work/blend/src/port.rs 54 行、repo/…/ra1_blend_shim.c 28 行、mini/gen_blend.py 14 行；报告 Q5 的 int* 双出口与 05 shim 一致。
+   判定：PASS；附带 MINOR：「45 个 `.c`」只对 blend 的 record 成立（2b-cc.log），mask 的 record 走的是 43（fuzz2）/bench 44，报告把这数字当通用事实。
+
+8. Q6 工具 bench（阶段二）计时口径与两轮数
+   证据：RA1-evidence/08 两行 orig/rust = 1.006/1.192 ms（0.844）与 0.976/1.222 ms（0.799）；work/mask/.rust-anything/bench.c 的 timed()/CLOCK_MONOTONIC 片段；bench.json（59 cases）；05 的 cc 包装 -O2 -ffp-contract=off -fno-fast-math；work/mask/Cargo.toml lto=true。
+   判定：PASS，0.84x/0.80x 与数字一致。
+
+9. Q6 自家口径「2.39–2.86 ms vs 1.29 ms」
+   证据：RA1-evidence/08 末段 4 行 = C 2.390987/2.627211/2.551654/2.505883 ms，Rust 1.293573/1.419585/1.283891/1.309728 ms（bench_rs/src/main.rs 取 3 轮 max）；logs/ 无其它 bench_rs 输出。
+   判定：ERROR——上界 2.86 ms 在证据里不存在（最大 2.627 ms）；Rust 侧只取最小值 1.29（区间 1.28–1.42），「约 2x」的结论仍成立但两个端点数字与证据不符。
+
+10. Q7 写入面（ROOT/rust/audit.jsonl、work/*/target、pyc、529MB）
+    证据：RA1-evidence/09（audit.jsonl 8 行 + 两行样例；target 目录清单；home 前后 76 行同构；529M）；实测 /tmp/ra1-spike-20261210/repo/rust/audit.jsonl = 8 行；find /tmp/…/home 有 Library/Caches/com.apple.python/…。
+    判定：PASS（529MB 与 8 行与证据一致）。
+
+11. §6 第 5 条 / Q7「build 忽略 CARGO_TARGET_DIR」
+    证据：全 logs/ 与 RA1-evidence/ 搜 CARGO_TARGET_DIR 零命中；work/{mask,blend}/target 存在只能证明产物落点，不能证明该变量被设置过且被忽略。
+    判定：ERROR——无任何命令或输出支撑该结论（属未经实测的断言）。
+
+12. §6 第 4 条「build 在 mv 恢复同 mtime 后不重编，touch 后才重编」
+    证据：logs/1-build-restore.log 与 logs/1-diff-restore.log 同为 02:47:48，后者 32/33 且差在 ra1_a（与 1-diff-a.log 同签名）——「恢复后仍跑旧 dylib」的行为可证；但无 mtime/stat/touch 记录。
+    判定：PASS（机制结论可用）；附带 MINOR：same-mtime 与 touch 两步本身未落证，仅有间接症状。
+
+13. §7 真实家目录前后对照
+    证据：RA1-evidence/09 的 .cache/.config/.local/state 三段 before/after 全文；logs/home-before.txt vs home-after.txt 实际 diff = 空（另 home-mid 亦空）。
+    判定：PASS（家目录没有新增文件成立）。报告另称的 `ls -d ~/.rust-anything …` 一段在 09 中未出现，但不影响结论。
+
+14. §7 仓库 git status 前后逐行相同 / 381 行
+    证据：RA1-evidence/09 只有一行 REPO-STATUS-IDENTICAL，无两份 status 原文、无命令；「381」在全套证据零命中。实测当前真仓 `git status --porcelain` = 383 行，其中 RA1-REPORT.md（birth 03:04:36）与 RA1-evidence/（03:03）晚于 02:45 基线、且 .work 未被 ignore，可见 381 = 383 − 本 lane 两件自身产物，即所谓「收工」快照实际早于本 lane 交付物落盘。
+    判定：ERROR——字面「开工/收工逐行相同」不成立（真收工快照应为 384 并含 review.log），09 只记结论不记原文，数字 381 无出处；「无预期外写入」这一实质可被 383−2 交叉印证，但需重写证据并改措辞。
+
+15. §8 第 1 项「第 0 道门 CI=1 cargo build -p lightamer-oracle --locked 通过（补 external/lensfun 后；RA1-evidence/00）」
+    证据：RA1-evidence/00 通篇只有 scratch 目录布局与 440M，无任何 build 输出；logs/ 无 cargo build/Finished 日志（grep 命中的都是 cc 的 -I 路径）；仅 repo/external/lensfun 存在。
+    判定：ERROR——引用错位 + 缺证：门 0 通过这一项在证据集中没有任何记录。
+
+16. §6 第 9 条「external/lensfun 7.4 MB」
+    证据：`du -sh /tmp/ra1-spike-20261210/repo/external/lensfun` = 7.3M；无复制动作或失败日志。
+    判定：MINOR（量级对，数值与出处缺记录）。
+
+17. Q8 退出码表 / 机读
+    证据：diff --json 有 logs/2-diff-json.log 与 last-diff.json（total/passed/failed/missing/mismatches）；bench --json 有 1-bench.log；退出码仅见「error: …exit status: 3/126/1」这类被包装命令的状态，无任一条 rust-anything 自身的 `$?` 记录。
+    判定：MINOR（机读成立；record/diff/fuzz/bench/gate 的 0/1/2 表属推断，未落证）。
+
+18. 指定数字清单复核：59/59、60/60、200/200、184/184、1e-7/1e-6、0.84x/0.80x、529MB、8 行
+    证据：06（59/59、52/59、59/59）、11（60/60、184/184）、07（200/200、64/64）、04（32/33、9/33、30/33、32/33、33/33）、08（0.8443/0.7986）、09（529M、8）、mask/recorded-from.json（59）、last-gate.json（64）。
+    判定：PASS（除第 9 条的 2.86 与第 14 条的 381）。
+
+19. 结构：§1 五行内、§8 清单、无「待填」
+    证据：§1 = 5 条编号；§8 = 12 项 checkbox（11 勾 1 未勾）；全文无「待填/TODO/TBD」，§9 的「待办」指本评审，非占位符。
+    判定：PASS。
+
+20. 证据 05 的行数小节
+    证据：05 写 `31 …/bin/cc`；实测 bin/cc = 38 行，报告 §1/Q5 也写 38。
+    判定：MINOR（报告正确，RA1-evidence/05 的该行数陈旧，应改 38）。
+
+21. work/mini/cases.jsonl 与「33 cases」
+    证据：该文件现为 22 行（02:50，被 logs/1-record-cc.log 的第二次 record 覆盖，add1 从 25 变 14）；33 例只见于 logs/1-record.log（02:46）与 1-gate.log「33 cases recorded」、RA1-evidence/04 的 33/33。
+    判定：MINOR——报告结论有日志支撑，但现场 cases.jsonl 无法复现 Q3 的 33 条表；证据应保留 33 例快照或注明覆盖。
+
+22. Q9 手工工时分解（~10/25/55/25 min）
+    证据：只有 logs/.marker 02:45、各日志 mtime（02:46…02:59:28）可粗对；无分段时间记录。
+    判定：MINOR（量级可信，非实测记录）。
+
+实际打开过的文件：
+- .work/gsd/phases/rust-core/waves/RA1-REPORT.md
+- .work/gsd/phases/rust-core/waves/RA1-evidence/{00,01,02,03,04,05,06,07,08,09,10,11}-*.txt（12 份全读）
+- /tmp/ra1-spike-20261210/work/mini/cases.jsonl、work/mini2b/cases.jsonl、work/mask/cases.jsonl、work/blend/cases.jsonl
+- /tmp/ra1-spike-20261210/work/mini/src/port.rs、work/mask/src/port.rs、work/blend/src/port.rs
+- /tmp/ra1-spike-20261210/work/{mini,mini2b,mask,blend}/.rust-anything/driver_c.py、recorded-from.json、last-diff.json、last-gate.json、bench.json、diff-history.jsonl
+- /tmp/ra1-spike-20261210/work/mini/Cargo.toml、bench_rs/src/main.rs、bin/cc、mini/gen_mask.py、mini/gen_blend.py
+- /tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/csrc/{ra1_shim.c,ra1_blend_shim.c}、repo/rust/audit.jsonl、repo/external/lensfun（du/ls）
+- /tmp/ra1-spike-20261210/logs/ 下：1-analyze.log、1-bridge.log、1-cc.log、1-record*.log、1-inputs.jsonl、1-bad-*.jsonl、1-build*.log、1-diff*.log、1-fuzz*.log、1-bench*.log、1-gate.log、1-pythoncalls.log、2-cc*.log、2-record*.log、2-bridge-mask.log、2-build-mask.log、2-diff*.log、2-fuzz*.log、2-bench*.log、2-inputs*.jsonl、2b-cc*.log、2b-record*.log、home-{before,mid,after}.txt、.marker
+- 真仓 /Volumes/UNITEK/Documents/Development/Lightamer：git status --porcelain 计数与 RA1 行、check-ignore、stat（只读）

@@ -1,0 +1,19 @@
+# scratch layout
+645M	/tmp/ra1-spike-20261210
+total 0
+drwxr-xr-x  12 kamasylvia wheel   384 Dec 10 03:14 .
+drwxrwxrwt 445 root       wheel 14240 Dec 10 03:04 ..
+drwxr-xr-x   5 kamasylvia wheel   160 Dec 10 02:58 bench_rs
+drwxr-xr-x   6 kamasylvia wheel   192 Dec 10 03:02 bin
+drwxr-xr-x   4 kamasylvia wheel   128 Dec 10 02:56 home
+drwxr-xr-x 122 kamasylvia wheel  3904 Dec 10 03:15 logs
+drwxr-xr-x   9 kamasylvia wheel   288 Dec 10 03:01 mini
+drwxr-xr-x   4 kamasylvia wheel   128 Dec 10 02:46 mini2
+drwxr-xr-x  13 kamasylvia wheel   416 Dec 10 02:58 repo
+drwxr-xr-x   7 kamasylvia wheel   224 Dec 10 02:47 target
+drwxr-xr-x   6 kamasylvia wheel   192 Dec 10 03:14 target-probe
+drwxr-xr-x   6 kamasylvia wheel   192 Dec 10 03:01 work
+
+# gate 0 (rerun after lensfun copy)
+    Finished `dev` profile [unoptimized + debuginfo] target(s) in 6.99s
+gate0_exit=0

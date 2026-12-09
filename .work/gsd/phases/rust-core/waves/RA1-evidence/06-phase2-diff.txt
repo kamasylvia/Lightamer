@@ -1,0 +1,31 @@
+# build/diff
+Built /tmp/ra1-spike-20261210/work/mask/target/release/libra1_shim_rs.dylib
+comparison: exact
+59/59 cases match
+
+# ulp control
+comparison: exact
+52/59 cases match
+1 distinct difference in 7 cases:
+     7  0258db14  ra1_mask_path_pts_bytes: return $.points_out (value)
+
+# restored
+comparison: exact
+59/59 cases match
+
+# record
+Recorded 59 cases (0 threw) in /tmp/ra1-spike-20261210/work/mask/cases.jsonl
+  ra1_mask_path_pts_bytes: 59
+
+# Q4: direct ctypes of original.so vs recorded hex
+ret=1 counts=40,0 points_hex_match=True border_hex_match=True
+ret=1 counts=40,40 points_hex_match=True border_hex_match=True
+ret=1 counts=40,0 points_hex_match=True border_hex_match=True
+
+# input arity
+Recorded 1 case (0 threw) in /tmp/ra1-spike-20261210/work/mini2b/cases.jsonl
+  r2_get: 1
+error: /tmp/ra1-spike-20261210/logs/1-bad-fn.jsonl:1: `nope` is not an export of this unit (exports: r2_copy, r2_get, r2_inplace)
+Recorded 1 case (1 threw) in /tmp/ra1-spike-20261210/work/mini2b/cases.jsonl
+  r2_get: 1
+{"fn": "r2_get", "args": ["zz", 0], "error": "ValueError: non-hexadecimal number found in fromhex() arg at position 0"}

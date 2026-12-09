@@ -1,0 +1,55 @@
+# tolerance 0 / bitwise
+comparison: exact
+32/33 cases match
+Stalled: the last 3 changes to port.rs gained no matching case (33, 32, 32, 33, 33, 32, 32, 30, 33, 32 of 33). Stop and look at the remaining mismatches with a person, or keep these functions in the original for now.
+1 distinct difference in 1 case:
+     1  9a04fbb0  ra1_a: return $ (value)
+- ra1_a(): expected {"ok":1.0000001192092896}, got {"ok":1.000000238418579}
+  at return $ (value): expected 1.0000001192092896, got 1.000000238418579
+
+== negzero ==
+comparison: exact
+32/33 cases match
+1 distinct difference in 1 case:
+     1  c5fc3e1e  ra1_negzero: return $ (type)
+== poszero ==
+comparison: exact
+32/33 cases match
+1 distinct difference in 1 case:
+     1  c5fc3e1e  ra1_negzero: return $ (type)
+== nan ==
+comparison: exact
+33/33 cases match
+== nan_payload ==
+comparison: exact
+33/33 cases match
+== subnormal ==
+comparison: exact
+32/33 cases match
+Stalled: the last 3 changes to port.rs gained no matching case (33, 32, 32, 33, 33, 32 of 33). Stop and look at the remaining mismatches with a person, or keep these functions in the original for now.
+1 distinct difference in 1 case:
+== a ==
+comparison: exact
+32/33 cases match
+Stalled: the last 3 changes to port.rs gained no matching case (33, 32, 32, 33, 33, 32, 32 of 33). Stop and look at the remaining mismatches with a person, or keep these functions in the original for now.
+1 distinct difference in 1 case:
+== ulp0 ==
+comparison: exact
+9/33 cases match
+Stalled: the last 3 changes to port.rs gained no matching case (33, 32, 32, 33, 33, 32, 32, 9 of 33). Stop and look at the remaining mismatches with a person, or keep these functions in the original for now.
+2 distinct differences in 24 cases:
+== ulp1e6 ==
+comparison loosened: float tolerance 0.000001
+Note: float tolerance 0.000001 is on (this run's `--float-tolerance`): 21 cases matched only within it
+Note: with a float tolerance on, the order of an object's keys is not compared for this language
+30/33 cases match
+== a1e7 ==
+comparison loosened: float tolerance 0.0000001
+Note: float tolerance 0.0000001 is on (this run's `--float-tolerance`): 0 cases matched only within it
+Note: with a float tolerance on, the order of an object's keys is not compared for this language
+32/33 cases match
+== a1e6 ==
+comparison loosened: float tolerance 0.000001
+Note: float tolerance 0.000001 is on (this run's `--float-tolerance`): 1 case matched only within it
+Note: with a float tolerance on, the order of an object's keys is not compared for this language
+33/33 cases match

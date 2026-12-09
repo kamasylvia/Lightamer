@@ -1,0 +1,176 @@
+# phase 2 handwork
+## shim (mask)
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+int oracle_mask_path_pts(const float *nodes, const int nb, const int iwidth,
+                         const int iheight, const int crop_x, const int crop_y,
+                         const int with_border, float *const points_out,
+                         const int points_cap, float *const border_out,
+                         const int border_cap, int *const counts_out);
+
+/* Byte view of the float* oracle entry: nodes are nb*9 floats, outputs are
+   float arrays whose capacities arrive in bytes. Copies through aligned
+   zeroed buffers so an odd length never turns into an unaligned float load
+   and the bytes past the produced samples stay deterministic. */
+int ra1_mask_path_pts_bytes(const uint8_t *nodes, int nodes_bytes, int nb,
+                            int iwidth, int iheight, int crop_x, int crop_y,
+                            int with_border, uint8_t *points_out,
+                            int points_cap_bytes, uint8_t *border_out,
+                            int border_cap_bytes, int *points_count_out, int *border_count_out)
+{
+  if (nb < 0 || nodes_bytes < nb * 9 * 4) return -1;
+  if (points_cap_bytes < 0 || border_cap_bytes < 0) return -1;
+  if (points_cap_bytes % 4 != 0 || border_cap_bytes % 4 != 0) return -1;
+  const size_t pcap = (size_t)(points_cap_bytes / 4);
+  const size_t bcap = (size_t)(border_cap_bytes / 4);
+  float *nodes_f = (float *)calloc((size_t)nb * 9 + 1, sizeof(float));
+  float *points_f = (float *)calloc(pcap + 1, sizeof(float));
+  float *border_f = (float *)calloc(bcap + 1, sizeof(float));
+  if (!nodes_f || !points_f || !border_f) { free(nodes_f); free(points_f); free(border_f); return -1; }
+  if (nb > 0) memcpy(nodes_f, nodes, (size_t)nb * 9 * sizeof(float));
+  int counts[2] = {0, 0};
+  const int fits = oracle_mask_path_pts(nodes_f, nb, iwidth, iheight, crop_x, crop_y,
+                                        with_border, points_f, (int)pcap,
+                                        border_f, (int)bcap, counts);
+  if (points_count_out) *points_count_out = counts[0];
+  if (border_count_out) *border_count_out = counts[1];
+  if (points_cap_bytes > 0) memcpy(points_out, points_f, (size_t)points_cap_bytes);
+  if (border_cap_bytes > 0) memcpy(border_out, border_f, (size_t)border_cap_bytes);
+  free(nodes_f); free(points_f); free(border_f);
+  return fits;
+}
+
+## shim (blend)
+#include <stdint.h>
+#include <stdlib.h>
+#include <string.h>
+
+void oracle_blend_rgb_normal(const float *a, const float *b, float *out,
+                             const float *mask, const size_t stride);
+
+void ra1_blend_rgb_bytes(const uint8_t *a, int a_bytes, const uint8_t *b,
+                         int b_bytes, uint8_t *out, int out_bytes,
+                         const uint8_t *mask, int mask_bytes, long stride)
+{
+  if (a_bytes < 0 || b_bytes < 0 || out_bytes < 0 || mask_bytes < 0 || stride < 0) return;
+  if (a_bytes % 4 || b_bytes % 4 || out_bytes % 4 || mask_bytes % 4) return;
+  const size_t na = (size_t)a_bytes / 4, nb = (size_t)b_bytes / 4;
+  const size_t no = (size_t)out_bytes / 4, nm = (size_t)mask_bytes / 4;
+  float *fa = (float *)calloc(na + 1, sizeof(float));
+  float *fb = (float *)calloc(nb + 1, sizeof(float));
+  float *fo = (float *)calloc(no + 1, sizeof(float));
+  float *fm = (float *)calloc(nm + 1, sizeof(float));
+  if (!fa || !fb || !fo || !fm) { free(fa); free(fb); free(fo); free(fm); return; }
+  memcpy(fa, a, (size_t)a_bytes);
+  memcpy(fb, b, (size_t)b_bytes);
+  memcpy(fo, out, (size_t)out_bytes);
+  memcpy(fm, mask, (size_t)mask_bytes);
+  oracle_blend_rgb_normal(fa, fb, fo, fm, (size_t)stride);
+  memcpy(out, fo, (size_t)out_bytes);
+  free(fa); free(fb); free(fo); free(fm);
+}
+
+## cc wrapper
+#!/bin/sh
+echo "CC $*" >> "$CC_LOG"
+C=/tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/csrc
+S=/tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/stubs
+U=/tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/upstream
+case "$*" in
+  *bench.c*)
+    out=""; bench=""; dylib=""; rpath=""; prev=""
+    for a in "$@"; do
+      case "$a" in
+        *bench.c) bench="$a" ;;
+        *.dylib) dylib="$a" ;;
+        -Wl,-rpath,*) rpath="$a" ;;
+      esac
+      [ "$prev" = "-o" ] && out="$a"
+      prev="$a"
+    done
+    o=$(dirname "$bench")
+    if grep -q ra1_blend_rgb_bytes "$bench"; then
+      D='-Dra1_blend_rgb_bytes=ra1_blend_rgb_bytes__original'
+      /usr/bin/cc -O2 -w -c "$bench" $D -I"$C" -I"$U" -I"$S" -I/opt/homebrew/include -o "$o/bench.o" || exit 1
+      /usr/bin/cc -O2 -w -c "$C/ra1_blend_shim.c" $D -I"$C" -I"$U" -I"$S" -I/opt/homebrew/include -o "$o/shim.o" || exit 1
+      /usr/bin/cc -O2 -w -c "$C/blend_tu.c" -I"$C" -I"$U" -I"$S" -I/opt/homebrew/include -o "$o/blend.o" || exit 1
+      exec /usr/bin/cc -o "$out" "$o/bench.o" "$o/shim.o" "$o/blend.o" "$dylib" "$rpath" -lm
+    fi
+    D='-Dra1_mask_path_pts_bytes=ra1_mask_path_pts_bytes__original'
+    /usr/bin/cc -O2 -w -c "$bench" $D -I"$C" -I"$U" -I/opt/homebrew/include -o "$o/bench.o" || exit 1
+    /usr/bin/cc -O2 -w -c "$C/ra1_shim.c" $D -I"$C" -I"$U" -I/opt/homebrew/include -o "$o/shim.o" || exit 1
+    /usr/bin/cc -O2 -w -c "$C/mask_tu.c" -I"$C" -I"$U" -I/opt/homebrew/include -o "$o/mask.o" || exit 1
+    /usr/bin/cc -O2 -w -c "$C/mask_path_tu.c" -I"$C" -I"$U" -I/opt/homebrew/include -o "$o/path.o" || exit 1
+    exec /usr/bin/cc -o "$out" "$o/bench.o" "$o/shim.o" "$o/mask.o" "$o/path.o" "$dylib" "$rpath" -lm
+    ;;
+  *ra1_blend_shim.c*)
+    echo "BRANCH=blend" >> "$CC_LOG"
+    out=""; prev=""
+    for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
+    exec /usr/bin/cc -shared -fPIC -O2 -ffp-contract=off -fno-fast-math -ftrivial-auto-var-init=zero -DNDEBUG -w -I"$C" -I"$U" -I"$S" -I/opt/homebrew/include -o "$out" "$C/ra1_blend_shim.c" "$C/blend_tu.c" -lm
+    ;;
+  *ra1_shim.c*)
+    out=""; prev=""
+    for a in "$@"; do [ "$prev" = "-o" ] && out="$a"; prev="$a"; done
+    exec /usr/bin/cc -shared -fPIC -O2 -ffp-contract=off -fno-fast-math -ftrivial-auto-var-init=zero -DNDEBUG -w -I"$C" -I"$U" -o "$out" "$C/ra1_shim.c" "$C/mask_tu.c" "$C/mask_path_tu.c" -lm
+    ;;
+esac
+exec /usr/bin/cc "$@"
+
+## generator (mask)
+import json, os, struct
+
+seed = int(os.environ.get("RUST_ANYTHING_SEED", "0"))
+cases = int(os.environ.get("RUST_ANYTHING_CASES", "60"))
+
+def lcg():
+    global seed
+    seed = (seed * 6364136223846793005 + 1442695040888963407) & ((1 << 64) - 1)
+    return seed >> 33
+
+def node(x, y, b=0.0, st=1.0):
+    return [x, y, x, y, x, y, b, b, st]
+
+def pack(nodes):
+    return b"".join(struct.pack("<f", v) for n in nodes for v in n).hex()
+
+for _ in range(cases):
+    nb = 2 + lcg() % 10
+    ns = [node((lcg() % 1000) / 1000.0, (lcg() % 1000) / 1000.0,
+               (lcg() % 500) / 10000.0, (lcg() % 3) + 1) for _ in range(nb)]
+    iw, ih = 5760, 3840
+    cx, cy = lcg() % 200, lcg() % 200
+    wb = lcg() % 2
+    psz = 4096 if lcg() % 5 else 8
+    bsz = 4096 if lcg() % 5 else 8
+    print(json.dumps({"fn": "ra1_mask_path_pts_bytes",
+                      "args": [pack(ns), nb, iw, ih, cx, cy, wb, psz, bsz, 0, 0]}))
+
+## generator (blend)
+import json, os, struct
+seed=int(os.environ.get("RUST_ANYTHING_SEED","0")); cases=int(os.environ.get("RUST_ANYTHING_CASES","60"))
+def lcg():
+    global seed
+    seed=(seed*6364136223846793005+1442695040888963407)&((1<<64)-1); return seed>>33
+def pack(v): return b"".join(struct.pack("<f",x) for x in v).hex()
+def emit(pixels):
+    a=[]; b=[]; m=[]
+    for i in range(pixels):
+        a += [(lcg()%2000-1000)/100.0 for _ in range(4)]
+        b += [(lcg()%2000-1000)/100.0 for _ in range(4)]
+        m += [(lcg()%150-25)/50.0]
+    print(json.dumps({"fn":"ra1_blend_rgb_bytes","args":[pack(a),pack(b),pack(b),pack(m),pixels]}))
+for _ in range(cases): emit(lcg()%21)
+
+## line counts
+   41 /tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/csrc/ra1_shim.c
+   28 /tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/csrc/ra1_blend_shim.c
+   96 /tmp/ra1-spike-20261210/work/mask/src/port.rs
+   54 /tmp/ra1-spike-20261210/work/blend/src/port.rs
+   45 /tmp/ra1-spike-20261210/bin/cc
+   27 /tmp/ra1-spike-20261210/mini/gen_mask.py
+   14 /tmp/ra1-spike-20261210/mini/gen_blend.py
+   65 /tmp/ra1-spike-20261210/bench_rs/src/main.rs
+  370 total

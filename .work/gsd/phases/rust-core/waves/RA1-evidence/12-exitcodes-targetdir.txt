@@ -1,0 +1,28 @@
+# rust-anything own exit codes
+diff_ok=0
+diff_mismatch_expected?=0
+fuzz_ok=0
+fuzz_badgen=2
+bench_ok=0
+gate_ok=0
+record_badinput=2
+diff_mismatch=1
+diff_after_restore=0
+
+# CARGO_TARGET_DIR probe
+Built /tmp/ra1-spike-20261210/work/mask/target/release/libra1_shim_rs.dylib
+build_exit=0
+target-probe entries: 4
+## target-probe
+total 21308
+drwxr-xr-x 12 kamasylvia wheel      384 Dec 10 03:14 .
+drwxr-xr-x  6 kamasylvia wheel      192 Dec 10 03:14 ..
+-rw-r--r--  1 kamasylvia wheel        0 Dec 10 03:14 .cargo-artifact-lock
+-rw-r--r--  1 kamasylvia wheel        0 Dec 10 03:14 .cargo-build-lock
+-rw-r--r--  1 kamasylvia wheel        0 Dec 10 03:14 .cargo-lock
+drwxr-xr-x 22 kamasylvia wheel      704 Dec 10 03:14 build
+drwxr-xr-x  2 kamasylvia wheel       64 Dec 10 03:14 examples
+drwxr-xr-x  2 kamasylvia wheel       64 Dec 10 03:14 incremental
+-rw-r--r--  1 kamasylvia wheel 21353432 Dec 10 03:14 libra1_shim_rs.a
+## crate target copy
+-rwxr-xr-x 1 kamasylvia wheel 424128 Dec 10 03:14 /tmp/ra1-spike-20261210/work/mask/target/release/libra1_shim_rs.dylib

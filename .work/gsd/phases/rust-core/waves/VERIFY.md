@@ -2271,5 +2271,23 @@
 - **下一步**：账本提交 → 推双远端（`b570775d` 起）→ #32 评论 → RA1 spike（rust-anything 接对照架）→ B14-1b′-3。
 - **仍欠 / 待裁**：#39 的方案与排期；「swap 已用 < 8.5 GB」那半条线的去留；其余待裁项不变（去马赛克门数字、`rgblevels` 演示取值、`lightamer-blend` 的并行写法）。
 
+## RA1：rust-anything 接对照架 spike（2026-12-10 02:44 → 03:18，33.5 分钟；用户「去验证」；spike lane，全部在仓库外 `/tmp/ra1-spike-20261210`；塔台收割）
+
+- **答复：能接上，但每个探针都要手工造桥，对现有对照架不划算。**
+  - 内置生成器只认「byte / char 指针 + 紧邻其后的整数长度」。`const float*`、没有长度、可写缓冲的大小不在参数里——一律拒绝；对照架的入口全是 `float*`（`bridge` 对 `mask_path_tu.c` 的拒绝原文：「ownership must be designed」），内置路径完全用不上，只能另写 byte 视图的 shim。
+  - 接一个探针的代价（实测）：手写 byte shim 28–41 行 + 端口 54–96 行 + 生成器 14–27 行 + 一个 `cc` 包装脚本。包装是必需的：`record` / `bench` 会把单元所在目录的 44 个 `.c` 一起编，异构目录必撞 `lcms2.h`，只能拦截 `cc` 换成只编需要的 TU。mask 探针约 200 行，blend 约 96 行。
+  - `record` / `diff` / `fuzz` / `bench` / `gate` 在 mask 与 blend 两个真探针上都跑通。塔台复跑：`bridge` 的拒绝原文一致（exit 2）；`diff` 在 mask 探针 `comparison: exact` 64/64（lane 录 59 条，`fuzz --keep` 又留 5 条），在 blend 探针 60/60。
+  - `--float-tolerance 0` 对 ±0 / 次正规 / 1 ulp 逐位；**NaN 不逐位**（只存 `"NaN"`，符号与 payload 不可见，改 NaN 位型 `diff` 不报）。
+  - `gate` 对 C 端口跳过 held-out 随机用例（原文：fuzz 只测 TS/JS napi 与 Python PyO3），C 的完成定义只剩录制用例。
+  - `bench` 噪声大：同命令两次差约 40%（Python ctypes 一侧尤其）；C 端口一侧走自编 `bench.c`，要按探针手改。口径也不同：工具 bench 的 mask 单遍 shim 对 Rust 是 0.84x / 0.80x，自家同进程口径（C 两遍协商对 Rust 单遍）是 Rust 快约 2 倍，两套数不能相加。
+  - 写入面：会往 `ROOT/rust/audit.jsonl` 追加，所以 `ROOT` 绝不能是真仓库（本轮用拷贝根）。多元素 `int*` 输出表达不出来（mask 的 `int counts[2]` 只被当成一个标量指针），只能把 shim 拆成两个出口。
+- **隔离核对**：真实家目录与仓库零写入——仓库只多报告、13 份证据（116 KB）与评审日志三件；塔台另查 `~/.cargo`、`~/.config`、`~/.cache`、`~/.local`、`~/.rust-anything`，lane 运行期间没有被改动的文件。证据 `09` 原有真实家目录三个目录的 `ls -la` 清单与仓库 `git status` 全文，**入库前由塔台脱敏**成行数与比对结果。
+- **随机输入差分的价值有实例，但这条不是产品缺陷**：mask 探针第一次 200 条随机 fuzz 命中 1 条 NaN 节点输入，C 返回 0（不 fit），Rust 端口 SIGABRT。塔台核过入口：设置写入器拒绝带非有限值的蒙版（`crates/lightamer-history/src/settings.rs:514`，`MaskSpec::has_non_finite`），XMP 解析也拒绝（`apps/lightamer-cli/src/xmp.rs:1781`），到不了 `path_points`；那里的 dynbuf 断言是照上游写的（`path.rs:110-112`，上游 TU 以 `NDEBUG` 编时同处是越界访问）。结论：差分生成器的输入域要与产品入口的校验对齐，NaN 归「入口已拒」。
+- **路线建议（lane 提出，塔台同意，待用户点头）**：`float*` 为主的对照探针走自家路线——在现有 `*_oracle.rs` 里加「确定性 PRNG 差分 + 同进程 `Instant` 计时」，约 100–150 行，零 shim、零外部进程、零全局写入，而且直接测产品函数而不是 byte 包装；`rust-anything` 只留给天然 byte 缓冲的 C 接口（本仓眼下没有）。
+- **评审**：自审 `FAIL / 6 error + 9 minor`（`waves/RA1-review.log`，102 行，22 个编号核对项，6 条 ERROR 判定 + 9 处 MINOR，UTF-8 合法），6 条 error 全部回修——含漏报的 NaN 崩溃、没有证据的 2.86 ms、方向写反的 `CARGO_TARGET_DIR` 结论、没有证据的门 0。
+- **没做的**：`estimate_exp` 没走到 `diff`（TU 依赖链太长）；`gate --json-events` / `map` / `refresh` / `--sandbox` 没跑；`cc` 包装的通用做法没验证。
+- **收尾**：报告、证据、评审日志入库（内部文档，不带 issue ref）；临时目录（645 MB）复核后删除。
+- **下一步**：B14-1b′-3。
+
 
 

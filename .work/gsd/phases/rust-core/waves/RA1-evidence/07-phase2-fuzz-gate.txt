@@ -1,0 +1,52 @@
+# fuzz 200
+Seed 11 (replay with --seed 11)
+200/200 fresh cases match (1 round)
+
+# NaN divergence (fuzz)
+Seed 11 (replay with --seed 11)
+50/51 fresh cases match (1 round)
+- ra1_mask_path_pts_bytes("caf24971cdcccc3dcaf24971cdcccc3dcaf24971cdcccc3d00000000000000000000803f3333333fcaf249713333333fcaf249713333333fcaf2497100000000000000000000803fcdcccc3ecdcc4c3fcdcccc3ecdcc4c3fcdcccc3ecdcc4c3f00000000000000000000803f", 3, 5760, 3840, 0, 0, 1, 4096, 4096, 0, 0): expected {"ok":{"return":0,"points_out":"0000000000000000000000000000000000000000000000000000000000000000000000
+
+# keep
+- ra1_mask_path_pts_bytes("17d9ce3ddf4f8d3e17d9ce3ddf4f8d3e17d9ce3ddf4f8d3ed3bce33cd3bce33c00000040ae47613f355e3a3eae47613f355e3a3eae47613f355e3a3e083d1b3d083d1b3d0000803f7b142e3fdf4f6d3f7b142e3fdf4f6
+- ra1_mask_path_pts_bytes("f853a33e1b2fdd3ef853a33e1b2fdd3ef853a33e1b2fdd3e27a0893c27a0893c000000403d0a373fbc74933e3d0a373fbc74933e3d0a373fbc74933e6f12833a6f12833a0000803f0681953d9a99193f0681953d9a991
+Kept 5 cases in /tmp/ra1-spike-20261210/work/mask/cases.jsonl: the next diff and gate check them
+
+# gate
+comparison: exact
+pass  fmt         formatted
+pass  clippy      no warnings
+pass  cargo test  passed
+pass  unsafe      5 unsafe uses, each with a `// SAFETY:` comment
+pass  lockfile    Cargo.lock matches Cargo.toml
+pass  advisories  no known advisories (cargo-deny)
+pass  ported      nothing in port.rs is `unimplemented!`, `todo!` or only a `panic!`
+pass  size        78 lines of Rust for 35 lines of C (2.2x)
+pass  literals    no recorded values written into the port
+pass  runtime     no program started, no library loaded, no file included from outside the crate or from the recording; path dependency `lightamer-blend` (crates/lightamer-blend) is read like the port
+pass  spawns      the port starts no other program
+pass  tests       0 tests, 0 assertions; saved as the baseline once gate passes
+pass  error cases the original fails on purpose nowhere
+pass  panics      no unwrap, expect or panic where the original returns an error
+pass  build       built /tmp/ra1-spike-20261210/work/mask/target/release/libra1_shim_rs.dylib
+pass  recording   64 cases recorded, unchanged since `record` wrote it, from an original that has not changed; record generated 59 and dropped 0
+pass  coverage    every export has a recorded case
+pass  api         exports ra1_mask_path_pts_bytes
+pass  behavior    64/64 recorded cases match
+pass  held-out    skipped: fuzz is only tested for TypeScript/JavaScript napi and Python PyO3 ports, and this one is C (the C ABI); the recorded cases are the only inputs checked
+Gate passed.
+
+# NaN input: diff --json actual (logs/2-diff-json.log)
+{
+  "passed": 59,
+  "failed": 1,
+  "first": {
+    "nb": 3,
+    "actual": {
+      "error": "crash: SIGABRT"
+    }
+  }
+}
+
+# NaN input: fuzz log tail (logs/2-fuzz.log)
+- ra1_mask_path_pts_bytes("caf24971cdcccc3dcaf24971cdcccc3dcaf24971cdcccc3d00000000000000000000803f3333333fcaf249713333333fcaf249713333333fcaf2497100000000000000000000803fcdcccc3ecdcc4c3fcdcccc3ecdcc4c3fcdcccc3ecdcc4c3f00000000000000000000803f", 3, 5760, 3840, 0, 0, 1, 4096, 4096, 0, 0): expected {"ok":{"return":0,"points_out":"00000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000

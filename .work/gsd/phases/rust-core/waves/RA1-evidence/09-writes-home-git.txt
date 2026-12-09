@@ -1,0 +1,47 @@
+# writes
+
+（塔台入库前脱敏，2026-12-10。原文件 957 行：「home before / home final」两节是真实家目录三个目录的 `ls -la` 清单，「git baseline / git final」两节是仓库 `git status --porcelain` 全文。清单内容不进仓库，这里只留行数与比对结果；原文随 lane 的临时目录在收割后删除。）
+
+## scratch size
+645M	/tmp/ra1-spike-20261210
+## files newer (top dir)
+      3 bench_rs
+      4 bin
+     44 home
+    119 logs
+      7 mini
+      2 mini2
+     10 repo
+   1916 target
+    304 target-probe
+    108 work
+## repo copy additions
+crates/lightamer-oracle/csrc/ra1_shim.c
+crates/lightamer-oracle/csrc/ra1_est_shim.c
+crates/lightamer-oracle/csrc/ra1_blend_shim.c
+rust/audit.jsonl
+.git/objects/pack/pack-*.pack / *.idx / *.rev
+.git/objects/pack/multi-pack-index
+.git/objects/info/packs
+.git/info/refs
+## audit.jsonl
+8 /tmp/ra1-spike-20261210/repo/rust/audit.jsonl
+{"time":"2026-12-09T18:58:00Z","command":"gate","change":"gate","unit":"crates/lightamer-oracle/csrc/ra1_shim.c","crate":"ra1-shim-rs","crate_dir":"../work/mask","cases":{"matched":64,"total":64},"gate":{"passed":false,"checks_passed":18,"checks":20,"failed":["fmt","clippy"]},"version":"5.2.0","commit":"72c33395f326b028ee604e47c4a2c57f02d9525d"}
+{"time":"2026-12-09T18:58:07Z","command":"gate","change":"gate","unit":"crates/lightamer-oracle/csrc/ra1_shim.c","crate":"ra1-shim-rs","crate_dir":"../work/mask","cases":{"matched":64,"total":64},"gate":{"passed":false,"checks_passed":18,"checks":20,"failed":["fmt","clippy"]},"version":"5.2.0","commit":"72c33395f326b028ee604e47c4a2c57f02d9525d"}
+（这两行是 `gate` 的中间态——那一次 fmt / clippy 没过；最终一次 gate 通过见 `07-phase2-fuzz-gate.txt`。）
+## home before
+`ls -la ~/.config ~/.local/state ~/.cache` 与 `ls -d ~/.rust-anything ~/.config/rust-anything ~/.cache/rust-anything`：76 行。清单不进仓库。
+## home final
+同一条命令，收工时 76 行。
+## home diff
+两份逐行相同（`diff` 为空）。塔台收割时另查一次：`~/.cargo`、`~/.config`、`~/.cache`、`~/.local`、`~/.rust-anything` 在 lane 运行期间（02:44 之后）没有被改动的文件；`.zcode` 下只有塔台自己这个会话的工具产物，`~/.config/xray/xray.log` 是代理守护进程自己的日志。
+## git baseline (02:45)
+`git status --porcelain | sort`：381 行。全文不进仓库。
+## git final
+同一条命令，收工时 384 行。
+## git diff
+352a353,354
+> ?? .work/gsd/phases/rust-core/waves/RA1-REPORT.md
+> ?? .work/gsd/phases/rust-core/waves/RA1-evidence/
+353a356
+> ?? .work/gsd/phases/rust-core/waves/RA1-review.log

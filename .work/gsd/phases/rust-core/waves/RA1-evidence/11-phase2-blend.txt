@@ -1,0 +1,108 @@
+# blend candidate
+## bridge
+  README.md
+  rust-anything.json
+  src/lib.rs
+  include/ra1_blend_shim_rs.h
+- Port each function in src/port.rs, then: rust-anything record /tmp/ra1-spike-20261210/work/blend && rust-anything build /tmp/ra1-spike-20261210/work/blend && rust-anything diff /tmp/ra1-spike-20261210/work/blend
+- Link /tmp/ra1-spike-20261210/work/blend/target/release/libra1_blend_shim_rs.a (or /tmp/ra1-spike-20261210/work/blend/target/release/libra1_blend_shim_rs.dylib) instead of the C objects; /tmp/ra1-spike-20261210/work/blend/include/ra1_blend_shim_rs.h has the prototypes.
+
+## record
+Recorded 60 cases (0 threw) in /tmp/ra1-spike-20261210/work/blend/cases.jsonl
+  ra1_blend_rgb_bytes: 60
+
+## first compile failure (missing lcms include)
+error: cc (original sources) failed (exit status: 1):
+In file included from /tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/csrc/blend_tu.c:15:
+/tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/stubs/dt_shim.h:17:10: fatal error: 'lcms2.h' file not found
+   17 | #include <lcms2.h>
+      |          ^~~~~~~~~
+1 error generated.
+
+## diff
+comparison: exact
+60/60 cases match
+
+## fuzz
+Seed 31 (replay with --seed 31)
+184/184 fresh cases match (1 round)
+
+## gate
+comparison: exact
+pass  fmt         formatted
+pass  clippy      no warnings
+pass  cargo test  passed
+pass  unsafe      4 unsafe uses, each with a `// SAFETY:` comment
+pass  lockfile    Cargo.lock matches Cargo.toml
+pass  advisories  no known advisories (cargo-deny)
+pass  ported      nothing in port.rs is `unimplemented!`, `todo!` or only a `panic!`
+pass  size        39 lines of Rust for 26 lines of C (1.5x)
+pass  literals    no recorded values written into the port
+pass  runtime     no program started, no library loaded, no file included from outside the crate or from the recording; path dependency `lightamer-blend` (crates/lightamer-blend) is read like the port
+pass  spawns      the port starts no other program
+pass  tests       0 tests, 0 assertions; saved as the baseline once gate passes
+pass  error cases the original fails on purpose nowhere
+pass  panics      no unwrap, expect or panic where the original returns an error
+pass  build       built /tmp/ra1-spike-20261210/work/blend/target/release/libra1_blend_shim_rs.dylib
+pass  recording   60 cases recorded, unchanged since `record` wrote it, from an original that has not changed; record generated 60 and dropped 0
+pass  coverage    every export has a recorded case
+pass  api         exports ra1_blend_rgb_bytes
+pass  behavior    60/60 recorded cases match
+pass  held-out    skipped: fuzz is only tested for TypeScript/JavaScript napi and Python PyO3 ports, and this one is C (the C ABI); the recorded cases are the only inputs checked
+Gate passed.
+
+## port
+//! The Rust port of `crates/lightamer-oracle/csrc/ra1_blend_shim.c`: safe Rust; `lib.rs` exports each function under its C name.
+//!
+//! Replace each `unimplemented!` with the port of the C function. C has no error channel:
+//! return what the C code returns, and never panic (a panic aborts at the C boundary).
+
+#![forbid(unsafe_code)]
+
+/// Port of `void ra1_blend_rgb_bytes(const uint8_t *a, int a_bytes, const uint8_t *b, int b_bytes, uint8_t *out, int out_bytes, const uint8_t *mask, int mask_bytes, long stride)` (`crates/lightamer-oracle/csrc/ra1_blend_shim.c:8`).
+///
+/// `a`: the bytes the C code reads, as long as its length parameter says.
+///
+/// `b`: the bytes the C code reads, as long as its length parameter says.
+///
+/// `out`: the buffer the C code writes, as long as its size parameter says (a negative size is empty).
+///
+/// `mask`: the bytes the C code reads, as long as its length parameter says.
+pub fn ra1_blend_rgb_bytes(
+    a: &[u8],
+    b: &[u8],
+    out: &mut [u8],
+    mask: &[u8],
+    stride: std::ffi::c_long,
+) {
+    let decode = |bytes: &[u8]| -> Vec<f32> {
+        bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|c| f32::from_ne_bytes(*c))
+            .collect()
+    };
+    if stride < 0
+        || !a.len().is_multiple_of(4)
+        || !b.len().is_multiple_of(4)
+        || !out.len().is_multiple_of(4)
+        || !mask.len().is_multiple_of(4)
+    {
+        return;
+    }
+    let need = (stride as usize) * 4 * 4;
+    if a.len() != need || out.len() != need || b.len() != need || mask.len() != stride as usize * 4
+    {
+        return;
+    }
+    let fa = decode(a);
+    let mut fo = decode(out);
+    let fm = decode(mask);
+    if lightamer_blend::blend_masked_rgb(&fa, &mut fo, 100.0, &fm).is_err() {
+        return;
+    }
+    for (dst, v) in out.as_chunks_mut::<4>().0.iter_mut().zip(fo.iter()) {
+        dst.copy_from_slice(&v.to_ne_bytes());
+    }
+}

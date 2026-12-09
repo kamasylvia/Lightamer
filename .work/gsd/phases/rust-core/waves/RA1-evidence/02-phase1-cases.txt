@@ -1,0 +1,30 @@
+# cases.jsonl samples (restored 33-case run)
+## mini boundary
+{"fn":"ra1_negzero","args":[],"ok":{"$num":"-0"}}
+{"fn":"ra1_poszero","args":[],"ok":0.0}
+{"fn":"ra1_nan","args":[],"ok":{"$num":"NaN"}}
+{"fn":"ra1_nan_neg","args":[],"ok":{"$num":"NaN"}}
+{"fn":"ra1_nan_payload","args":[],"ok":{"$num":"NaN"}}
+{"fn":"ra1_subnormal","args":[],"ok":1.401298464324817E-45}
+{"fn":"ra1_a","args":[],"ok":1.0000001192092896}
+{"fn":"ra1_b","args":[],"ok":1.000000238418579}
+## mini add1
+{"fn":"ra1_add1","args":[3.0],"ok":4.0}
+{"fn":"ra1_add1","args":[{"$num":"Infinity"}],"ok":{"$num":"Infinity"}}
+{"fn":"ra1_add1","args":[42.0],"ok":43.0}
+{"fn":"ra1_add1","args":[2.0],"ok":3.0}
+{"fn":"ra1_add1","args":[1000.0],"ok":1001.0}
+{"fn":"ra1_add1","args":[{"$num":"NaN"}],"ok":{"$num":"NaN"}}
+## mini2b buffers (last run = bad-hex probe)
+## mini2b last record (error)
+{"fn": "r2_get", "args": ["zz", 0], "error": "ValueError: non-hexadecimal number found in fromhex() arg at position 0"}
+
+## note: a second record (cc interception, --count 5) overwrote mini2b cases; the deterministic 60-case run is logs/1-inputs.jsonl + logs/1-record-inputs.log
+
+## deterministic 60-case set (logs/1-inputs.jsonl; recorded in logs/1-record-inputs.log)
+{"fn": "r2_get", "args": ["", -2]}
+{"fn": "r2_get", "args": ["01", -1]}
+{"fn": "r2_copy", "args": ["aabbccdd", 0]}
+{"fn": "r2_copy", "args": ["aabbccdd", 1]}
+{"fn": "r2_inplace", "args": [0, 0]}
+{"fn": "r2_inplace", "args": [1, 7]}

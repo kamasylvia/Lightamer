@@ -1,0 +1,124 @@
+# help excerpts
+3a. Record what the original's functions return on generated and given inputs
+
+Usage: rust-anything record [OPTIONS] [CRATE_DIR] [-- <TEST_COMMAND>...]
+
+Arguments:
+  [CRATE_DIR]
+          Crate folder made by `bridge`
+          
+          [default: .]
+
+  [TEST_COMMAND]...
+          The test command for `--from-tests`, after `--`; it runs in the original's folder
+
+Options:
+      --count <COUNT>
+          Generated cases per function
+          
+          [default: 200]
+
+      --inputs <INPUTS>
+          Extra cases: JSONL of `{"fn": name, "args": [...]}`, plus `"kwargs": {...}` for Python and Ruby arguments passed by keyword
+
+      --module <MODULE>
+          Import the original from this JS module (e.g. built output) instead of the TS source
+
+      --resolve-from <RESOLVE_FROM>
+          Resolve npm packages from this folder's `node_modules` (when the repo has none installed)
+
+      --node-arg <NODE_ARGS>
+          Extra arguments for node, e.g. `--node-arg=--import=tsx`
+
+      --float-tolerance <FLOAT_TOLERANCE>
+          Floats match when they differ by at most this times the larger magnitude (absolute below 1), e.g. 1e-9 for numeric code. Saved with the crate for diff and gate; 0 removes it
+
+      --allow-large-tolerance
+          Allow a --float-tolerance above 1e-6, which forgives differences that are not rounding
+
+      --ignore-key-order
+          Compare objects regardless of key order, now and in every later `diff`, `gate`, `enable` and `report`. `--no-ignore-key-order` saves the opposite
+
+      --no-ignore-key-order
+          Save "keep the original's key order", undoing an earlier `--ignore-key-order`
+
+      --messages
+          Compare error messages as well as error classes, now and in every later `diff` and `gate`. Off by default: a thrown error matches on its class only. `--no-messages` saves the opposite
+
+3e. Run fresh inputs from a new seed through the original and the port and report where they differ: what the recorded cases did not cover
+
+Usage: rust-anything fuzz [OPTIONS] [CRATE_DIR]
+
+Arguments:
+  [CRATE_DIR]
+          Crate folder made by `bridge`
+          
+          [default: .]
+
+Options:
+      --cases <CASES>
+          Fresh cases per function (and scenarios per class) in each round
+          
+          [default: 200]
+
+      --seed <SEED>
+          Seed of the first round; random (and printed) when omitted. Later rounds count up
+
+      --time <SECS>
+          Keep running new rounds until this many seconds have passed (one round otherwise)
+
+      --keep[=<KEEP>]
+          Append the mismatching cases (`--keep`) or every fresh case (`--keep=all`) to `cases.jsonl`, so the next diff and gate check them
+
+          Possible values:
+          - mismatches: Only the cases where the port differs from the original
+          - all:        Every fresh case
+
+      --resolve-from <RESOLVE_FROM>
+          Resolve npm packages the original imports from this folder's `node_modules`
+
+      --sandbox
+          Run the original in every round as `record --sandbox` does: no network, its repository read-only and a CPU limit and, on Linux only, a memory limit. Fails when bubblewrap (Linux) or sandbox-exec (macOS) is missing rather than fuzzing unsandboxed
+
+      --generator <COMMAND>
+          Command that prints each round's inputs in `record --inputs` format, in place of the built-in generator. It runs with `RUST_ANYTHING_SEED` (the round's seed) and `RUST_ANYTHING_CASES` set; a non-zero exit or a bad line fails the run
+
+      --json
+          Print the machine-readable report as JSON
+
+      --node-arg <NODE_ARGS>
+          Extra arguments for node, e.g. `--node-arg=--import=tsx`
+
+  -h, --help
+          Print help (see a summary with '-h')
+
+2. Scaffold a Rust crate with bindings for one unit
+
+Usage: rust-anything bridge [OPTIONS] <ROOT> <UNIT>
+
+Arguments:
+  <ROOT>
+          Repository root
+
+  <UNIT>
+          Unit id from `analyze`, or a source file inside a unit to bridge on its own
+
+Options:
+      --kind <KIND>
+          TS/JS units: napi or wasm; defaults to the plan's choice. Other languages have their own bridge
+          
+          [possible values: napi, wasm]
+
+  -o, --out <OUT>
+          Crate folder; defaults to `<root>/rust/<name>`
+
+      --name <NAME>
+          Crate name; defaults to `<unit>-rs`
+
+      --force
+          Bridge a unit the plan marks blocked or keep
+
+      --keep <KEEP>
+          Keep an export in the original language: `name` or `"name: reason"`. Repeatable
+
+      --batch <BATCH>

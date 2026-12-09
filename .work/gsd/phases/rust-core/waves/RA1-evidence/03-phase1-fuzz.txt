@@ -1,0 +1,30 @@
+# fuzz
+Seed 1 (replay with --seed 1)
+No fresh cases (1 round): every case it generated is already in the recording. Try a larger --cases or another --seed.
+Seed 2 (replay with --seed 2)
+No fresh cases (1 round): every case it generated is already in the recording. Try a larger --cases or another --seed.
+
+# generator protocol run
+Seed 7 (replay with --seed 7)
+3/3 fresh cases match (1 round)
+## calls
+call seed=7 cases=5
+## time=2 rounds
+Seed 830207531 (replay with --seed 830207531)
+3/3 fresh cases match (220 rounds)
+## call seeds
+call seed=830207531 cases=200
+call seed=830207532 cases=200
+call seed=830207533 cases=200
+call seed=830207534 cases=200
+
+# bad line
+error: line 1 of the generator `/tmp/ra1-spike-20261210/mini/gen-bad.sh` (seed 147791610) (values use the record codec: {"$undefined": true}, {"$num": "NaN"}, {"$utf16": [code units]} for strings with lone surrogates, and in Python {"$codepoints": [code points]} for those where a high surrogate comes right before a low one, and in Python and Ruby {"$int": "digits"} for integers beyond 64 bits): expected ident at line 1 column 2
+
+# non-zero exit
+error: the generator `/tmp/ra1-spike-20261210/mini/gen-fail.sh` failed (exit status: 3) with seed 788348383
+
+# generator script
+#!/bin/sh
+echo "call seed=$RUST_ANYTHING_SEED cases=$RUST_ANYTHING_CASES" >> "$GEN_LOG"
+printf '%s\n' '{"fn":"ra1_add1","args":[2.5]}' '{"fn":"ra1_add1","args":[-0.0]}' '{"fn":"ra1_add1","args":[12345.0]}'

@@ -1,0 +1,27 @@
+# tool bench (Python driver, phase 1)
+ra1_add1 orig=1.908226 rust=1.161264
+ra1_negzero orig=18.04718 rust=18.010509
+ra1_poszero orig=18.072731 rust=18.013896
+ra1_add1 orig=1.158622 rust=1.006231
+ra1_negzero orig=17.885555 rust=18.022512
+ra1_poszero orig=18.21079 rust=18.106423
+
+# tool bench (C harness, phase 2 mask)
+orig=1006271.186441 rust=1191847.457627 speedup=0.8442952829253104 cases=59
+orig=976237.288136 rust=1222389.830508 speedup=0.7986300800050798 cases=59
+
+# tool bench (blend)
+orig=142.78168 rust=69.574776 speedup=2.052204666817756 cases=60
+orig=84.158083 rust=65.776112 speedup=1.279462717407195 cases=60
+
+# direct same-process (mask, 57 cases)
+cases=57 C probe per case ns=2390987 rust per case ns=1293573
+cases=57 C probe per case ns=2627211 rust per case ns=1419585
+cases=57 C probe per case ns=2551654 rust per case ns=1283891
+cases=57 C probe per case ns=2505883 rust per case ns=1309728
+
+# direct runs (raw lines)
+cases=57 C_probe_per_case_ns=2390987 rust_per_case_ns=1293573
+cases=57 C_probe_per_case_ns=2627211 rust_per_case_ns=1419585
+cases=57 C_probe_per_case_ns=2551654 rust_per_case_ns=1283891
+cases=57 C_probe_per_case_ns=2505883 rust_per_case_ns=1309728

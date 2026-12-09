@@ -1,0 +1,86 @@
+# bridge messages (mini)
+Created /tmp/ra1-spike-20261210/work/mini (the C ABI) for ra1_add1, ra1_negzero, ra1_poszero, ra1_nan, ra1_nan_neg, ra1_nan_payload, ra1_subnormal, ra1_a, ra1_b
+  Cargo.toml
+  src/port.rs
+  .gitignore
+  README.md
+  rust-anything.json
+  src/lib.rs
+  include/ra1_rs.h
+- Port each function in src/port.rs, then: rust-anything record /tmp/ra1-spike-20261210/work/mini && rust-anything build /tmp/ra1-spike-20261210/work/mini && rust-anything diff /tmp/ra1-spike-20261210/work/mini
+- Link /tmp/ra1-spike-20261210/work/mini/target/release/libra1_rs.a (or /tmp/ra1-spike-20261210/work/mini/target/release/libra1_rs.dylib) instead of the C objects; /tmp/ra1-spike-20261210/work/mini/include/ra1_rs.h has the prototypes.
+- `ra1_scale` stays in C: passes a pointer (`const float*`): ownership must be designed.
+- `ra1_scale_bytes` stays in C: passes a pointer (`const uint8_t*`) with no length parameter after it.
+- `ra1_gather` stays in C: passes a pointer (`const float*`): ownership must be designed.
+- `ra1_scale`, `ra1_scale_bytes` and `ra1_gather` stay in C: move them out of `ra1.c` into a file you keep before you link the Rust library in its place.
+
+## mini2b bridge
+Created /tmp/ra1-spike-20261210/work/mini2b (the C ABI) for r2_get, r2_copy, r2_inplace
+  Cargo.toml
+  src/port.rs
+  .gitignore
+  README.md
+  rust-anything.json
+  src/lib.rs
+  include/r2b_rs.h
+- Port each function in src/port.rs, then: rust-anything record /tmp/ra1-spike-20261210/work/mini2b && rust-anything build /tmp/ra1-spike-20261210/work/mini2b && rust-anything diff /tmp/ra1-spike-20261210/work/mini2b
+- Link /tmp/ra1-spike-20261210/work/mini2b/target/release/libr2b_rs.a (or /tmp/ra1-spike-20261210/work/mini2b/target/release/libr2b_rs.dylib) instead of the C objects; /tmp/ra1-spike-20261210/work/mini2b/include/r2b_rs.h has the prototypes.
+
+## mini2 rejects
+error: every export of `r2.c` must stay in C: r2_bytes (writes to a buffer (`uint8_t*`) whose size is not a parameter), r2_bytes_long (writes to a buffer (`uint8_t*`) whose size is not a parameter), r2_floats (passes a pointer (`const float*`): ownership must be designed), r2_floats_cap (passes a pointer (`const float*`): ownership must be designed)
+
+## port.rs (r2b)
+//! The Rust port of `r2b.c`: safe Rust; `lib.rs` exports each function under its C name.
+//!
+//! Replace each `unimplemented!` with the port of the C function. C has no error channel:
+//! return what the C code returns, and never panic (a panic aborts at the C boundary).
+
+#![forbid(unsafe_code)]
+
+/// Port of `uint8_t r2_get(const uint8_t *in, int n, int i)` (`r2b.c:2`).
+///
+/// `in`: the bytes the C code reads, as long as its length parameter says.
+pub fn r2_get(r#in: &[u8], i: std::ffi::c_int) -> u8 {
+    let _ = (&r#in, &i);
+    unimplemented!("port `r2_get` from r2b.c")
+}
+
+/// Port of `void r2_copy(const uint8_t *in, int n, uint8_t *out, int m)` (`r2b.c:3`).
+///
+/// `in`: the bytes the C code reads, as long as its length parameter says.
+///
+/// `out`: the buffer the C code writes, as long as its size parameter says (a negative size is empty).
+pub fn r2_copy(r#in: &[u8], out: &mut [u8]) {
+    let _ = (&r#in, &out);
+    unimplemented!("port `r2_copy` from r2b.c")
+}
+
+/// Port of `void r2_inplace(uint8_t *buf, int n, int k)` (`r2b.c:4`).
+///
+/// `buf`: the buffer the C code writes, as long as its size parameter says (a negative size is empty).
+pub fn r2_inplace(buf: &mut [u8], k: std::ffi::c_int) {
+    let _ = (&buf, &k);
+    unimplemented!("port `r2_inplace` from r2b.c")
+}
+
+## json js_only mini
+[
+  {
+    "name": "ra1_scale",
+    "file": "ra1.c",
+    "line": 23,
+    "reason": "passes a pointer (`const float*`): ownership must be designed"
+  },
+  {
+    "name": "ra1_scale_bytes",
+    "file": "ra1.c",
+    "line": 27,
+    "reason": "passes a pointer (`const uint8_t*`) with no length parameter after it"
+  },
+  {
+    "name": "ra1_gather",
+    "file": "ra1.c",
+    "line": 36,
+    "reason": "passes a pointer (`const float*`): ownership must be designed"
+  }
+]
