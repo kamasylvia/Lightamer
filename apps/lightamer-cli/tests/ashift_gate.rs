@@ -1140,6 +1140,231 @@ fn ashift_engine_export_matches_probe() {
 }
 
 // ---------------------------------------------------------------------------
+// 61 MP engine path: the settings instance through the engine vs the probe.
+// These two gates never invoke `defaults` or `darktable-cli` (engine vs
+// probe only), so the preference-export rule above applies to the baseline
+// gates, not to them.
+// ---------------------------------------------------------------------------
+
+/// The 61 MP memory line: free >= 40% and swap used < 8.5 GB.
+const GATE_FREE_PERCENT_MIN: u32 = 40;
+const GATE_SWAP_USED_MB_MAX: f64 = 8_500.0;
+
+/// The 61 MP memory line, sampled live: `memory_pressure`'s system-wide free
+/// percentage (the `Scripts/machine-guard.sh` reading) and `vm.swapusage`'s
+/// used megabytes (the `Scripts/rust-budget.sh` reading; decimals kept).
+fn memory_reading() -> (Option<u32>, Option<f64>) {
+    let free = Command::new("memory_pressure")
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|text| {
+            text.lines()
+                .find_map(|line| line.strip_prefix("System-wide memory free percentage:"))
+                .and_then(|rest| rest.trim().trim_end_matches('%').parse().ok())
+        });
+    let swap_used_mb = Command::new("sysctl")
+        .args(["-n", "vm.swapusage"])
+        .output()
+        .ok()
+        .and_then(|out| String::from_utf8(out.stdout).ok())
+        .and_then(|text| {
+            let words: Vec<&str> = text.split_whitespace().collect();
+            let used = words.iter().position(|word| *word == "used")? + 2;
+            words.get(used)?.trim_end_matches('M').parse().ok()
+        });
+    (free, swap_used_mb)
+}
+
+/// One memory-line sample rendered for `eprintln!`.
+fn describe_memory(free: Option<u32>, swap_used: Option<f64>) -> String {
+    let free = free.map_or_else(|| "unreadable".to_owned(), |value| format!("{value}%"));
+    let swap = swap_used.map_or_else(
+        || "unreadable".to_owned(),
+        |value| format!("{value:.2} MiB"),
+    );
+    format!("free={free} swap_used={swap}")
+}
+
+/// A missing reading closes the line too: never run a 61 MP render blind.
+fn memory_line_open(free: Option<u32>, swap_used: Option<f64>) -> bool {
+    free.is_some_and(|value| value >= GATE_FREE_PERCENT_MIN)
+        && swap_used.is_some_and(|value| value < GATE_SWAP_USED_MB_MAX)
+}
+
+/// The engine's default retention cap (`EngineConfig::default().kept_bytes_limit`)
+/// is 1 GiB, and one 61 MP RGBA f32 frame is ~1.012 GiB, so a delivered 61 MP
+/// export is evicted before `rendered_image` can hand it back. This gate
+/// raises the cap to four planes — the exported frame is the subject here,
+/// not the retention policy. Raising it here does not mean a 61 MP export is
+/// retrievable under the default cap: it is not (finding logged in the ASH61
+/// report, "product finding").
+const GATE_KEPT_BYTES_LIMIT: u64 = 4 * 1024 * 1024 * 1024;
+
+/// One Export render through the engine over a real file with the retention
+/// cap raised for a 61 MP frame, written with the probe's own 16-bit writer
+/// so the two files compare byte for byte. `run_engine_export` cannot be
+/// reused here: it builds its engine with the default cap.
+fn run_engine_export_retained(
+    sample: &Path,
+    setup: impl FnOnce(&mut Engine),
+    out: &Path,
+) -> (u32, u32) {
+    let photo = sample.to_string_lossy().into_owned();
+    let mut engine = Engine::open_draft([photo.clone()]);
+    engine.set_input_source(Arc::new(RawFileSource::new()));
+    engine.set_module_source(registry_source());
+    engine.set_render_config(lightamer_engine::EngineConfig {
+        kept_bytes_limit: GATE_KEPT_BYTES_LIMIT,
+        ..lightamer_engine::EngineConfig::default()
+    });
+    setup(&mut engine);
+    let ret = engine
+        .execute("render.request", &json!({"photo": photo, "kind": "export"}))
+        .expect("request");
+    let job = ret
+        .get("job")
+        .and_then(serde_json::Value::as_u64)
+        .expect("job");
+    let start = Instant::now();
+    loop {
+        engine.collect();
+        if engine
+            .job(job)
+            .is_some_and(|info| info.status.is_terminal())
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_mins(30),
+            "render timed out"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let status = engine
+        .job(job)
+        .map_or_else(|| "unknown".to_owned(), |info| format!("{:?}", info.status));
+    let image = engine
+        .rendered_image(&photo, RenderKind::Export)
+        .unwrap_or_else(|| panic!("engine render produced no pixels (job status {status})"));
+    let (width, height) = (image.width, image.height);
+    let frame = lightamer_raster::Frame::from_parts(
+        image.to_vec(),
+        FrameExtent::new(0, 0, width, height),
+        PixelFormat::RgbaF32Premul,
+    )
+    .expect("reframe");
+    develop_probe::write_rgb16_png(out, &frame).expect("write png");
+    (width, height)
+}
+
+/// One 61 MP engine-path gate: sample the memory line, render the settings
+/// instance through the engine, render the probe chain over the same cells,
+/// then require equal sizes and byte-identical PNGs. The engine-side cells
+/// are a parameter so a reverse control can perturb them alone; timing is
+/// printed, never asserted.
+fn run_engine_61mp_gate(tag: &str, variant: &Variant, engine_ashift: AshiftParams) {
+    let sample = sample_path(&A7R5);
+    assert!(sample.is_some(), "missing CC0 sample {}", A7R5.file);
+    let Some(sample) = sample else {
+        return;
+    };
+    assert_sample_meta(&sample, &A7R5, 1, tag);
+    let (free, swap_used) = memory_reading();
+    eprintln!(
+        "ashift-gate: {tag} memory line before ({})",
+        describe_memory(free, swap_used)
+    );
+    if !memory_line_open(free, swap_used) {
+        eprintln!(
+            "ashift-gate: SKIPPED below memory line (free={free:?}% swap_used={swap_used:?} MiB)"
+        );
+        return;
+    }
+    let work = temp_dir(tag);
+    let ours = work.join("our-engine.png");
+    let probed = work.join("probe-chain.png");
+    let photo = sample.to_string_lossy().into_owned();
+    let cells = develop_probe::ashift_params(&engine_ashift);
+    let start = Instant::now();
+    let (width, height) = run_engine_export_retained(
+        &sample,
+        |engine| {
+            engine
+                .execute(
+                    "develop.set",
+                    &json!({"ids": [photo], "module": "ashift", "multi": 0,
+                             "patch": cells}),
+                )
+                .expect("set ashift");
+        },
+        &ours,
+    );
+    let engine_secs = start.elapsed().as_secs_f64();
+    let report = develop_probe::run(&ProbeRequest {
+        input: sample.clone(),
+        out: probed.clone(),
+        with_gamma: false,
+        with_lens: false,
+        flip: variant.flip,
+        crop: None,
+        ashift: Some(variant.ashift),
+        rgbcurve: None,
+        rgblevels: None,
+        tonecurve: None,
+        exposure: None,
+        blends: Vec::new(),
+        mask: None,
+    })
+    .expect("probe");
+    let probe_secs = report.total_ms / 1000.0;
+    for (id, calls, _) in &report.nodes {
+        if id == "demosaic" || id == "ashift" {
+            eprintln!("ashift-gate: {tag} probe {id} whole-frame calls = {calls}");
+        }
+    }
+    eprintln!(
+        "ashift-gate: {tag} engine export took {engine_secs:.1} s, probe took {probe_secs:.1} s (total {:.1} s)",
+        engine_secs + probe_secs
+    );
+    let (free, swap_used) = memory_reading();
+    eprintln!(
+        "ashift-gate: {tag} memory line after ({})",
+        describe_memory(free, swap_used)
+    );
+    assert_eq!(
+        (width, height),
+        (report.width, report.height),
+        "{tag}: engine and probe sizes"
+    );
+    assert_eq!(
+        std::fs::read(&ours).expect("read engine png"),
+        std::fs::read(&probed).expect("read probe png"),
+        "{tag}: engine export and probe are not byte-identical"
+    );
+    eprintln!("ashift-gate: {tag} engine == probe at {width}x{height}");
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// The 61 MP main variant through the engine settings instance and the
+/// probe chain, same 13 cells: sizes and file bytes must agree.
+#[test]
+#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and two 61 MP renders (engine + probe)"]
+fn ashift_engine_export_61mp_matches_probe() {
+    let variant = variants_22mp()[0];
+    run_engine_61mp_gate("61mp-engine", &variant, variant.ashift);
+}
+
+/// The 61 MP rotation + vertical shift chain through the engine settings
+/// instance and the probe chain: sizes and file bytes must agree.
+#[test]
+#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and two 61 MP chain renders (engine + probe)"]
+fn ashift_engine_export_61mp_chain_matches_probe() {
+    let variant = rotation_and_shift(None, "rot2-shift");
+    run_engine_61mp_gate("61mp-chain-engine", &variant, variant.ashift);
+}
+
+// ---------------------------------------------------------------------------
 // Session-store round trip (fast: synthetic frame, no baseline binary).
 // ---------------------------------------------------------------------------
 
