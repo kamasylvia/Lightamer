@@ -527,6 +527,23 @@ dt|0217b5f1d5|src/develop/masks/ellipse.c|b4b99a2e4a7222fffadacb7d596eea96230f5d
 dt|0217b5f1d5|src/develop/masks/ellipse.c|b4b99a2e4a7222fffadacb7d596eea96230f5da4|1790-1998|mask_ellipse_roi.inc
 dt|0217b5f1d5|src/develop/masks/gradient.c|d33485b51ea07a0c6fb7fd48c29cc8daad4aebad|1069-1078|mask_gradient_lookup.inc
 dt|0217b5f1d5|src/develop/masks/gradient.c|d33485b51ea07a0c6fb7fd48c29cc8daad4aebad|1238-1386|mask_gradient_roi.inc
+dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|171-175,266-274,670-670|mask_path_point.inc
+dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|551-557,1496-1708|mask_dynbuf.inc
+dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|559-565,1738-1821|mask_intbuf.inc
+dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|130-135|mask_feqf.inc
+dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|917-930,938-942|mask_glist.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|55-91|mask_path_centroid.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|114-134|mask_path_get_xy.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|258-272|mask_path_angle_2d.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|136-255|mask_path_border_get_xy.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|633-654|mask_path_is_clockwise.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|656-714|mask_path_fill_gaps.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|716-821|mask_path_fill_border_gaps.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|823-896|mask_path_recurs.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|899-1123|mask_path_intersection_helpers.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|1126-1132|mask_path_nb_wctrl.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|1134-1432|mask_path_self_intersection.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|1434-1937|mask_path_pts_border.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|75-76|mask_clip.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|117-120|mask_isnormal.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|338-343|mask_sqf.inc
@@ -578,7 +595,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "409" ]; then echo "extract.sh: manifest has $n lines, want 409" >&2; exit 1; fi
+  if [ "$n" != "426" ]; then echo "extract.sh: manifest has $n lines, want 426" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

@@ -29,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod mask;
 mod mask_ffi;
+pub mod path;
 
 pub use mask::{CropSpace, IdentitySpace, MaskShapeSettings, MaskSpace, MaskSpec, RoiGeometry};
 

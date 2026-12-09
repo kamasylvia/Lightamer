@@ -1340,6 +1340,20 @@ unsafe extern "C" {
         buffer: *mut f32,
         extent_out: *mut c_int,
     ) -> c_int;
+    fn oracle_mask_path_pts(
+        nodes: *const f32,
+        nb: c_int,
+        iwidth: c_int,
+        iheight: c_int,
+        crop_x: c_int,
+        crop_y: c_int,
+        with_border: c_int,
+        points_out: *mut f32,
+        points_cap: c_int,
+        border_out: *mut f32,
+        border_cap: c_int,
+        counts_out: *mut c_int,
+    ) -> c_int;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -8216,6 +8230,88 @@ pub fn probe_mask_ellipse_roi(
         );
     }
     Ok(extent)
+}
+
+/// Verbatim `_path_get_pts_border` (`src/develop/masks/path.c:1436-1937`)
+/// with `source = FALSE` and `DT_DEV_TRANSFORM_DIR_BACK_INCL` (the loader
+/// crop, through the verbatim rawprepare `distort_transform`).
+///
+/// `nodes` is the flat per-node array the C wrapper unpacks into
+/// `dt_masks_point_path_t`: `corner[2], ctrl1[2], ctrl2[2], border[2], state`,
+/// nine floats per node. Returns the interleaved `(x, y)` `points` array and,
+/// when `with_border` is true, the `border` array; both keep upstream's
+/// layout (the first `3 * node_count` points are the control head). The two
+/// returned vectors hold floats (twice the upstream point counts).
+///
+/// # Errors
+///
+/// A length error when `nodes` is not nine floats per node; a length error
+/// from the C side if the two-pass capacity negotiation fails.
+#[expect(unsafe_code)]
+pub fn probe_mask_path_pts(
+    nodes: &[f32],
+    image: (i32, i32),
+    crop: (i32, i32),
+    with_border: bool,
+) -> Result<(Vec<f32>, Vec<f32>), OracleError> {
+    if !nodes.len().is_multiple_of(9) {
+        return Err(OracleError::BadInput(
+            "mask path nodes are not nine floats each",
+        ));
+    }
+    let nb = c_int::try_from(nodes.len() / 9)
+        .map_err(|_| OracleError::BadInput("mask path node count"))?;
+    let mut counts = [0i32; 2];
+    // First pass only measures; the wrapper frees its arrays either way.
+    unsafe {
+        // SAFETY: no output buffers are touched when the capacities are zero;
+        // the wrapper writes exactly two counts.
+        let _ = oracle_mask_path_pts(
+            nodes.as_ptr(),
+            nb,
+            image.0,
+            image.1,
+            crop.0,
+            crop.1,
+            c_int::from(with_border),
+            std::ptr::null_mut(),
+            0,
+            std::ptr::null_mut(),
+            0,
+            counts.as_mut_ptr(),
+        );
+    }
+    let points_len =
+        usize::try_from(counts[0]).map_err(|_| OracleError::BadInput("mask path point count"))?;
+    let border_len =
+        usize::try_from(counts[1]).map_err(|_| OracleError::BadInput("mask path border count"))?;
+    let mut points = vec![0.0f32; points_len];
+    let mut border = vec![0.0f32; border_len];
+    let mut counts2 = [0i32; 2];
+    let ok = unsafe {
+        // SAFETY: the buffers are exactly the lengths the first pass reported;
+        // the wrapper copies at most those counts.
+        oracle_mask_path_pts(
+            nodes.as_ptr(),
+            nb,
+            image.0,
+            image.1,
+            crop.0,
+            crop.1,
+            c_int::from(with_border),
+            points.as_mut_ptr(),
+            c_int::try_from(points_len)
+                .map_err(|_| OracleError::BadInput("mask path point count"))?,
+            border.as_mut_ptr(),
+            c_int::try_from(border_len)
+                .map_err(|_| OracleError::BadInput("mask path border count"))?,
+            counts2.as_mut_ptr(),
+        )
+    };
+    if ok == 0 || counts2 != counts {
+        return Err(OracleError::BadInput("mask path buffer negotiation"));
+    }
+    Ok((points, border))
 }
 
 /// Verbatim `dt_develop_blend_params_t` blob length: `sizeof` in the

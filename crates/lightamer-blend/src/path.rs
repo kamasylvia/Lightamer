@@ -1,0 +1,1038 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+//! Path masks: the free-form Bézier outline and its feathered border.
+//!
+//! Upstream counterpart: `_path_get_pts_border` (`src/develop/masks/path.c:1436`)
+//! and every helper it calls except the self-intersection bitmap scan. The
+//! transcription is line-by-line: the point order, the matrix of per-segment
+//! data (`corner`, outgoing/incoming control, signed radius, smoothed unit
+//! tangent), the recursive subdivision, the gap arcs and the head bookkeeping
+//! are upstream's.
+//!
+//! Not transcribed here:
+//!
+//! - the `source` branch (`source = TRUE`, clone/heal): the rendering chain
+//!   always passes `FALSE`, so `dx`/`dy` stay zero and no extra transform runs;
+//! - the self-intersection bitmap scan (`_path_find_self_intersection`'s `(c)`
+//!   part): a stub runs only the in-place refill of invalid samples and the
+//!   extrema pass, then reports zero intersections. Lane B14-1b′-2 replaces it;
+//!   until then the bit-exact gate uses fixtures whose border has no
+//!   `INVALID_COORDINATE` samples (no self-intersection means no skip zones).
+//!
+//! Shapes are stored in input-image normalized coordinates and scaled by the
+//! uncropped pipe input, exactly like the other drawn shapes; `MaskSpace`
+//! applies the loader crop to both output arrays at the end (`BACK_INCL`).
+
+// The upstream array walk is index-based by construction (head offsets
+// `k * 6`, interleaved pairs) and its casts are C's truncations; rewriting
+// either would break the line-by-line correspondence, so this module keeps
+// both and opts out of the crate-level denies for them. The remaining
+// expectations are the shapes of upstream's signatures (many scalar
+// arguments) and its deliberate exact float comparisons.
+#![expect(
+    clippy::indexing_slicing,
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss,
+    clippy::cast_possible_wrap,
+    clippy::float_cmp,
+    clippy::similar_names,
+    clippy::many_single_char_names,
+    clippy::too_many_arguments,
+    clippy::too_many_lines,
+    clippy::manual_clamp,
+    clippy::manual_midpoint,
+    clippy::chunks_exact_to_as_chunks
+)]
+
+use serde::{Deserialize, Serialize};
+
+use crate::mask::MaskSpace;
+
+/// `DT_INVALID_COORDINATE` (`masks.h:670`): the sentinel for an unset sample.
+pub const INVALID_COORDINATE: f32 = -f32::MAX;
+
+/// One path node (`dt_masks_point_path_t`, `masks.h:266-274`).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PathNode {
+    /// Node position `[x, y]`, fractions of the image width/height.
+    pub corner: [f32; 2],
+    /// Incoming Bézier control point.
+    pub ctrl1: [f32; 2],
+    /// Outgoing Bézier control point.
+    pub ctrl2: [f32; 2],
+    /// Feather radii `[incoming, outgoing]`, fractions of the smaller side.
+    pub border: [f32; 2],
+    /// `dt_masks_points_states_t` value; the renderer never reads it.
+    pub state: u32,
+}
+
+/// The two interleaved arrays `_path_get_pts_border` produces.
+///
+/// Layout is upstream's: the first `3 * node_count` points are the control
+/// head (per node `ctrl1 / corner / ctrl2` in `points`; six floats per node in
+/// `border`, partly rewritten while the segments are drawn), then the sampled
+/// outline.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PathGeometry {
+    /// Path samples, interleaved x,y.
+    pub points: Vec<f32>,
+    /// Border samples, interleaved x,y; `None` when the caller did not ask
+    /// for the border (`border == NULL` upstream).
+    pub border: Option<Vec<f32>>,
+}
+
+/// Upstream `dt_masks_dynbuf_t` over a `Vec`: values only, no growth policy.
+struct DynBuf {
+    buf: Vec<f32>,
+}
+
+impl DynBuf {
+    fn new() -> Self {
+        Self { buf: Vec::new() }
+    }
+
+    fn position(&self) -> usize {
+        self.buf.len()
+    }
+
+    fn add_2(&mut self, a: f32, b: f32) {
+        self.buf.push(a);
+        self.buf.push(b);
+    }
+
+    /// `dt_masks_dynbuf_reserve_n`: marks `n` slots in use and hands them to
+    /// the caller. Upstream leaves them uninitialized; every caller here
+    /// overwrites all of them, so zeroing changes no observable value.
+    fn reserve_n(&mut self, n: usize) -> &mut [f32] {
+        let start = self.buf.len();
+        self.buf.resize(start + n, 0.0);
+        &mut self.buf[start..]
+    }
+
+    fn add_zeros(&mut self, n: usize) {
+        self.buf.resize(self.buf.len() + n, 0.0);
+    }
+
+    /// `dt_masks_dynbuf_get`: negative offset from the end. Upstream asserts
+    /// `offset < 0` and `pos + offset >= 0`; the index conversion keeps that
+    /// precondition (a violated one panics in debug builds).
+    fn get(&self, offset: i32) -> f32 {
+        self.buf[(self.buf.len() as i64 + i64::from(offset)) as usize]
+    }
+
+    fn set(&mut self, offset: i32, value: f32) {
+        let index = (self.buf.len() as i64 + i64::from(offset)) as usize;
+        self.buf[index] = value;
+    }
+
+    fn reset(&mut self) {
+        self.buf.clear();
+    }
+}
+
+/// Upstream `dt_masks_intbuf_t`: the fill-arc index pairs lane B14-1b′-2 reads.
+struct IntBuf {
+    buf: Vec<i32>,
+}
+
+impl IntBuf {
+    fn new() -> Self {
+        Self { buf: Vec::new() }
+    }
+
+    fn add_2(&mut self, a: i32, b: i32) {
+        self.buf.push(a);
+        self.buf.push(b);
+    }
+}
+
+/// C `MIN` (glib): a NaN operand passes through.
+#[inline]
+fn min_c(a: f32, b: f32) -> f32 {
+    if a < b { a } else { b }
+}
+
+/// C `MAX` (glib): a NaN operand passes through.
+#[inline]
+fn max_c(a: f32, b: f32) -> f32 {
+    if a > b { a } else { b }
+}
+
+/// `_path_get_XY` (`path.c:115`): one cubic Bézier sample.
+fn path_get_xy(
+    p0x: f32,
+    p0y: f32,
+    p1x: f32,
+    p1y: f32,
+    p2x: f32,
+    p2y: f32,
+    p3x: f32,
+    p3y: f32,
+    t: f32,
+    x: &mut f32,
+    y: &mut f32,
+) {
+    let ti = 1.0 - t;
+    let a = ti * ti * ti;
+    let b = 3.0 * t * ti * ti;
+    let c = 3.0 * t * t * ti;
+    let d = t * t * t;
+    *x = p0x * a + p1x * b + p2x * c + p3x * d;
+    *y = p0y * a + p1y * b + p2y * c + p3y * d;
+}
+
+/// `dt_fast_hypotf` (`common/math.h:432-438`).
+#[inline]
+fn fast_hypot(x: f32, y: f32) -> f32 {
+    (x * x + y * y).sqrt()
+}
+
+/// `_path_border_get_XY` (`path.c:158`): the path sample plus the border
+/// sample `rad` away along the segment normal.
+// Upstream takes four out-pointers; splitting them into arrays would hide the
+// call-order correspondence the transcription relies on.
+fn path_border_get_xy(
+    seg_start: &[f32; 7],
+    seg_end: &[f32; 7],
+    t: f32,
+    rad: f32,
+    xc: &mut f32,
+    yc: &mut f32,
+    xb: &mut f32,
+    yb: &mut f32,
+) {
+    let p0x = seg_start[0];
+    let p0y = seg_start[1];
+    let p1x = seg_start[2];
+    let p1y = seg_start[3];
+    let p2x = seg_end[2];
+    let p2y = seg_end[3];
+    let p3x = seg_end[0];
+    let p3y = seg_end[1];
+
+    path_get_xy(p0x, p0y, p1x, p1y, p2x, p2y, p3x, p3y, t, xc, yc);
+
+    let dx: f64;
+    let dy: f64;
+    let have_smoothed =
+        (seg_start[5] != 0.0 || seg_start[6] != 0.0) && (seg_end[5] != 0.0 || seg_end[6] != 0.0);
+    if have_smoothed {
+        // Spherical interpolation between the per-corner smoothed tangents.
+        let ax = f64::from(seg_start[5]);
+        let ay = f64::from(seg_start[6]);
+        let bx = f64::from(seg_end[5]);
+        let by = f64::from(seg_end[6]);
+        let mut dot = ax * bx + ay * by;
+        if dot > 1.0 {
+            dot = 1.0;
+        } else if dot < -1.0 {
+            dot = -1.0;
+        }
+        let theta = dot.acos();
+        let sin_theta = theta.sin();
+        if sin_theta < 1e-6 {
+            let ti = 1.0 - f64::from(t);
+            dx = ti * ax + f64::from(t) * bx;
+            dy = ti * ay + f64::from(t) * by;
+        } else {
+            let wa = ((1.0 - f64::from(t)) * theta).sin() / sin_theta;
+            let wb = (f64::from(t) * theta).sin() / sin_theta;
+            dx = wa * ax + wb * bx;
+            dy = wa * ay + wb * by;
+        }
+    } else if p0x == p1x && p0y == p1y && p1x == p2x && p1y == p2y && p2x == p3x && p2y == p3y {
+        // Zero-length segment (two sharp nodes on one spot): no direction.
+        dx = 0.0;
+        dy = 0.0;
+    } else {
+        // Derivative in double precision; sharp corners lose too much in f32.
+        let ti = 1.0 - f64::from(t);
+        let t_t = f64::from(t) * f64::from(t);
+        let ti_ti = ti * ti;
+        let t_ti = f64::from(t) * ti;
+
+        let a = 3.0 * ti_ti;
+        let b = 3.0 * (ti_ti - 2.0 * t_ti);
+        let c = 3.0 * (2.0 * t_ti - t_t);
+        let d = 3.0 * t_t;
+
+        let mut dx_mut =
+            -f64::from(p0x) * a + f64::from(p1x) * b + f64::from(p2x) * c + f64::from(p3x) * d;
+        let mut dy_mut =
+            -f64::from(p0y) * a + f64::from(p1y) * b + f64::from(p2y) * c + f64::from(p3y) * d;
+
+        if dx_mut == 0.0 && dy_mut == 0.0 {
+            // Control point on its corner (common in traced paths): sample
+            // the curve instead.
+            let dt = 0.1f64;
+            let mut xc2 = 0.0f32;
+            let mut yc2 = 0.0f32;
+            if f64::from(t) + dt <= 1.0 {
+                path_get_xy(
+                    p0x,
+                    p0y,
+                    p1x,
+                    p1y,
+                    p2x,
+                    p2y,
+                    p3x,
+                    p3y,
+                    t + dt as f32,
+                    &mut xc2,
+                    &mut yc2,
+                );
+                dx_mut = f64::from(xc2) - f64::from(*xc);
+                dy_mut = f64::from(yc2) - f64::from(*yc);
+            } else {
+                path_get_xy(
+                    p0x,
+                    p0y,
+                    p1x,
+                    p1y,
+                    p2x,
+                    p2y,
+                    p3x,
+                    p3y,
+                    t - dt as f32,
+                    &mut xc2,
+                    &mut yc2,
+                );
+                dx_mut = f64::from(*xc) - f64::from(xc2);
+                dy_mut = f64::from(*yc) - f64::from(yc2);
+            }
+        }
+        dx = dx_mut;
+        dy = dy_mut;
+    }
+
+    if dx == 0.0 && dy == 0.0 {
+        *xb = INVALID_COORDINATE;
+        *yb = INVALID_COORDINATE;
+        return;
+    }
+    let l = 1.0 / (dx * dx + dy * dy).sqrt();
+    *xb = (f64::from(*xc) + f64::from(rad) * dy * l) as f32;
+    *yb = (f64::from(*yc) - f64::from(rad) * dx * l) as f32;
+}
+
+/// `angle_2d` (`path.c:268`).
+#[inline]
+fn angle_2d(x1: f32, y1: f32, x_ref: f32, y_ref: f32) -> f32 {
+    (y1 - y_ref).atan2(x1 - x_ref)
+}
+
+/// `_smoothstep` (`path.c:823`).
+#[inline]
+fn smoothstep(p1: f32, p2: f32, t: f32) -> f32 {
+    p1 + (p2 - p1) * t * t * (3.0 - 2.0 * t)
+}
+
+/// `_path_points_recurs` (`path.c:831`): subdivide until consecutive samples
+/// land within one pixel (and, with a border, their feather samples too).
+fn path_points_recurs(
+    p1: &[f32; 7],
+    p2: &[f32; 7],
+    tmin: f64,
+    tmax: f64,
+    path_min: &mut [f32; 2],
+    path_max: &mut [f32; 2],
+    border_min: &mut [f32; 2],
+    border_max: &mut [f32; 2],
+    rpath: &mut [f32; 2],
+    rborder: &mut [f32; 2],
+    dpoints: &mut DynBuf,
+    dborder: &mut DynBuf,
+    withborder: bool,
+) {
+    if path_min[0] == INVALID_COORDINATE {
+        let mut xc = 0.0f32;
+        let mut yc = 0.0f32;
+        let mut xb = 0.0f32;
+        let mut yb = 0.0f32;
+        path_border_get_xy(
+            p1,
+            p2,
+            tmin as f32,
+            smoothstep(p1[4], p2[4], tmin as f32),
+            &mut xc,
+            &mut yc,
+            &mut xb,
+            &mut yb,
+        );
+        path_min[0] = xc;
+        path_min[1] = yc;
+        border_min[0] = xb;
+        border_min[1] = yb;
+    }
+    if path_max[0] == INVALID_COORDINATE {
+        let mut xc = 0.0f32;
+        let mut yc = 0.0f32;
+        let mut xb = 0.0f32;
+        let mut yb = 0.0f32;
+        path_border_get_xy(
+            p1,
+            p2,
+            tmax as f32,
+            smoothstep(p1[4], p2[4], tmax as f32),
+            &mut xc,
+            &mut yc,
+            &mut xb,
+            &mut yb,
+        );
+        path_max[0] = xc;
+        path_max[1] = yc;
+        border_max[0] = xb;
+        border_max[1] = yb;
+    }
+    let near = tmax - tmin < 0.0001
+        || ((path_min[0] as i32) - (path_max[0] as i32) < 1
+            && (path_min[0] as i32) - (path_max[0] as i32) > -1
+            && (path_min[1] as i32) - (path_max[1] as i32) < 1
+            && (path_min[1] as i32) - (path_max[1] as i32) > -1
+            && (!withborder
+                || ((border_min[0] as i32) - (border_max[0] as i32) < 1
+                    && (border_min[0] as i32) - (border_max[0] as i32) > -1
+                    && (border_min[1] as i32) - (border_max[1] as i32) < 1
+                    && (border_min[1] as i32) - (border_max[1] as i32) > -1)));
+    if near {
+        dpoints.add_2(path_max[0], path_max[1]);
+        rpath[0] = path_max[0];
+        rpath[1] = path_max[1];
+
+        if withborder {
+            dborder.add_2(border_max[0], border_max[1]);
+            rborder[0] = border_max[0];
+            rborder[1] = border_max[1];
+        }
+        return;
+    }
+
+    let tx = (tmin + tmax) / 2.0;
+    let mut c = [INVALID_COORDINATE; 2];
+    let mut b = [INVALID_COORDINATE; 2];
+    let mut rc = [0.0f32; 2];
+    let mut rb = [0.0f32; 2];
+    path_points_recurs(
+        p1, p2, tmin, tx, path_min, &mut c, border_min, &mut b, &mut rc, &mut rb, dpoints, dborder,
+        withborder,
+    );
+    path_points_recurs(
+        p1, p2, tx, tmax, &mut rc, path_max, &mut rb, border_max, rpath, rborder, dpoints, dborder,
+        withborder,
+    );
+}
+
+/// `_path_fill_gaps` (`path.c:657`): rasterize the straight line between two
+/// border samples as a 4-connected run of pixel centers.
+// Consumed by the lane B14-1b′-2 bitmap scan; kept transcribed next to it.
+#[expect(dead_code)]
+fn path_fill_gaps(lastx: i32, lasty: i32, x: i32, y: i32, points: &mut DynBuf) -> i32 {
+    points.reset();
+    points.add_2(x as f32, y as f32);
+
+    if x - lastx > 1 {
+        let mut j = x - 1;
+        while j > lastx {
+            let yyy =
+                (((j - lastx) * (y - lasty)) as f32 / (x - lastx) as f32 + lasty as f32) as i32;
+            let lasty2 = points.get(-1) as i32;
+            if lasty2 - yyy > 1 {
+                let mut jj = lasty2 + 1;
+                while jj < yyy {
+                    points.add_2(j as f32, jj as f32);
+                    jj += 1;
+                }
+            } else if lasty2 - yyy < -1 {
+                let mut jj = lasty2 - 1;
+                while jj > yyy {
+                    points.add_2(j as f32, jj as f32);
+                    jj -= 1;
+                }
+            }
+            points.add_2(j as f32, yyy as f32);
+            j -= 1;
+        }
+    } else if x - lastx < -1 {
+        let mut j = x + 1;
+        while j < lastx {
+            let yyy =
+                (((j - lastx) * (y - lasty)) as f32 / (x - lastx) as f32 + lasty as f32) as i32;
+            let lasty2 = points.get(-1) as i32;
+            if lasty2 - yyy > 1 {
+                let mut jj = lasty2 + 1;
+                while jj < yyy {
+                    points.add_2(j as f32, jj as f32);
+                    jj += 1;
+                }
+            } else if lasty2 - yyy < -1 {
+                let mut jj = lasty2 - 1;
+                while jj > yyy {
+                    points.add_2(j as f32, jj as f32);
+                    jj -= 1;
+                }
+            }
+            points.add_2(j as f32, yyy as f32);
+            j += 1;
+        }
+    }
+    1
+}
+
+/// `_path_points_fill_border_gaps` (`path.c:733`): close a gap between two
+/// border runs with an arc around the corner center.
+///
+/// Upstream's `dborder == NULL` arm is unreachable from `_path_get_pts_border`
+/// (the call is gated on the border being requested), so the border buffer is
+/// mandatory here.
+// Same argument shape as upstream: three sample pairs plus three buffers.
+fn path_points_fill_border_gaps(
+    cmax: [f32; 2],
+    bmin: [f32; 2],
+    bmax: [f32; 2],
+    dpoints: &mut DynBuf,
+    dborder: &mut DynBuf,
+    fill_seg_indexes: &mut IntBuf,
+    clockwise: bool,
+    dense: bool,
+) {
+    // Degenerate geometry leaves a sample unset; an arc through it would
+    // overflow the reserve count upstream. Bail out before any arithmetic.
+    if bmin[0] == INVALID_COORDINATE
+        || bmax[0] == INVALID_COORDINATE
+        || cmax[0] == INVALID_COORDINATE
+    {
+        return;
+    }
+
+    let mut a1 = f64::from(angle_2d(bmin[0], bmin[1], cmax[0], cmax[1]));
+    let mut a2 = f64::from(angle_2d(bmax[0], bmax[1], cmax[0], cmax[1]));
+
+    if a1 == a2 {
+        return;
+    }
+
+    if dense {
+        // Sweep the shorter way and skip sub-6-degree arcs: avoids phantom
+        // 2*pi wraps at corners where local geometry disagrees with the
+        // winding.
+        if a2 - a1 > std::f64::consts::PI {
+            a1 += 2.0 * std::f64::consts::PI;
+        } else if a1 - a2 > std::f64::consts::PI {
+            a2 += 2.0 * std::f64::consts::PI;
+        }
+        if (a2 - a1).abs() < 0.1 {
+            return;
+        }
+    } else {
+        if a2 < a1 && clockwise {
+            a2 += 2.0 * std::f64::consts::PI;
+        }
+        if a2 > a1 && !clockwise {
+            a1 += 2.0 * std::f64::consts::PI;
+        }
+    }
+
+    let r1 = fast_hypot(bmin[1] - cmax[1], bmin[0] - cmax[0]);
+    let r2 = fast_hypot(bmax[1] - cmax[1], bmax[0] - cmax[0]);
+
+    let radius = r1.max(r2);
+    if !radius.is_finite() {
+        return;
+    }
+    let arc_len = (if a2 > a1 { a2 - a1 } else { a1 - a2 }) * f64::from(radius);
+    if arc_len < 2.0 || arc_len > f64::from(i32::MAX / 4) {
+        return;
+    }
+    let l = arc_len as i32;
+
+    let incra = ((a2 - a1) / f64::from(l)) as f32;
+    let incrr = (r2 - r1) / l as f32;
+    let mut rr = r1 + incrr;
+    let mut aa = (a1 + f64::from(incra)) as f32;
+
+    let start_pt_index = (dpoints.position() / 2) as i32;
+    fill_seg_indexes.add_2(start_pt_index, start_pt_index + 2 * (l - 1));
+
+    let count = 2 * (l - 1);
+    if count > 0 {
+        let dpoints_ptr = dpoints.reserve_n(count as usize);
+        let dborder_ptr = dborder.reserve_n(count as usize);
+        let mut i = 1;
+        while i < l {
+            let o = 2 * (i - 1) as usize;
+            dpoints_ptr[o] = cmax[0];
+            dpoints_ptr[o + 1] = cmax[1];
+            dborder_ptr[o] = cmax[0] + rr * aa.cos();
+            dborder_ptr[o + 1] = cmax[1] + rr * aa.sin();
+            rr += incrr;
+            aa += incra;
+            i += 1;
+        }
+    }
+}
+
+/// `_path_is_clockwise` (`path.c:633`); `TRUE` (the upstream dummy answer)
+/// below three nodes.
+fn path_is_clockwise(nodes: &[PathNode]) -> bool {
+    if nodes.len() >= 3 {
+        let mut sum = 0.0f32;
+        for i in 0..nodes.len() {
+            let point1 = &nodes[i];
+            let point2 = &nodes[(i + 1) % nodes.len()];
+            sum += (point2.corner[0] - point1.corner[0]) * (point2.corner[1] + point1.corner[1]);
+        }
+        return sum < 0.0;
+    }
+    true
+}
+
+/// `_nb_wctrl_points` (`path.c:1129`).
+#[inline]
+fn nb_wctrl_points(nb_point: usize) -> usize {
+    nb_point * 3
+}
+
+/// `_border_index_order` (`path.c:915`).
+#[inline]
+fn border_index_order(index: i32, wrap_index: i32, offset: i32) -> i32 {
+    if index >= wrap_index {
+        index
+    } else {
+        index + offset
+    }
+}
+
+/// The transcribed prefix of `_path_find_self_intersection`
+/// (`path.c:1147-1211`): guard, last-valid search, in-place refill of the
+/// invalid samples and the four extrema.
+///
+/// The bitmap scan that follows upstream (`path.c:1213-1431`) is lane
+/// B14-1b′-2's job; this stub reports zero intersections.
+fn refill_invalid_border_samples(border: &mut [f32], nb_corners: usize) -> usize {
+    let border_len = border.len() / 2;
+    if nb_corners == 0 || border_len == 0 {
+        return 0;
+    }
+
+    let border_first = nb_wctrl_points(nb_corners);
+
+    // An invalid sample takes the place of the one before it, which for the
+    // first sample is the last valid one.
+    let mut last_valid = border_len as i32 - 1;
+    while last_valid >= border_first as i32
+        && (border[last_valid as usize * 2] == INVALID_COORDINATE
+            || border[last_valid as usize * 2 + 1] == INVALID_COORDINATE)
+    {
+        last_valid -= 1;
+    }
+    if last_valid < border_first as i32 {
+        return 0;
+    }
+
+    let mut xmin = i32::MAX;
+    let mut xmax = i32::MIN;
+    let mut ymin = i32::MAX;
+    let mut ymax = i32::MIN;
+    let mut posextr = [-1i32; 4]; // xmin, xmax, ymin, ymax
+    for i in border_first..border_len {
+        if border[i * 2] == INVALID_COORDINATE || border[i * 2 + 1] == INVALID_COORDINATE {
+            let src = if i > border_first {
+                i - 1
+            } else {
+                last_valid as usize
+            };
+            border[i * 2] = border[src * 2];
+            border[i * 2 + 1] = border[src * 2 + 1];
+        }
+        if (xmin as f32) > border[i * 2] {
+            xmin = border[i * 2] as i32;
+            posextr[0] = i as i32;
+        }
+        if (xmax as f32) < border[i * 2] {
+            xmax = border[i * 2] as i32;
+            posextr[1] = i as i32;
+        }
+        if (ymin as f32) > border[i * 2 + 1] {
+            ymin = border[i * 2 + 1] as i32;
+            posextr[2] = i as i32;
+        }
+        if (ymax as f32) < border[i * 2 + 1] {
+            ymax = border[i * 2 + 1] as i32;
+            posextr[3] = i as i32;
+        }
+    }
+
+    // Ordered indexes: lane B14-1b′-2's bitmap scan consumes them.
+    let nb_border_p = border_len as i32 - border_first as i32;
+    let posextr_ord: [i32; 4] =
+        std::array::from_fn(|i| border_index_order(posextr[i], posextr[1], nb_border_p));
+    let _ = posextr_ord;
+
+    let _ = (xmin, xmax, ymin, ymax);
+    0
+}
+
+/// `_path_get_pts_border` (`path.c:1436`) with `source = FALSE`: the path and
+/// (optionally) its feathered border in pipe input pixels.
+#[must_use]
+pub fn path_points(
+    nodes: &[PathNode],
+    image: (u32, u32),
+    space: &dyn MaskSpace,
+    with_border: bool,
+) -> PathGeometry {
+    let wd = image.0 as f32;
+    let ht = image.1 as f32;
+    let nb = nodes.len();
+
+    let mut dpoints = DynBuf::new();
+    let mut dborder = DynBuf::new();
+
+    // The source (clone/heal) shift stays zero: `source` is FALSE on every
+    // rendering path.
+    let dx = 0.0f32;
+    let dy = 0.0f32;
+
+    for node in nodes {
+        let buf = dpoints.reserve_n(6);
+        buf[0] = node.ctrl1[0] * wd - dx;
+        buf[1] = node.ctrl1[1] * ht - dy;
+        buf[2] = node.corner[0] * wd - dx;
+        buf[3] = node.corner[1] * ht - dy;
+        buf[4] = node.ctrl2[0] * wd - dx;
+        buf[5] = node.ctrl2[1] * ht - dy;
+    }
+    if with_border {
+        dborder.add_zeros(6 * nb);
+    }
+
+    // Smoothed unit tangent per corner (chord across +/- N neighbours),
+    // consumed by `path_border_get_xy`; decouples the feather from
+    // per-node tangent noise on dense (AI-generated) paths. Sparse masks
+    // skip it to preserve manual geometry.
+    let mut smoothed_tangents: Option<Vec<f32>> = None;
+    if nb >= 30 {
+        let mut corner_xy = vec![0.0f32; 2 * nb];
+        for (i, node) in nodes.iter().enumerate() {
+            corner_xy[i * 2] = node.corner[0] * wd - dx;
+            corner_xy[i * 2 + 1] = node.corner[1] * ht - dy;
+        }
+        let n = std::cmp::max(1, nb as i32 / 40);
+        let mut tangents = vec![0.0f32; 2 * nb];
+        for k in 0..nb {
+            let kp = ((k as i32 - n + nb as i32) % nb as i32) as usize;
+            let kn = ((k as i32 + n) % nb as i32) as usize;
+            let tx = corner_xy[kn * 2] - corner_xy[kp * 2];
+            let ty = corner_xy[kn * 2 + 1] - corner_xy[kp * 2 + 1];
+            let len = (tx * tx + ty * ty).sqrt();
+
+            // The wide chord is only a valid tangent while it points the way
+            // the path locally runs; across a spike or notch narrower than 2N
+            // corners it spans the feature instead and its normal lands on
+            // the inside of one flank. Fall back to the derivative there.
+            let kp1 = ((k as i32 - 1 + nb as i32) % nb as i32) as usize;
+            let kn1 = ((k as i32 + 1) % nb as i32) as usize;
+            let lx = corner_xy[kn1 * 2] - corner_xy[kp1 * 2];
+            let ly = corner_xy[kn1 * 2 + 1] - corner_xy[kp1 * 2 + 1];
+            let llen = (lx * lx + ly * ly).sqrt();
+            let agrees = len > 0.0 && llen > 0.0 && (tx * lx + ty * ly) / (len * llen) >= 0.5;
+
+            if agrees {
+                tangents[k * 2] = tx / len;
+                tangents[k * 2 + 1] = ty / len;
+            } else {
+                tangents[k * 2] = 0.0;
+                tangents[k * 2 + 1] = 0.0;
+            }
+        }
+        smoothed_tangents = Some(tangents);
+    }
+
+    let mut border_init = vec![0.0f32; 6 * nb];
+    let mut gap_fill_segs = IntBuf::new();
+    let cw: i32 = if path_is_clockwise(nodes) { 1 } else { -1 };
+
+    for k in 0..nb {
+        let pb = if with_border { dborder.position() } else { 0 };
+        border_init[k * 6 + 2] = -(pb as f32);
+        let k1 = k;
+        let k2 = (k + 1) % nb;
+        let k3 = (k + 2) % nb;
+        let point1 = &nodes[k1];
+        let point2 = &nodes[k2];
+        let point3 = &nodes[k3];
+        let (t1x, t1y) = match &smoothed_tangents {
+            Some(t) => (t[k1 * 2], t[k1 * 2 + 1]),
+            None => (0.0, 0.0),
+        };
+        let (t2x, t2y) = match &smoothed_tangents {
+            Some(t) => (t[k2 * 2], t[k2 * 2 + 1]),
+            None => (0.0, 0.0),
+        };
+        let (t3x, t3y) = match &smoothed_tangents {
+            Some(t) => (t[k3 * 2], t[k3 * 2 + 1]),
+            None => (0.0, 0.0),
+        };
+        let p1 = [
+            point1.corner[0] * wd - dx,
+            point1.corner[1] * ht - dy,
+            point1.ctrl2[0] * wd - dx,
+            point1.ctrl2[1] * ht - dy,
+            (cw as f32) * point1.border[1] * min_c(wd, ht),
+            t1x,
+            t1y,
+        ];
+        let p2 = [
+            point2.corner[0] * wd - dx,
+            point2.corner[1] * ht - dy,
+            point2.ctrl1[0] * wd - dx,
+            point2.ctrl1[1] * ht - dy,
+            (cw as f32) * point2.border[0] * min_c(wd, ht),
+            t2x,
+            t2y,
+        ];
+        let p3 = [
+            point2.corner[0] * wd - dx,
+            point2.corner[1] * ht - dy,
+            point2.ctrl2[0] * wd - dx,
+            point2.ctrl2[1] * ht - dy,
+            (cw as f32) * point2.border[1] * min_c(wd, ht),
+            t2x,
+            t2y,
+        ];
+        let p4 = [
+            point3.corner[0] * wd - dx,
+            point3.corner[1] * ht - dy,
+            point3.ctrl1[0] * wd - dx,
+            point3.ctrl1[1] * ht - dy,
+            (cw as f32) * point3.border[0] * min_c(wd, ht),
+            t3x,
+            t3y,
+        ];
+
+        let mut rc = [0.0f32; 2];
+        let mut rb = [0.0f32; 2];
+        let mut bmin = [INVALID_COORDINATE; 2];
+        let mut bmax = [INVALID_COORDINATE; 2];
+        let mut cmin = [INVALID_COORDINATE; 2];
+        let mut cmax = [INVALID_COORDINATE; 2];
+
+        path_points_recurs(
+            &p1,
+            &p2,
+            0.0,
+            1.0,
+            &mut cmin,
+            &mut cmax,
+            &mut bmin,
+            &mut bmax,
+            &mut rc,
+            &mut rb,
+            &mut dpoints,
+            &mut dborder,
+            with_border && nb >= 3,
+        );
+
+        // Gaps in the border (sharp edges).
+        if with_border
+            && ((dborder.get(-2) - rb[0]).abs() > 1.0 || (dborder.get(-1) - rb[1]).abs() > 1.0)
+        {
+            bmin[0] = dborder.get(-2);
+            bmin[1] = dborder.get(-1);
+        }
+
+        dpoints.add_2(rc[0], rc[1]);
+
+        // Upstream negates a `size_t` here, so the C value wraps to
+        // 2^64 - position before the float conversion; keep that bit pattern.
+        border_init[k * 6 + 4] = if with_border {
+            (0u64.wrapping_sub(dborder.position() as u64)) as f32
+        } else {
+            0.0
+        };
+
+        if with_border {
+            if rb[0] == INVALID_COORDINATE {
+                if dborder.get(-2) == INVALID_COORDINATE {
+                    if dborder.position() >= 6 * nb + 4 {
+                        dborder.set(-2, dborder.get(-4));
+                        dborder.set(-1, dborder.get(-3));
+                    } else {
+                        // The node header (not a sample) precedes the first
+                        // segment's only sample: use where the next segment's
+                        // border starts.
+                        let mut c0 = 0.0f32;
+                        let mut c1 = 0.0f32;
+                        let mut b0 = 0.0f32;
+                        let mut b1 = 0.0f32;
+                        path_border_get_xy(
+                            &p3, &p4, 0.00001f32, p3[4], &mut c0, &mut c1, &mut b0, &mut b1,
+                        );
+                        dborder.set(-2, b0);
+                        dborder.set(-1, b1);
+                    }
+                }
+                rb[0] = dborder.get(-2);
+                rb[1] = dborder.get(-1);
+            }
+            dborder.add_2(rb[0], rb[1]);
+
+            let start = dborder.buf[pb];
+            dborder.buf[k * 6] = start;
+            border_init[k * 6] = start;
+            let start1 = dborder.buf[pb + 1];
+            dborder.buf[k * 6 + 1] = start1;
+            border_init[k * 6 + 1] = start1;
+        }
+
+        // Ensure there is no gap in the border.
+        if with_border && nb >= 3 {
+            // The next segment's start (t = 0.00001) works around rounding
+            // at a sharp control node where the curve's t = 0 is degenerate.
+            let mut cx = 0.0f32;
+            let mut cy = 0.0f32;
+            let mut bx = 0.0f32;
+            let mut by = 0.0f32;
+            path_border_get_xy(
+                &p3, &p4, 0.00001f32, p3[4], &mut cx, &mut cy, &mut bx, &mut by,
+            );
+            cmin[0] = cx;
+            cmin[1] = cy;
+            bmax[0] = bx;
+            bmax[1] = by;
+            if bmax[0] == INVALID_COORDINATE {
+                let mut cx2 = 0.0f32;
+                let mut cy2 = 0.0f32;
+                let mut bx2 = 0.0f32;
+                let mut by2 = 0.0f32;
+                path_border_get_xy(
+                    &p3, &p4, 0.00001f32, p3[4], &mut cx2, &mut cy2, &mut bx2, &mut by2,
+                );
+                cmin[0] = cx2;
+                cmin[1] = cy2;
+                bmax[0] = bx2;
+                bmax[1] = by2;
+            }
+            // The last segment closes on the border's first valid sample,
+            // which is past the first segment when that one has zero length.
+            if bmax[0] == INVALID_COORDINATE && k == nb - 1 {
+                let mut i = 6 * nb;
+                while i < dborder.position() {
+                    if dborder.buf[i] != INVALID_COORDINATE {
+                        bmax[0] = dborder.buf[i];
+                        bmax[1] = dborder.buf[i + 1];
+                        break;
+                    }
+                    i += 2;
+                }
+            }
+            if bmax[0] - rb[0] > 1.0
+                || bmax[0] - rb[0] < -1.0
+                || bmax[1] - rb[1] > 1.0
+                || bmax[1] - rb[1] < -1.0
+            {
+                path_points_fill_border_gaps(
+                    rc,
+                    rb,
+                    bmax,
+                    &mut dpoints,
+                    &mut dborder,
+                    &mut gap_fill_segs,
+                    path_is_clockwise(nodes),
+                    smoothed_tangents.is_some(),
+                );
+            }
+            // Upstream still writes these two sample pairs; the gap arc takes
+            // `rb`, so nothing reads them afterwards (dead upstream too).
+            let _ = (bmin, cmin);
+        }
+    }
+
+    let points_count = dpoints.position() / 2;
+    let mut points = dpoints.buf;
+    let border_count = dborder.position() / 2;
+    let mut border = dborder.buf;
+
+    // No self-intersection removal yet (lane B14-1b′-2); the stub still
+    // performs the in-place refill that every path takes.
+    let intersections: Vec<f32> = Vec::new();
+    let mut inter_count = 0usize;
+    if with_border {
+        inter_count = refill_invalid_border_samples(&mut border, nb);
+
+        // The search fills invalid samples in from valid ones. A border with
+        // none, as when all nodes sit on one spot, goes onto the path, whose
+        // samples match the border's one for one.
+        if points_count == border_count {
+            for i in nb_wctrl_points(nb)..border_count {
+                if border[i * 2] == INVALID_COORDINATE {
+                    border[i * 2] = points[i * 2];
+                    border[i * 2 + 1] = points[i * 2 + 1];
+                }
+            }
+        }
+
+        // A feather handle copied its segment's first sample before the
+        // search filled the invalid ones in.
+        for k in 0..nb {
+            if border[k * 6] == INVALID_COORDINATE {
+                let pb = (-border_init[k * 6 + 2]) as usize;
+                border[k * 6] = border[pb];
+                border[k * 6 + 1] = border[pb + 1];
+            }
+        }
+    }
+
+    // Apply the distortion modules before the blended one (the loader crop).
+    for point in points.chunks_exact_mut(2) {
+        let mapped = space.input_to_roi([point[0], point[1]]);
+        point[0] = mapped[0];
+        point[1] = mapped[1];
+    }
+    if with_border {
+        for point in border.chunks_exact_mut(2) {
+            let mapped = space.input_to_roi([point[0], point[1]]);
+            point[0] = mapped[0];
+            point[1] = mapped[1];
+        }
+
+        // The falloff bookkeeping is not a coordinate: restore it after the
+        // transform.
+        for k in 0..nb {
+            for i in 2..6 {
+                border[k * 6 + i] = border_init[k * 6 + i];
+            }
+        }
+
+        // Skipping zones written by the self-intersection search; empty
+        // until lane B14-1b′-2.
+        for i in 0..inter_count {
+            let v = intersections[i * 2] as i32;
+            let w = intersections[i * 2 + 1] as i32;
+            if v <= w {
+                border[v as usize * 2] = INVALID_COORDINATE;
+                border[v as usize * 2 + 1] = w as f32;
+            } else {
+                if w > nb_wctrl_points(nb) as i32 {
+                    if border[nb * 6] == INVALID_COORDINATE
+                        && border[nb * 6 + 1] == INVALID_COORDINATE
+                    {
+                        border[nb * 6 + 1] = w as f32;
+                    } else if border[nb * 6] == INVALID_COORDINATE {
+                        border[nb * 6 + 1] = max_c(border[nb * 6 + 1], w as f32);
+                    } else {
+                        border[nb * 6 + 1] = w as f32;
+                    }
+                    border[nb * 6] = INVALID_COORDINATE;
+                }
+                border[v as usize * 2] = INVALID_COORDINATE;
+                border[v as usize * 2 + 1] = INVALID_COORDINATE;
+            }
+        }
+    }
+
+    PathGeometry {
+        points,
+        border: if with_border { Some(border) } else { None },
+    }
+}

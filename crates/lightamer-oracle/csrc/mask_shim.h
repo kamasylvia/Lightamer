@@ -45,6 +45,14 @@ typedef int gboolean;
 #define DT_OMP_FOR_SIMD(...)
 
 #define DT_DEV_TRANSFORM_DIR_BACK_INCL 0
+#define DT_DEV_TRANSFORM_DIR_ALL 1
+#define DT_DEV_TRANSFORM_DIR_FORW_INCL 2
+#define DT_DEV_TRANSFORM_DIR_BACK_EXCL 3
+
+// Upstream's alignment assumption is a codegen hint; the shim's plain
+// malloc/calloc storage is at least 16-byte aligned, so dropping the hint
+// changes no value.
+#define DT_IS_ALIGNED(x) (x)
 
 // Only referenced from `dt_print(...)` arguments, which the macro drops.
 static inline double dt_get_debug_wtime(void)
@@ -64,6 +72,30 @@ typedef struct dt_g_list_t
   void *data;
   struct dt_g_list_t *next;
 } GList;
+
+// glib surface the path fragments walk: `g_list_next` is glib's
+// unchecked field access (every caller guards for NULL first), and the rest
+// are the two list helpers from `src/common/darktable.h` plus the length walk
+// and `g_strlcpy` the dynbuf tag copy uses.
+typedef unsigned int guint;
+#define g_list_next(list) ((list)->next)
+static inline guint g_list_length(const GList *list)
+{
+  guint n = 0;
+  for(; list; list = g_list_next(list)) n++;
+  return n;
+}
+static inline size_t g_strlcpy(char *dest, const char *src, size_t size)
+{
+  const size_t len = strlen(src);
+  if(size > 0)
+  {
+    const size_t copy = len < size - 1 ? len : size - 1;
+    memcpy(dest, src, copy);
+    dest[copy] = '\0';
+  }
+  return len;
+}
 
 typedef struct dt_iop_roi_t
 {
@@ -101,6 +133,9 @@ typedef struct dt_iop_module_t
 typedef struct dt_masks_form_t
 {
   GList *points;
+  // Clone/heal origin (dx, dy, angle); read only by the `source = TRUE`
+  // branch of `_path_get_pts_border`, which the rendering chain never takes.
+  float source[3];
   char name[128];
 } dt_masks_form_t;
 
@@ -112,6 +147,16 @@ typedef struct dt_masks_extent_t
 static inline float *dt_alloc_align_float(const size_t n)
 {
   return (float *)malloc(n * sizeof(float));
+}
+
+static inline int *dt_alloc_align_int(const size_t n)
+{
+  return (int *)malloc(n * sizeof(int));
+}
+
+static inline float *dt_calloc_align_float(const size_t n)
+{
+  return (float *)calloc(n, sizeof(float));
 }
 
 static inline void dt_free_align(void *p)
