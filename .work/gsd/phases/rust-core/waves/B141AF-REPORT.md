@@ -303,7 +303,13 @@ rawprepare 的因子 `buf_in.scale / piece->iscale`（`rawprepare.c:218,243`）�
 4. **自审 E1 的落点**：红线 5 不许动 `crates/lightamer-decode/tests/probe.rs`，故 `fill_facts` 的快测守卫落在允许的 `apps/lightamer-cli/tests/mask_gate.rs`（元数据探针，0.5s，样本缺席即跳过）。
 5. **`crates/lightamer-iop-raw/src/modules/rawprepare/mod.rs:33` 的旧注**（「lightamer-iop-traits is frozen this wave」）评审建议顺手修，但该文件不在本 lane 允许路径（只许机械补 `RawFacts` 字段），记挂账。
 6. **`apps/lightamer-cli/README.md` 未改**：其探针选项段不涉及坐标架（grep 无蒙版坐标表述）。
-7. **`RawFacts` 的 right/bottom 不建模**：`uncropped = p_width + crop_x` 只在合成样张的 crop 0 场合使用；真实构造取 `getUncroppedDim()`（评审 11 的三样张读数即证）。
+7. **前提教训（B14-1a 漏检根因）**：预检写「链上没有几何模块时坐标变换就是恒等」，而门用的
+   22 MP DNG 恰好有非零装载器裁剪（5920×3950 / crop 140/96）——「A 等于 B」的前提只用零裁剪
+   样张验过，从未用会变的那张样本证。本批的处置：对照架不再拿前提当条件，两个 `dt_dev_distort_*`
+   桩改调逐字 rawprepare 片段；新逐位门用非零裁剪样本，并把 B14-1a 的错模型当正对照（必须逐位
+   不同）；接线门钉死 (60,40)=1 / (100,50)=0。凡「A 等于 B」的守卫，今后必须用使 A≠B 的样本
+   去证。
+8. **`RawFacts` 的 right/bottom 不建模**：`uncropped = p_width + crop_x` 只在合成样张的 crop 0 场合使用；真实构造取 `getUncroppedDim()`（评审 11 的三样张读数即证）。
 
 ## 10 挂账
 
