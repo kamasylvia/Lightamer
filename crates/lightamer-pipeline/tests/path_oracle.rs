@@ -6,14 +6,16 @@
 //! loader-crop stub (the verbatim rawprepare `distort_transform`). Every
 //! sample compares by `to_bits`, including the per-node control head.
 //!
-//! Not yet covered: borders that self-intersect. The Rust side keeps the
-//! in-place refill prefix of `_path_find_self_intersection` but stubs the
-//! bitmap scan (lane B14-1b′-2), so each feather fixture is asserted to have
-//! no `INVALID_COORDINATE` border sample (an intersection always writes a
-//! skip zone, and the refill runs before it). Several shapes the task book
-//! listed self-intersect in the pinned upstream (sharp polygons across most
-//! feather sizes, the raw reversed node order, the coincident-node shape);
-//! `B141BP1-REPORT.md` §9 records the probe readouts and the substitutions.
+//! Not covered here: nothing. Self-intersection runs in two tiers. The
+//! original fixtures assert their border has no `INVALID_COORDINATE` sample
+//! (the plain geometry path); the `skip zones` fixtures assert the opposite
+//! up front — the oracle border must carry at least one skip-zone sample —
+//! before comparing bitwise, so a fixture that silently leaves the
+//! self-intersection domain fails on the assertion instead of passing empty.
+//! Shapes that self-intersect in the pinned upstream: sharp polygons across
+//! most feather sizes, the raw reversed node order, the coincident-node
+//! shapes and the sharp pentagram; `B141BP2-REPORT.md` records the probe
+//! readouts.
 //!
 //! Every fixture runs on the uncropped frame and with the 22 MP sample's
 //! loader crop (140/96 over 5920x3950); the crop arm's output must differ from
@@ -221,6 +223,66 @@ fn f12() -> Vec<PathNode> {
     )
 }
 
+/// F14: F2's node order reversed with the controls left in place (a bare
+/// reversal, unlike `reverse_path`'s control swap). The border crosses itself
+/// heavily: this is the shape that drives the scan past the wrap point.
+fn f14() -> Vec<PathNode> {
+    with_border(f2(), 0.03).into_iter().rev().collect()
+}
+
+/// F15: sharp triangle with a feather wide enough for skip zones.
+fn f15() -> Vec<PathNode> {
+    with_border(square(&[[0.5, 0.15], [0.85, 0.75], [0.15, 0.75]]), 0.05)
+}
+
+/// F16: sharp pentagram (star traversal order): two crossings, one skip zone.
+fn f16() -> Vec<PathNode> {
+    with_border(
+        square(&[[0.5, 0.1], [0.2, 0.85], [0.9, 0.4], [0.1, 0.4], [0.8, 0.85]]),
+        0.01,
+    )
+}
+
+/// F17: two coincident sharp nodes at the head of the list, feathered: the
+/// first segment degenerates and takes the segment-tail repair's else arm.
+fn f17() -> Vec<PathNode> {
+    with_border(
+        square(&[[0.3, 0.3], [0.3, 0.3], [0.6, 0.25], [0.7, 0.6], [0.4, 0.75]]),
+        0.02,
+    )
+}
+
+/// F18: the same coincident pair in the middle of the list (the
+/// `position >= 6 * nb + 4` arm of the segment-tail repair).
+fn f18() -> Vec<PathNode> {
+    with_border(
+        square(&[
+            [0.3, 0.3],
+            [0.6, 0.25],
+            [0.6, 0.25],
+            [0.7, 0.6],
+            [0.4, 0.75],
+        ]),
+        0.02,
+    )
+}
+
+/// F19: the F8b 80-node spike loop at a feather that self-intersects; the
+/// optimization pass runs on a long border here.
+fn f19() -> Vec<PathNode> {
+    let mut corners = loop_corners(80, 0.3);
+    let spike = 10;
+    let angle = std::f32::consts::TAU * spike as f32 / 80.0;
+    corners[spike] = [0.5 + 0.6 * angle.cos(), 0.5 + 0.6 * angle.sin()];
+    with_border(smooth_loop(&corners), 0.004)
+}
+
+/// F20: three nodes on one spot: every border sample is unset, the search
+/// bails out, and the path samples are copied onto the border.
+fn f20() -> Vec<PathNode> {
+    with_border(square(&[[0.4, 0.4], [0.4, 0.4], [0.4, 0.4]]), 0.01)
+}
+
 fn flat(nodes: &[PathNode]) -> Vec<f32> {
     let mut out = Vec::with_capacity(nodes.len() * 9);
     for node in nodes {
@@ -373,4 +435,154 @@ fn varying_feather_matches_oracle_bitwise() {
     // like upstream's double literals. An all-f32 form misses by one ulp.
     check_pair(&f11(), "F11 varying feather loop", true);
     check_pair(&f12(), "F12 varying feather ring", true);
+}
+
+/// Runs one self-intersecting fixture on both frames. Each arm must show at
+/// least one skip zone on the oracle side — proof the fixture really is in the
+/// self-intersection domain — and every sample must match bitwise, the head
+/// skip-zone registers included.
+fn check_skip_zones(nodes: &[PathNode], label: &str) {
+    let head = 3 * nodes.len();
+    for (arm, image, crop) in [
+        ("identity", (IMAGE_W, IMAGE_H), [0, 0]),
+        ("cropped", UNCROPPED, CROP),
+    ] {
+        let space = space_for(crop);
+        let ours = path_points(nodes, image, space.as_ref(), true);
+        let (theirs_points, theirs_border) = probe_mask_path_pts(
+            &flat(nodes),
+            (image.0 as i32, image.1 as i32),
+            (crop[0], crop[1]),
+            true,
+        )
+        .unwrap();
+
+        assert_bits_eq(
+            &ours.points,
+            &theirs_points,
+            &format!("{label} {arm} points"),
+        );
+        let border = ours.border.as_ref().unwrap();
+        assert!(
+            (head..theirs_border.len() / 2)
+                .any(|i| theirs_border[i * 2].to_bits() == INVALID_COORDINATE.to_bits()),
+            "{label} {arm}: oracle border has no skip zone; fixture left the self-intersection domain"
+        );
+        assert_bits_eq(border, &theirs_border, &format!("{label} {arm} border"));
+    }
+    assert_crop_moves(nodes, label);
+}
+
+/// The collapsed shape: every node on one spot. The search bails out before
+/// the scan, the copy loop puts the path samples onto the border, and the
+/// oracle's border sampling equals its path samples with no skip zone.
+fn check_collapsed(nodes: &[PathNode], label: &str) {
+    let head = 3 * nodes.len();
+    for (arm, image, crop) in [
+        ("identity", (IMAGE_W, IMAGE_H), [0, 0]),
+        ("cropped", UNCROPPED, CROP),
+    ] {
+        let space = space_for(crop);
+        let ours = path_points(nodes, image, space.as_ref(), true);
+        let (theirs_points, theirs_border) = probe_mask_path_pts(
+            &flat(nodes),
+            (image.0 as i32, image.1 as i32),
+            (crop[0], crop[1]),
+            true,
+        )
+        .unwrap();
+
+        assert_bits_eq(
+            &ours.points,
+            &theirs_points,
+            &format!("{label} {arm} points"),
+        );
+        let border = ours.border.as_ref().unwrap();
+        assert_eq!(
+            border.len(),
+            theirs_border.len(),
+            "{label} {arm}: border length"
+        );
+        assert_eq!(
+            ours.points.len(),
+            border.len(),
+            "{label} {arm}: border and path sample counts differ; fixture is not the collapsed shape"
+        );
+        assert_bits_eq(border, &theirs_border, &format!("{label} {arm} border"));
+        for i in head..border.len() / 2 {
+            assert_ne!(
+                theirs_border[i * 2].to_bits(),
+                INVALID_COORDINATE.to_bits(),
+                "{label} {arm}: oracle border sample {i} is a skip zone"
+            );
+            assert_eq!(
+                theirs_border[i * 2].to_bits(),
+                theirs_points[i * 2].to_bits(),
+                "{label} {arm}: oracle border sample {i} x differs from the path sample"
+            );
+            assert_eq!(
+                theirs_border[i * 2 + 1].to_bits(),
+                theirs_points[i * 2 + 1].to_bits(),
+                "{label} {arm}: oracle border sample {i} y differs from the path sample"
+            );
+        }
+    }
+    assert_crop_moves(nodes, label);
+}
+
+/// The loader crop must move the output: same positive control `check_pair`
+/// asserts, needed here because those fixtures cannot use `check`.
+fn assert_crop_moves(nodes: &[PathNode], label: &str) {
+    let uncropped = path_points(nodes, UNCROPPED, &IdentitySpace, true);
+    let cropped = path_points(nodes, UNCROPPED, &CropSpace::new(CROP[0], CROP[1]), true);
+    let (u, c) = match (uncropped.border.as_ref(), cropped.border.as_ref()) {
+        (Some(u), Some(c)) => (u, c),
+        _ => (&uncropped.points, &cropped.points),
+    };
+    assert_ne!(
+        c[0].to_bits(),
+        u[0].to_bits(),
+        "{label}: crop positive control did not move the output"
+    );
+}
+
+#[test]
+fn self_intersection_skip_zones_match_oracle_bitwise() {
+    // F1 without a feather still self-intersects at the sharp corners.
+    check_skip_zones(&f1(), "F13 sharp square skip zones");
+    check_skip_zones(&f14(), "F14 bare reversed feather");
+    check_skip_zones(&f15(), "F15 sharp feather 0.05");
+    check_skip_zones(&f16(), "F16 sharp pentagram");
+    check_skip_zones(&f17(), "F17 coincident at the head");
+    check_skip_zones(&f18(), "F18 coincident in the middle");
+    check_skip_zones(&f19(), "F19 dense spike feather");
+    check_collapsed(&f20(), "F20 all nodes on one spot");
+}
+
+#[test]
+fn wrapped_skip_zone_uses_the_head_registers() {
+    // F14's crossings wrap past the scan start; a `v > w` pair whose end lies
+    // beyond the control head is the only path that writes the first sample
+    // pair to `(INVALID, w)`.
+    let nodes = f14();
+    let head = 6 * nodes.len();
+    for (arm, image, crop) in [
+        ("identity", (IMAGE_W, IMAGE_H), [0, 0]),
+        ("cropped", UNCROPPED, CROP),
+    ] {
+        let space = space_for(crop);
+        let border = path_points(&nodes, image, space.as_ref(), true)
+            .border
+            .unwrap();
+        assert_eq!(
+            border[head].to_bits(),
+            INVALID_COORDINATE.to_bits(),
+            "{arm}: first sample x should be the wrapped skip-zone register"
+        );
+        assert_ne!(
+            border[head + 1].to_bits(),
+            INVALID_COORDINATE.to_bits(),
+            "{arm}: first sample y should hold the wrapped end index"
+        );
+    }
 }

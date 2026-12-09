@@ -2,21 +2,16 @@
 //! Path masks: the free-form Bézier outline and its feathered border.
 //!
 //! Upstream counterpart: `_path_get_pts_border` (`src/develop/masks/path.c:1436`)
-//! and every helper it calls except the self-intersection bitmap scan. The
+//! and every helper it calls, including the self-intersection bitmap scan. The
 //! transcription is line-by-line: the point order, the matrix of per-segment
 //! data (`corner`, outgoing/incoming control, signed radius, smoothed unit
-//! tangent), the recursive subdivision, the gap arcs and the head bookkeeping
-//! are upstream's.
+//! tangent), the recursive subdivision, the gap arcs, the head bookkeeping and
+//! the skip zones are upstream's.
 //!
 //! Not transcribed here:
 //!
 //! - the `source` branch (`source = TRUE`, clone/heal): the rendering chain
-//!   always passes `FALSE`, so `dx`/`dy` stay zero and no extra transform runs;
-//! - the self-intersection bitmap scan (`_path_find_self_intersection`'s `(c)`
-//!   part): a stub runs only the in-place refill of invalid samples and the
-//!   extrema pass, then reports zero intersections. Lane B14-1b′-2 replaces it;
-//!   until then the bit-exact gate uses fixtures whose border has no
-//!   `INVALID_COORDINATE` samples (no self-intersection means no skip zones).
+//!   always passes `FALSE`, so `dx`/`dy` stay zero and no extra transform runs.
 //!
 //! Shapes are stored in input-image normalized coordinates and scaled by the
 //! uncropped pipe input, exactly like the other drawn shapes; `MaskSpace`
@@ -430,8 +425,10 @@ fn path_points_recurs(
 
 /// `_path_fill_gaps` (`path.c:657`): rasterize the straight line between two
 /// border samples as a 4-connected run of pixel centers.
-// Consumed by the lane B14-1b′-2 bitmap scan; kept transcribed next to it.
-#[expect(dead_code)]
+///
+/// The numerator is an `int` product converted once to `f32` (upstream's
+/// `(j - lastx) * (y - lasty) / (float)(x - lastx) + lasty`): it can exceed
+/// 2^24 on real frames, so multiplying two `f32`s there would diverge.
 fn path_fill_gaps(lastx: i32, lasty: i32, x: i32, y: i32, points: &mut DynBuf) -> i32 {
     points.reset();
     points.add_2(x as f32, y as f32);
@@ -482,6 +479,36 @@ fn path_fill_gaps(lastx: i32, lasty: i32, x: i32, y: i32, points: &mut DynBuf) -
         }
     }
     1
+}
+
+/// Sine and cosine of one `f32` angle from the system libm, in one call.
+///
+/// The reference TU computes `cmax + rr * cosf(aa)` and `cmax + rr * sinf(aa)`
+/// next to each other; clang contracts the pair into Apple's
+/// `__sincosf_stret`, and that function rounds some angles one ulp away from
+/// separate `sinf`/`cosf`. The arc geometry is gated bit-exactly, so call the
+/// paired function the reference is compiled to.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[expect(unsafe_code)] // one extern declaration, SAFETY note at the call
+fn sincos_f32(x: f32) -> (f32, f32) {
+    #[repr(C)]
+    struct Float2 {
+        sin: f32,
+        cos: f32,
+    }
+    unsafe extern "C" {
+        fn __sincosf_stret(x: f32) -> Float2;
+    }
+    // SAFETY: pure libm function over one `f32`; returns two floats by value.
+    let pair = unsafe { __sincosf_stret(x) };
+    (pair.sin, pair.cos)
+}
+
+/// Other hosts have no `__sincosf_stret`, and clang does not contract the
+/// pair there either.
+#[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
+fn sincos_f32(x: f32) -> (f32, f32) {
+    (x.sin(), x.cos())
 }
 
 /// `_path_points_fill_border_gaps` (`path.c:733`): close a gap between two
@@ -568,8 +595,9 @@ fn path_points_fill_border_gaps(
             let o = 2 * (i - 1) as usize;
             dpoints_ptr[o] = cmax[0];
             dpoints_ptr[o + 1] = cmax[1];
-            dborder_ptr[o] = cmax[0] + rr * aa.cos();
-            dborder_ptr[o + 1] = cmax[1] + rr * aa.sin();
+            let (sin_aa, cos_aa) = sincos_f32(aa);
+            dborder_ptr[o] = cmax[0] + rr * cos_aa;
+            dborder_ptr[o + 1] = cmax[1] + rr * sin_aa;
             rr += incrr;
             aa += incra;
             i += 1;
@@ -608,31 +636,211 @@ fn border_index_order(index: i32, wrap_index: i32, offset: i32) -> i32 {
     }
 }
 
-/// The transcribed prefix of `_path_find_self_intersection`
-/// (`path.c:1147-1211`): guard, last-valid search, in-place refill of the
-/// invalid samples and the four extrema.
+/// `_dist_squared_2d` (`path.c:899`).
+#[inline]
+fn dist_squared_2d(x1: f32, y1: f32, x2: f32, y2: f32) -> f32 {
+    (x1 - x2) * (x1 - x2) + (y1 - y2) * (y1 - y2)
+}
+
+/// `_border_index_wrap_around` (`path.c:907`).
 ///
-/// The bitmap scan that follows upstream (`path.c:1213-1431`) is lane
-/// B14-1b′-2's job; this stub reports zero intersections.
-fn refill_invalid_border_samples(border: &mut [f32], nb_corners: usize) -> usize {
-    let border_len = border.len() / 2;
-    if nb_corners == 0 || border_len == 0 {
-        return 0;
+/// C's `%` truncates toward zero, so `idx == min - 1` comes back as `min - 1`,
+/// not `max - 1`: only `idx + 1` wraps. `find_closer_point` therefore reads
+/// the control head for the point before the first border sample, exactly as
+/// upstream does. Do not "fix" this to `rem_euclid`.
+#[inline]
+fn border_index_wrap_around(min: i32, max: i32, idx: i32) -> i32 {
+    ((idx - min) % (max - min)) + min
+}
+
+/// `_find_closer_point` (`path.c:936`): the neighbor of `idx_optimize` that
+/// sits closer to `idx_fixed`, or `idx_optimize` itself (strict `<`).
+///
+/// The initial distance uses `(idx_fixed, idx_optimize)`; the two neighbor
+/// distances use `(neighbor, idx_fixed)`, upstream's argument order.
+fn find_closer_point(
+    border: &[f32],
+    border_first: i32,
+    border_last: i32,
+    idx_fixed: i32,
+    idx_optimize: i32,
+) -> i32 {
+    let mut min_dist = dist_squared_2d(
+        border[idx_fixed as usize * 2],
+        border[idx_fixed as usize * 2 + 1],
+        border[idx_optimize as usize * 2],
+        border[idx_optimize as usize * 2 + 1],
+    );
+    let mut min_idx = idx_optimize;
+
+    let neighbors = [
+        border_index_wrap_around(border_first, border_last, idx_optimize - 1),
+        border_index_wrap_around(border_first, border_last, idx_optimize + 1),
+    ];
+
+    for &neighbor in &neighbors {
+        let dist = dist_squared_2d(
+            border[neighbor as usize * 2],
+            border[neighbor as usize * 2 + 1],
+            border[idx_fixed as usize * 2],
+            border[idx_fixed as usize * 2 + 1],
+        );
+        if dist < min_dist {
+            min_dist = dist;
+            min_idx = neighbor;
+        }
     }
 
-    let border_first = nb_wctrl_points(nb_corners);
+    min_idx
+}
+
+/// `_optimize_intersection_points` (`path.c:983`): pull both ends of a cut
+/// toward each other, one border sample at a time, without crossing
+/// `border_wrap` or the caller's ordered bounds.
+// The four bounds are upstream's arguments; folding them into a struct would
+// hide which one feeds which call.
+fn optimize_intersection_points(
+    border: &[f32],
+    border_first: i32,
+    border_wrap: i32,
+    border_last: i32,
+    idx1: &mut i32,
+    idx2: &mut i32,
+    idx1_min_ord: i32,
+    idx1_max_ord: i32,
+    idx2_min_ord: i32,
+    idx2_max_ord: i32,
+) {
+    const MAX_ITER: i32 = 20;
+    let mut iter = 0;
+
+    let nb_border_p = border_last - border_first;
+
+    let idx1_ord = border_index_order(*idx1, border_wrap, nb_border_p);
+    let idx2_ord = border_index_order(*idx2, border_wrap, nb_border_p);
+
+    // Do not optimize segments that are very short.
+    if idx1_ord + 2 * (MAX_ITER + 1) > idx2_ord {
+        return;
+    }
+
+    while iter < MAX_ITER {
+        let mut new_idx1 = find_closer_point(border, border_first, border_last, *idx2, *idx1);
+
+        if (*idx1 >= border_wrap) != (new_idx1 >= border_wrap) {
+            new_idx1 = *idx1; // revert, don't move a point across border_wrap
+        }
+
+        let new_idx1_ord = border_index_order(new_idx1, border_wrap, nb_border_p);
+        if new_idx1_ord < idx1_min_ord || new_idx1_ord > idx1_max_ord {
+            new_idx1 = *idx1; // revert, don't move a point out of bounds
+        }
+
+        let idx1_updated = if new_idx1 == *idx1 {
+            false
+        } else {
+            *idx1 = new_idx1;
+            true
+        };
+
+        let mut new_idx2 = find_closer_point(border, border_first, border_last, *idx1, *idx2);
+
+        if (*idx2 >= border_wrap) != (new_idx2 >= border_wrap) {
+            new_idx2 = *idx2; // revert, don't move a point across border_wrap
+        }
+
+        let new_idx2_ord = border_index_order(new_idx2, border_wrap, nb_border_p);
+        if new_idx2_ord < idx2_min_ord || new_idx2_ord > idx2_max_ord {
+            new_idx2 = *idx2; // revert, don't move a point out of bounds
+        }
+
+        if new_idx2 != *idx2 {
+            *idx2 = new_idx2;
+        } else if !idx1_updated {
+            // Optimization tried both sides and did not find an improvement.
+            break;
+        }
+
+        iter += 1;
+    }
+}
+
+/// `_check_cutable` (`path.c:1085`): may this border segment be cut out?
+///
+/// The fill-arc table stores positions in the path-points (`dpoints`) domain
+/// while `seg_start` / `seg_end` and the extrema are border-domain and already
+/// ordered. Upstream compares the two as is; transcribed unchanged, do not
+/// "fix" the domains.
+fn check_cutable(
+    seg_start: i32,
+    seg_end: i32,
+    extrema_ord: &[i32; 4],
+    gap_fill_segments: &IntBuf,
+) -> bool {
+    const FILL_POINT_CUT_RATIO: f32 = 0.5;
+    let seg_len = (seg_end - seg_start) as f32;
+    let mut fill_len = 0.0f32;
+
+    let mut i = 0;
+    while i < gap_fill_segments.buf.len() {
+        let fill_start = gap_fill_segments.buf[i];
+        let fill_end = gap_fill_segments.buf[i + 1];
+
+        if fill_end >= seg_start && fill_start <= seg_end {
+            fill_len += (i32::min(seg_end, fill_end) - i32::max(seg_start, fill_start)) as f32;
+        }
+        i += 2;
+    }
+    if fill_len / seg_len > FILL_POINT_CUT_RATIO {
+        return true;
+    }
+
+    // Not mostly fill points, but still cuttable if it holds no extremum.
+    for &extremum in extrema_ord {
+        if seg_start < extremum && extremum < seg_end {
+            return false;
+        }
+    }
+
+    true
+}
+
+/// `_path_find_self_intersection` (`path.c:1145`): refill the invalid border
+/// samples in place, then scan the border's pixel bitmap for revisited pixels.
+///
+/// Returns the intersections as interleaved `(start, end)` sample indexes, the
+/// content of upstream's `inter` dynbuf: empty when there is none, and also
+/// empty when a filled point leaves the shape's bounding box (upstream returns
+/// 0 there too, discarding the intersections found so far; the in-place refill
+/// has already happened and stays).
+///
+/// The pairs ride in `f32` like upstream's dynbuf; both indexes stay below
+/// 2^24 for any real frame, where `i32` and `f32` round-trip exactly.
+fn path_find_self_intersections(
+    border: &mut [f32],
+    nb_corners: usize,
+    gap_fill_segments: &IntBuf,
+) -> Vec<f32> {
+    // Everything below is upstream's `int` arithmetic; slices index later.
+    let border_len = (border.len() / 2) as i32;
+    if nb_corners == 0 || border_len == 0 {
+        return Vec::new();
+    }
+
+    let border_first = nb_wctrl_points(nb_corners) as i32;
+    let nb_border_p = border_len - border_first;
 
     // An invalid sample takes the place of the one before it, which for the
     // first sample is the last valid one.
-    let mut last_valid = border_len as i32 - 1;
-    while last_valid >= border_first as i32
+    let mut last_valid = border_len - 1;
+    while last_valid >= border_first
         && (border[last_valid as usize * 2] == INVALID_COORDINATE
             || border[last_valid as usize * 2 + 1] == INVALID_COORDINATE)
     {
         last_valid -= 1;
     }
-    if last_valid < border_first as i32 {
-        return 0;
+    if last_valid < border_first {
+        return Vec::new();
     }
 
     let mut xmin = i32::MAX;
@@ -642,41 +850,251 @@ fn refill_invalid_border_samples(border: &mut [f32], nb_corners: usize) -> usize
     // Upstream `int posextr[4] = { -1 };`: first slot -1, the rest zero.
     let mut posextr = [-1i32, 0, 0, 0]; // xmin, xmax, ymin, ymax
     for i in border_first..border_len {
-        if border[i * 2] == INVALID_COORDINATE || border[i * 2 + 1] == INVALID_COORDINATE {
-            let src = if i > border_first {
-                i - 1
-            } else {
-                last_valid as usize
-            };
-            border[i * 2] = border[src * 2];
-            border[i * 2 + 1] = border[src * 2 + 1];
+        if border[i as usize * 2] == INVALID_COORDINATE
+            || border[i as usize * 2 + 1] == INVALID_COORDINATE
+        {
+            let src = if i > border_first { i - 1 } else { last_valid };
+            border[i as usize * 2] = border[src as usize * 2];
+            border[i as usize * 2 + 1] = border[src as usize * 2 + 1];
         }
-        if (xmin as f32) > border[i * 2] {
-            xmin = border[i * 2] as i32;
-            posextr[0] = i as i32;
+        if (xmin as f32) > border[i as usize * 2] {
+            xmin = border[i as usize * 2] as i32;
+            posextr[0] = i;
         }
-        if (xmax as f32) < border[i * 2] {
-            xmax = border[i * 2] as i32;
-            posextr[1] = i as i32;
+        if (xmax as f32) < border[i as usize * 2] {
+            xmax = border[i as usize * 2] as i32;
+            posextr[1] = i;
         }
-        if (ymin as f32) > border[i * 2 + 1] {
-            ymin = border[i * 2 + 1] as i32;
-            posextr[2] = i as i32;
+        if (ymin as f32) > border[i as usize * 2 + 1] {
+            ymin = border[i as usize * 2 + 1] as i32;
+            posextr[2] = i;
         }
-        if (ymax as f32) < border[i * 2 + 1] {
-            ymax = border[i * 2 + 1] as i32;
-            posextr[3] = i as i32;
+        if (ymax as f32) < border[i as usize * 2 + 1] {
+            ymax = border[i as usize * 2 + 1] as i32;
+            posextr[3] = i;
         }
     }
 
-    // Ordered indexes: lane B14-1b′-2's bitmap scan consumes them.
-    let nb_border_p = border_len as i32 - border_first as i32;
+    // posextr[1] (x max) is the loop start: a point where no self-crossing
+    // can be. The ordered index range is [posextr[1], posextr[1] + nb_border_p).
     let posextr_ord: [i32; 4] =
         std::array::from_fn(|i| border_index_order(posextr[i], posextr[1], nb_border_p));
-    let _ = posextr_ord;
+    let border_last_ord = posextr_ord[1] + nb_border_p - 1;
 
-    let _ = (xmin, xmax, ymin, ymax);
-    0
+    xmin -= 1;
+    ymin -= 1;
+    xmax += 1;
+    ymax += 1;
+    let hb = ymax - ymin;
+    let wb = xmax - xmin;
+
+    // C: `const size_t ss = (size_t)hb * wb;` — the cast wraps a negative side
+    // to a huge value, and the sign check below returns anyway.
+    let ss = (hb as usize).wrapping_mul(wb as usize);
+    if ss < 10 || hb < 0 || wb < 0 {
+        return Vec::new();
+    }
+    let mut binter = vec![0i32; ss];
+
+    // Emptied by every `path_fill_gaps` call; the initial capacity upstream
+    // passes is irrelevant to the content.
+    let mut extra = DynBuf::new();
+
+    let prev = if posextr[1] > border_first {
+        posextr[1] - 1
+    } else {
+        border_len - 1
+    };
+    let mut lastx = border[prev as usize * 2] as i32;
+    let mut lasty = border[prev as usize * 2 + 1] as i32;
+
+    let mut intersections: Vec<f32> = Vec::new();
+    let mut inter_count = 0i32;
+
+    for ii in border_first..border_len {
+        // Walk from the x-maximum extrema and wrap once at border_len.
+        let mut i = ii - border_first + posextr[1];
+        if i >= border_len {
+            i -= nb_border_p;
+        }
+
+        if inter_count >= nb_corners as i32 * 4 {
+            break;
+        }
+
+        path_fill_gaps(
+            lastx,
+            lasty,
+            border[i as usize * 2] as i32,
+            border[i as usize * 2 + 1] as i32,
+            &mut extra,
+        );
+
+        // `extra` holds every point between the last one and the current one;
+        // visit them backwards, register each, and compare with what the
+        // bitmap already holds.
+        let extra_points = (extra.position() / 2) as i32;
+        for j in (0..extra_points).rev() {
+            let xx = extra.buf[j as usize * 2] as i32;
+            let yy = extra.buf[j as usize * 2 + 1] as i32;
+
+            // The pixel index alone would wrap into another row.
+            if xx < xmin || xx >= xmax || yy < ymin || yy >= ymax {
+                return Vec::new();
+            }
+            let pixel = ((yy - ymin) * wb + (xx - xmin)) as usize;
+            if xx == lastx && yy == lasty {
+                // We have not moved from the last pixel: not a self-crossing.
+                binter[pixel] = i;
+                continue;
+            }
+            lastx = xx;
+            lasty = yy;
+
+            // Also check two neighbors: the samples skip pixels.
+            let mut v = [0i32; 3];
+            v[0] = binter[pixel];
+            if xx > xmin {
+                v[1] = binter[pixel - 1];
+            }
+            if yy > ymin {
+                v[2] = binter[pixel - wb as usize];
+            }
+
+            for &vk in &v {
+                if vk == i || vk == i - 1 {
+                    continue;
+                }
+
+                if vk == 0 {
+                    // Nothing was registered at this pixel yet.
+                    binter[pixel] = i;
+                    continue;
+                }
+
+                // A border point already registered here: a self-crossing
+                // between vk and i.
+                let curr_start = vk;
+                let curr_end = i;
+
+                let curr_start_ord = border_index_order(curr_start, posextr[1], nb_border_p);
+                let curr_end_ord = border_index_order(curr_end, posextr[1], nb_border_p);
+
+                // Upstream asserts both here; its TU is built with NDEBUG and
+                // the product keeps no asserts either.
+
+                if !check_cutable(
+                    curr_start_ord,
+                    curr_end_ord,
+                    &posextr_ord,
+                    gap_fill_segments,
+                ) {
+                    continue;
+                }
+
+                if inter_count == 0 {
+                    // First self-crossing: no overlap to reconcile.
+                    let mut opt_start = curr_start;
+                    let mut opt_end = curr_end;
+                    optimize_intersection_points(
+                        border,
+                        border_first,
+                        posextr[1],
+                        border_len,
+                        &mut opt_start,
+                        &mut opt_end,
+                        posextr[1],
+                        border_last_ord,
+                        posextr[1],
+                        curr_end_ord,
+                    );
+                    intersections.push(opt_start as f32);
+                    intersections.push(opt_end as f32);
+                    inter_count += 1;
+                    continue;
+                }
+
+                // Compare against every previously found self-crossing.
+                // `prev_end_ord` of the completed walk is recomputed below from
+                // the last entry: upstream reads the loop variable after the
+                // loop, which Rust's definite-initialization cannot express
+                // without an artificial first iteration.
+                let mut n = 0;
+                while n < inter_count {
+                    let prev_start = intersections[n as usize * 2] as i32;
+                    let prev_end = intersections[n as usize * 2 + 1] as i32;
+
+                    let prev_start_ord = border_index_order(prev_start, posextr[1], nb_border_p);
+                    let prev_end_ord = border_index_order(prev_end, posextr[1], nb_border_p);
+
+                    if prev_start_ord <= curr_start_ord && curr_start_ord <= prev_end_ord {
+                        // The new one starts inside a previous one: nothing to
+                        // do, its start lies on a segment already cut.
+                        break;
+                    }
+                    if curr_start_ord < prev_start_ord && prev_end_ord < curr_end_ord {
+                        // The new one fully contains an old one: drop the old
+                        // tail of the list and keep the larger cut.
+                        intersections.truncate(n as usize * 2);
+                        inter_count = n + 1;
+
+                        let mut opt_start = curr_start;
+                        let mut opt_end = curr_end;
+                        optimize_intersection_points(
+                            border,
+                            border_first,
+                            posextr[1],
+                            border_len,
+                            &mut opt_start,
+                            &mut opt_end,
+                            posextr[1],
+                            prev_start_ord,
+                            prev_end_ord,
+                            curr_end_ord,
+                        );
+                        intersections.push(opt_start as f32);
+                        intersections.push(opt_end as f32);
+                        break;
+                    }
+                    n += 1;
+                }
+
+                if n == inter_count {
+                    // Walked through: the last entry is the one upstream still
+                    // holds in `prev_end_ord`.
+                    let prev_end_ord = if inter_count > 0 {
+                        let last_end = intersections[(inter_count as usize - 1) * 2 + 1] as i32;
+                        border_index_order(last_end, posextr[1], nb_border_p)
+                    } else {
+                        0 // unreachable: the first intersection took the branch above
+                    };
+
+                    if prev_end_ord < curr_start_ord {
+                        // A new self-crossing that does not overlap the last one.
+                        let mut opt_start = curr_start;
+                        let mut opt_end = curr_end;
+                        optimize_intersection_points(
+                            border,
+                            border_first,
+                            posextr[1],
+                            border_len,
+                            &mut opt_start,
+                            &mut opt_end,
+                            prev_end_ord,
+                            border_last_ord,
+                            posextr[1],
+                            curr_end_ord,
+                        );
+                        intersections.push(opt_start as f32);
+                        intersections.push(opt_end as f32);
+                        inter_count += 1;
+                    }
+                }
+            }
+        }
+    }
+
+    intersections
 }
 
 /// `_path_get_pts_border` (`path.c:1436`) with `source = FALSE`: the path and
@@ -960,13 +1378,13 @@ pub fn path_points(
     let border_count = dborder.position() / 2;
     let mut border = dborder.buf;
 
-    // No self-intersection removal yet (lane B14-1b′-2); the stub still
-    // performs the in-place refill that every path takes.
-    let intersections: Vec<f32> = Vec::new();
-    let mut inter_count = 0usize;
+    let intersections = if with_border {
+        path_find_self_intersections(&mut border, nb, &gap_fill_segs)
+    } else {
+        Vec::new()
+    };
+    let inter_count = intersections.len() / 2;
     if with_border {
-        inter_count = refill_invalid_border_samples(&mut border, nb);
-
         // The search fills invalid samples in from valid ones. A border with
         // none, as when all nodes sit on one spot, goes onto the path, whose
         // samples match the border's one for one.
@@ -1011,8 +1429,7 @@ pub fn path_points(
             }
         }
 
-        // Skipping zones written by the self-intersection search; empty
-        // until lane B14-1b′-2.
+        // Skip zones written by the self-intersection search.
         for i in 0..inter_count {
             let v = intersections[i * 2] as i32;
             let w = intersections[i * 2 + 1] as i32;
@@ -1041,5 +1458,27 @@ pub fn path_points(
     PathGeometry {
         points,
         border: if with_border { Some(border) } else { None },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{border_index_order, border_index_wrap_around};
+
+    #[test]
+    fn wrap_around_truncates_toward_zero() {
+        // Upstream's `%` gives `min - 1` back for `idx == min - 1`; only `+1`
+        // wraps to `min`. These are the values `find_closer_point` probes.
+        assert_eq!(border_index_wrap_around(9, 18, 8), 8);
+        assert_eq!(border_index_wrap_around(9, 18, 7), 7);
+        assert_eq!(border_index_wrap_around(9, 18, 18), 9);
+        assert_eq!(border_index_wrap_around(9, 18, 10), 10);
+    }
+
+    #[test]
+    fn index_order_offsets_only_below_the_wrap() {
+        assert_eq!(border_index_order(9, 12, 100), 109);
+        assert_eq!(border_index_order(11, 12, 100), 111);
+        assert_eq!(border_index_order(12, 12, 100), 12);
     }
 }
