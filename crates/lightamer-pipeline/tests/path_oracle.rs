@@ -913,25 +913,28 @@ fn roi_prefilled_buffer_keeps_the_outside() {
         ..full_frame()
     };
     let (_, extent) = check_roi(&f2(), roi, 0.25, "prefilled extent");
-    assert_eq!(extent, [0, 0, 2400, 1800]);
+    assert_eq!(extent, [0, 0, 2400, 1800], "this arm covers the buffer");
 
-    let feather_roi = RoiSpec {
-        x: 2700,
-        y: 710,
-        width: 400,
-        height: 110,
+    // The half-scale arm's box starts at (146, 70): a band of prefill outside
+    // it must survive, which the whole-buffer arm above cannot show.
+    let scaled = RoiSpec {
+        x: 100,
+        y: 80,
+        width: 2000,
+        height: 1500,
+        scale: 0.5,
         ..full_frame()
     };
-    let (_, extent) = check_roi(
-        &with_border(f2(), 0.03),
-        feather_roi,
-        0.25,
-        "prefilled feather",
-    );
+    let (_, extent) = check_roi(&big_square(), scaled, 0.25, "prefilled scaled");
     let (x0, y0, x1, y1) = (extent[0], extent[1], extent[2], extent[3]);
-    let (_, _, _, ours, _) = run_roi(&with_border(f2(), 0.03), feather_roi, 0.25);
-    let width = feather_roi.width as usize;
-    for y in 0..feather_roi.height as usize {
+    assert!(
+        x0 > 0 || y0 > 0 || x1 < scaled.width || y1 < scaled.height,
+        "extent covers the whole buffer; the margin cannot be observed"
+    );
+    let (_, _, _, ours, _) = run_roi(&big_square(), scaled, 0.25);
+    let width = scaled.width as usize;
+    let mut outside = 0;
+    for y in 0..scaled.height as usize {
         for x in 0..width {
             let v = ours[y * width + x];
             let inside = (x as i32) >= x0 && (x as i32) < x1 && (y as i32) >= y0 && (y as i32) < y1;
@@ -941,9 +944,14 @@ fn roi_prefilled_buffer_keeps_the_outside() {
                     0.25f32.to_bits(),
                     "prefill kept outside the extent"
                 );
+                outside += 1;
             }
         }
     }
+    assert!(
+        outside > 0,
+        "no pixel outside the extent; assertion was vacuous"
+    );
 }
 
 #[test]
@@ -980,22 +988,49 @@ fn roi_loader_crop_matches_oracle() {
 
 #[test]
 fn roi_without_extent_skips_the_clear() {
-    // With a zeroed buffer the clear is a no-op, so `None` must equal the
-    // extent arm byte for byte.
-    let nodes = f2();
+    // A nonzero prefill and a region whose extent starts at (146, 70): the
+    // `Some` arm clears the box (pixels inside it that the falloff never
+    // touches go to 0), while `None` has no clear and keeps the prefill there.
+    let nodes = big_square();
     let roi = RoiSpec {
-        x: 2000,
-        y: 1000,
-        width: 2400,
-        height: 1800,
+        x: 100,
+        y: 80,
+        width: 2000,
+        height: 1500,
+        scale: 0.5,
         ..full_frame()
     };
     let space = IdentitySpace;
-    let mut without = vec![0.0f32; roi.pixels()];
+    let mut without = vec![0.25f32; roi.pixels()];
     let outcome = path_mask_roi(&nodes, &roi.geometry(), &space, &mut without, None).unwrap();
     assert_eq!(outcome, PathRoiOutcome::Drawn);
-    let (_, _, _, with, _) = run_roi(&nodes, roi, 0.0);
-    assert_bits_eq(&without, &with, "no extent on a zeroed buffer");
+
+    let (_, extent, _, with, _) = run_roi(&nodes, roi, 0.25);
+    let (x0, y0, x1, y1) = (extent[0], extent[1], extent[2], extent[3]);
+    assert!(
+        x0 > 0 || y0 > 0 || x1 < roi.width || y1 < roi.height,
+        "extent covers the whole buffer; the clear would be indistinguishable"
+    );
+
+    let row_stride = roi.width as usize;
+    let mut cleared = 0;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let index = y as usize * row_stride + x as usize;
+            if with[index] == 0.0 {
+                assert_eq!(
+                    without[index].to_bits(),
+                    0.25f32.to_bits(),
+                    "no-extent arm must keep the prefill where the extent arm cleared"
+                );
+                cleared += 1;
+            }
+        }
+    }
+    assert!(
+        cleared > 0,
+        "the extent arm cleared no pixel inside the box"
+    );
 }
 
 #[test]

@@ -1,0 +1,51 @@
+PASS / 0 error + 3 minor
+
+审对象：HEAD fcfd7388（feat(rust-core): transcribe the path mask ROI rasterizer）。
+方法：上游只经 `git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读；未触碰 darktable / darktamer，未开图形界面，未读图片/凭据；未读本 lane 的 prompt/日志、B141BP3-design-review.log 与 /tmp/b141bp3-*。四个函数逐行对照（含 C 的 usual arithmetic conversions），对照架 / 符号 / 门 / fmt 实跑，三处反向对照重做。
+
+## 核查摘要
+
+1. 逐行忠实：属实。`_path_bounding_box_raw`（4881-4926）、`_path_crop_to_roi`（5273-5428，`l`/`r` 在 5281 只声明一次、四遍共享）、`_path_falloff_roi`（5431-5463）、`_path_get_mask_roi`（5467-5827）与 Rust 逐句一致：`FLT_MAX`/`FLT_MIN`（`f32::MIN_POSITIVE`）种子；跳过区两种哨兵（jump `i=yy-1` 后由 for 增量落到 `yy` / 双 INVALID break）在移位、包围盒、羽化三处同形；裁剪的 `points_count - head`、`(int)ceilf(ystart)` 循环初值、`count==1 → 0`、四遍的轴/边界/方向；extent 三处写（早退 `{0,0,0,0}`、盒 `[floor-3, ceil+4)` clamp、整幅 `{0,0,w,h}`）；`ymax` 用 `height` 而非 `height-1`；`p0` x=`floor(x+0.5)`、y=`ceil(y)`；`(int)((float)i*lx/(float)l)+p0`；`sqrtf(int 乘加)+1`（Rust `wrapping_*`）。
+2. 类型提升/截断：属实。int→float 提升点与 C 同；`min_c`/`max_c`/`clamp_c` 与 glib `MIN`/`MAX`/`CLAMP` 的 NaN 语义同形；float→int 向零截断；越界/NaN 的 C UB 与 Rust 饱和已在报告 §2.5 登记。
+3. 对照架：属实。`extract.sh mask --check` = 41/41 OK；`--pincheck` = PINCHECK OK；`cargo xtask check-oracle-symbols` = `466 global symbols, no duplicates`；`path_world_init` 收口后 `oracle_mask_path_pts` 的输入同值（`dev=NULL`、`iop_order=0`）；ROI probe 不 memset、extent 恒传真实指针。
+4. 门：17 tests 全绿；返回值映射、extent 四整数、整幅缓冲区逐 `to_bits`（含 ROI 外沿）与对照架比对；四遍裁剪（crop4 的 9569/4494/8082/8669）、环绕（中间行奇偶）、跳过区（F15/F16）、extent 预填、Identity/CropSpace、空节点表均有用例；每条带 ROI 正对照。
+5. `cargo fmt --check` 通过；`git status` 对本 lane 源码路径为空。
+
+## 发现
+
+1. [minor] 报告 §5 用例表两处与源码不符：行 4 的 ROI 写作 `200,1800,200,200`，源码是 `x: 2800`（`crates/lightamer-pipeline/tests/path_oracle.rs:804-810`）；行 8a 写「extent 外逐字节保持 0.25」，但该 ROI 的 extent 是 `{0,0,2400,1800}`（整幅），盒外不存在，盒外预填断言实际在 8b（`path_oracle.rs:918-931`）。— 证据：`.work/gsd/phases/rust-core/waves/B141BP3-REPORT.md:143`、`:148`。
+2. [minor] 报告的上游行号引用多处漂移（不影响代码与门）：`5678-5685`（环绕分支实际 5660-5666）、`4884-4885`（`FLT_MIN` 实际 4892-4893）、`5578-5594`（环绕奇偶实际 5550-5573）、`5644-5650`（`ymax=height` 实际 5648-5653）、`5620-5635`（extent `-3/+4` 实际 5616-5619、清区 5620-5623）、`path.c:5489`（`if(!module)` 实际 5474）、`:5591`（包围盒清区实际 5605/5612-5623）。— 证据：`B141BP3-REPORT.md:40`、`:41`、`:66`、`:75`、`:76`、`:81`、`:131` 对照上游 `0217b5f1d5:src/develop/masks/path.c` 实读。
+3. [minor] `roi_without_extent_skips_the_clear` 在**全零**缓冲上只证明 `None == Some`，无法区分「跳过清区」与「照常清区」（清区对零缓冲是 no-op），测试名与注释声称的契约未被断言。— 证据：`crates/lightamer-pipeline/tests/path_oracle.rs:982-998`。建议：用非零预填 + 一个 extent 不覆盖整幅的 ROI，断言 `None` 下该盒外像素保留预填、而 `Some` 下同点为 0（盒内两臂都会被填充腿改写，这是上游语义）；报告 §11 已把该限制列为风险，但门目前仍未钉住 `None` 分支。
+
+## 反向对照
+
+做法：临时改一处 → `CI=1 cargo test -p lightamer-pipeline --test path_oracle --locked` → `git checkout -- crates/lightamer-blend/src/path.rs` → `git status --porcelain crates/lightamer-blend/src/path.rs`（三处均为空）。除这三处临时改动外未改任何文件。
+
+① `crop_pass` 的 `(count - 1)` → `(count + 1)`：**绿**。
+```
+running 17 tests
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+```
+与报告 §6 #5 一致：差异是比例因子，本夹具 count=9569/4494、Δ≈1866 时末点偏移约 0.39/0.86 px，整数截断落同一像素。补充探针：同一行改成 `(count * 1000)`（整像素级）→ **红 4 个**（`roi_crop_all_four_edges_matches_oracle`、`roi_loader_crop_matches_oracle`、`roi_prefilled_buffer_keeps_the_outside`、`roi_skip_zones_match_oracle`），证明该分支真被执行、只是对亚像素差异不敏感。
+
+② `path_in_roi` 的 `xx > 1` → `xx > 0`：**绿**。
+```
+running 17 tests
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out
+```
+与报告 §6 #9 一致：本用例集没有采样落在 `trunc(x) ∈ {0,1}` 且其余条件成立的 ROI，故该边界未被钉住。
+
+③ 羽化 `p0[1] = ceilf(y)` → `floor(y + 0.5)`：**红 6 个**。
+```
+failures:
+    roi_crop_all_four_edges_matches_oracle
+    roi_feather_only_matches_oracle
+    roi_full_frame_matches_oracle
+    roi_loader_crop_matches_oracle
+    roi_prefilled_buffer_keeps_the_outside
+    roi_skip_zones_match_oracle
+test result: FAILED. 11 passed; 6 failed; 0 ignored; 0 measured; 0 filtered out
+```
+与报告 §6 #17 一致（报告写「6 个用例」）。
+
+结论：三处反向对照的绿/红与报告 §6 的 #5 / #9 / #17 逐条吻合；①的补充探针证明裁剪分支非恒等。无 error。
