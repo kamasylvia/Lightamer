@@ -1,0 +1,167 @@
+GO / 17 issue
+
+范围：B141BP1-REPORT.md §1 设计（D1–D7）逐条对照
+`crates/lightamer-blend/src/{lib.rs,mask.rs}`、`crates/lightamer-oracle/{build.rs,csrc/mask_tu.c,csrc/mask_shim.h,src/lib.rs,tools/extract.sh}`、
+`crates/lightamer-pipeline/tests/mask_oracle.rs`、B141B 的同类先例；上游只经
+`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 实读。
+未跑 cargo、未编译、未启动任何二进制、未读图。评审时树上已有实现（`path.rs`、`mask_path_tu.c` 等）：
+本日志只判设计文本，凡设计没写而实现已自行选定的，一律按「设计缺口」记，并指出当前实现落在哪一行。
+结论：方向可写实现（GO），但第 1 条是会让逐位门全红的转写错误、第 2/4/8 条是开工前必须钉死的语义缺口。
+
+1. **D7 漏掉 `border_init[k*6+4]` 的 size_t 取负（逐位门的第一杀手）。**
+   问题：上游写 `border_init[k * 6 + 4] = dborder ? -dt_masks_dynbuf_position(dborder) : 0;`，
+   而 `dt_masks_dynbuf_position` 返回 `size_t`；一元负号在无符号域回绕成 `2^64 - pos`，赋给
+   float 后恒为 `1.8446744e19`（2^64 在 f32 中精确可表示，pos 远小于 2^41 时全部舍入到它）。
+   这个值在 `:1881-1882` 被原样还原进 `border[k*6+4]`，是输出数组头部的可观测位。
+   D7 的「header ints stored as floats（`border_init = -pb`）」只覆盖了槽 2（那里 `pb` 是 `int`，
+   取负正确），漏了槽 4；照设计写 `-(pos as f32)` 会让**每个夹具的每个节点头部第 4 槽全红**。
+   证据：`path.c:1658`（槽 4）、`masks.h:1668`（返回 `size_t`）、`path.c:1881-1882`（还原）。
+   建议：D7 拆成两行——槽 2 = `-pb`（int），槽 4 = `(2^64 - pos) as f32`，即
+   `(0u64.wrapping_sub(pos as u64)) as f32`。当前实现 `path.rs:843-847` 已是 wrapping 形，
+   设计文本要与它同步，否则下一批照文本重写会退回去。
+
+2. **D2 的方法清单与 D4 的切分自相矛盾（`_path_fill_gaps` / `reset`）。**
+   问题：D2 声称「只镜像被转写代码调用的方法（无死方法）」，却列了 `reset()`；而
+   `dt_masks_dynbuf_reset` 的唯一调用点是 `_path_fill_gaps`，D4 又把 `_path_fill_gaps`
+   明确留给 lane B14-1b′-2。二者只能成立一个。intbuf 同理：D2 列了 `position`，但转写集里
+   intbuf 只被 `add_2` 触碰（`position` 只有 `_check_cutable` 用，属 lane ②）。
+   证据：`path.c:663`（唯一的 reset 调用，在 657 起的 `_path_fill_gaps` 内）、`masks.h:1683`、
+   `path.c:754-760`（intbuf 只 add_2）、D2 与 D4 原文。
+   建议：二选一并写进 D2——(a) 从 D2 删 `reset` 与 intbuf `position`；或 (b) 把 `_path_fill_gaps`
+   收进本 lane（`reset` 随之变活），同时从 lane ② 清单删掉它，并说明未调用点用
+   `#[expect(dead_code)]`（当前实现就是 (b)，`path.rs:441-443`）。只留一个 `#[expect(dead_code)]`
+   而不改 D2 的「无死方法」措辞，等于设计自证矛盾。
+
+3. **D2 的 `get` 形态与 crate lint 冲突，「与上游 assert 等价」不成立。**
+   问题：blend crate 在 `lib.rs:18-25` `#![deny(clippy::indexing_slicing, unwrap_used,
+   expect_used, panic, todo, unimplemented)]`，所以 `get`/`set` 不能裸索引、不能
+   `unwrap`/`expect`/`panic!`；D2 只说「usize 转换，debug 下 panic」，既没给实现形态，也不准确
+   （`as usize` 遇负值回绕成巨大下标，release 同样 panic，不是 debug-only）。另外对照架编译
+   定义了 `NDEBUG`（`build.rs:542`），`masks.h` 里那几条 `assert` 在参考实现里根本不生效。
+   证据：`crates/lightamer-blend/src/lib.rs:18-25`、`crates/lightamer-oracle/build.rs:542`、
+   `masks.h:1636-1648`（get/set 的 assert）。
+   建议：D2 写明形态（`debug_assert!` + 局部 `#[expect(clippy::indexing_slicing)]`，或
+   `let Ok(i) = usize::try_from(...) else { unreachable!() }`），并把「上游 assert 只在 debug
+   构建生效、对照架是 NDEBUG 的 UB 读」写进风险表，否则无法判断这是等价还是加严。
+
+4. **D4 没钉 (a) 的落位：`_border_index_order` 归属，以及不可观测产物怎么过「零告警」。**
+   问题：(a) 的 `posextr_ord` 调 `_border_index_order`（`path.c:1208`），这是本 lane 必须转写的
+   函数，但 D4 把 899-962 的 helper 全划给 lane ②（只点名了 `_find_closer_point`、
+   `_optimize_intersection_points`、`_check_cutable`、`_path_fill_gaps`），归属不明。并且
+   (a) 的 `xmin/xmax/ymin/ymax/posextr/posextr_ord/border_last_ord` 在本 lane 无人读，逐行转写
+   会触发 `unused_assignments`/`unused_variables`，而任务书要求构建输出零 warning 行。
+   证据：`path.c:1168-1211`、`path.c:916-919`、D4 原文。
+   建议：D4 明写「`_border_index_order` 在本 lane 转写，其余 899-1123 留 lane ②」，并给出
+   不可观测产物的处理（`let _ = (…);` 或 `#[expect(unused_…)]` + `// lane B14-1b'-2 consumes`）。
+   当前实现 `path.rs:660-667` 用 `let _ =`，把这条写进设计即闭合。
+
+5. **D4 的区间标注与钉版不符（会误导 lane ② 的接缝）。**
+   问题：报告写 (a) = `path.c:1147-1211`、(c) = `1213-1431`。实读：签名在 `1145-1149`、函数体
+   从 `1151` 起，(a) 的最后一行是 `1211`；(c) 的首条语句在 `1216`（`1213-1215` 是注释），
+   `1431` 是 `return inter_count;`，函数的 `}` 在 `1432`。按字面切，lane ② 从 1147 起会切进
+   形参表，从 1213 接到 1431 会缺右花括号。
+   证据：`nl -ba` 实测 `1145-1151`、`1205-1216`、`1427-1432`。
+   建议：改成 (a) = `1151-1211`、(c) = `1216-1432`（或 `1213-1432` 含注释），并进报告第 3 节的
+   「函数名 → 区间」表。`extract.sh` 里 `mask_path_self_intersection.inc` 取 `1134-1432` 是对的
+   （含文档注释与右花括号），不要跟着改。
+
+6. **D7 漏 `dt_fast_hypotf`（不是 libm 的 `hypotf`）。**
+   问题：`_path_points_fill_border_gaps` 调 `dt_fast_hypotf(bmin[1]-cmax[1], bmin[0]-cmax[0])`
+   （注意实参 y 在前）。它是 dt 自己的近似（`sqrtf(x*x + y*y)`），不是 `hypotf`；Rust 若写
+   `hypot`/`f32::hypot` 会在极端量级差位。D7 的 libm 行只列了
+   `atan2f/cosf/sinf/sqrtf/fabs/acos/sin/fmaxf`，既没提它，也没说 C 侧由现成片段提供。
+   证据：`path.c:761-762`、`math.h:432-438`、`crates/lightamer-oracle/upstream/mask_fast_hypot.inc`。
+   建议：D7 增一行「`dt_fast_hypotf` 照抄为 `(x*x + y*y).sqrt()`，参数顺序 y,x 照上游」，
+   并在对照架清单注明复用既有片段、不新增。
+
+7. **D7 漏三处 int/float 隐式转换（都在 (a) 与补圆弧判断上）。**
+   问题：(i) `bmax[0] - rb[0] > 1`：左式 float，右操作数 `int 1` 先提升为 float 再比较；
+   (ii) 极值扫描 `xmin = border[i * 2]`：比较在 float 域（int 先转 float），赋值是 float→int 的
+   **向零截断**，写成 `floor()` 或先转 int 再比较，负坐标就分叉；(iii) 递归终止
+   `(int)path_min[0] - (int)path_max[0]` 是**两个操作数各自截断后再做 int 减法**，不能写成
+   「先减再截断」。D7 只有一条笼统的 `(int)` 行（点了 `arc_len`/`N`/头部索引），三处都没点。
+   证据：`path.c:862-866`、`path.c:1178-1197`、`path.c:1720-1723`。
+   建议：D7 逐条补，并给出 Rust 形：`(xmin as f32) > x` / `x as i32` / `(a as i32) - (b as i32)`。
+
+8. **D5 的探针 ABI 没钉单位（floats 还是 points），off-by-2 的经典坑。**
+   问题：`*points_count`/`*border_count` 上游语义是「点数」（`position/2`），但探针的
+   `int points_cap` / `int border_cap` / `counts_out /* [points, border] */` 完全没说是哪个单位。
+   一旦写成「cap 是点数、counts 是浮点数」这类混搭，memcpy 会少一半或越界读，而长度断言可能
+   只在部分夹具上炸。
+   证据：`path.c:1734-1742`（count = position/2）、D5 原文。
+   建议：写死一种并两处同源——`cap` 与 `counts` 都用 floats（= 2 × 点数），Rust 侧按 `counts`
+   直接分配 `Vec`；或都用点数、由 C 只 memcpy `2*count` 个 float。当前实现取的是 floats
+   （`mask_path_tu.c:158-165`），设计文本要对齐。
+
+9. **D5 的 `state` 转换没写形态。**
+   问题：`nodes` 是 9 floats/节点，第 9 个是 `state`；C 侧必须 `(dt_masks_points_states_t)(int)src[8]`
+   （float→int 向零截断，再转枚举）。D5 只说「state read as dt_masks_points_states_t」。
+   float 越界（NaN / 超 int）在 C 里是 UB，虽然渲染不读，但夹具该写什么值要有约束。
+   证据：`masks.h:266-274`（state 为枚举）、D5 原文。
+   建议：写明截断 + 枚举转换，约定夹具 state 只取 1/2，并补依据：`path.c` 只在
+   `_path_init_ctrl_points`（:576 一带，GUI 建蒙版）读 `->state`，渲染链不读。
+
+10. **D1 的「`Some(vec![])` 永不出现」不成立（`nb == 0` + `with_border`）。**
+    问题：`nb == 0` 且 `with_border = true` 时，上游仍分配 `dborder`、一个样本都不写，
+    `*border_count = 0`、`*border` 是非空 harvest 缓冲；D1 却断言 `border = Some(vec![])` 不出现。
+    不影响门的正确性，但让「Some 恒非空」这条不变量在文档层面是假的。
+    证据：`path.c:1470-1485`（dborder 分配）、`path.c:1738-1743`（count=0 仍 harvest）。
+    建议：删掉该断言，或改写成「`with_border && nb >= 1` 时 Some 非空；`nb == 0` 给
+    `Some(vec![])`」，并补一条 0 节点边界用例（可与 F9 合并成 `nb ∈ {0,2}` 一条）。
+
+11. **D6 的正对照被帧尺寸混淆（证明不了「裁剪被应用」）。**
+    问题：两套配置是 `IdentitySpace` over 5760x3840 与 `CropSpace(140,96)` over 5920x3950。
+    `wd/ht` 本身就不同，所以「裁剪版 ≠ 不裁剪版」即使 `input_to_roi` 完全没被调用也成立。
+    这条对照只能证明帧尺寸变了；真正可靠的反证是任务书 §2.4 第 1 条。
+    证据：D6 原文；B14-1b 的同类对照（`mask_oracle.rs:362-369`）有同样混淆，属继承不是新错。
+    建议：加第三种配置 `IdentitySpace` over 5920x3950，正对照改成「crop 版（5920）≠ identity 版
+    （5920）」，消掉帧尺寸变量；现有断言保留作补充。
+
+12. **D6 的 F9 描述与上游不符（「head only」）。**
+    问题：`nb = 2` 时 `withborder = border && (nb >= 3)` 为假，递归不写边界样本，但每段仍会
+    `dt_masks_dynbuf_add_2(dborder, rb[0], rb[1])`（此时 `rb = {0,0}`），所以
+    `border_count = 3n + n = 8`（n=2），不是「只有头 3n」。按「head only」写断言会误红。
+    证据：`path.c:1645-1646`（withborder 判据）、`path.c:1678-1684`（无条件 add_2）。
+    建议：改成「头部 6n 个浮点全零 + 每段两个 (0,0) 样本」，并把期望 `border_count` 写进用例表。
+
+13. **D6 缺「夹具真的走到了目标分支」的机检断言（除 F7 外）。**
+    问题：F8b 要钉 `agrees == false` 的弃用分支，但设计只写「加一个尖刺」，没有任何断言证明
+    尖刺真让 `agrees` 为假；F3 的补圆弧、F5 的 `cw` 翻转同样只靠「输出不同」间接证明。
+    B14-1b 有「区域没覆盖羽化带即判门无效」的先例，本设计只有 F7 的哨兵计数。
+    证据：`path.c:1556-1557`；D6 表；`mask_oracle.rs:179-186`（空门断言先例）。
+    建议：F8a/F8b 加可机检判别（如「同形状去掉尖刺后边界数组不同」或「N=2 与 N=1 两版不同」）；
+    F3 加「补圆弧段长度 > 0」；F5 加「反排后 `cw` 取反 ⇒ 首样本落在路径另一侧」。
+
+14. **文档面与留桩签名没进设计（范围纪律本身干净）。**
+    问题：任务书 §2.1④ 要求设计给出留桩函数签名，D4 只给了「返回 0 + 一行注释」；§2.5 要求的
+    对照架 README / crate README / NOTICE 在 §1 里完全没有；模块命名理由（`path.rs`）也没写；
+    `lib.rs` 里 `pub mod path;` 的可见性与是否 re-export（既有 `pub use mask::{…}` 在 `lib.rs:34`）
+    应由设计拍板。范围本身没问题：`git status` 显示改动只在 `lightamer-blend/src` 与
+    `lightamer-oracle/**`，`mask.rs` 未动、`Cargo.lock` 未动。
+    证据：D1/D4 原文、`crates/lightamer-blend/src/lib.rs:31-34`、`git status --porcelain`。
+    建议：补「留桩 Rust 签名 + `// lane B14-1b'-2 transcribes` 的位置」、README/NOTICE 三条、
+    命名一句理由，以及「不 re-export（只被门用）」或「re-export」的决定。
+
+15. **无问题：D3 的列表访问与 `_path_is_clockwise` 语义。**
+    `g_list_shorter_than(l, 3)` 对 len < 3 返回 TRUE（`darktable.h:917-930`），故
+    `nodes.len() < 3` 等价；`g_list_next_wraparound(l, head)` = `l->next ? l->next : head`
+    （`darktable.h:938-942`），配合「pt2 = next(k)、pt3 = next(pt2)」得 `(k+1)%n`、`(k+2)%n`，
+    n = 0/1/2 的边界（0 次循环、自环、回绕）都对；`_path_is_clockwise` 用环绕 next 遍历、
+    `sum < 0` 判据（`path.c:643-649`），n<3 返回 TRUE（`:652`），与 `cw` 取 1/-1 的用法一致。
+    唯一要补的是把「`cw == 0` 恒等价于 FALSE，所以 `if(cw == 0) cw = -1`」写进 D1/D3——结论没错，
+    只是缺这一句。
+
+16. **无问题：D2 的 `reserve_n` 推零不改变可观测值。**
+    三处调用点都整段填满：控制头 `reserve_n(6)` 由 `buf[0..5]` 全写（`path.c:1495-1508`）；
+    递归叶子每次 `add_2` 两个（`:878-886`）；补圆弧 `reserve_n(2*(l-1))` 由 `for(i=1;i<l;i++)`
+    共 2(l-1) 次写入（`:801-820`）。`dborder_ptr` 只在 `dpoints_ptr` 非空时填，但两者同源、同长度、
+    同循环，不留未写尾部。另外 `-ftrivial-auto-var-init=zero` 只作用栈变量（`build.rs:521`），
+    堆上那段确实未初始化——所以「上游未初始化」的说法对，只是从不被读。
+
+17. **无问题：D4 的判域论证成立（可放心把 (c) 留桩）。**
+    (i) 有自交必有跳过区：`path.c:1884-1909` 两个分支都至少把 `(*border)[v*2]` 置
+    `DT_INVALID_COORDINATE`（v<=w 支另写 y=w；v>w 支可能额外动 `border[nb*6]`，而 `nb*6`
+    正是点下标 `3n`，落在判域扫描范围内）。(ii) (c) 提前返回（`ss<10`、分配失败、越界）时
+    返回 0 且不改数组，与桩返回 0 等价。所以「采样区无哨兵 ⇒ 两侧输出一致」是充分条件而非近似。
+    唯一要求：判域断言必须在头部还原（`path.c:1881-1882`）之后、与门比对的同一份数组上读，
+    D4 已按此表述。

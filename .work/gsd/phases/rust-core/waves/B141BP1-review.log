@@ -1,0 +1,106 @@
+PASS / 2 error + 6 minor
+
+首行计数对应正文第 1-8 条（2 error + 6 minor）；第 9-17 条为任务书九个评审点的逐项核对结论（无问题项）。
+
+审查基线：HEAD = c62e1a74（实现提交 3179a5f2 + 修复提交 c62e1a74）。工作树在评审开始时只有两处未提交的 README 修改（第 8 条）。上游一律经
+`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读取；未触碰 darktable / darktamer，未开 GUI，未读图，未跑全套。
+
+== 问题条 ==
+
+1. error：`crates/lightamer-oracle/upstream/MANIFEST.md` 未登记本 lane 新增的 17 个逐字片段，provenance 表与 `upstream/` 失同步。
+   证据：`ls crates/lightamer-oracle/upstream/*.inc | wc -l` = 418；`grep -c '^| `' upstream/MANIFEST.md` = 401；两者差集恰为本 lane 的 17 个文件（mask_dynbuf / mask_intbuf / mask_feqf / mask_glist / mask_path_point / mask_path_centroid / mask_path_get_xy / mask_path_angle_2d / mask_path_border_get_xy / mask_path_is_clockwise / mask_path_fill_gaps / mask_path_fill_border_gaps / mask_path_recurs / mask_path_intersection_helpers / mask_path_nb_wctrl / mask_path_self_intersection / mask_path_pts_border）。MANIFEST.md 文件头自述「Each file below is byte-for-byte lines from the pinned source, extracted by ../tools/extract.sh」，`## mask` 小节仍停在 20 行；同批先例 `git show --stat da5cbb1d`（椭圆 lane）为 4 个新片段加了 4 行 MANIFEST。NOTICE 的「156 files」计数在基线 42dbfe28 时已陈旧（全仓既有问题，不计入本 lane）。
+   建议改法：在 `upstream/MANIFEST.md` 的 `## mask` 小节（或新开 `## mask path` 子节）补 17 行，列与 `tools/extract.sh` 的 mask 条目一一对应（upstream path / blob 前 8 位 / 区间 + 函数名）；补完后 `ls *.inc | wc -l` 与表行数应重新相等。可选：给 extract.sh 加一条 MANIFEST 覆盖检查（当前没有任何门约束这张表，正因如此才漏）。
+
+2. error：报告 §5 反向对照第 8 行与实测矛盾（记录「all green」，实际该改动让 IdentitySpace 夹具也红），且该行描述的改动与「全绿」现象对不上。
+   证据：报告 B141BP1-REPORT.md:267「8 | drop the post-transform head restore | all green — the in-domain fixtures never leave an invalid head sample to restore」。实测把 `crates/lightamer-blend/src/path.rs:1001-1005` 的 falloff 头部还原改成自赋值（等价于删掉）后跑门：
+   `F2 smooth loop identity border: sample 2: 0 != -24`、`F5 reversed identity border: sample 2: 0 != -24`，3 个测试红 2 个（命令与输出见第 17 条）。原因是 border_init 槽 2..5 是头部 falloff 字节的唯一来源（dynbuf 头部为零），还原在恒等空间也可观测；任务书预测的「裁剪红 / 不裁绿」同样被实测推翻。真正「全绿」的应是 transform 前那段 INVALID 头部修补（`path.rs:978`，上游 path.c:1759-1781），报告把它与 falloff 还原混为一谈。
+   建议改法：重跑并如实记录 —— (a) 删 falloff 还原 = identity 臂也红（这是门的优点，应写进去）；(b) 若想钉「INVALID 头部修补在 in-domain 夹具上无副作用」，单独跑它并把读数记为 all green，同时明确它留给 lane ② 的自交夹具。不要把两者合并成一行。
+
+3. minor：报告 D5 声称探针「returns … `OracleError::BadInput` for a malformed node array or negative image sizes」，实现没有负尺寸校验。
+   证据：B141BP1-REPORT.md:133；`crates/lightamer-oracle/src/lib.rs:8251-8315` 只校验 `nodes.len() % 9`、counts 与两遍容量协商，`image.0/image.1` 原样传给 C（C 侧 `pipe.iwidth` 为负也只是 `float wd` 变负，无 UB）。lib.rs 的函数文档只承诺节点数组与协商失败两种错误，未承诺负尺寸。
+   建议改法：二选一 —— 在探针入口加 `if image.0 < 0 || image.1 < 0 { return Err(OracleError::BadInput("mask path image size")) }`；或把 D5 的「or negative image sizes」删掉，与函数文档一致。
+
+4. minor：报告 D6/§4 说 F7 钉住「segment-end patch」，但 F7 实际以 `with_border = false` 运行，该修补（以及 INVALID 头部修补）根本没有执行，属于覆盖缺口被表格写成已覆盖。
+   证据：B141BP1-REPORT.md:155「zero-length segment: derivative-zero branch + segment-end patch」；`crates/lightamer-pipeline/tests/path_oracle.rs:306` `check_pair(&f7(), "F7 coincident sharp", false)`；`path.rs:855` 的 `if rb[0] == INVALID_COORDINATE {…}` 段尾修补与 `path.rs:978` 的头部修补都在 `if with_border` 之内，with_border=false 时整体跳过。§9（REPORT:312）已承认 F7 不带 border 数组，但不改 D6 的措辞。
+   建议改法：把 D6 该行改成「零长度段：导数零分支（族内可观测）；段尾修补与 INVALID 头部修补未覆盖，留给 lane ② 的无自交带羽化夹具」；在 §10 挂账里显式列出这两个上游块（path.c:1662-1690、1759-1781）作为 lane ② 的钉住对象。最小带羽化的退化段形状必然自交（本 lane 判域不允许），所以这里是结构性缺口，不是漏测。
+
+5. minor：`DynBuf::get` 的文档注释说前置条件被破坏时「panics in debug builds」，与实现和报告 D2 不一致。
+   证据：`crates/lightamer-blend/src/path.rs:116-119`；slice 索引在 release 也做边界检查（除非 `get_unchecked`），越界必 panic，与 profile 无关；报告 D2（REPORT:82-95）写的是「panics in every profile」，两者矛盾。
+   建议改法：把注释改成「an out-of-range offset panics in every profile」，与 D2 对齐。
+
+6. minor：报告 §3「function → fragment」表漏掉 `dt_fast_hypotf` → `mask_fast_hypot.inc` 一行（D7 又明列了这个函数，转写代码也消费它）。
+   证据：REPORT:213-230 的区间表没有 math.h:432-438 行；D7（REPORT:180 附近）列了 `dt_fast_hypotf`；`upstream/mask_fast_hypot.inc` 在基线 42dbfe28 已存在（`git show 42dbfe28:crates/lightamer-oracle/build.rs` 第 449 行），不是本 lane 新增，所以不涉及 manifest 计数，但映射表应完整。
+   建议改法：补一行「`dt_fast_hypotf` | math.h 432-438 | `mask_fast_hypot.inc`（既有片段，B14-1b 前已提取） | `fast_hypot`」。
+
+7. minor：`crates/lightamer-oracle/csrc/mask_path_tu.c` 文件头注释仍写「It calls the verbatim `distort_transform` fragment」，与 c62e1a74 之后的连线方式（extern 声明 + 链接 mask_tu.c 里的唯一定义）不符。
+   证据：`csrc/mask_path_tu.c:13-15` 与同文件 `:42-52`（extern 声明上方注释已经说明「compiled once, in mask_tu.c; this TU links its definition」）。
+   建议改法：把文件头那句改成「links the `distort_transform` definition compiled in mask_tu.c (extern declaration below)」，删掉重复表述。
+
+8. minor：评审时两份 crate README 的 B14-1b′-1 段是未提交修改；报告 §8/§12/§13 仍是占位符，§7 的「1515 passed … verified in §8」因此尚未被证据支撑。
+   证据：`git status --porcelain --untracked-files=no` 输出 ` M crates/lightamer-blend/README.md`、` M crates/lightamer-oracle/README.md`；REPORT:300 `(filled after the final run)`、:355 `(filled after the review)`、:359 `(filled after the final run)`；REPORT:291-294 的测试数声明。任务书要求报告「不留待填」。
+   建议改法：收自审意见后提交两份 README（显式路径），补 §8 全套命令与真实读数（脚本输出里 `tests total passed=… failed=… ignored=…` 那一行）、补 §12 的本评审处置表、补 §13 验收勾选；§7 的最终数改成实跑值。
+
+== 逐项核对（任务书九个评审点，无问题） ==
+
+9. 无问题：逐行转写（`path_points` ↔ path.c:1436-1937）。
+   逐块对照过：头部写入的 `ctrl1 / corner / ctrl2` 六浮点序（:1489-1506 ↔ path.rs:695-709）；`pb` 与 `border_init[k*6+2]` 的赋值时机（:1604-1606 ↔ :755-757）；p1..p4 的槽位（p2 用 point2.ctrl1、p3 用 point2.ctrl2、p4 用 point3.ctrl1；半径分别 border[1]/border[0]/border[1]/border[0]；切线分别 t1/t2/t2/t3；:1608-1631 ↔ :771-828）；递归调用参数次序（:1652-1653 ↔ :839-856）；段尾修补三分支（:1662-1690 ↔ :855-886，含 `>= 6*nb+4` 与 0.00001 重采样）；gap 判据（:1616-1620 ↔ :832-836）；`bmax` 回退扫描（:1706-1717 ↔ :920-933）；头部样本回填（:1721-1724 ↔ :935-940）；两数组的 `input_to_roi` 次序与作用域（:1867-1877 ↔ :986-997）；transform 后 falloff 还原（:1881-1884 ↔ :999-1005）；跳过区写入（:1884-1909 ↔ :1007-1033）。未发现漏语句、错槽位或错次序；`bmin`/`cmin` 的「上游死写」被照转并有注释（path.rs:944-947），`source` 分支与两处 `DT_OMP_FOR` 确在范围外且已注明。
+
+10. 无问题：浮点形态。
+    `_path_border_get_XY` 的 f64 提升点逐一对齐：导数分支的 `ti/t_t/ti_ti/t_ti` 与 a/b/c/d 全在 f64（:200-215 ↔ path.rs:255-270）；`dx==0&&dy==0` 的有限差分回退用 `(double)t + 0.1`（:225 ↔ :275）；slerp 的 `acos/sin` 与 `sin_theta < 1e-6`（:186-211 ↔ :228-250）；`l` 与最终 `*xb/*yb` 和式在 f64 算完、赋值时收窄（:247-251 ↔ :300-305）。`angle_2d` 返回 f32 再升 f64、`incra/aa` 的收窄点（:782-795 ↔ :527-549）、`rr/aa` 累加在 f32、`cosf/sinf`（:795-802 ↔ :562-570）、`_smoothstep` 全 f32（:823-827 ↔ :318-321）、递归 `tmin/tmax/tx` 为 f64 且传入时两处同时窄化成 f32（:850/856 ↔ :334-355/390-403）均一致。`dt_fast_hypotf` 的 `sqrtf(x*x+y*y)` 与调用侧 `(y, x)` 次序保住（:768-769 ↔ :546-547）；`min_c` 的 NaN 穿透语义与 `cw * border * MIN(wd, ht)` 左结合序保住（:1613 ↔ :780）；`border_init` 槽 2 为 int 取负、槽 4 为 `size_t` 取负（`2^64 - pos` 再转 float，:1641 ↔ :843-848）分别实现，gate 的 F9 头部字节恰好钉住后者。
+
+11. 无问题：整数形态。
+    递归终止的四个比较各自先 `as i32` 再相减（:858-871 ↔ :387-401）；极值扫描是「float 比较 + 截断赋值」两步形（:1180-1201 ↔ :639-662）；`N = MAX(1, nb/40)`（:1543 ↔ :723）；`arc_len` 的 `(int)` 截断与 `INT_MAX/4` 上界（:779-780 ↔ :537-546）；`(-border_init[k*6+2]) as usize` 的头部索引（:1726 ↔ :978-980）；`v/w` 从 float 截断为 int 与 `w > _nb_wctrl_points(nb)` 的 int 比较（:1888-1904 ↔ :1010-1030）均逐操作数对齐。越界饱和（Rust）与 C 未定义行为的差异已在报告 D7/§11 登记，in-domain 输入不可达。
+
+12. 无问题：桩的边界。
+    `refill_invalid_border_samples`（path.rs:611-672）只覆盖 (a)：空输入守卫、`last_valid` 回扫、就地回填（`:1172-1177 ↔ :627-636`）、四极值 + `posextr`（:1179-1201 ↔ :638-662）、`posextr_ord`（:1203-1209 ↔ :665-670）；返回值恒 0，故 `inter_count == 0`、跳过区写入零迭代。调用次序与上游一致：(a) → `points_count == border_count` 的样本回填 → INVALID 头部修补，然后才 transform（重排会在裁剪下看到差异）。`path_fill_gaps` 带 `#[expect(dead_code)]` 与「lane ② 消费」注释（:490-494）；`border_index_order` 在本 lane（:601-608），899-1123 的其余辅助未转写，与报告 D4 一致。
+
+13. 无问题：对照架（除第 1、7 条）。
+    `mask_path_tu.c` 的 GList 链按 `list[i].data = &pts[i]`、`next` 串联构造，`form` memset 后填 `points/name`（`source` 为零且 source 分支不执行）；`state` 走 `(dt_masks_points_states_t)(int)src[8]` 截断；`with_border` 同时决定 border 指针与 count 指针，语义与上游 `border ? &border : NULL` 一致；counts 与容量单位是 floats（`points_count*2`），probe 两遍协商后按 floats 分配；`dt_free_align` 释放两个 harvest 数组。`_Static_assert` 36/32 与真实结构一致。`mask_shim.h` 新增面逐条有消费点：`DT_DEV_TRANSFORM_DIR_{ALL,FORW_INCL,BACK_EXCL}`、`DT_IS_ALIGNED`、`guint`、`g_list_next`、`g_list_length`、`g_strlcpy`、`dt_alloc_align_int`、`dt_calloc_align_float`、`source[3]`，无多余项。`extract.sh mask --check` 全过、`--pincheck` OK、manifest 426；`extract.sh` 的 17 个新片段区间与 `build.rs::UPSTREAM_SOURCES` 17 行一一对应（`mask_fast_hypot.inc` 为既有片段）。
+
+14. 无问题：门的覆盖与反自证。
+    夹具集合覆盖任务书分支：F1 纯多边形（无 border 数组）、F2 平滑零羽化、F3 尖角缺口圆弧、F4 平滑羽化、F5 反序（顺/逆各一）、F6 混合、F7 退化段（points-only）、F8a 40 节点 N=1、F8b 80 节点 N=2 + 尖刺、F9 nb<3、F10 nb=3；每个夹具跑 Identity(5760x3840) 与 5920x3950 的 140/96 裁剪两臂，正对照同帧。domain 守卫从第 `3*n` 个点起对双方的 border x 断言非哨兵（test:249-262），满足任务书判域；空门风险被正对照的 `border[0]/points[0]` 索引天然挡住（空数组会先 panic）。除第 4 条的 F7 覆盖措辞外，夹具与分支对得上（第 17 条的反向对照为证）。`#[test]` 内无环境变量、无时间/路径假设，两遍探针确定性一致。
+
+15. 无问题（除第 2、3、6 条）：报告与源码其余部分一致。
+    §3 的其余区间与 extract.sh 逐一相符；§4 的点数/无效样本列与代码结构一致（F9 = 6n 头部 + 每段 1 样本 = 8 点，可手推）；§9 的夹具替换（F1/F3/F5/F7/F8 形状、F5 交换 ctrl1/ctrl2、Drawer order、NDEBUG、技能取舍）与实现和本仓口径一致；§6 的桩描述与 path.rs:611-672 一致；§10/§11 与代码一致。
+
+16. 无问题：范围纪律。
+    `git show --stat 3179a5f2` 与 `c62e1a74` 只含许可路径（blend 新模块 + lib.rs 一行、oracle 对照架、pipeline 新测试）；`git diff 42dbfe28..HEAD -- Cargo.lock` 为空；`crates/lightamer-blend/src/mask.rs` 未动（不在 diff --stat）；`git diff 42dbfe28..HEAD -- '*.rs' | grep -cE '^-[^-].*\bfn '` = 0（无函数行被替换）；`apps/**` 未动。唯一未提交的是第 8 条的两份 README（许可路径）。`.mimosa/` 未跟踪文件为工具噪声，与本 lane 无关。
+
+17. 无问题：反向对照复做（逐次单独改动 → 跑门 → `git checkout -- crates/lightamer-blend/src/path.rs` → 核 `git status --porcelain --untracked-files=no` 只剩两份 README 的 M 行）。九处全部实测：
+
+    (1) 去掉两个数组的 `space.input_to_roi`（`path.rs:988/994` 两处替换为原值）：
+        红 = `F1 sharp square crop points: sample 0: 1184 != 1044`、`F5 reversed crop points: sample 0: 1627.9999 != 1487.9999`；
+        `points_without_border_match_oracle`（Identity）照绿。3 个测试 2 红。
+    (2) `cw` 的 -1 改成 0（`path.rs:753`）：红 = 仅 `reversed_order_moves_the_feather`，
+        `F5 reversed identity points: length`。
+    (3) 缺口分支恒不执行（`if false && with_border && nb >= 3`，`path.rs:889`）：
+        红 = `F3 sharp feather identity points: length`（76186 != 76250）。
+    (4) `have_smoothed` 恒 false（`path.rs:217`）：红 = `F8a dense 40 identity points: length`。
+    (5) 递归终止 `0.0001` 改 `0.001`（`path.rs:387`）：红 = `F1 sharp square identity points: length`，3 个测试全红。
+    (6) 跳过 (a) 回填（在 `path.rs:617` 后插早期 return 0）：全绿（与报告一致；in-domain 夹具无失效样本）。
+    (7) `incra` 的 `/ l` 改 `/ (l + 1)`（`path.rs:548`）：红 = `F3 sharp feather identity border: sample 26096: 4900.8945 != 4900.9326`。
+    (8) 删 transform 后的 falloff 头部还原（`path.rs:1001-1005` 改自赋值）：
+        红 = `F2 smooth loop identity border: sample 2: 0 != -24`、`F5 reversed identity border: sample 2: 0 != -24`；3 个测试 2 红。与报告第 8 行「all green」相反（第 2 条）。
+    (9) 去掉 `agrees` 的余弦阈值（只留 `len > 0 && llen > 0`，`path.rs:738`）：
+        红 = `F8b dense 80 spike identity points: length`（F8a 照绿）。
+
+    每次还原后 `git status --porcelain --untracked-files=no` 仅两行 README 修改；最后一次还原后重跑门：
+
+    ```
+    running 3 tests
+    test points_without_border_match_oracle ... ok
+    test reversed_order_moves_the_feather ... ok
+    test path_geometry_matches_oracle_bitwise ... ok
+    test result: ok. 3 passed; 0 failed; 0 ignored
+    ```
+
+== 本次运行的命令（摘录） ==
+
+- `CI=1 cargo test -p lightamer-pipeline --test path_oracle` —— 基线绿（3 passed），全部改动还原后再绿。
+- `CI=1 cargo build -p lightamer-blend -p lightamer-oracle` —— 绿，无 warning。
+- `CI=1 cargo clippy -p lightamer-blend --all-targets` —— 绿，无 warning（模块级 `#![expect(...)]` 全部被触发，无 unfulfilled）。
+- `cargo fmt --all --check` —— 绿。
+- `cargo xtask check-oracle-symbols` —— `oracle-symbols OK: 3 archives, 465 global symbols, no duplicates`（c62e1a74 的 extern 修正确实消掉了重复定义）。
+- `LIGHTAMER_DT_REF=… tools/extract.sh mask --check` —— 37 条全 OK；`--pincheck` —— `PINCHECK OK: all dt fragments at 0217b5f1d5`；manifest 总数守卫 426。
+- 范围核：`git show --stat HEAD` / `HEAD~1`、`git diff 42dbfe28..HEAD --stat`、`-- Cargo.lock`、`-- '*.rs' | grep '^-.*fn '`（0 行）见第 16 条。
+- 未跑全套 `Scripts/rust-test.sh`、未跑 22 MP、未跑 `#[ignore]`（任务书限制）；报告 §8 的 1515 读数留给 lane 按第 8 条补齐后复核。
