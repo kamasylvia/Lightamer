@@ -119,6 +119,17 @@ fn with_border(mut nodes: Vec<PathNode>, border: f32) -> Vec<PathNode> {
     nodes
 }
 
+/// One feather radius per node, incoming == outgoing: the segment ends differ
+/// in radius, which is what exercises the double-precision part of
+/// `_smoothstep`.
+fn with_border_per_node(mut nodes: Vec<PathNode>, radius: &[f32]) -> Vec<PathNode> {
+    assert_eq!(nodes.len(), radius.len(), "one radius per node");
+    for (node, &r) in nodes.iter_mut().zip(radius) {
+        node.border = [r, r];
+    }
+    nodes
+}
+
 fn square(corners: &[[f32; 2]]) -> Vec<PathNode> {
     corners.iter().map(|&c| sharp(c)).collect()
 }
@@ -193,6 +204,21 @@ fn f9() -> Vec<PathNode> {
 /// F10: three nodes with a feather; the smallest border recursion.
 fn f10() -> Vec<PathNode> {
     with_border(square(&[[0.3, 0.25], [0.7, 0.4], [0.55, 0.8]]), 0.015)
+}
+
+/// F11: smooth loop with a per-node feather. Every segment ends in two
+/// different radii, which is where `_smoothstep`'s promoted multiply and add
+/// shows: an all-`f32` form drifts by one ulp.
+fn f11() -> Vec<PathNode> {
+    with_border_per_node(f2(), &[0.02, 0.03, 0.025, 0.035])
+}
+
+/// F12: six-node smooth ring, per-node feather (same promotion, other shape).
+fn f12() -> Vec<PathNode> {
+    with_border_per_node(
+        smooth_loop(&loop_corners(6, 0.28)),
+        &[0.01, 0.02, 0.03, 0.02, 0.015, 0.025],
+    )
 }
 
 fn flat(nodes: &[PathNode]) -> Vec<f32> {
@@ -338,4 +364,13 @@ fn points_without_border_match_oracle() {
     .unwrap();
     assert!(theirs_border.is_empty());
     assert_bits_eq(&ours.points, &theirs_points, "no-border points");
+}
+
+#[test]
+fn varying_feather_matches_oracle_bitwise() {
+    // Task 0 gate: a per-node feather makes the two radii of a segment
+    // differ, so `_smoothstep`'s last multiply/add must be promoted to f64
+    // like upstream's double literals. An all-f32 form misses by one ulp.
+    check_pair(&f11(), "F11 varying feather loop", true);
+    check_pair(&f12(), "F12 varying feather ring", true);
 }

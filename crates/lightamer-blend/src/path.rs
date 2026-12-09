@@ -115,7 +115,8 @@ impl DynBuf {
 
     /// `dt_masks_dynbuf_get`: negative offset from the end. Upstream asserts
     /// `offset < 0` and `pos + offset >= 0`; the index conversion keeps that
-    /// precondition (a violated one panics in debug builds).
+    /// precondition (a violated one panics in every profile, not only debug
+    /// builds).
     fn get(&self, offset: i32) -> f32 {
         self.buf[(self.buf.len() as i64 + i64::from(offset)) as usize]
     }
@@ -322,9 +323,14 @@ fn angle_2d(x1: f32, y1: f32, x_ref: f32, y_ref: f32) -> f32 {
 }
 
 /// `_smoothstep` (`path.c:823`).
+///
+/// Upstream's `3.0` and `2.0` are double literals, so `(3.0 - 2.0 * t)` is
+/// computed in `f64` and the last multiply and add are promoted too; only the
+/// return converts back to `f32`. With a per-node feather the two radii
+/// differ and a all-`f32` form drifts by one ulp.
 #[inline]
 fn smoothstep(p1: f32, p2: f32, t: f32) -> f32 {
-    p1 + (p2 - p1) * t * t * (3.0 - 2.0 * t)
+    (f64::from(p1) + f64::from((p2 - p1) * t * t) * (3.0 - 2.0 * f64::from(t))) as f32
 }
 
 /// `_path_points_recurs` (`path.c:831`): subdivide until consecutive samples
@@ -633,7 +639,8 @@ fn refill_invalid_border_samples(border: &mut [f32], nb_corners: usize) -> usize
     let mut xmax = i32::MIN;
     let mut ymin = i32::MAX;
     let mut ymax = i32::MIN;
-    let mut posextr = [-1i32; 4]; // xmin, xmax, ymin, ymax
+    // Upstream `int posextr[4] = { -1 };`: first slot -1, the rest zero.
+    let mut posextr = [-1i32, 0, 0, 0]; // xmin, xmax, ymin, ymax
     for i in border_first..border_len {
         if border[i * 2] == INVALID_COORDINATE || border[i * 2 + 1] == INVALID_COORDINATE {
             let src = if i > border_first {
