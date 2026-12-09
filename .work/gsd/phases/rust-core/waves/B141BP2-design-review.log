@@ -1,0 +1,125 @@
+GO / 17 issue
+
+范围：B141BP2-REPORT.md §2 设计（D1–D8）逐条对照 B141BP2-prompt.md（§0 硬红线、§1 上游事实、§2.1 设计要点、§2.3 门）、
+crates/lightamer-blend/src/path.rs（现行桩与几何）、crates/lightamer-pipeline/tests/path_oracle.rs、
+crates/lightamer-oracle/{build.rs,csrc/mask_path_tu.c,tools/extract.sh}、上游钉版
+`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:src/develop/masks/path.c|masks.h`。
+未跑 cargo、未编译、未启动任何二进制、未开图形界面、未读图、未读凭据、未读本 lane 其它日志；未改任何仓库文件。
+结论：转写主干（D1/D2/D3/D4）方向正确、与上游结构一致，可以开始写实现；但 D5（夹具）与 D6（提升点）两节内容不足以支撑
+「先设计后实现」的验收，D8 漏了四条必做的收尾改动，另有六处会把实现者带偏的细节。下面 17 条逐条给证据与改法。
+
+1. **D5 没有给夹具清单（任务书 §2.1 ④ 的设计要点缺项）。**
+   问题：设计把九类夹具推给「§5 用例表（实现后……）」，而报告此刻没有 §5。设计评审因此无法按设计判断哪类夹具在哪个帧上走到哪个分支，
+   而这正是 §2.3 的全部内容。§2.1 明确要求设计里写「④ 夹具清单与每个夹具钉什么（§2.3）」。
+   证据：B141BP2-REPORT.md §2 D5 全文；B141BP2-prompt.md §2.1 ④、§2.3；B141BP1-REPORT.md §9（已有读数：四尖角四边形 16 个失效样本、
+   裸反排 9、重合节点 1、40 节点密环 3，均在 5920 帧）。
+   建议：D5 直接列表——每行 = 形状/羽化、帧（5760 与 5920+裁剪）、目标分支、已知或待测哨兵数、用哪个检查函数。已知读数抄 B141BP1 §9，未知标「待探针」并写调形回退。
+
+2. **D5 的「至少一个哨兵」断言与逐帧翻转的夹具冲突（会红在断言本身，不是红在转写）。**
+   问题：check_skip_zones 在两帧上都断言采样区 ≥1 哨兵，但任务书已登记「尖角三角形在不同羽化值下 0/1 翻转……随帧尺寸翻」。
+   同一形状完全可能一个臂有哨兵、另一个臂没有 → 该臂断言失败，夹具作废，而设计没有这条的处置。
+   证据：B141BP2-prompt.md §2.3 夹具 3 注；B141BP2-REPORT.md §2 D5。
+   建议：写明断言按臂执行、形状必须两臂都 ≥1；做不到就把该夹具降为「单臂哨兵断言 + 另一臂只做逐位比较」，并在用例表标注是哪一臂，不要用「条件跳过断言」的写法。
+
+3. **正对照只证明「有自交」，不证明「走到了目标分支」。**
+   问题：夹具 4/5（段尾修补 else 臂）、6（复制循环 + 头部修补）、8（reset_position）、9（v>w 头部槽）的目标分支，都可能被「别的自交」满足；
+   若 §2.4 的 #17/#21/#23/#24/#25 反向对照全绿，设计里没有 Plan B，也没写这几种情况怎么交代。
+   证据：§2 D5；§2.4 反向对照 17/21/23/24/25；path.c:1662-1690（段尾修补）、1755-1781（复制循环与头部修补）、1382（reset_position）、1886-1909（跳过区写入）。
+   建议：能加签名断言就加，且成本很低——夹具 9：跑完断言 `border[6*nb] == INVALID_COORDINATE` 且 `border[6*nb+1] != INVALID_COORDINATE`
+   （`v > w && w > 3*nb` 臂是唯一会这样写第一对采样的路径）；夹具 4：跑完断言 `border[6*nb] != INVALID_COORDINATE`（段尾 else 臂修补后首采样必须有效）。
+   夹具 8 无廉价签名，就写明「只能靠 #17 反证；不红则如实记未覆盖」。
+
+4. **夹具 4/5/6 用哪个检查函数未定，而既有 `check` 的判域断言会反噬。**
+   问题：既有 `check`（path_oracle.rs:276-292）断言采样区**没有**哨兵。夹具 4/5/6 若实测出哨兵，用 `check` 会红在判域断言上；
+   用 check_skip_zones 又要求「≥1 哨兵」。设计只说「新检查函数用于有跳过区的夹具」，没有分流规则。
+   证据：crates/lightamer-pipeline/tests/path_oracle.rs:276-292；§2 D5。
+   建议：写明分流——先探针读数：0 哨兵 → 既有 `check`（判域断言保留）；≥1 哨兵 → check_skip_zones；读数进用例表。
+
+5. **D6 漏了四处 C 隐式提升/转换点（评审要点 5 逐条）。**
+   问题与结论：
+   (a) `_check_cutable` 的 `const float seg_len = seg_end - seg_start;`（path.c:1094）：int 相减后**一次**转 float。下标 < 2^24，**f32 够**；写 f64 反而与 C 分叉。
+   (b) `fill_len += MIN(...) - MAX(...)`（path.c:1104）：两个 int 先相减、再加到 float 累加器。C 是 f32 累加，**必须 f32**——改 f64 时累计超过 2^24 会分叉（nb=200 时 nb×seg_len 已可越界）。
+   (c) `(fill_len / seg_len) > 0.5f`（path.c:1107）：两个 float 变量的 float 除法与 float 比较，**f32 够**；`0.5f` 的 f32 形态要照抄。
+   (d) `_path_fill_gaps` 的 `(j - lastx) * (y - lasty) / (float)(x - lastx) + lasty`（path.c:671、694）：分子是 **int 乘积一次性转 float**。
+   本仓帧下该乘积可达 5760×3840 ≈ 2.2e7 > 2^24，**改写成两次 f32 相乘会与 C 分叉**——这是本段最容易被「等价重写」掉的一处。现行转写（path.rs:441-453）形态正确，设计要点名禁止改形。
+   (e) `border[i*2] as i32`（path.c:1243、1246 等隐式 float→int）：存储的整数 < 2^24 精确，**f32 够**；超范围 C 是 UB（D6 已有此条）。
+   证据：上述行号；§2 D6；crates/lightamer-blend/src/path.rs:441-453。
+   建议：D6 补一张「本段全部提升点」表，逐条 f32/f64 + 理由，并把 (d) 标成红线（禁止 f32×f32 改写）。
+
+6. **D8 漏掉四条收尾义务（其中一条会直接让 CI 红）。**
+   问题：D8 只列路径，没列 §2.2/§2.5 的文本改动，也没列**测试文件自己的模块文档**。
+   (a) 去掉 `path_fill_gaps` 的 `#[expect(dead_code)]`（path.rs:434）：留着会触发 `unfulfilled_lint_expectations`，而 CI=1 的 clippy 是 `-D warnings`（Scripts/rust-test.sh:17）。
+   (b) path.rs 模块文档 11-19 行「Not transcribed here …… a stub …… no self-intersection means no skip zones」改成现状。
+   (c) crates/lightamer-blend/README.md:6「自交消除留 B14-1b′-2 桩」改成现状。
+   (d) crates/lightamer-pipeline/tests/path_oracle.rs:9-16 模块文档「Rust 侧……stubs the bitmap scan (lane B14-1b′-2)」同上。
+   证据：path.rs:434、path.rs:11-19、README.md:6、path_oracle.rs:9-16、Scripts/rust-test.sh:17。
+   建议：D8 增「文档与标注四件」小节，作为收尾检查项逐条勾。
+
+7. **上游 `assert` 是四条，D4 只提到两条。**
+   问题：D4 第 9 条只点名 `curr_start != curr_end` / `curr_start_ord < curr_end_ord`；循环内还有 `assert(prev_start_ord <= prev_end_ord)` 与
+   `assert(prev_end_ord <= curr_end_ord)`。若「一律不加断言」的决定只覆盖前两条，实现者可能在第二处加 debug_assert!。
+   证据：path.c:1312-1313、1358-1359；§2 D4 第 9 条。
+   建议：改写为「四处 assert 一律不加」，并给理由：对照架 TU 带 NDEBUG（crates/lightamer-oracle/build.rs:542），产品加断言会给合法输入添上游没有的失败面。
+
+8. **`_check_cutable` 的下标域混用没写进设计（实现者最容易「顺手修正」的一处）。**
+   问题：`gap_fill_segments` 存的是 **dpoints 域**的点下标（path.c:797 `start_pt_index = dt_masks_dynbuf_position(dpoints)/2`），
+   而 `_check_cutable` 拿它与 **border 域**且**已有序化**的 `seg_start/seg_end` 比较。这是上游原样，任务书要求照转并在注释里写一句；D3/D4 都没提。
+   证据：path.c:797-798、1085-1123；B141BP2-prompt.md §1.2 辅助函数节。
+   建议：D3 的 check_cutable 行补一句「fill 下标属 dpoints 域、seg 属 border 域且已有序化——上游原样，注释点明，不许修」。
+
+9. **`_find_closer_point` 的实参次序与 `_optimize_intersection_points` 的更新序没有写死。**
+   问题：①初始 `min_dist` 用 (idx_fixed, idx_optimize)，两个邻居的距离却用 **(neighbor, idx_fixed)**（实参次序相反）；②优化循环里第二处
+   `_find_closer_point` 传的是**已更新的** `*idx1`。「严格小于」写了，这两处次序没写。
+   证据：path.c:941-952、1017、1041。
+   建议：D3 两行补上这两个次序——数学上对称但逐字转写要求一致，且第二处影响收敛路径。
+
+10. **函数内部的整数类型纪律没定。**
+    问题：(c) 体里 usize（border_first / border_len）与 i32（posextr / order / optimize / hb / wb / 守卫）混用，D1/D4 没给纪律；
+    200 行代码里每次比较都临场决定 cast 方向，`as i32` 打错一侧不报错、只静默算错（逐位门只能靠夹具抓）。
+    证据：现行桩 path.rs:620-667 的临场写法（`border_len as i32`、`last_valid as i32`）；§2 D1。
+    建议：D1 写一句「(c) 体入口把 border_first / border_len 一次转成 i32，体内全按 C 的 int 演算（usize 只出现在切片下标）」，并进实现自检。
+
+11. **D7 把 `ss` 的规模写错一到两个数量级。**
+    问题：D7 写「真实图像坐标下 ss = 10⁶ 量级」。实际 ss = 形状包围盒像素数：全帧 path ≈ 5762×3842 ≈ 22.1M → `Vec<i32>` 88MB；
+    本批门夹具（0.15–0.85）≈ 4.0k×2.7k ≈ 10.9M → 43MB。这关系到本仓 8GB 内存纪律与「不许在循环里分配」的实现纪律。
+    证据：path.c:1219-1222；§2 D7；AGENTS.md「运行时 RSS 上限（2026-10-24）」。
+    建议：D7 改成真实量级 + 一次性分配、随函数返回释放、与上游同量，并写明它不进循环。
+
+12. **D7 只覆盖 `binter` 的分配失败，漏了同类的静默丢弃。**
+    问题：上游 dynbuf/intbuf 增长失败是**静默丢弃**（masks.h intbuf `add_2`：`if (a->size == 0 || !_dt_masks_intbuf_growto(...)) return;`），
+    Rust `Vec::push` 是 abort。D7 只把 binter 的 `return 0` 与 panic 对照写了，读者会以为只有一处偏离。
+    证据：masks.h:1738-1820（intbuf add_2 的 return 臂）；§2 D7。
+    建议：D7 改成一条覆盖 binter / extra / inter / gap_fill_segments：「缓冲分配失败 = panic（Rust）vs 返回 0 或静默丢弃（C），不可达，接受」。
+
+13. **`check_collapsed` 少一步长度断言，且「与 points 逐样本相等」是未验的上游假设。**
+    问题：①不先断言 `border.len() == points.len()` 就逐样本比较会越界 panic，而「两数组等长」正是被证明的对象（复制循环本身以
+    `points_count == border_count` 为门，path.rs:966-973）；②「border 采样 == points 采样」只在**每个**采样仍是哨兵、被复制循环全部覆盖时成立；
+    带羽化时若某段产生有效采样，它会是羽化位移点而非路径点，等号直接假。
+    证据：path.rs:966-987；§2 D5；B141BP1-REPORT.md §9（「16 个失效样本」说明「全哨兵」不是自动成立）。
+    建议：先断等长并给带信息失败；把「逐样本相等」降级成「实现时先在探针上验，若假则该形状不属于复制循环分支，换成不带羽化的同点形状并记录」。
+
+14. **`v[k]` 三元循环的 clippy 风险没有处置。**
+    问题：CI=1 的 clippy 是 `-D warnings`（Scripts/rust-test.sh:17），`for k in 0..3 { … v[k] … }` 正是 `needless_range_loop` 的目标形态，
+    而 path.rs:28-43 的模块 expect 列表里没有它。被 lint 打断时实现者很可能顺手改成迭代器，破掉与上游的行对应。
+    证据：path.c:1289-1301；path.rs:28-43；Scripts/rust-test.sh:17。
+    建议：设计里预置处置——优先把 `needless_range_loop` 加进模块 expect（与既有 `indexing_slicing` 同理由：保数组走查的逐行对应）；若实测不触发就在报告注明。
+
+15. **新函数要新增/接管的局部量没列全（`border_last_ord` 缺失）。**
+    问题：D1 只提「posextr / posextr_ord / last_valid 是局部量」，但 (c) 还依赖 `border_first`、`nb_border_p`、±1 之后的
+    `xmin/xmax/ymin/ymax`，以及 **`border_last_ord = posextr_ord[1] + nb_border_p - 1`**——后者桩里根本没有，D4 也没列，
+    它出现在首分支与第三分支的 idx1_max_ord 实参里。
+    证据：path.c:1203-1211、1334、1416；§2 D1/D4。
+    建议：D1 给一份「本函数新增/接管的局部量」清单（含 border_last_ord 算式），并说明 `posextr_ord` 与极值从桩的 `let _` 转成真实消费点。
+
+16. **无问题：D1/D2 的往返与守卫等价性成立。**
+    确认：空 `Vec<f32>` = 0 自交与上游一致（自交对存 float、取回截断，|idx| < 2^24 内逐位等价）；`truncate(n*2)` 等价
+    `dt_masks_dynbuf_reset_position(inter, n*2)`（后续 append 从 n*2 续写，len/2 即 inter_count）；越界早退返回空 Vec 与上游 `return 0` 对消费端等价
+    （调用方以返回值为准，dynbuf 残留不读：path.c:1754、1885）；`(hb as usize).wrapping_mul(wb as usize)` 与 `(size_t)hb * wb` 在 64 位同值
+    （i32→usize 符号扩展 = C 的 (size_t) 转换），且守卫同序同结论；`IntBuf` 直读 `.buf.len()/.buf[i]` 够用（唯一读点是 _check_cutable）。
+
+17. **无问题：辅助函数的 C 语义与既有十个夹具不受扰。**
+    确认：`_border_index_wrap_around` 的 `%` 在 C 与 Rust(i32) 都是向零截断，`idx = min-1` 得 `min-1`、`min-2` 得 `min-2`（nb_border_p 远大于 2），
+    不得改 rem_euclid；`_find_closer_point` 的 `border_first-1` 落在控制头部（浮点下标 2*(3nb-1)），数组内可读、与上游同款；
+    `prev_*` 用零初值即使被读也与对照架一致（oracle TU 带 `-ftrivial-auto-var-init=zero`，build.rs:520/541），实际不可达。
+    既有十个夹具的判域断言不受本批影响（B141BP1 §4：两帧 invalid 全 0；新扫描对 border 只读，(a) 在桩里已等价）。
+    但反过来——它们对新扫描**零覆盖**，新夹具与反向对照是唯一证据；这一点建议写进 D5 而不是留白。

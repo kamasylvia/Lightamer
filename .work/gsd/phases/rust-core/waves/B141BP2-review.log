@@ -1,0 +1,167 @@
+PASS / 0 error + 3 minor
+
+审对象：HEAD 2830ec91（feat(blend): transcribe the path self-intersection bitmap scan）+ 71420725（fix(blend): promote the last smoothstep multiply and add to f64），基线 06830bfd。
+方法：上游只经 `git -C refs/dt-master show 0217b5f1d5:<path>` 读；逐函数对照 + 门实跑 + 六处反向对照（改一处 → 跑门 → `git checkout --` 还原 → 核 `git status`）。
+计数：必核 2 = 2 minor（#2-1、#2-2）；必核 8 = 1 minor（#8-1）；其余 0 项。另：报告 #8 的反向对照读数有一处行号差一（见必核 4），与 #2-1 同属行号引用类，不单列。
+
+## 1 必核 1（逐字转写）—— 属实
+
+结论：七件逐一对照 `0217b5f1d5:src/develop/masks/path.c`，未发现任何改写：运算顺序、精度提升、常量、比较符严格性、int/float 截断点、循环边界、break/continue 落点、`inter_count` 更新点全部一致。
+
+证据（Rust 行 / 上游行）：
+- `dist_squared_2d`（641 / 899-903）：四个减乘加同序，全 f32。
+- `border_index_wrap_around`（652 / 908-911）：`((idx-min)%(max-min))+min`；Rust `%` 与 C 同为向零截断（`idx=min-1` 回 `min-1`），单元测试 `wrap_around_truncates_toward_zero`（1471-1476）钉死。
+- `find_closer_point`（661 / 936-962）：初值 `min_dist` 用 `(idx_fixed, idx_optimize)`、邻居距离用 `(neighbor, idx_fixed)`（实参次序照抄）、严格 `<`、`min_idx` 初值 `idx_optimize`。
+- `optimize_intersection_points`（702 / 983-1065）：`MAX_ITER=20`；早退 `idx1_ord + 2*(MAX_ITER+1) > idx2_ord`；两处回退（跨 `border_wrap` / 出界）顺序一致；`idx1_updated` 在回退之后判定；第二处 `find_closer_point` 传已更新的 `*idx1`；`else if(!idx1_updated) break`；`iter += 1` 在 if/else 之后。
+- `check_cutable`（774 / 1085-1123）：`seg_len = (int 相减) as f32` 一次转换；`fill_len` 是 f32 累加器、每项先做 **int** 差分再转 float；`fill_len / seg_len > 0.5`（f32 除 + f32 比较）；极值判定两侧严格 `<`；dpoints/border 域混用原样保留并注释「不许修」（文档 775-780）。
+- `path_find_self_intersections`（819 / 1145-1432）：`nb_corners==0||border_len==0` 守卫；`last_valid` 从 `border_len-1` 回扫并检查 x/y 两分量；`last_valid < border_first` 早退；就地回填 `src = i > border_first ? i-1 : last_valid`；四极值比较用 `(xmin as f32) > border[...]`（C 的 int→float 提升同形）、赋回 `as i32`（向零截断同 C）；`posextr = [-1,0,0,0]`（851，对应 C `{ -1 }`）；`posextr_ord` 用 `posextr[1]` 作 wrap；`border_last_ord = posextr_ord[1]+nb_border_p-1`；`xmin-=1/ymin-=1/xmax+=1/ymax+=1`；`ss` = 符号扩展后 `wrapping_mul`（893）再判 `ss<10||hb<0||wb<0`（先算后判同 C）；`vec![0i32; ss]`（897）；`extra` 只作内容载体；`prev` 三元；扫描起点 `i = ii-border_first+posextr[1]`、`i>=border_len` 只减一次 `nb_border_p`；`inter_count >= nb_corners*4` 的 break 位置（921，在 i 归一化之后、填隙之前）；`_path_fill_gaps` 实参 `border[i*2] as i32`（同 C 的 float→int 参数转换）；`extra_points = position()/2`、`for j in (0..n).rev()`（936-937）；越界早退 `return Vec::new()`（连已找到的自交一起丢，回填副作用保留）；`pixel` 表达式；同像素分支只登记再 `continue`；`v=[0;3]`、`xx>xmin`/`yy>ymin` 才读邻居；k 循环 0→2；`vk==i||vk==i-1` 跳过、`vk==0` 登记（969-971）、否则有序化；一处 `check_cutable` 否 → `continue`（986）；三分支实参与 C 完全一致（首分支 `posextr[1], border_last_ord, posextr[1], curr_end_ord`；包含分支 `posextr[1], prev_start_ord, prev_end_ord, curr_end_ord`；新分支 `prev_end_ord, border_last_ord, posextr[1], curr_end_ord`）；`inter_count` 三个更新点（首分支 +1 / 包含分支 `= n+1` / 新分支 +1）与 `truncate(n*2)`（1038）同 C 的 `reset_position + add_2`。
+- `path_fill_gaps`（432 / 657-714）：`(j-lastx)*(y-lasty)` 先 int 乘再**一次**转 f32（未退化成两次 f32 相乘），`lasty2`/`yyy` 比较与竖向补点循环同序。
+- 无改写的另一侧证据：上游四条 `assert`（1308-1309、1356-1357）在对照架被 `-DNDEBUG`（`crates/lightamer-oracle/build.rs:542`）编译掉；产品侧 grep 无 `assert!`/`debug_assert!`（仅单测 1471-1482 与两处注释）。
+
+建议：无。
+
+## 2 必核 2（§2 设计 vs 实做、§3/§4 区间与位置表）—— 2 minor
+
+结论：实做侧 D1–D8 全部落地且与 §2 描述一致（下文逐条已核）；两处**文档**失真，不影响产物。
+
+已核属实：
+- D1：签名 `path_find_self_intersections(border: &mut [f32], nb_corners: usize, gap_fill_segments: &IntBuf) -> Vec<f32>`（819）；调用点 `path.rs:1381-1386`，`inter_count = len/2`；`truncate(n*2)`（1038）；`binter`/`extra`/`IntBuf.buf` 直读均如描述（893-897、936-983）；三分支、守卫、`border_last_ord`（882）、`posextr_ord` 消费点（`check_cutable` 986）齐全。
+- D2：`ss = (hb as usize).wrapping_mul(wb as usize)`（893）与注释（891-892）；`hb/wb<0` 回绕等价性成立（C `(size_t)hb*wb` 同为模 2^64 乘）；`IntBuf` 未加读取方法，唯一读点 `path.rs:785-792`。
+- D4 #2-#9、#11、#12：逐条对应代码（含「最先执行 `_path_fill_gaps` 前 break」与倒序遍历）。
+- D6：`_check_cutable` 三点全 f32（780-804）；`_path_fill_gaps` 分子 int 乘积红线未破（439-440）；`as i32` 截断点一致。
+- D7：分配失败 panic 与越界早退语义均如描述（897、942-944）。
+- §4 第二张表（上游 → Rust 行号）全部对上：`dist_squared_2d` 641、`border_index_wrap_around` 652、`find_closer_point` 661、`optimize_intersection_points` 702、`check_cutable` 774、`path_find_self_intersections` 819、`path_points` 1103（`grep -n` 实测）。
+- §4 第一张表（上游实际区间）除下列两行外均核对无误：`_dist_squared_2d` 899-903、`_border_index_wrap_around` 907-911、`_border_index_order` 915-919、`_find_closer_point` 936-962、`_check_cutable` 1085-1123、`_path_find_self_intersection` 1145-1432、`_path_points_fill_border_gaps` 733-821。
+
+#2-1（minor）：§4 区间表两行不实。
+证据：报告 `B141BP2-REPORT.md:101`、`:254` 写 `_optimize_intersection_points` = `983-1054`，实测函数体到 `path.c:1065`（`awk` 行号：983 声明、1065 收尾 `}`；1054 只是 `if(new_idx2 != *idx2)` 的开头，循环尾巴 `else{...}`、`iter++`、两层 `}` 都在 1055-1065）。同表 `:258` 写 `_path_fill_gaps` = `657-715`，函数实际止于 `:714`（715 是空行）。
+建议：改 `983-1065` / `657-714`。
+
+#2-2（minor）：§2 D4 第 10 条描述的 `prev_*` 形态与实做相反。
+证据：报告 `:130`「Rust 把四个变量声明在循环外并给 0 初值，读取点与 C 相同」；实做 `path.rs:1022` 起（`while n < inter_count`）把 `prev_start`、`prev_end`、`prev_start_ord`、`prev_end_ord` 声明在循环内，循环后由 `intersections[(inter_count-1)*2+1]` 重算 `prev_end_ord`（1065-1072），与报告 §10 偏差 2 的描述一致。语义等价（`n == inter_count` 时取末条），但 §2 与 §10 自相矛盾。
+建议：§2 D4 #10 改为「循环内声明 + 循环后从末条重算」，与 §10.2 统一。
+
+## 3 必核 3（门）—— 属实
+
+结论：新增两个检查函数与三个测试都真的能证明报告说的东西；「先断言对照架 border 采样区至少一个哨兵」的正对照成立；既有三测试与判域断言零改动。
+
+证据：
+- `check_skip_zones`（`path_oracle.rs:444-474`）对**对照架** `theirs_border` 断言 `(head..len/2)` 里存在 `INVALID_COORDINATE`（`head = 3*nodes.len()`，采样区起点正确），随后 `assert_bits_eq(border, theirs_border)`；`assert_bits_eq`（298-304）先断等长再逐位，头部登记槽 `[6*nb]`/`[6*nb+1]` 在全数组比较内。
+- `check_collapsed`（479-531）：等长 + `points.len()==border.len()` + 对照架采样区**无**哨兵且与 `theirs_points` 逐位相等，最后全数组比较——「border==points 是上游复制循环的假设」被显式断言而非默认。
+- `wrapped_skip_zone_uses_the_head_registers`（563-588）断 `border[6*nb]==INVALID` 且 `[6*nb+1]!=INVALID`；它不是唯一判据（`v<=w` 且 `v==3*nb` 也会写同一对），但它是**对照架无关**的签名断言，且反向对照 #21 实测把它打红（见必核 4），判别力成立。
+- 实跑：`CI=1 cargo test -p lightamer-pipeline --test path_oracle` → `6 passed; 0 failed; 0 ignored`（还原后的终轮同读数）。
+- 零改动证据：`git diff 06830bfd..HEAD -- path_oracle.rs | grep '^-'` 仅 8 行模块文档（`Not yet covered…` 段）；`check`/`check_pair`/`assert_bits_eq`/三个既有测试无一增删；`check` 的判域断言（`border[i*2] != INVALID` 两侧各一条）原样保留。
+
+建议：无。
+
+## 4 必核 4（反向对照重做）—— 属实（另：报告 #8 的行号差一，归 #2-1 行号引用类）
+
+结论：任选六处重做，红/不红与读数与报告一致；26 处的「红/不红」与源码逻辑逐条自洽（#2 极值初值不可观测、#11 跨 wrap 未触达、#14/#15 比例分支未到决定位、#16 竖向补点未触达、#18 越界结构不可达、#22 需第二个跨起点对、#26 扫描前 invalids 恒 0，均与代码分支条件一致）。
+
+重做命令模板：`edit path.rs` → `CI=1 cargo test -p lightamer-pipeline --test path_oracle`（#8 另加 `cargo test -p lightamer-blend wrap_around`）→ `git checkout -- crates/lightamer-blend/src/path.rs` → `git status --porcelain -- crates/`（每次均为空）。
+
+#1（`smoothstep` 回全程 f32）→ 红，读数逐字一致：
+```
+test varying_feather_matches_oracle_bitwise ... FAILED
+assertion `left == right` failed: F11 varying feather loop identity border: sample 2349: 986.512 != 986.51196
+test result: FAILED. 5 passed; 1 failed
+```
+#7（`vk == 0` 不登记）→ 红，读数逐字一致：
+```
+test self_intersection_skip_zones_match_oracle_bitwise ... FAILED
+F13 sharp square skip zones identity border: sample 40642: -340282350000000000000000000000000000000 != 4608
+test result: FAILED. 5 passed; 1 failed
+```
+#12（`check_cutable` 恒真）→ 红 4 个（与报告「四个测试红」一致）：
+```
+varying_feather ... sample 24;  reversed_order(F5) ... sample 24;  path_geometry(F2) ... sample 24;  skip_zones(F14) ... sample 25
+test result: FAILED. 2 passed; 4 failed
+```
+#21（去掉 `v > w` 头部槽整块）→ 红，head-register + skip-zone 两处（与报告一致）：
+```
+wrapped_skip_zone_uses_the_head_registers ... FAILED
+assertion failed: identity: first sample x should be the wrapped skip-zone register (left: 1157737239, right: 4286578687)
+self_intersection_skip_zones ... F14 bare reversed feather identity border: sample 24: 2074.693 != -340282350000000000000000000000000000000
+test result: FAILED. 4 passed; 2 failed
+```
+#8（`wrap_around` 换 `rem_euclid`）→ 集成门绿、单元测试红，两半均如报告：
+```
+test path::tests::wrap_around_truncates_toward_zero ... FAILED (left: 17, right: 8, path.rs:1472)
+path_oracle: test result: ok. 6 passed; 0 failed
+```
+（报告写 `path.rs:1473`，实际首个断言在 1472；第二断言 1473。行号差一，不单列。）
+偏差 3（`sincos_f32` 换成 `x.sin()/x.cos()` 分开调用）→ 红，1 ulp，形状与报告一致：
+```
+F15 sharp feather 0.05 identity border: sample 27285: 3004.4246 != 3004.4243
+test result: FAILED. 5 passed; 1 failed
+```
+即 `__sincosf_stret` 成对调用是逐位门必需件，报告的偏差 3 属实。
+
+建议：无（#8 的 1472/1473 属笔误级别）。
+
+## 5 必核 5（测试数）—— 属实（全套按报告读数，未重跑）
+
+结论：我实跑的两处计数与报告一致；新增测试全部非忽略；全套 1520/0/59 未重跑（重），按报告读数且算术自洽。
+
+证据：
+- `cargo test -p lightamer-pipeline --test path_oracle` → `6 passed; 0 failed; 0 ignored`（报告：该文件 3→6）。
+- `cargo test -p lightamer-blend` → `16 passed; 0 failed; 0 ignored`（报告：14→16）。
+- `grep -n '#\[ignore'` 于两文件 → 零命中（三个新集成测试 + 两个新单测均非 ignore）。
+- 报告读数 1520 = 基线 1515 + 5 新测试（3 集成 + 2 单测），算术一致；`ignored=59` 与基线同值。
+
+建议：无。
+
+## 6 必核 6（范围）—— 属实
+
+结论：提交与区间只含允许路径；`Cargo.lock` 与对照架零 diff。
+
+证据：
+- `git log -1 --stat`（2830ec91）：`crates/lightamer-blend/README.md` 1 行改写（1+/1-）、`crates/lightamer-blend/src/path.rs` 557 行、`crates/lightamer-pipeline/tests/path_oracle.rs` 228 行，3 件。
+- `git diff --shortstat 06830bfd..HEAD` → `3 files changed, 764 insertions(+), 71 deletions(-)`；`git diff --stat` 文件名仅上述三件。
+- `git diff 06830bfd..HEAD -- Cargo.lock` → 空；`git diff --stat 06830bfd..HEAD -- crates/lightamer-oracle` → 空。
+- `git diff 06830bfd..HEAD -- '*.rs' | grep -E '^-[^-].*\bfn ' | wc -l` → 0（无删函数）。
+- 对照架有效性的前提也核了：`crates/lightamer-oracle/upstream/mask_path_self_intersection.inc` 与 `path.c:1145-1432` **逐字节相同**（288 行 diff 空）；`mask_path_intersection_helpers.inc` 仅缺 `_nb_wctrl_points`（在独立 inc 里），其余与 `path.c:899-1132` 相同——门不是与改过的「影子 C」互证。
+- 报告与两份评审日志在本提交里未跟踪（`??`），与 B141BP1 的「报告 + 评审由塔台单独 docs commit」先例一致，不计缺陷。
+
+建议：无。
+
+## 7 必核 7（文档与任务 0）—— 属实
+
+结论：README 与三处模块文档已改现状、无待填；`smoothstep` 提升形与上游一致，读数复现。
+
+证据：
+- `crates/lightamer-blend/README.md`：唯一 diff 行把「自交消除留 B14-1b′-2 桩」改为「含自交消除位图扫描与跳过区写回；门在 …path_oracle.rs」。
+- `path.rs` 模块文档（1-19）：改为「including the self-intersection bitmap scan」「the skip zones are upstream's」，`Not transcribed here` 只剩 `source` 分支；无 stub 表述。`path_oracle.rs` 模块文档（6-15）改为「Not covered here: nothing」+ 两层门说明。
+- `smoothstep`：上游 `path.c:823-827` 的 `3.0`/`2.0` 是 double 字面量，故 `(p2-p1)*t*t` 以 f32 求值后与 `(3.0-2.0*t)`（f64）相乘、再 f64 加 `p1`、返回收窄——`path.rs:327-329` 逐项同形。反向对照 #1 读数（986.512 != 986.51196，sample 2349）逐字复现。
+- `DynBuf::get` 文档（110-113）改为「panics in every profile, not only debug builds」；`grep dead_code` 零命中；`grep '待填|TODO|FIXME|未做|stub'` 在三文件只剩模块文档里指对照架 loader-crop stub 的正常叙述。
+- 抽查 `cargo fmt --all --check` → 通过；`cargo clippy -p lightamer-blend --all-targets --locked` → 无警告（该 crate `lib.rs:18` 自带 `#![deny(...)]`，含 `expect_used` 等）；`cargo xtask check-no-iop-names` → `OK (97 names, 4 roots clean)`，`path_oracle.rs` 已无裸 `"crop"` 字面量。
+
+建议：无。
+
+## 8 必核 8（报告完整性）—— 1 minor
+
+结论：除结论头外无空洞；每条「已改 / 已收」都有可核对的代码或命令证据；风险节如实。唯一缺口 = 结论头仍是填写模板。
+
+#8-1（minor）：`B141BP2-REPORT.md:3-5` 的「## 结论头」保留占位文本「（收尾时按实测填写：区块一 = 任务 0 与任务 1 的完成态，区块二 = 全套校验读数。）」，未落实测结论。
+证据：同文件 `:3`、`:5`；实际读数散在 §1（F11 红读数）、§8（1520/0/59）、§9（各门结果），但没有汇总首屏。
+建议：按模板两区块补 3-6 行实测结论（任务 0/1 完成态 + 全套 1520/0/59 + 门 6/6）。
+
+其余属实：
+- §3 处置表 17 行逐条有证据：`dead_code` 零命中、`path.rs` 无 assert、`for &vk in &v`（964-983）、`check_collapsed` 等长断言（501-505）、`border_last_ord`（882）、`check` 零改动——均实测在案。
+- 风险节（§10、§12）：分配失败 panic（897 对照 `dt_alloc_align_int` 的 NULL 返回）、`Vec<f32>` 的 `|idx|<2^24` 适用界（816-818 文档）、f32→int 越界（C UB / Rust 饱和）、`__sincosf_stret` 私有 ABI 与非 macOS 回落未验证、release 构建 libm 可信域——逐条如实，且与我在必核 4 实测到的 sincos 1 ulp 相符。
+- §5 用例表的 `sent`/`branch` 逐格读数无法独立复核（探针不在库内、也不许跑产品/临时探针），但表中「≥1 哨兵」的结论由门内正对照实跑成立，`check_collapsed` 的「0 哨兵」由 F20 实跑成立。
+
+建议：见 #8-1。
+
+## 未独立复核项（如实登记）
+
+1. 全套 `CI=1 Scripts/rust-test.sh` 的 1520/0/59 未重跑（重活；本 lane 未提供可缩小的子集），只核了 path_oracle（6）与 lightamer-blend（16）两个直接相关的包，及读数算术自洽。
+2. §9 表里的 `cargo xtask layers` / `check-order-sync` / `check-ashift-manual` / `check-oracle-symbols` / `cargo deny` / `rust-budget` / rustdoc / `extract.sh --check|--pincheck` 未重跑；我另跑了 `check-no-iop-names`（OK）、`fmt --check`（OK）、blend crate clippy（clean）。
+3. §5 表的逐夹具 `sent` 计数与 `branch` 命中次数（探针产物）未复核，理由同上。
+4. 报告 §7 引用的 `/tmp/b141bp2-rc.log` 按隔离约束未读。
+
+## 过程披露
+
+- 上游读取：`git show 0217b5f1d5:src/develop/masks/path.c` 与 `…:src/develop/masks.h`；为带行号通读，把两个 blob 落到 `/tmp/rev-up-path.c`、`/tmp/rev-masks.h`（仓外只读副本，未改任何仓库文件）。
+- 反向对照共 6 次（#1、#7、#8、#12、#21、sincos 偏差），每次改 `crates/lightamer-blend/src/path.rs` 一处 → 跑门 → `git checkout --` 还原；终轮 `git status --porcelain -- crates/` 为空，门 6/6 绿。
+- 未触碰 `/Volumes/UNITEK/Documents/Development/darktable` 与 `…/darktamer`；未读其它日志/prompt/运行记录；未跑产品、未读图。
