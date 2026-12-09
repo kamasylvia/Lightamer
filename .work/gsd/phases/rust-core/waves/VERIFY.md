@@ -2310,5 +2310,18 @@
 - **下一步**：账本提交 → 推双远端 → #32 评论 → yanked 升级（已批，「′-3 收割后升」）→ LTO / PGO 实验（已放行）→ RV-2 → B14-1b′-3g（门加固；直接门那一半等用户放行开发依赖，不放行就只做 ROI 级夹具）→ ′-4 → B14-1c → B14-2 → B14-3a / 3b → 波后停。
 - **仍欠 / 待裁**：不变（去马赛克门数字、`rgblevels` 演示取值、`lightamer-blend` 的并行写法、#39 方案与排期、swap 半条线去留、RA1 路线点头）；新增两条：22 MP 线 50% 是否认可、′-3g 给 `lightamer-blend` 加对照架开发依赖（`Cargo.lock` 多一行）是否放行。
 
+## yanked 升级：`pin-project-lite` 0.2.19 + `sha2` 0.11.3（2026-12-10 05:40 → 07:05；塔台亲做；提交 `961e35b2`，只动 `Cargo.lock` 五行）
+
+- **范围与更正**：用户 12-10 00:10 批的是两条——`pin-project-lite` 0.2.18 → 0.2.19、`sha2` 0.10.9 / 0.11.2 → 0.11.3。实查 05:30 那份 deny 日志，yanked 警告是五条：这两条，加新出现的 `serde` / `serde_core` / `serde_derive` 1.0.229；`sha2` 只有 0.11.2 被标（依赖方 `rust-embed-utils` 8.14.0），0.10.9（依赖方 `oo7` 0.6.0）没被标、也没有新版。塔台第一次看日志时把输出截断成前三条，错报用户「`sha2` 已不被标 yanked、不升」，只升了 `pin-project-lite`；06:35 发现后更正，把 `sha2` 补进同一个提交重验。
+- **做法**：`cargo update -p <crate>` 各一次（先 `--dry-run` 看清只动哪一个；`-p serde_core` 单独更新会失败，`serde` 一家三口要一起动——那是剩下那组的事）；本地先提交再验（静态门脚本拒绝在脏树上跑）；验证链落成脚本 `/tmp/tower-yanked-20261210/verify-chain.sh`：全套 → 一道 22 MP 门 → `Scripts/rust-target-gc.sh --delete --verify` → 静态门十项。
+  - 第一轮（只含 `pin-project-lite`，提交 `a073ad88`，已被 amend 取代）：1531 / 0 / 61；`mask_shapes_match_baseline` 过（27.79 秒，峰值 3538 MB）；回收 verify 零重编；静态门全绿。
+  - 第二轮（两条都含，最终提交 `961e35b2`）：`CI=1 Scripts/rust-test.sh` **1531 / 0 / 61**（183 个结果块、154 条 `Running`、30 组文档测试、零警告行；10 分 06 秒）；`mask_shapes_match_baseline` 过（25.75 秒，峰值 3538 MB，偏好前后逐字节相同；线 50%，起跑时空闲 60% / swap 7676 MB）；回收 verify 零重编（11.5 分钟）；静态门十项全绿（rustdoc 262 秒；`layers` 31；`check-order-sync` 97；`check-no-iop-names` 97 / 4；`check-ashift-manual` 13；`check-oracle-symbols` 466；`cargo deny check` 四项 ok，yanked 警告 5 → 3；`Scripts/rust-budget.sh` overall PASS，`target/` 19815 MB，门是 20971520 KB〔20 GiB〕、余 664 MB；`extract.sh mask --check` 41 / 41；`--pincheck` OK）。两个 crate 都不在 CLI 的依赖树里（都在 gpui 那一侧），所以 22 MP 门的像素读数不变是预期内的。
+- **剩下的 yanked**：`serde` / `serde_core` / `serde_derive` 1.0.229（`--dry-run` 显示可一起升到 1.0.230）。不在批准范围，没动；`cargo deny` 仍是 ok（yanked 是警告）。等用户裁。
+- **`target/` 贴线**：回收只能删过期单元，活跃集本身约 19.4 GiB（三轮回收后的读数 19513 / 19677 / 19815 MB）。每条 lane 的新单元都可能把预算门顶红。调门或改测试构建的调试信息量由用户裁，塔台不自己动。
+- **教训**（memory 第 31 条 ⑦）：枚举类结论（yanked 清单这类）先数条数再逐条列名，不在截断的输出上下结论；报错了第一时间更正并补做。Mimosa 会把内联长链里脚本路径旁边的重定向读成「往脚本里写」而拦截——链落成脚本文件（Write）再跑。
+- **用时**：第一轮链 45 分钟（05:42 → 06:28），第二轮 32 分钟（06:30 → 07:02）；其中回收各占 19 / 11.5 分钟。
+- **下一步**：LTO / PGO 实验（已放行）→ RV-2 → B14-1b′-3g（门加固；直接门那一半等用户放行）→ ′-4 → B14-1c → B14-2 → B14-3a / 3b → 波后停。
+- **仍欠 / 待裁**：在上一节的基础上新增：`serde` 一家三口的 yanked 要不要升；`target/` 预算门 20 GiB 要不要调；PGO 若需要装 `llvm-tools` 组件是否同意（rustup 没装，机器上只有 Xcode 的 `llvm-profdata`，Apple LLVM 21 对 rustc 的 LLVM 23.1.5）。
+
 
 
