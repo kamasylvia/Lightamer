@@ -1,0 +1,36 @@
+PASS / 0 error + 1 minor
+
+1. **minor — 报告 §1.1 / §5.2 的「ellipse 上缘极值点在 x = 2511（未裁剪）」复算不成立**。按 `crates/lightamer-blend/src/mask.rs:822-860` 的 float32 算式（TAU 常量、`phi = TAU*n/360`、`total_x/y = f(0.35|0.23)*f(min(5920,3950))`、rot 30°）复算 360 点轮廓：ymin 唯一点 = `n=229, x=2517.3406, y=927.70569`（裁剪帧 x=2377.34），次低点 `n=228 x=2496.44 y=927.7690`、`n=230 x=2538.38 y=927.9614`——不存在 x=2511 的样本，连续域解析极小点也在 x≈2825.6，2511 两边都不对。ymin 值（927.7057 → 裁剪 831.71）与由此得到的包围盒起点 `(1532, 824)` 复算完全一致（`floor(1539.4541/4)*4-4 = 1532`、`floor(831.7057/4)*4-4 = 824`），且 2511 与 2517.34 都落在测试窗 `(2292..2444)` 内，四条断言与四次反向实测均未受影响——纯报告数字笔误，不改测试即可。最小修复：把 §1.1 与 §5.2 的 `x = 2511` 改成 `x = 2517.34`（裁剪帧 2377.34）。
+
+## 实测记录（不计条目）
+
+**边界（第 1 项）**
+- `git log --oneline 085d968a..HEAD` = `d0c9b68c docs(waves): …` + `0c1eeffa test(mask): pin the cropped outer edges and the ellipse hash`，恰 1 测试提交 + 1 报告提交。
+- `git diff 085d968a..HEAD --stat` = `B141BF-REPORT.md +206`、`lightamer-blend/src/mask.rs +12`、`lightamer-pipeline/tests/mask_oracle.rs +88`，`3 files changed, 306 insertions(+)`，零删除。
+- `git diff 085d968a..HEAD -- Cargo.lock` → 空（0 行）。
+- `git diff 085d968a..HEAD -- '*.rs' | grep -E '^-[^-].*\bfn ' | wc -l` → `0`。
+- `mask.rs` 唯一 hunk 头 `@@ -1194,6 +1194,18 @@ mod tests {`，新增 `#[test] fn ellipse_snapshot_hash_is_pinned` 位于 `mod tests` 内（其后紧跟既有 `old_circle_snapshot_hash_is_pinned`，未被改）；`mask_oracle.rs` 唯一 hunk `@@ -874,3 +874,91 @@`，文件尾纯追加。
+- 审前/每个反做还原后 `git status --porcelain --untracked-files=no` 均为空（输出 `STATUS:` 与 `STATUS-END` 之间零行）。
+
+**自跑（第 3 项）**
+- `CI=1 cargo test -p lightamer-pipeline --test mask_oracle` → `test result: ok. 8 passed; 0 failed; 0 ignored`（0.29s）。
+- `CI=1 cargo test -p lightamer-blend --lib mask::` → `test result: ok. 7 passed; 0 failed`，含 `mask::tests::ellipse_snapshot_hash_is_pinned ... ok`。
+
+**反做（第 4/5/6 项，均跑完即 `git checkout --` 并核 status 干净）**
+- (a) `mask.rs:854` `let point = space.input_to_roi([...]);` → `let point = [...];` → `cropped_edge_bands_match_oracle_bitwise ... FAILED`，`ellipse-left-band: pixel 5 differs (ours 0x00000000 = 0, oracle 0x3479f07b = 0.00000023277418)`（`mask_oracle.rs:106`），exit 101。与报告 §2.1 逐字一致。
+- (b) `mask.rs:584` `let mapped = space.input_to_roi(point);` → `let mapped = point;` → 同测试 `FAILED`，`circle-left-band: pixel 5 differs (ours 0x00000000 = 0, oracle 0x369a443e = 0.000004597502)`，exit 101。与报告 §2.2 逐字一致。
+- (c) `mask.rs:878`（ellipse `bbxm`）`… / grid - 1,` → `… / grid,` → `test result: ok. 1 passed`，exit 0；与报告 §2.3 的绿及算术理由一致（xmin 裁剪帧 1539.45 使 `[1532,1536)` 带在形状外，`-1` 只是少写一片 0）。还原后 status 干净。
+- 追加（非派发要求，用于核 (b) 之外的新钉非空）：`mask.rs:105` `Shape::Ellipse(_) => 2` → `3` → `ellipse_snapshot_hash_is_pinned ... FAILED`，`left: 4306634688707352376` / `right: 10071900283294265567`，同轮 `ellipse_hash_tracks_every_rendered_field ... ok`；与报告 §2.4 逐位一致。还原后 status 干净。
+
+**新测试内容（第 2 项）**
+- `cropped_edge_bands_match_oracle_bitwise` 四窗 = 报告 §1.1 表：circle `(1628,1856,152,48)` / `(2744,688,152,48)`，ellipse `(1532,1488,152,48)` / `(2292,824,152,48)`；每窗 `assert!(nonzero * 2 > theirs.len())` 前提 + `assert_bits_eq`，缺一不可。
+- `--nocapture` 实测对照架非零：`circle-left-band 7056/7296`、`circle-top-band 6500/7296`、`ellipse-left-band 7056/7296`、`ellipse-top-band 6180/7296`——与报告表格四个数字逐个相等，均 > 半窗（非空过）。
+- 几何自洽：circle `total = 0.30*3950 = 1185`，左缘 `2820-1185 = 1635` → `floor(1635/4)*4-4 = 1628` ✓，上缘 `1879-1185 = 694` → `688` ✓；ellipse `total_x = 1382.5`、`total_y = 908.5`、`xmin = 1679.4541`（与报告同值）→ `1539.4541-… = 1532` ✓，`ymin = 927.7057` → `824` ✓（`grid = grid_of(1.0) = 4`，`mask.rs:555`）。
+- 哈希钉：`0x8bc6_93f1_c6e9_30df` 十进制 = `10071900283294265567`，与报告 §1.2 一致；注释折序与实现逐项吻合——`mask.rs:251-276` `hash64` = `len → tag → opacity.to_bits → invert → for_each_float`，`mask.rs:135-153` ellipse 六 float = `center[0], center[1], radius[0], radius[1], rotation, border`，再 `mask.rs:270-272` 折 `proportional`；`tag` = `Ellipse => 2`（`mask.rs:105`）。
+
+**报告（第 7 项）**
+- §4 表中可本机复核的三行全部吻合：`--stat`（上述三文件）、`-- Cargo.lock` 空、删除守卫 `0` 行；`rust-test.sh` 的 `passed=1512 failed=0 ignored=59` 按派发要求未重跑（塔台已跑），但 +2 与仓内新增的两条非忽略 `#[test]`（`cropped_edge_bands_match_oracle_bitwise`、`ellipse_snapshot_hash_is_pinned`）数目一致，且无新 `#[ignore]`（`git diff 085d968a..HEAD | grep '^+.*#\[ignore\]'` 的两条命中都在报告正文 `B141BF-REPORT.md:148/185`，`-- '*mask_oracle.rs' | grep ignore` 零命中、`mask.rs` 零命中）。
+- 报告无「待填/TODO」字样（`grep -nE '待填|TODO|待补' B141BF-REPORT.md` 零命中）；§2 三处读数与本次反做逐字一致（唯一数字偏差即第 1 条 x 坐标）。
+- 未复现项（属验证覆盖，不计缺陷）：报告 §2.1/§2.2 的「上缘窗单独验证」读数——测试在首例失败即 panic，需改 `circle_cases`/`ellipse_cases` 顺序才能分别触发，按派发「每次只改一处」未做；左缘窗两处已各自实证，同一代码路径因而同样成立。
+
+**过程说明**：反做期间遇到塔台的 `cargo test --workspace --locked -j6`（PID 11014）持 `target/` 构建锁，导致两次超时；仅 kill 了本次复审自己遗留的等待锁子进程（PID 12333），未触碰他方进程；所有临时改动均已 `git checkout --` 还原，仓库 track 文件零改动。
