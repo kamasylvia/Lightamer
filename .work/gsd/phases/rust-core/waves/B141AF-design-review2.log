@@ -1,4 +1,4 @@
-GO / 4 issue
+GO / 11 issue
 
 1. **Q1 的“33 处全部 crop 0”自相矛盾（真缺陷，非阻断）**：`RawFacts {` 文本 49 处 = 33 处构造 + 16 处类型/签名（`crates/lightamer-iop-traits/src/image.rs:345/428/452/454/493`、`crates/lightamer-engine/src/render.rs:2727`、colorin `:1137`、colorout `:850`、temperature `:1238`、gamma `:307`、highlights `:1111`、demosaic `:907`、hotpixels `:764`、rawprepare `:648`、`exposure_oracle.rs:89`、`cache.rs:867`），这个算术对。但 33 处里包含 `crates/lightamer-decode/src/pipe.rs:145`（`Ok(RawFacts {`）——它正是唯一非零裁剪构造，所以正确的说法是 **32 处字面量（全 crop 0）+ 1 处真实构造（pipe.rs，取 `meta.uncropped_*`）= 33 处补字段**，不是“33 处全部 crop 0”。同一段下一句已经写了例外（pipe.rs 取 meta），实现不会因此走错（写错也会被 22 MP 门当场打红），但句子必须改。
 
