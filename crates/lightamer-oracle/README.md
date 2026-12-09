@@ -768,3 +768,25 @@ zero-initialize by construction.
   `points`/`border` arrays.
 - One upstream surprise is pinned by the gate: `border_init[k*6+4]` negates a
   `size_t`, so the stored float is `2^64 - position`, not `-position`.
+
+## B14-1b'-3 additions (path ROI rasterizer)
+
+- `csrc/mask_path_tu.c` also compiles `_path_bounding_box_raw`
+  (`masks/path.c:4881-4926`), `_path_crop_to_roi` (`:5271-5428`),
+  `_path_falloff_roi` (`:5430-5463`) and `_path_get_mask_roi` (`:5465-5827`),
+  all from upstream `path.c` at the pinned revision.
+  `extract.sh`'s `mask` entry gains four fragments (37 -> 41 lines, manifest
+  426 -> 430).
+- The node list / `GList` / `dt_masks_form_t` / pipe / piece / module
+  construction is now one static helper (`path_world_init` / `path_world_clear`)
+  shared by `run_path` and `run_path_roi`, so the two probes cannot unpack the
+  nodes differently. `_path_get_pts_border` sees the same values as before
+  (`module.dev = NULL`, `iop_order = 0`).
+- `oracle_mask_path_roi` / `src/lib.rs::probe_mask_path_roi(nodes, region,
+  buffer)` keep the caller's buffer prefill (no `memset`) and always pass a
+  real `dt_masks_extent_t`, so the extent-bounded clear and both extent writes
+  are part of the comparison. The probe returns upstream's return value and
+  the extent; the Rust entry maps `0` to `PathRoiOutcome::NotEnoughPoints`.
+- `mask_shim.h` already carried `dt_masks_extent_t`, `dt_iop_roi_t`,
+  `dt_alloc_align_int` and the no-op OMP macros; no shim change was needed
+  (`dt_get_num_threads` appears only as a discarded macro argument).

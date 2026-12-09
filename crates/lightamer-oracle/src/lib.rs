@@ -1354,6 +1354,21 @@ unsafe extern "C" {
         border_cap: c_int,
         counts_out: *mut c_int,
     ) -> c_int;
+    fn oracle_mask_path_roi(
+        nodes: *const f32,
+        nb: c_int,
+        iwidth: c_int,
+        iheight: c_int,
+        crop_x: c_int,
+        crop_y: c_int,
+        roi_x: c_int,
+        roi_y: c_int,
+        roi_w: c_int,
+        roi_h: c_int,
+        roi_scale: f32,
+        buffer: *mut f32,
+        extent_out: *mut c_int,
+    ) -> c_int;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -8315,6 +8330,70 @@ pub fn probe_mask_path_pts(
         return Err(OracleError::BadInput("mask path buffer negotiation"));
     }
     Ok((points, border))
+}
+
+/// Verbatim `_path_get_mask_roi` (`src/develop/masks/path.c:5467-5827`) with
+/// `_path_bounding_box_raw` (`:4881`), `_path_crop_to_roi` (`:5271`) and
+/// `_path_falloff_roi` (`:5430`), and the loader crop as the chain's one
+/// transform.
+///
+/// `nodes` is the flat nine-floats-per-node array [`probe_mask_path_pts`]
+/// takes. `buffer` keeps the caller's prefill: upstream's contract is "all
+/// zeros, unless extent is given", and this probe always passes an extent, so
+/// the extent-bounded clear and both extent writes are part of the
+/// comparison. Returns upstream's return value (`1` for a drawn stamp, `0`
+/// when the path has fewer than three points) and the extent.
+///
+/// # Errors
+///
+/// A length error when `nodes` is not nine floats per node, the region is
+/// negative-sized, or `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_path_roi(
+    nodes: &[f32],
+    region: &MaskRegion,
+    buffer: &mut [f32],
+) -> Result<(c_int, [i32; 4]), OracleError> {
+    if !nodes.len().is_multiple_of(9) {
+        return Err(OracleError::BadInput(
+            "mask path nodes are not nine floats each",
+        ));
+    }
+    if region.image_width < 0 || region.image_height < 0 {
+        return Err(OracleError::BadInput("mask path image size"));
+    }
+    let pixels = usize::try_from(region.width)
+        .ok()
+        .and_then(|w| usize::try_from(region.height).ok().map(|h| w * h))
+        .ok_or(OracleError::BadInput("mask region size"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput(
+            "mask buffer is not one value per pixel",
+        ));
+    }
+    let nb = c_int::try_from(nodes.len() / 9)
+        .map_err(|_| OracleError::BadInput("mask path node count"))?;
+    let mut extent = [0i32; 4];
+    let ok = unsafe {
+        // SAFETY: the buffer holds exactly width*height f32; the TU writes
+        // only that window and fills the four extent slots.
+        oracle_mask_path_roi(
+            nodes.as_ptr(),
+            nb,
+            region.image_width,
+            region.image_height,
+            region.crop_x,
+            region.crop_y,
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            region.scale,
+            buffer.as_mut_ptr(),
+            extent.as_mut_ptr(),
+        )
+    };
+    Ok((ok, extent))
 }
 
 /// Verbatim `dt_develop_blend_params_t` blob length: `sizeof` in the

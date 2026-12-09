@@ -30,12 +30,15 @@
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
-    clippy::assert_is_empty
+    clippy::assert_is_empty,
+    clippy::float_cmp
 )]
 
-use lightamer_blend::mask::{CropSpace, IdentitySpace, MaskSpace};
-use lightamer_blend::path::{INVALID_COORDINATE, PathNode, path_points};
-use lightamer_oracle::probe_mask_path_pts;
+use lightamer_blend::mask::{CropSpace, IdentitySpace, MaskExtent, MaskSpace, RoiGeometry};
+use lightamer_blend::path::{
+    INVALID_COORDINATE, PathNode, PathRoiOutcome, path_mask_roi, path_points,
+};
+use lightamer_oracle::{MaskRegion, probe_mask_path_pts, probe_mask_path_roi};
 
 const IMAGE_W: u32 = 5760;
 const IMAGE_H: u32 = 3840;
@@ -585,4 +588,459 @@ fn wrapped_skip_zone_uses_the_head_registers() {
             "{arm}: first sample y should hold the wrapped end index"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// B14-1b′-3: the ROI rasterizer, `_path_get_mask_roi`
+// ---------------------------------------------------------------------------
+
+/// One ROI over one frame: upstream's `dt_iop_roi_t` fields plus the frame
+/// and loader crop the mask space needs.
+#[derive(Clone, Copy)]
+struct RoiSpec {
+    image: (u32, u32),
+    crop: [i32; 2],
+    x: i32,
+    y: i32,
+    width: i32,
+    height: i32,
+    scale: f32,
+}
+
+impl RoiSpec {
+    fn geometry(self) -> RoiGeometry {
+        RoiGeometry {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+            scale: self.scale,
+            image_width: self.image.0,
+            image_height: self.image.1,
+        }
+    }
+
+    fn region(self) -> MaskRegion {
+        MaskRegion {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+            scale: self.scale,
+            image_width: self.image.0 as i32,
+            image_height: self.image.1 as i32,
+            crop_x: self.crop[0],
+            crop_y: self.crop[1],
+        }
+    }
+
+    fn pixels(self) -> usize {
+        (self.width * self.height) as usize
+    }
+}
+
+/// Runs our rasterizer and the oracle over the same prefill.
+fn run_roi(
+    nodes: &[PathNode],
+    roi: RoiSpec,
+    prefill: f32,
+) -> (PathRoiOutcome, [i32; 4], [i32; 4], Vec<f32>, Vec<f32>) {
+    let space = space_for(roi.crop);
+    let mut ours = vec![prefill; roi.pixels()];
+    let mut extent = MaskExtent {
+        x0: -7,
+        y0: -7,
+        x1: -7,
+        y1: -7,
+    };
+    let outcome = path_mask_roi(
+        nodes,
+        &roi.geometry(),
+        space.as_ref(),
+        &mut ours,
+        Some(&mut extent),
+    )
+    .unwrap();
+
+    let mut theirs = vec![prefill; roi.pixels()];
+    let (theirs_ok, theirs_extent) =
+        probe_mask_path_roi(&flat(nodes), &roi.region(), &mut theirs).unwrap();
+
+    match outcome {
+        PathRoiOutcome::Drawn => assert_eq!(theirs_ok, 1, "return value"),
+        PathRoiOutcome::NotEnoughPoints => assert_eq!(theirs_ok, 0, "return value"),
+    }
+    (
+        outcome,
+        [extent.x0, extent.y0, extent.x1, extent.y1],
+        theirs_extent,
+        ours,
+        theirs,
+    )
+}
+
+/// Compares one fixture over one ROI, whole buffer included: the bits outside
+/// the drawn area are part of the contract.
+fn check_roi(
+    nodes: &[PathNode],
+    roi: RoiSpec,
+    prefill: f32,
+    label: &str,
+) -> (PathRoiOutcome, [i32; 4]) {
+    let (outcome, extent, theirs_extent, ours, theirs) = run_roi(nodes, roi, prefill);
+    assert_eq!(extent, theirs_extent, "{label}: extent");
+    assert_bits_eq(&ours, &theirs, label);
+    (outcome, extent)
+}
+
+/// The positive control: shifting the ROI must move the rasterized output
+/// (or its extent). Same fixture, same buffer size.
+fn assert_roi_moves(nodes: &[PathNode], roi: RoiSpec, shift: i32, label: &str) {
+    let moved = RoiSpec {
+        x: roi.x + shift,
+        ..roi
+    };
+    let (_, extent_a, _, ours_a, _) = run_roi(nodes, roi, 0.0);
+    let (_, extent_b, _, ours_b, _) = run_roi(nodes, moved, 0.0);
+    let moved_buffer = ours_a
+        .iter()
+        .zip(ours_b.iter())
+        .any(|(a, b)| a.to_bits() != b.to_bits());
+    assert!(
+        extent_a != extent_b || moved_buffer,
+        "{label}: shifting the ROI by {shift} changed nothing"
+    );
+}
+
+fn big_square() -> Vec<PathNode> {
+    with_border(
+        square(&[[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]]),
+        0.02,
+    )
+}
+
+fn full_frame() -> RoiSpec {
+    RoiSpec {
+        image: (IMAGE_W, IMAGE_H),
+        crop: [0, 0],
+        x: 0,
+        y: 0,
+        width: IMAGE_W as i32,
+        height: IMAGE_H as i32,
+        scale: 1.0,
+    }
+}
+
+/// A small region the F2 loop crosses, so shifting it must change the
+/// rasterized edge. Used as the positive control where the case's own region
+/// sits wholly inside (or wholly outside) the shape and a shift would not
+/// move a single pixel.
+fn boundary_roi() -> RoiSpec {
+    RoiSpec {
+        x: 1500,
+        y: 800,
+        width: 500,
+        height: 400,
+        ..full_frame()
+    }
+}
+
+#[test]
+fn roi_full_frame_matches_oracle() {
+    // Only two full-frame arms: 88 MB per side, each freed before the next.
+    let roi = full_frame();
+    check_roi(&f2(), roi, 0.0, "full frame smooth loop");
+    check_roi(
+        &with_border(f2(), 0.03),
+        roi,
+        0.0,
+        "full frame feathered loop",
+    );
+
+    // Positive control: a region the loop crosses must react to the ROI.
+    assert_roi_moves(&f2(), boundary_roi(), 40, "full frame control");
+}
+
+#[test]
+fn roi_scaled_offset_matches_oracle() {
+    // Half resolution and a nonzero origin: the path crosses the right and
+    // bottom edges after the shift/scale (the two upper passes rewrite 0
+    // points, the two lower ones 17406 / 12605).
+    let roi = RoiSpec {
+        x: 100,
+        y: 80,
+        width: 2000,
+        height: 1500,
+        scale: 0.5,
+        ..full_frame()
+    };
+    let (_, extent) = check_roi(&big_square(), roi, 0.0, "scaled offset");
+    assert_eq!(extent, [146, 70, 2000, 1500], "scaled offset: clipped box");
+    assert_roi_moves(&big_square(), roi, 40, "scaled offset control");
+}
+
+#[test]
+fn roi_crop_all_four_edges_matches_oracle() {
+    // Boxes the path on all four sides: each crop pass rewrites points
+    // (9569 / 4494 / 8082 / 8669 on the identity frame).
+    let roi = RoiSpec {
+        x: 2000,
+        y: 1000,
+        width: 2400,
+        height: 1800,
+        ..full_frame()
+    };
+    let (outcome, extent) = check_roi(&f2(), roi, 0.0, "crop four edges");
+    assert_eq!(outcome, PathRoiOutcome::Drawn);
+    assert_eq!(extent, [0, 0, 2400, 1800], "path covers the whole region");
+    assert_roi_moves(&f2(), roi, 40, "crop four edges control");
+}
+
+#[test]
+fn roi_inside_path_matches_oracle() {
+    // A small region wholly inside the loop: no node lands in it, and the
+    // coarse middle-row scan sees an odd number of samples, so upstream
+    // fills the stamp and skips the feather.
+    let roi = RoiSpec {
+        x: 2800,
+        y: 1800,
+        width: 200,
+        height: 200,
+        ..full_frame()
+    };
+    let (outcome, extent) = check_roi(&f2(), roi, 0.0, "inside path");
+    assert_eq!(outcome, PathRoiOutcome::Drawn);
+    assert_eq!(extent, [0, 0, 200, 200], "encircled: the whole region");
+    let (_, _, _, ours, _) = run_roi(&f2(), roi, 0.0);
+    assert!(
+        ours.iter().all(|v| *v == 1.0),
+        "encircled: every pixel is 1"
+    );
+    assert_roi_moves(&f2(), boundary_roi(), 40, "inside path control");
+}
+
+#[test]
+fn roi_outside_path_leaves_the_buffer_alone() {
+    // Neither the path nor its feather reaches the corner; the nonzero
+    // prefill proves not a single byte moved.
+    let roi = RoiSpec {
+        x: 0,
+        y: 0,
+        width: 100,
+        height: 100,
+        ..full_frame()
+    };
+    let (outcome, extent) = check_roi(&f2(), roi, 0.25, "outside path");
+    assert_eq!(outcome, PathRoiOutcome::Drawn);
+    assert_eq!(extent, [0, 0, 0, 0]);
+    let (_, _, _, ours, _) = run_roi(&f2(), roi, 0.25);
+    assert!(
+        ours.iter().all(|v| *v == 0.25),
+        "outside path: buffer untouched"
+    );
+
+    // Positive control: a region the path does reach is not empty.
+    let inside = RoiSpec {
+        x: 2400,
+        y: 1200,
+        width: 600,
+        height: 400,
+        ..full_frame()
+    };
+    let (_, _, _, reached, _) = run_roi(&f2(), inside, 0.0);
+    assert!(reached.iter().any(|v| *v != 0.0), "control region is empty");
+}
+
+#[test]
+fn roi_feather_only_matches_oracle() {
+    // Above the loop's topmost path sample (y >= 823.8) but inside the
+    // feather's reach (y >= 708.6): only the falloff writes, so no pixel
+    // reaches 1.
+    let roi = RoiSpec {
+        x: 2700,
+        y: 710,
+        width: 400,
+        height: 110,
+        ..full_frame()
+    };
+    let (outcome, extent) = check_roi(&with_border(f2(), 0.03), roi, 0.0, "feather only");
+    assert_eq!(outcome, PathRoiOutcome::Drawn);
+    assert_ne!(extent, [0, 0, 0, 0]);
+    let (_, _, _, ours, _) = run_roi(&with_border(f2(), 0.03), roi, 0.0);
+    assert!(ours.iter().all(|v| *v < 1.0), "feather only: no hard fill");
+    assert!(ours.iter().any(|v| *v > 0.0), "feather only: some falloff");
+    assert_roi_moves(&with_border(f2(), 0.03), roi, 10, "feather only control");
+}
+
+#[test]
+fn roi_skip_zones_match_oracle() {
+    // Both sentinel kinds of the border array: the pentagram's skip zones
+    // jump to a target (F15: "jump to ..."), and its truncated tail lands on
+    // the "end of the border path" pair (F15: "end sentinel at i=46929").
+    for (label, nodes) in [("F15 sharp feather", f15()), ("F16 pentagram", f16())] {
+        let head = 3 * nodes.len();
+        let border = path_points(&nodes, (IMAGE_W, IMAGE_H), &IdentitySpace, true)
+            .border
+            .unwrap();
+        assert!(
+            (head..border.len() / 2)
+                .any(|i| border[i * 2].to_bits() == INVALID_COORDINATE.to_bits()),
+            "{label}: fixture has no skip zone"
+        );
+
+        let roi = RoiSpec {
+            x: 2000,
+            y: 1000,
+            width: 1800,
+            height: 1800,
+            ..full_frame()
+        };
+        check_roi(&nodes, roi, 0.0, label);
+        assert_roi_moves(&nodes, roi, 40, label);
+    }
+}
+
+#[test]
+fn roi_prefilled_buffer_keeps_the_outside() {
+    // The extent-bounded clear must leave the prefill outside `[x0,x1) x
+    // [y0,y1)` alone; inside, the falloff's MAX keeps the larger of prefill
+    // and falloff, which the oracle sees too.
+    let roi = RoiSpec {
+        x: 2000,
+        y: 1000,
+        width: 2400,
+        height: 1800,
+        ..full_frame()
+    };
+    let (_, extent) = check_roi(&f2(), roi, 0.25, "prefilled extent");
+    assert_eq!(extent, [0, 0, 2400, 1800]);
+
+    let feather_roi = RoiSpec {
+        x: 2700,
+        y: 710,
+        width: 400,
+        height: 110,
+        ..full_frame()
+    };
+    let (_, extent) = check_roi(
+        &with_border(f2(), 0.03),
+        feather_roi,
+        0.25,
+        "prefilled feather",
+    );
+    let (x0, y0, x1, y1) = (extent[0], extent[1], extent[2], extent[3]);
+    let (_, _, _, ours, _) = run_roi(&with_border(f2(), 0.03), feather_roi, 0.25);
+    let width = feather_roi.width as usize;
+    for y in 0..feather_roi.height as usize {
+        for x in 0..width {
+            let v = ours[y * width + x];
+            let inside = (x as i32) >= x0 && (x as i32) < x1 && (y as i32) >= y0 && (y as i32) < y1;
+            if !inside {
+                assert_eq!(
+                    v.to_bits(),
+                    0.25f32.to_bits(),
+                    "prefill kept outside the extent"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn roi_loader_crop_matches_oracle() {
+    // The same geometry through `CropSpace` on the uncropped frame; the crop
+    // arm must differ from the identity arm, which is the positive control
+    // that the space really ran.
+    let roi = RoiSpec {
+        image: UNCROPPED,
+        crop: CROP,
+        x: 2000,
+        y: 1000,
+        width: 2400,
+        height: 1800,
+        scale: 1.0,
+    };
+    check_roi(&with_border(f2(), 0.03), roi, 0.0, "loader crop");
+    assert_roi_moves(&with_border(f2(), 0.03), roi, 40, "loader crop control");
+
+    let identity = RoiSpec {
+        crop: [0, 0],
+        ..roi
+    };
+    let (_, _, _, cropped, _) = run_roi(&with_border(f2(), 0.03), roi, 0.0);
+    let (_, _, _, uncropped, _) = run_roi(&with_border(f2(), 0.03), identity, 0.0);
+    assert!(
+        cropped
+            .iter()
+            .zip(uncropped.iter())
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "loader crop: the space changed nothing"
+    );
+}
+
+#[test]
+fn roi_without_extent_skips_the_clear() {
+    // With a zeroed buffer the clear is a no-op, so `None` must equal the
+    // extent arm byte for byte.
+    let nodes = f2();
+    let roi = RoiSpec {
+        x: 2000,
+        y: 1000,
+        width: 2400,
+        height: 1800,
+        ..full_frame()
+    };
+    let space = IdentitySpace;
+    let mut without = vec![0.0f32; roi.pixels()];
+    let outcome = path_mask_roi(&nodes, &roi.geometry(), &space, &mut without, None).unwrap();
+    assert_eq!(outcome, PathRoiOutcome::Drawn);
+    let (_, _, _, with, _) = run_roi(&nodes, roi, 0.0);
+    assert_bits_eq(&without, &with, "no extent on a zeroed buffer");
+}
+
+#[test]
+fn roi_too_few_points() {
+    // An empty node list: the geometry has no sample at all, so upstream's
+    // `points_count <= 2` arm returns 0 before touching the buffer. Any node
+    // list contributes at least the `3 * nb` control head, so this is the
+    // only way into the arm.
+    let nodes: [PathNode; 0] = [];
+    let roi = RoiSpec {
+        x: 2400,
+        y: 1200,
+        width: 400,
+        height: 300,
+        ..full_frame()
+    };
+    let space = IdentitySpace;
+    let mut ours = vec![0.125f32; roi.pixels()];
+    let mut extent = MaskExtent {
+        x0: -7,
+        y0: -7,
+        x1: -7,
+        y1: -7,
+    };
+    let outcome = path_mask_roi(
+        &nodes,
+        &roi.geometry(),
+        &space,
+        &mut ours,
+        Some(&mut extent),
+    )
+    .unwrap();
+    assert_eq!(outcome, PathRoiOutcome::NotEnoughPoints);
+    // Upstream returns before the extent write; both sides must leave it be.
+    assert_eq!(
+        [extent.x0, extent.y0, extent.x1, extent.y1],
+        [-7, -7, -7, -7]
+    );
+    assert!(
+        ours.iter().all(|v| *v == 0.125),
+        "no points: buffer untouched"
+    );
+
+    let mut theirs = vec![0.125f32; roi.pixels()];
+    let (ok, _) = probe_mask_path_roi(&flat(&nodes), &roi.region(), &mut theirs).unwrap();
+    assert_eq!(ok, 0, "upstream return value");
+    assert_bits_eq(&ours, &theirs, "empty node list");
 }

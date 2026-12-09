@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Glue: the verbatim path-mask geometry (`_path_get_pts_border` and every
-// helper it calls except the self-intersection bitmap scan, which still runs
-// verbatim here but whose Rust counterpart is lane B14-1b'-2).
+// helper it calls) and the ROI rasterizer (`_path_get_mask_roi` with its
+// bounding-box, crop and falloff helpers; B14-1b'-3).
 //
 // The .inc fragments are byte-for-byte upstream (`0217b5f1d5`): the path.c
 // geometry slices listed in tools/extract.sh, the dynbuf/intbuf inline API
@@ -72,6 +72,83 @@ static inline gboolean dt_dev_distort_transform_plus(dt_develop_t *dev,
 #include "mask_path_nb_wctrl.inc"
 #include "mask_path_self_intersection.inc"
 #include "mask_path_pts_border.inc"
+#include "mask_path_bounding_box.inc"
+#include "mask_path_crop_roi.inc"
+#include "mask_path_falloff_roi.inc"
+#include "mask_path_get_mask_roi.inc"
+
+// One node list unpacked into the structures the path fragments walk: the
+// point array, the GList the form points at, and the module/piece/pipe trio
+// the ROI entry takes. Shared by both probes so the unpacking cannot drift
+// between them.
+typedef struct path_world_t
+{
+  dt_masks_point_path_t *pts;
+  GList *list;
+  dt_masks_form_t form;
+  dt_dev_pixelpipe_t pipe;
+  dt_dev_pixelpipe_iop_t piece;
+  dt_iop_module_t module;
+} path_world_t;
+
+static void path_world_init(path_world_t *w,
+                            const float *nodes,
+                            const int nb,
+                            const int iwidth,
+                            const int iheight,
+                            const int crop_x,
+                            const int crop_y)
+{
+  w->pts = NULL;
+  w->list = NULL;
+  if(nb > 0)
+  {
+    w->pts = (dt_masks_point_path_t *)calloc((size_t)nb, sizeof(*w->pts));
+    w->list = (GList *)calloc((size_t)nb, sizeof(*w->list));
+  }
+  for(int i = 0; i < nb; i++)
+  {
+    const float *src = nodes + (size_t)i * 9;
+    w->pts[i].corner[0] = src[0];
+    w->pts[i].corner[1] = src[1];
+    w->pts[i].ctrl1[0] = src[2];
+    w->pts[i].ctrl1[1] = src[3];
+    w->pts[i].ctrl2[0] = src[4];
+    w->pts[i].ctrl2[1] = src[5];
+    w->pts[i].border[0] = src[6];
+    w->pts[i].border[1] = src[7];
+    w->pts[i].state = (dt_masks_points_states_t)(int)src[8];
+    w->list[i].data = &w->pts[i];
+    w->list[i].next = (i + 1 < nb) ? &w->list[i + 1] : NULL;
+  }
+
+  memset(&w->form, 0, sizeof(w->form));
+  w->form.points = (nb > 0) ? &w->list[0] : NULL;
+  strcpy(w->form.name, "path");
+
+  w->pipe.iwidth = iwidth;
+  w->pipe.iheight = iheight;
+  w->pipe.crop_x = crop_x;
+  w->pipe.crop_y = crop_y;
+
+  w->piece.pipe = &w->pipe;
+  w->piece.data = NULL;
+  w->piece.buf_in.x = 0;
+  w->piece.buf_in.y = 0;
+  w->piece.buf_in.width = 0;
+  w->piece.buf_in.height = 0;
+  w->piece.buf_in.scale = 1.0f;
+  w->piece.iscale = 1.0f;
+
+  w->module.dev = NULL;
+  w->module.iop_order = 0;
+}
+
+static void path_world_clear(path_world_t *w)
+{
+  free(w->pts);
+  free(w->list);
+}
 
 // Runs the geometry for one node list. The upstream source branch (`source =
 // TRUE`, clone/heal) stays compiled but never executes: `source` is FALSE.
@@ -87,45 +164,15 @@ static void run_path(const float *nodes,
                      float **border_out,
                      int *border_count_out)
 {
-  dt_masks_point_path_t *pts = NULL;
-  GList *list = NULL;
-  if(nb > 0)
-  {
-    pts = (dt_masks_point_path_t *)calloc((size_t)nb, sizeof(*pts));
-    list = (GList *)calloc((size_t)nb, sizeof(*list));
-  }
-  for(int i = 0; i < nb; i++)
-  {
-    const float *src = nodes + (size_t)i * 9;
-    pts[i].corner[0] = src[0];
-    pts[i].corner[1] = src[1];
-    pts[i].ctrl1[0] = src[2];
-    pts[i].ctrl1[1] = src[3];
-    pts[i].ctrl2[0] = src[4];
-    pts[i].ctrl2[1] = src[5];
-    pts[i].border[0] = src[6];
-    pts[i].border[1] = src[7];
-    pts[i].state = (dt_masks_points_states_t)(int)src[8];
-    list[i].data = &pts[i];
-    list[i].next = (i + 1 < nb) ? &list[i + 1] : NULL;
-  }
-
-  dt_masks_form_t form;
-  memset(&form, 0, sizeof(form));
-  form.points = (nb > 0) ? &list[0] : NULL;
-  strcpy(form.name, "path");
-
-  dt_dev_pixelpipe_t pipe;
-  pipe.iwidth = iwidth;
-  pipe.iheight = iheight;
-  pipe.crop_x = crop_x;
-  pipe.crop_y = crop_y;
+  path_world_t w;
+  path_world_init(&w, nodes, nb, iwidth, iheight, crop_x, crop_y);
 
   float *points = NULL;
   int points_count = 0;
   float *border = NULL;
   int border_count = 0;
-  _path_get_pts_border(NULL, &form, 0, DT_DEV_TRANSFORM_DIR_BACK_INCL, &pipe,
+  _path_get_pts_border(w.module.dev, &w.form, w.module.iop_order,
+                       DT_DEV_TRANSFORM_DIR_BACK_INCL, &w.pipe,
                        &points, &points_count,
                        with_border ? &border : NULL,
                        with_border ? &border_count : NULL, FALSE);
@@ -135,8 +182,58 @@ static void run_path(const float *nodes,
   *border_out = border;
   *border_count_out = border_count;
 
-  free(pts);
-  free(list);
+  path_world_clear(&w);
+}
+
+// The buffer keeps whatever the caller prefilled: upstream's contract is
+// "all zeros, unless extent is given", and this probe always passes one so
+// the extent-bounded clear is part of the comparison.
+static int run_path_roi(const float *nodes,
+                        const int nb,
+                        const int iwidth,
+                        const int iheight,
+                        const int crop_x,
+                        const int crop_y,
+                        const int roi_x,
+                        const int roi_y,
+                        const int roi_w,
+                        const int roi_h,
+                        const float roi_scale,
+                        float *const buffer,
+                        int extent_out[4])
+{
+  path_world_t w;
+  path_world_init(&w, nodes, nb, iwidth, iheight, crop_x, crop_y);
+
+  const dt_iop_roi_t roi = {roi_x, roi_y, roi_w, roi_h, roi_scale};
+  dt_masks_extent_t extent = {0, 0, 0, 0};
+  const int ok = _path_get_mask_roi(&w.module, &w.piece, &w.form, &roi, buffer,
+                                    &extent);
+  extent_out[0] = extent.x0;
+  extent_out[1] = extent.y0;
+  extent_out[2] = extent.x1;
+  extent_out[3] = extent.y1;
+
+  path_world_clear(&w);
+  return ok;
+}
+
+int oracle_mask_path_roi(const float *nodes,
+                         const int nb,
+                         const int iwidth,
+                         const int iheight,
+                         const int crop_x,
+                         const int crop_y,
+                         const int roi_x,
+                         const int roi_y,
+                         const int roi_w,
+                         const int roi_h,
+                         const float roi_scale,
+                         float *const buffer,
+                         int extent_out[4])
+{
+  return run_path_roi(nodes, nb, iwidth, iheight, crop_x, crop_y, roi_x, roi_y,
+                      roi_w, roi_h, roi_scale, buffer, extent_out);
 }
 
 int oracle_mask_path_pts(const float *nodes,

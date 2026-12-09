@@ -1,12 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Path masks: the free-form Bézier outline and its feathered border.
+//! Path masks: the free-form Bézier outline, its feathered border, and the
+//! ROI rasterizer.
 //!
 //! Upstream counterpart: `_path_get_pts_border` (`src/develop/masks/path.c:1436`)
-//! and every helper it calls, including the self-intersection bitmap scan. The
+//! and every helper it calls, including the self-intersection bitmap scan, plus
+//! `_path_get_mask_roi` (`:5467`) with `_path_bounding_box_raw` (`:4881`),
+//! `_path_crop_to_roi` (`:5271`) and `_path_falloff_roi` (`:5430`). The
 //! transcription is line-by-line: the point order, the matrix of per-segment
 //! data (`corner`, outgoing/incoming control, signed radius, smoothed unit
 //! tangent), the recursive subdivision, the gap arcs, the head bookkeeping and
-//! the skip zones are upstream's.
+//! the skip zones are upstream's; so are the four crop passes, the edge-flag
+//! polygon fill and the asymmetric falloff rounding.
+//!
+//! The gate is `crates/lightamer-pipeline/tests/path_oracle.rs`, which compares
+//! the geometry and every rasterized buffer bit for bit against the verbatim
+//! fragments (`crates/lightamer-oracle/`). Product wiring is still ahead: no
+//! pipeline code calls [`path_mask_roi`] yet.
 //!
 //! Not transcribed here:
 //!
@@ -41,7 +50,8 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::mask::MaskSpace;
+use crate::BlendError;
+use crate::mask::{MaskExtent, MaskSpace, RoiGeometry};
 
 /// `DT_INVALID_COORDINATE` (`masks.h:670`): the sentinel for an unset sample.
 pub const INVALID_COORDINATE: f32 = -f32::MAX;
@@ -1458,6 +1468,608 @@ pub fn path_points(
     PathGeometry {
         points,
         border: if with_border { Some(border) } else { None },
+    }
+}
+
+/// What [`path_mask_roi`] did, i.e. upstream's return value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PathRoiOutcome {
+    /// Upstream returned 1: the stamp (and the extent, when asked) is final.
+    Drawn,
+    /// `_path_get_pts_border` produced at most two samples, so upstream
+    /// returned 0 and left both the buffer and the extent untouched. Any
+    /// non-empty node list contributes at least the `3 * nb` control head, so
+    /// this is the empty-list arm.
+    NotEnoughPoints,
+}
+
+/// Rasterizes one path form over `roi` into `buffer` (row-major, one value
+/// per pixel): `_path_get_mask_roi` (`path.c:5467-5827`).
+///
+/// `buffer` must be `roi.width * roi.height` long; its initial content is the
+/// caller's (upstream's contract is an all-zero buffer, unless `extent` is
+/// given). What survives, per branch:
+///
+/// - path and feather both outside: nothing is written, the prefill stays,
+///   and `extent` becomes `{0, 0, 0, 0}`;
+/// - `extent = Some`, drawn: the box `[x0, x1) x [y0, y1)` is cleared before
+///   the fills, so a prefill outside that box survives unchanged;
+/// - the region lies wholly inside the path: the whole buffer becomes `1.0`
+///   (the prefill does not survive) and `extent` is the whole region;
+/// - otherwise the path fill assigns and the feather takes a maximum inside
+///   the box, the prefill outside it surviving.
+///
+/// The four cases of the upstream comment (both outside, feather inside, roi
+/// inside the path, everything else) are all handled; the two inside tests
+/// are upstream's own coarse ones (integer comparison on the path samples,
+/// float comparison on the border samples), not a re-derivation.
+///
+/// # Errors
+///
+/// [`BlendError::MaskInvalid`] for a negative region size or a non-finite /
+/// non-positive scale; [`BlendError::ShapeMismatch`] when `buffer` is not
+/// `width * height` long.
+pub fn path_mask_roi(
+    nodes: &[PathNode],
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    buffer: &mut [f32],
+    extent: Option<&mut MaskExtent>,
+) -> Result<PathRoiOutcome, BlendError> {
+    if roi.width < 0 || roi.height < 0 || !roi.scale.is_finite() || roi.scale <= 0.0 {
+        return Err(BlendError::MaskInvalid);
+    }
+    let width = usize::try_from(roi.width).map_err(|_| BlendError::MaskInvalid)?;
+    let height = usize::try_from(roi.height).map_err(|_| BlendError::MaskInvalid)?;
+    let pixels = width.checked_mul(height).ok_or(BlendError::MaskInvalid)?;
+    if buffer.len() != pixels {
+        return Err(BlendError::ShapeMismatch);
+    }
+    Ok(path_get_mask_roi(nodes, roi, space, buffer, extent))
+}
+
+/// `_path_get_mask_roi` (`path.c:5467-5827`).
+fn path_get_mask_roi(
+    nodes: &[PathNode],
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    buffer: &mut [f32],
+    mut extent: Option<&mut MaskExtent>,
+) -> PathRoiOutcome {
+    let px = roi.x;
+    let py = roi.y;
+    let width = roi.width;
+    let height = roi.height;
+    let scale = roi.scale;
+
+    let mut path_in_roi = false;
+    let mut feather_in_roi = false;
+    let mut path_encircles_roi = false;
+
+    // `source = FALSE`: the geometry call upstream makes with `with_border`.
+    let geometry = path_points(nodes, (roi.image_width, roi.image_height), space, true);
+    let mut points = geometry.points;
+    let points_count = (points.len() / 2) as i32;
+    if points_count <= 2 {
+        return PathRoiOutcome::NotEnoughPoints;
+    }
+    // `with_border` is true; the fallback only keeps the shape total.
+    let mut border = geometry.border.unwrap_or_default();
+    let border_count = (border.len() / 2) as i32;
+
+    let nb_corner = nodes.len();
+    let head = nb_wctrl_points(nb_corner) as i32;
+
+    // Shift and scale the border (skip zones go to their jump target, a
+    // sentinel pair ends the walk), then the path points.
+    let mut i = head;
+    while i < border_count {
+        let xx = border[(2 * i) as usize];
+        let yy = border[(2 * i + 1) as usize];
+        if xx == INVALID_COORDINATE {
+            if yy == INVALID_COORDINATE {
+                break;
+            }
+            // `i = yy - 1` truncates the float difference, then the C
+            // for-loop's `i++` lands on `yy`.
+            i = (yy - 1.0) as i32 + 1;
+            continue;
+        }
+        border[(2 * i) as usize] = xx * scale - px as f32;
+        border[(2 * i + 1) as usize] = yy * scale - py as f32;
+        i += 1;
+    }
+    for i in head..points_count {
+        let xx = points[(2 * i) as usize];
+        let yy = points[(2 * i + 1) as usize];
+        points[(2 * i) as usize] = xx * scale - px as f32;
+        points[(2 * i + 1) as usize] = yy * scale - py as f32;
+    }
+
+    // Is the path at least partially inside the region? Integer samples, a
+    // one-pixel inset. Upstream's coarse test, do not "fix".
+    for i in head..points_count {
+        let xx = points[(2 * i) as usize] as i32;
+        let yy = points[(2 * i + 1) as usize] as i32;
+        if xx > 1 && yy > 1 && xx < width - 2 && yy < height - 2 {
+            path_in_roi = true;
+            break;
+        }
+    }
+
+    // Otherwise the path may still encircle the region: count the samples on
+    // the middle row to the right of the middle column. Samples only, not
+    // segments; an odd count means the region lies inside.
+    if !path_in_roi {
+        let mut nb = 0;
+        let mut last = -9999;
+        let x = width / 2;
+        let y = height / 2;
+        for i in head..points_count {
+            let yy = points[(2 * i + 1) as usize] as i32;
+            if yy != last && yy == y && points[(2 * i) as usize] > x as f32 {
+                nb += 1;
+            }
+            last = yy;
+        }
+        if nb & 1 != 0 {
+            path_in_roi = true;
+            path_encircles_roi = true;
+        }
+    }
+
+    // Is the feather at least partially inside? Float comparison here, unlike
+    // the integer one above: truncation changes the answer.
+    let mut i = head;
+    while i < border_count {
+        let xx = border[(2 * i) as usize];
+        let yy = border[(2 * i + 1) as usize];
+        if xx == INVALID_COORDINATE {
+            if yy == INVALID_COORDINATE {
+                break;
+            }
+            i = (yy - 1.0) as i32 + 1;
+            continue;
+        }
+        if xx > 1.0 && yy > 1.0 && xx < (width - 2) as f32 && yy < (height - 2) as f32 {
+            feather_in_roi = true;
+            break;
+        }
+        i += 1;
+    }
+
+    // Both outside: the stamp stays empty, upstream still reports success.
+    if !path_in_roi && !feather_in_roi {
+        if let Some(slot) = extent.as_mut() {
+            **slot = MaskExtent {
+                x0: 0,
+                y0: 0,
+                x1: 0,
+                y1: 0,
+            };
+        }
+        return PathRoiOutcome::Drawn;
+    }
+
+    let (xmin, xmax, ymin, ymax) =
+        path_bounding_box_raw(&points, &border, nb_corner, points_count, border_count);
+
+    if let Some(slot) = extent.as_mut() {
+        // What the fills below write: the path and its feather, plus the
+        // pixels either side that the falloff adds against rounding gaps.
+        let x0 = clamp_c(xmin.floor() - 3.0, 0.0, width as f32) as i32;
+        let y0 = clamp_c(ymin.floor() - 3.0, 0.0, height as f32) as i32;
+        let x1 = clamp_c(xmax.ceil() + 4.0, x0 as f32, width as f32) as i32;
+        let y1 = clamp_c(ymax.ceil() + 4.0, y0 as f32, height as f32) as i32;
+        for y in y0..y1 {
+            let row = y as usize * width as usize;
+            buffer[row + x0 as usize..row + x1 as usize].fill(0.0);
+        }
+        **slot = MaskExtent { x0, y0, x1, y1 };
+    }
+
+    if path_in_roi {
+        let mut cpoints = points.clone();
+
+        // Dirty trick (upstream): let the path extend one pixel past
+        // `height - 1`, so the edge-flag fill needs no special case for the
+        // last row. `xmax` is `width - 1`, `ymax` is `height`.
+        let crop_success = path_crop_to_roi(
+            &mut cpoints[(2 * head) as usize..],
+            points_count - head,
+            0.0,
+            (width - 1) as f32,
+            0.0,
+            height as f32,
+        );
+        path_encircles_roi = path_encircles_roi || !crop_success;
+
+        if path_encircles_roi {
+            // The region lies completely inside the path: fill, no feather.
+            buffer.fill(1.0);
+            if let Some(slot) = extent.as_mut() {
+                **slot = MaskExtent {
+                    x0: 0,
+                    y0: 0,
+                    x1: width,
+                    y1: height,
+                };
+            }
+        } else {
+            // Edge-flag polygon fill of the border samples.
+            let mut xlast = cpoints[((points_count - 1) * 2) as usize];
+            let mut ylast = cpoints[((points_count - 1) * 2 + 1) as usize];
+
+            for i in head..points_count {
+                let mut xstart = xlast;
+                let mut ystart = ylast;
+
+                let xend_new = cpoints[(2 * i) as usize];
+                let yend_new = cpoints[(2 * i + 1) as usize];
+                let mut xend = xend_new;
+                let mut yend = yend_new;
+                xlast = xend_new;
+                ylast = yend_new;
+
+                if ystart > yend {
+                    std::mem::swap(&mut ystart, &mut yend);
+                    std::mem::swap(&mut xstart, &mut xend);
+                }
+
+                // `ystart == yend` gives 0/0 or +-inf; the loop below is
+                // empty for it, like upstream's comment says.
+                let m = (xstart - xend) / (ystart - yend);
+
+                let mut yy = ystart.ceil() as i32;
+                while (yy as f32) < yend {
+                    let xcross = xstart + m * (yy as f32 - ystart);
+
+                    let mut xx = xcross.floor() as i32;
+                    if xx as f32 + 0.5 <= xcross {
+                        xx += 1;
+                    }
+
+                    if !(xx < 0 || xx >= width || yy < 0 || yy >= height) {
+                        let index = yy as usize * width as usize + xx as usize;
+                        buffer[index] = 1.0 - buffer[index];
+                    }
+                    yy += 1;
+                }
+            }
+
+            // Fill the inside plain, row by row. Parts of the shape outside
+            // the region need no handling: the scan is bounded by the box.
+            let xxmin = max_c(xmin, 0.0) as i32;
+            let xxmax = min_c(xmax, (width - 1) as f32) as i32;
+            let yymin = max_c(ymin, 0.0) as i32;
+            let yymax = min_c(ymax, (height - 1) as f32) as i32;
+
+            for yy in yymin..=yymax {
+                let mut state = false;
+                for xx in xxmin..=xxmax {
+                    let index = yy as usize * width as usize + xx as usize;
+                    let v = buffer[index];
+                    if v > 0.5 {
+                        state = !state;
+                    }
+                    if state {
+                        buffer[index] = 1.0;
+                    }
+                }
+            }
+        }
+    }
+
+    // The feather, unless the region is wholly inside the path.
+    if !path_encircles_roi {
+        let mut dpoints: Vec<[i32; 4]> = Vec::new();
+        let mut last0 = [-100, -100];
+        let mut last1 = [-100, -100];
+        let mut next = 0i32;
+        let mut pf1 = [0.0f32; 2];
+
+        for i in head..border_count {
+            // X rounds to nearest, Y up: upstream is asymmetric here.
+            let p0 = [
+                (points[(2 * i) as usize] + 0.5).floor() as i32,
+                points[(2 * i + 1) as usize].ceil() as i32,
+            ];
+            let mut p1 = [0i32; 2];
+            if next > 0 {
+                pf1[0] = border[(2 * next) as usize];
+                pf1[1] = border[(2 * next + 1) as usize];
+            } else {
+                pf1[0] = border[(2 * i) as usize];
+                pf1[1] = border[(2 * i + 1) as usize];
+            }
+            p1[0] = pf1[0] as i32;
+            p1[1] = pf1[1] as i32;
+
+            // A border sample pointing at itself means "no jump".
+            if next == i {
+                next = 0;
+            }
+            while pf1[0] == INVALID_COORDINATE {
+                if pf1[1] == INVALID_COORDINATE {
+                    next = i - 1;
+                } else {
+                    // The jump target rides in the float slot; truncate it.
+                    next = p1[1];
+                }
+                pf1[0] = border[(2 * next) as usize];
+                pf1[1] = border[(2 * next + 1) as usize];
+                p1[0] = pf1[0] as i32;
+                p1[1] = pf1[1] as i32;
+            }
+
+            // Only a changed segment is drawn; a repeat contributes nothing
+            // (`MAX` is idempotent).
+            if last0[0] != p0[0] || last0[1] != p0[1] || last1[0] != p1[0] || last1[1] != p1[1] {
+                dpoints.push([p0[0], p0[1], p1[0], p1[1]]);
+                last0 = p0;
+                last1 = p1;
+            }
+        }
+
+        for segment in dpoints {
+            path_falloff_roi(
+                buffer,
+                [segment[0], segment[1]],
+                [segment[2], segment[3]],
+                width,
+                height,
+            );
+        }
+    }
+
+    PathRoiOutcome::Drawn
+}
+
+/// `_path_bounding_box_raw` (`path.c:4881-4926`): the union box of the border
+/// samples (skip zones followed) and the path points, both from the head on.
+fn path_bounding_box_raw(
+    points: &[f32],
+    border: &[f32],
+    nb_corner: usize,
+    num_points: i32,
+    num_borders: i32,
+) -> (f32, f32, f32, f32) {
+    let mut xmin = f32::MAX;
+    let mut ymin = f32::MAX;
+    // `FLT_MIN` (`f32::MIN_POSITIVE`), not `f32::MIN`: upstream seeds the
+    // maxima with the smallest positive normal. A box left of / above zero
+    // keeps these positive values; the caller only reads the box when a
+    // sample lies inside the region, so it never observes that.
+    let mut xmax = f32::MIN_POSITIVE;
+    let mut ymax = f32::MIN_POSITIVE;
+
+    let head = nb_wctrl_points(nb_corner) as i32;
+    let mut i = head;
+    while i < num_borders {
+        let xx = border[(2 * i) as usize];
+        let yy = border[(2 * i + 1) as usize];
+        if xx == INVALID_COORDINATE {
+            if yy == INVALID_COORDINATE {
+                // End of the border path.
+                break;
+            }
+            i = (yy - 1.0) as i32 + 1;
+            continue;
+        }
+        xmin = min_c(xx, xmin);
+        xmax = max_c(xx, xmax);
+        ymin = min_c(yy, ymin);
+        ymax = max_c(yy, ymax);
+        i += 1;
+    }
+    for i in head..num_points {
+        let xx = points[(2 * i) as usize];
+        let yy = points[(2 * i + 1) as usize];
+        xmin = min_c(xx, xmin);
+        xmax = max_c(xx, xmax);
+        ymin = min_c(yy, ymin);
+        ymax = max_c(yy, ymax);
+    }
+
+    (xmin, xmax, ymin, ymax)
+}
+
+/// One of `_path_crop_to_roi`'s four passes (`path.c:5273-5428`).
+///
+/// `axis` is the compared component, `along` the interpolated one; `low`
+/// selects the `<` / `>=` pair of the left and top passes over the `>` / `<=`
+/// pair of the right and bottom ones. Each pass rewrites the points that left
+/// the region into an evenly spaced run on the border line, in place.
+///
+/// `l` / `r` are the caller's, not this pass's: upstream declares them once
+/// (`path.c:5281`) and the four passes share them. A pass that ends after
+/// leaving the region without re-entering leaves `l >= 0` behind, and the next
+/// pass then takes its first "back inside" point as the re-entry, with
+/// `count <= 0` and no rewrite. Resetting them per pass would process a leave
+/// upstream swallows.
+fn crop_pass(
+    path: &mut [f32],
+    point_count: i32,
+    point_start: i32,
+    axis: usize,
+    limit: f32,
+    low: bool,
+    l: &mut i32,
+    r: &mut i32,
+) {
+    let along = 1 - axis;
+    let leaves = |v: f32| if low { v < limit } else { v > limit };
+    let returns = |v: f32| if low { v >= limit } else { v <= limit };
+
+    for k in 0..point_count {
+        let kk = (k + point_start) % point_count;
+
+        if *l < 0 && leaves(path[(2 * kk) as usize + axis]) {
+            *l = k; // where we leave the region
+        }
+        if *l >= 0 && returns(path[(2 * kk) as usize + axis]) {
+            *r = k - 1; // where we re-enter it
+        }
+
+        if *l >= 0 && *r >= 0 {
+            let count = *r - *l + 1;
+            let ll = (*l - 1 + point_start) % point_count;
+            let rr = (*r + 1 + point_start) % point_count;
+            let delta = if count == 1 {
+                0.0
+            } else {
+                (path[(2 * rr) as usize + along] - path[(2 * ll) as usize + along])
+                    / (count - 1) as f32
+            };
+            let start = path[(2 * ll) as usize + along];
+
+            for n in 0..count {
+                let nn = (n + *l + point_start) % point_count;
+                if axis == 0 {
+                    path[(2 * nn) as usize] = limit;
+                    path[(2 * nn) as usize + 1] = start + n as f32 * delta;
+                } else {
+                    path[(2 * nn) as usize] = start + n as f32 * delta;
+                    path[(2 * nn) as usize + 1] = limit;
+                }
+            }
+
+            *l = -1;
+            *r = -1;
+        }
+    }
+}
+
+/// `_path_crop_to_roi` (`path.c:5273-5428`): clip `path` (a packed `[x, y]`
+/// run) to the region, replacing the outside segments by nodes on its edges.
+///
+/// Returns false when no node sits clearly inside the region, i.e. the region
+/// lies completely within the path.
+fn path_crop_to_roi(
+    path: &mut [f32],
+    point_count: i32,
+    xmin: f32,
+    xmax: f32,
+    ymin: f32,
+    ymax: f32,
+) -> bool {
+    let mut point_start = -1;
+    for k in 0..point_count {
+        let x = path[(2 * k) as usize];
+        let y = path[(2 * k + 1) as usize];
+        if x >= xmin + 1.0 && y >= ymin + 1.0 && x <= xmax - 1.0 && y <= ymax - 1.0 {
+            point_start = k;
+            break;
+        }
+    }
+    if point_start < 0 {
+        return false;
+    }
+
+    // Later passes see the earlier passes' rewrites, so the order is
+    // upstream's and must not be merged. `l` / `r` carry across the four
+    // passes (`path.c:5281`), exactly like upstream.
+    let mut l = -1;
+    let mut r = -1;
+    crop_pass(
+        path,
+        point_count,
+        point_start,
+        0,
+        xmin,
+        true,
+        &mut l,
+        &mut r,
+    );
+    crop_pass(
+        path,
+        point_count,
+        point_start,
+        0,
+        xmax,
+        false,
+        &mut l,
+        &mut r,
+    );
+    crop_pass(
+        path,
+        point_count,
+        point_start,
+        1,
+        ymin,
+        true,
+        &mut l,
+        &mut r,
+    );
+    crop_pass(
+        path,
+        point_count,
+        point_start,
+        1,
+        ymax,
+        false,
+        &mut l,
+        &mut r,
+    );
+    true
+}
+
+/// `_path_falloff_roi` (`path.c:5431-5463`): one falloff segment, clipped to
+/// the buffer. The two extra writes offset by one pixel close the gaps
+/// integer rounding leaves.
+fn path_falloff_roi(buffer: &mut [f32], p0: [i32; 2], p1: [i32; 2], bw: i32, bh: i32) {
+    // Upstream forms each address before its own bounds check (without
+    // dereferencing it); the slice has to be the whole region, so prove both
+    // sides agree in debug builds instead of indexing blind.
+    debug_assert_eq!(buffer.len(), bw as usize * bh as usize);
+
+    // The squared length is integer arithmetic upstream (it can wrap for an
+    // absurd segment; image sizes never get there), then one float square
+    // root and a truncating assignment, `+ 1` included.
+    let dx_i = p1[0] - p0[0];
+    let dy_i = p1[1] - p0[1];
+    let squared = dx_i
+        .wrapping_mul(dx_i)
+        .wrapping_add(dy_i.wrapping_mul(dy_i));
+    let l = ((squared as f32).sqrt() + 1.0) as i32;
+
+    let lx = (p1[0] - p0[0]) as f32;
+    let ly = (p1[1] - p0[1]) as f32;
+
+    let dx = if lx < 0.0 { -1 } else { 1 };
+    let dy = if ly < 0.0 { -1 } else { 1 };
+
+    for i in 0..l {
+        let x = ((i as f32 * lx) / l as f32) as i32 + p0[0];
+        let y = ((i as f32 * ly) / l as f32) as i32 + p0[1];
+        let op = 1.0 - (i as f32) / (l as f32);
+
+        if x >= 0 && x < bw && y >= 0 && y < bh {
+            let index = y as usize * bw as usize + x as usize;
+            buffer[index] = max_c(buffer[index], op);
+        }
+        // Same as `buf[dx]`: one column over.
+        if x + dx >= 0 && x + dx < bw && y >= 0 && y < bh {
+            let index = y as usize * bw as usize + (x + dx) as usize;
+            buffer[index] = max_c(buffer[index], op);
+        }
+        // Same as `buf[dpy]`: one row down (`dpy == dy * bw`).
+        if x >= 0 && x < bw && y + dy >= 0 && y + dy < bh {
+            let index = (y + dy) as usize * bw as usize + x as usize;
+            buffer[index] = max_c(buffer[index], op);
+        }
+    }
+}
+
+/// glib `CLAMP`, same as `mask.rs`'s private copy: a NaN passes through.
+#[inline]
+fn clamp_c(x: f32, low: f32, high: f32) -> f32 {
+    if x > high {
+        high
+    } else if x < low {
+        low
+    } else {
+        x
     }
 }
 

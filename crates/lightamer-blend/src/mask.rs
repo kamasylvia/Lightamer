@@ -287,6 +287,21 @@ impl Shape {
     }
 }
 
+/// The rectangle a rasterizer touched, `[x0, x1) x [y0, y1)`: upstream's
+/// `dt_masks_extent_t` (`masks.h:361-364`), the optional output the ROI
+/// rasterizers fill so the caller can fold only the written window.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MaskExtent {
+    /// Left edge (inclusive).
+    pub x0: i32,
+    /// Top edge (inclusive).
+    pub y0: i32,
+    /// Right edge (exclusive).
+    pub x1: i32,
+    /// Bottom edge (exclusive).
+    pub y1: i32,
+}
+
 /// The region a mask is rasterized over, plus the facts its coordinates need.
 ///
 /// `x`/`y`/`width`/`height` are the module's output region in pipe pixels,

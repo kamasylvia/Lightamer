@@ -544,6 +544,10 @@ dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|
 dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|1126-1132|mask_path_nb_wctrl.inc
 dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|1134-1432|mask_path_self_intersection.inc
 dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|1434-1937|mask_path_pts_border.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|4881-4926|mask_path_bounding_box.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|5271-5428|mask_path_crop_roi.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|5430-5463|mask_path_falloff_roi.inc
+dt|0217b5f1d5|src/develop/masks/path.c|d093b0e21e2b3ebc7fc28be07787a0458261c78b|5465-5827|mask_path_get_mask_roi.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|75-76|mask_clip.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|117-120|mask_isnormal.inc
 dt|0217b5f1d5|src/common/math.h|dea92cbe9e614ff323e1f93501aeecc53df227c5|338-343|mask_sqf.inc
@@ -595,7 +599,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "426" ]; then echo "extract.sh: manifest has $n lines, want 426" >&2; exit 1; fi
+  if [ "$n" != "430" ]; then echo "extract.sh: manifest has $n lines, want 430" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

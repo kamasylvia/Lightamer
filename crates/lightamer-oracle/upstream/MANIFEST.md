@@ -822,3 +822,7 @@ Rust side stubs it until B14-1b'-2).
 | `mask_path_nb_wctrl.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1126-1132 (`_nb_wctrl_points`) |
 | `mask_path_self_intersection.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1134-1432 (`_path_find_self_intersection`) |
 | `mask_path_pts_border.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1434-1937 (`_path_get_pts_border`) |
+| `mask_path_bounding_box.inc` | `src/develop/masks/path.c` | `d093b0e2` | 4881-4926 (`_path_bounding_box_raw`) |
+| `mask_path_crop_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5271-5428 (`_path_crop_to_roi`, header comment included) |
+| `mask_path_falloff_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5430-5463 (`_path_falloff_roi`, header comment included) |
+| `mask_path_get_mask_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5465-5827 (`_path_get_mask_roi`, header comment included) |
