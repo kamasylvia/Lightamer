@@ -1,0 +1,167 @@
+fragment	frag_line	upstream_path	upstream_line	loop	rust_loc	execution	class	gate
+ashift_distort.inc	25	src/iop/ashift.c	1078	homography over xy point pairs (distort)	crates/lightamer-iop-geom/src/modules/ashift/mod.rs:651	串行	甲	ashift_oracle.rs
+ashift_distort.inc	63	src/iop/ashift.c	1116	inverse homography over xy point pairs (backtransform)	crates/lightamer-iop-geom/src/modules/ashift/mod.rs:651	串行	甲	ashift_oracle.rs
+ashift_process.inc	32	src/iop/ashift.c	3590	whole output image inverse warp + resample	crates/lightamer-iop-geom/src/modules/ashift/mod.rs:747	rayon 按行	甲	ashift_oracle.rs
+cacorrect_process.inc	80	src/iop/cacorrect.c	336	copy non-green sensels to the half-width oldraw plane	crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs:1426	rayon 按行	甲	cacorrect_oracle.rs
+cacorrect_process.inc	878	src/iop/cacorrect.c	1134	red/blue colour-shift factors from oldraw ratios	crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs:1671	rayon 按行	甲	cacorrect_oracle.rs
+cacorrect_process.inc	925	src/iop/cacorrect.c	1181	apply blurred colour-shift factors to inner frame	crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs:1722	rayon 按行	甲	cacorrect_oracle.rs
+cacorrect_process.inc	943	src/iop/cacorrect.c	1199	scaled writeout of the corrected frame	crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs:1744	rayon 按行	甲	cacorrect_oracle.rs
+cacorrect_scaled_copy.inc	18	src/common/imagebuf.c	261	scaled copy of the input plane	crates/lightamer-iop-geom/src/modules/cacorrect/mod.rs:442	rayon 按行	甲	cacorrect_oracle.rs
+cacorrectrgb_fcn.inc	8	src/iop/cacorrectrgb.c	214	normalize guide/manifold sums by weights	crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:758	rayon 按像素块	甲	cacorrectrgb_oracle.rs
+cacorrectrgb_fcn.inc	81	src/iop/cacorrectrgb.c	288	split pixels above/below guide average into manifolds	crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:718	rayon 按像素块	甲	cacorrectrgb_oracle.rs
+cacorrectrgb_fcn.inc	146	src/iop/cacorrectrgb.c	353	refine manifold weights (log-domain)	crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:807	rayon 按像素块	甲	cacorrectrgb_oracle.rs
+cacorrectrgb_fcn.inc	288	src/iop/cacorrectrgb.c	495	pack high/low manifolds into 6-lane plane	crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:695	rayon 按像素块	甲	cacorrectrgb_oracle.rs
+cacorrectrgb_fcn.inc	310	src/iop/cacorrectrgb.c	518	apply manifold correction per pixel	crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:871	rayon 按像素块	甲	cacorrectrgb_oracle.rs
+cacorrectrgb_fcn.inc	380	src/iop/cacorrectrgb.c	589	pack guided channels of input/output for one blur	crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:926	rayon 按像素块	甲	cacorrectrgb_oracle.rs
+cacorrectrgb_fcn.inc	409	src/iop/cacorrectrgb.c	618	artifact-suppression weight from blurred channel deltas	crates/lightamer-iop-geom/src/modules/cacorrectrgb/mod.rs:944	rayon 按像素块	甲	cacorrectrgb_oracle.rs
+colorin_hsm.inc	53	src/iop/colorin.c	271	HSL-mode encode/decode per pixel	未转写：Colorin 无 hsm 腿（Leg 枚举无该臂）	-	—	没有（未转写）
+colorin_process.inc	44	src/iop/colorin.c	1106	full pipeline per pixel (tone curves, matrix, blue map)	crates/lightamer-iop-color/src/modules/colorin/mod.rs:1095	rayon 按行	甲	colorin_oracle.rs
+colorin_process.inc	183	src/iop/colorin.c	1245	chunked cmatrix fastpath per thread	crates/lightamer-iop-color/src/modules/colorin/mod.rs:1095	rayon 按行	甲	colorin_oracle.rs
+colorin_process.inc	309	src/iop/colorin.c	1371	chunked cmatrix proper per thread	crates/lightamer-iop-color/src/modules/colorin/mod.rs:1095	rayon 按行	甲	colorin_oracle.rs
+colorin_process.inc	370	src/iop/colorin.c	1432	blue-mapping per row	crates/lightamer-iop-color/src/modules/colorin/mod.rs:1095	rayon 按行	甲	colorin_oracle.rs
+colorin_process.inc	413	src/iop/colorin.c	1475	per-row correction / RGB output prep	crates/lightamer-iop-color/src/modules/colorin/mod.rs:1095	rayon 按行	甲	colorin_oracle.rs
+colorin_process.inc	464	src/iop/colorin.c	1526	RGB matrix leg per pixel	crates/lightamer-iop-color/src/modules/colorin/mod.rs:1095	rayon 按行	甲	colorin_oracle.rs
+colorin_process.inc	532	src/iop/colorin.c	1594	Lab to working RGB per pixel	crates/lightamer-iop-color/src/modules/colorin/mod.rs:1095	rayon 按行	甲	colorin_oracle.rs
+colorin_process.inc	569	src/iop/colorin.c	1631	hsm decode pass per pixel	未转写：Colorin 无 hsm 腿（同 53）	-	—	没有（未转写）
+colorout_process.inc	12	src/iop/colorout.c	468	output TRC LUT application per pixel	crates/lightamer-iop-color/src/modules/colorout/mod.rs:216	rayon 按行	甲	colorout_oracle.rs
+colorout_process.inc	24	src/iop/colorout.c	480	conditional output TRC LUT per pixel	crates/lightamer-iop-color/src/modules/colorout/mod.rs:216	rayon 按行	甲	colorout_oracle.rs
+colorout_process.inc	51	src/iop/colorout.c	507	Lab to output RGB (matrix leg)	crates/lightamer-iop-color/src/modules/colorout/mod.rs:249	rayon 按行	甲	colorout_oracle.rs
+colorout_process.inc	81	src/iop/colorout.c	537	Lab to linear RGB with per-channel LUT	crates/lightamer-iop-color/src/modules/colorout/mod.rs:249	rayon 按行	甲	colorout_oracle.rs
+colorout_process.inc	133	src/iop/colorout.c	589	lcms2 transform in chunks	crates/lightamer-iop-color/src/modules/colorout/mod.rs:297	rayon 按行	甲	colorout_oracle.rs
+colorout_tooutput.inc	66	src/iop/colorout.c	663	gamut alarm per proof block	未转写：软打样/色域告警腿	-	—	没有（未转写）
+colorout_tooutput.inc	72	src/iop/colorout.c	669	out-of-gamut marks per pixel	未转写：软打样/色域告警腿	-	—	没有（未转写）
+colorout_tooutput.inc	85	src/iop/colorout.c	682	paint gamut marks per pixel	未转写：软打样/色域告警腿	-	—	没有（未转写）
+colorout_tooutput.inc	103	src/iop/colorout.c	700	proof transform block	未转写：软打样腿	-	—	没有（未转写）
+colorout_tooutput.inc	125	src/iop/colorout.c	722	HDR encode per pixel	未转写：HDR PQ/HLG 腿	-	—	没有（未转写）
+colorout_tooutput.inc	131	src/iop/colorout.c	728	clip per pixel	未转写：clip 腿（模块文档声明不转写）	-	—	没有（未转写）
+cropgeom_distort.inc	13	src/iop/crop.c	478	shift points by crop origin (distort)	crates/lightamer-iop-geom/src/modules/crop/mod.rs:483	串行	甲	crop_oracle.rs
+cropgeom_distort.inc	35	src/iop/crop.c	500	unshift points by crop origin (backtransform)	crates/lightamer-iop-geom/src/modules/crop/mod.rs:502	串行	甲	crop_oracle.rs
+demosaic_basics.inc	22	src/iop/demosaicing/basics.c	41	9-element median on one Bayer colour (pre_median_b)	未转写：pre_median 只在 ppg thrs>0 走到，本管线 thrs=0	-	—	没有（未转写）
+demosaic_basics.inc	87	src/iop/demosaicing/basics.c	106	3x3 median colour smoothing per pass/channel	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:970	串行	甲	demosaic_oracle.rs
+demosaic_basics.inc	143	src/iop/demosaicing/basics.c	163	local green equilibration	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:835	rayon 按行	甲	demosaic_oracle.rs
+demosaic_basics.inc	191	src/iop/demosaicing/basics.c	211	full-image green sums (f64 reduction)	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:906	串行	乙	demosaic_oracle.rs
+demosaic_basics.inc	206	src/iop/demosaicing/basics.c	226	apply green ratio	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:947	rayon 按行	甲	demosaic_oracle.rs
+demosaic_passthrough.inc	6	src/iop/demosaicing/passthrough.c	25	monochrome passthrough to RGBA	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:749	rayon 按行	甲	demosaic_oracle.rs
+demosaic_passthrough.inc	27	src/iop/demosaicing/passthrough.c	46	colour passthrough to one channel	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:773	rayon 按行	甲	demosaic_oracle.rs
+demosaic_ppg.inc	50	src/iop/demosaicing/ppg.c	69	green interpolate interior (ppg main)	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:152	rayon 按行	甲	demosaic_oracle.rs
+demosaic_ppg.inc	119	src/iop/demosaicing/ppg.c	138	red/blue interpolate using already-written greens	crates/lightamer-iop-raw/src/modules/demosaic/rcd.rs:219	串行	乙	demosaic_oracle.rs
+demosaic_rcd.inc	26	src/iop/demosaicing/rcd.c	72	3x3 colour box average (demosaic_box3)	未转写：demosaic_box3 只在 mask_display==DISPLAY_PASSTHRU 分支调用（demosaic_process.inc:252），生产链不走	-	—	没有（未转写）
+dither_posterize.inc	23	src/iop/dither.c	639	quantize pixels to N levels	crates/lightamer-iop-display/src/modules/dither/mod.rs:457	rayon 按行	甲	dither_oracle.rs
+dither_random.inc	17	src/iop/dither.c	595	per-pixel seeded random dither	crates/lightamer-iop-display/src/modules/dither/mod.rs:427	rayon 按行	甲	dither_oracle.rs
+draw_curve_calc.inc	10	src/gui/draw.h	648	sample x positions (GUI plotting array)	未转写：x[] 仅 GUI 绘图（模块调用 x=NULL）	-	—	没有（未转写）
+draw_curve_calc.inc	16	src/gui/draw.h	654	sample y values / table fill	crates/lightamer-color/src/curve.rs:177（CurveDataSample + y 填充融合）	串行	甲	curves_oracle.rs
+exposure_histogram.inc	152	src/common/histogram.c	190	raw histogram row sweep (u32 bins)	crates/lightamer-raster/src/histogram.rs:55	串行	甲	exposure_oracle.rs
+exposure_process.inc	19	src/iop/exposure.c	568	(in - black) * scale per float	crates/lightamer-iop-display/src/modules/exposure/mod.rs:474	rayon 按行	甲	exposure_oracle.rs
+flip_buffers.inc	13	src/imageio/imageio.c	893	row memcpy for identity orientation	crates/lightamer-iop-geom/src/modules/flip/mod.rs:253	串行	甲	flip_oracle.rs
+flip_buffers.inc	37	src/imageio/imageio.c	917	scatter pixels through the orientation permutation	crates/lightamer-iop-geom/src/modules/flip/mod.rs:283	串行	甲	flip_oracle.rs
+flip_distort.inc	11	src/iop/flip.c	224	flip/swap point coordinates (distort)	crates/lightamer-iop-geom/src/modules/flip/mod.rs:397	串行	甲	flip_oracle.rs
+flip_distort.inc	46	src/iop/flip.c	259	flip/swap point coordinates (backtransform)	crates/lightamer-iop-geom/src/modules/flip/mod.rs:427	串行	甲	flip_oracle.rs
+gamma_copy.inc	6	src/iop/gamma.c	267	copy RGB + opaque alpha	crates/lightamer-iop-display/src/modules/gamma/mod.rs:118	rayon 按行	甲	gamma_oracle.rs
+gaussian_blur.inc	18	src/common/gaussian.c	216	vertical Deriche pass per column	crates/lightamer-raster/src/gaussian.rs:407	rayon 按列	甲	gaussian_oracle.rs
+gaussian_blur.inc	86	src/common/gaussian.c	284	horizontal Deriche pass per row	crates/lightamer-raster/src/gaussian.rs:474	rayon 按行	甲	gaussian_oracle.rs
+gaussian_blur4c.inc	18	src/common/gaussian.c	370	4-channel vertical pass per column	crates/lightamer-raster/src/gaussian.rs:407	rayon 按列	甲	gaussian_oracle.rs
+gaussian_blur4c.inc	84	src/common/gaussian.c	436	4-channel horizontal pass per row	crates/lightamer-raster/src/gaussian.rs:474	rayon 按行	甲	gaussian_oracle.rs
+highlights_bilinear.inc	11	src/common/fast_guided_filter.h	101	bilinear upsample (fast guided filter)	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:603	rayon 按行	甲	highlights_oracle.rs
+highlights_boxmean_tpl.inc	230	src/common/box_filters.cc	310	vertical box pass over column groups	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:426	串行	甲	highlights_oracle.rs
+highlights_boxmean_tpl.inc	292	src/common/box_filters.cc	372	horizontal box pass per row	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:450	rayon 按行	甲	highlights_oracle.rs
+highlights_bspline.inc	108	src/common/bspline.h	189	B-spline vertical+horizontal decompose per row	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:560	rayon 按行	甲	highlights_oracle.rs
+highlights_clip.inc	17	src/iop/highlights.c	767	clip each sensel to the clip line	crates/lightamer-iop-display/src/modules/highlights/mod.rs:1065	rayon 按行	甲	highlights_oracle.rs
+highlights_copy.inc	23	src/common/imagebuf.c	165	flat image copy (dt_iop_image_copy)	crates/lightamer-iop-geom/src/modules/crop/mod.rs:308（copy_image_roi；dt_iop_image_copy 无独立副本）	串行	甲	mask_oracle.rs
+highlights_copy.inc	72	src/common/imagebuf.c	214	ROI copy fast path (row memcpy)	crates/lightamer-iop-geom/src/modules/crop/mod.rs:319	串行	甲	mask_oracle.rs
+highlights_copy.inc	84	src/common/imagebuf.c	226	ROI copy generic path with zero fill	crates/lightamer-iop-geom/src/modules/crop/mod.rs:341	串行	甲	mask_oracle.rs
+highlights_distance.inc	47	src/common/distance_transform.c	105	distance plane prefill from clip mask	crates/lightamer-iop-display/src/modules/highlights/segments.rs:1302	rayon 按行	甲	highlights_oracle.rs
+highlights_fill.inc	14	src/common/imagebuf.c	286	fill a plane with one value	crates/lightamer-iop-display/src/modules/highlights/segments.rs:1292	串行	甲	highlights_oracle.rs
+highlights_gauss.inc	59	src/common/gaussian.c	572	1-channel 9x9 fast blur	crates/lightamer-iop-display/src/modules/highlights/segments.rs:949	rayon 按行	甲	highlights_oracle.rs
+highlights_gauss.inc	133	src/common/gaussian.c	648	2-channel 9x9 fast blur	未转写：2 通道变体无调用者（本管线只用 1 通道）	-	—	没有（未转写）
+highlights_gauss.inc	213	src/common/gaussian.c	729	4-channel 9x9 fast blur	未转写：4 通道变体无调用者（本管线只用 1 通道）	-	—	没有（未转写）
+highlights_laplacian.inc	53	src/iop/hlreconstruct/laplacian.c	53	bilinear interpolate + clip mask per pixel	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:810	rayon 按行	甲	highlights_oracle.rs
+highlights_laplacian.inc	189	src/iop/hlreconstruct/laplacian.c	189	remosaic + opacity mix per pixel	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:915	rayon 按行	甲	highlights_oracle.rs
+highlights_laplacian.inc	220	src/iop/hlreconstruct/laplacian.c	220	heat PDE diffusion per row	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:1165	rayon 按行	甲	highlights_oracle.rs
+highlights_laplacian.inc	407	src/iop/hlreconstruct/laplacian.c	407	guided laplacian step per row	crates/lightamer-iop-display/src/modules/highlights/laplacian.rs:1086	rayon 按行	甲	highlights_oracle.rs
+highlights_lch.inc	41	src/iop/hlreconstruct/lch.c	41	LCh reconstruction per pixel	crates/lightamer-iop-display/src/modules/highlights/lch.rs:108	rayon 按行	甲	highlights_oracle.rs
+highlights_lch.inc	142	src/iop/hlreconstruct/lch.c	142	border pass with per-row ring buffer	crates/lightamer-iop-display/src/modules/highlights/lch.rs:176	rayon 按行	甲	highlights_oracle.rs
+highlights_opposed.inc	137	src/iop/hlreconstruct/opposed.c	137	linear-RAW leg clip-mask build	未转写：_process_linear_opposed，非 mosaic 输入被拒	-	—	没有（未转写）
+highlights_opposed.inc	164	src/iop/hlreconstruct/opposed.c	164	linear-RAW leg dilate clip masks	未转写：_process_linear_opposed，非 mosaic 输入被拒	-	—	没有（未转写）
+highlights_opposed.inc	177	src/iop/hlreconstruct/opposed.c	177	linear-RAW leg chrominance sums	未转写：_process_linear_opposed，非 mosaic 输入被拒	-	—	没有（未转写）
+highlights_opposed.inc	222	src/iop/hlreconstruct/opposed.c	222	linear-RAW leg per-pixel reconstruction write	未转写：_process_linear_opposed，非 mosaic 输入被拒	-	—	没有（未转写）
+highlights_opposed.inc	307	src/iop/hlreconstruct/opposed.c	307	second clip-mask build (keep arm)	crates/lightamer-iop-display/src/modules/highlights/opposed.rs:189	rayon 按行	甲	highlights_oracle.rs
+highlights_opposed.inc	345	src/iop/hlreconstruct/opposed.c	345	second dilate (keep arm)	crates/lightamer-iop-display/src/modules/highlights/opposed.rs:234	rayon 按行	甲	highlights_oracle.rs
+highlights_opposed.inc	360	src/iop/hlreconstruct/opposed.c	360	second chrominance sums (keep arm)	crates/lightamer-iop-display/src/modules/highlights/opposed.rs:259	串行	乙	highlights_oracle.rs
+highlights_opposed.inc	413	src/iop/hlreconstruct/opposed.c	413	per-sensel reconstruction write	crates/lightamer-iop-display/src/modules/highlights/opposed.rs:406	rayon 按行	甲	highlights_oracle.rs
+highlights_opposed.inc	432	src/iop/hlreconstruct/opposed.c	432	output-window write	crates/lightamer-iop-display/src/modules/highlights/opposed.rs:406	rayon 按行	甲	highlights_oracle.rs
+highlights_opposed.inc	587	src/iop/hlreconstruct/opposed.c	587	OpenCL-path chrominance sums	未转写：OpenCL 宿主路（编译时排除）	-	—	没有（未转写）
+highlights_opposed.inc	762	src/iop/hlreconstruct/opposed.c	762	OpenCL-path chrominance sums (linear arm)	未转写：OpenCL 宿主路（编译时排除）	-	—	没有（未转写）
+highlights_process.inc	104	src/iop/highlights.c	962	X-Trans row interpolate (both directions)	crates/lightamer-iop-display/src/modules/highlights/inpaint.rs:417	rayon 按行	甲	highlights_oracle.rs
+highlights_process.inc	110	src/iop/highlights.c	968	X-Trans column interpolate	crates/lightamer-iop-display/src/modules/highlights/inpaint.rs:427	串行	甲	highlights_oracle.rs
+highlights_process.inc	119	src/iop/highlights.c	977	Bayer row interpolate	crates/lightamer-iop-display/src/modules/highlights/inpaint.rs:371	rayon 按行	甲	highlights_oracle.rs
+highlights_process.inc	127	src/iop/highlights.c	985	Bayer column interpolate	crates/lightamer-iop-display/src/modules/highlights/inpaint.rs:379	串行	甲	highlights_oracle.rs
+highlights_segbased.inc	7	src/iop/hlreconstruct/segbased.c	240	seed gradients from Scharr luminance	crates/lightamer-iop-display/src/modules/highlights/segments.rs:387	rayon 按行	甲	highlights_oracle.rs
+highlights_segbased.inc	31	src/iop/hlreconstruct/segbased.c	264	max distance inside a segment	crates/lightamer-iop-display/src/modules/highlights/segments.rs:424	串行	甲	highlights_oracle.rs
+highlights_segbased.inc	76	src/iop/hlreconstruct/segbased.c	309	distance-ring gradient propagation	crates/lightamer-iop-display/src/modules/highlights/segments.rs:468	串行	乙	highlights_oracle.rs
+highlights_segbased.inc	131	src/iop/hlreconstruct/segbased.c	364	copy segment window into tmp	crates/lightamer-iop-display/src/modules/highlights/segments.rs:651	串行	甲	highlights_oracle.rs
+highlights_segbased.inc	140	src/iop/hlreconstruct/segbased.c	373	copy blurred window back into gradient	crates/lightamer-iop-display/src/modules/highlights/segments.rs:651	串行	甲	highlights_oracle.rs
+highlights_segbased.inc	151	src/iop/hlreconstruct/segbased.c	384	scale segment gradients by strength	crates/lightamer-iop-display/src/modules/highlights/segments.rs:717	rayon 按行	甲	highlights_oracle.rs
+highlights_segbased.inc	202	src/iop/hlreconstruct/segbased.c	435	extend mask border sideways	crates/lightamer-iop-display/src/modules/highlights/segments.rs:186	rayon 按行	甲	highlights_oracle.rs
+highlights_segbased.inc	212	src/iop/hlreconstruct/segbased.c	445	extend mask border top/bottom	crates/lightamer-iop-display/src/modules/highlights/segments.rs:208	串行	甲	highlights_oracle.rs
+highlights_segbased.inc	298	src/iop/hlreconstruct/segbased.c	531	populate colour planes, refavg, segments (u32/int reductions)	crates/lightamer-iop-display/src/modules/highlights/segments.rs:1093	串行	甲	highlights_oracle.rs
+highlights_segbased.inc	373	src/iop/hlreconstruct/segbased.c	606	candidate chrominance writeback	crates/lightamer-iop-display/src/modules/highlights/segments.rs:1204	串行	甲	highlights_oracle.rs
+highlights_segbased.inc	416	src/iop/hlreconstruct/segbased.c	649	luminance proxy + distance prefill	crates/lightamer-iop-display/src/modules/highlights/segments.rs:1302	rayon 按行	甲	highlights_oracle.rs
+highlights_segbased.inc	463	src/iop/hlreconstruct/segbased.c	696	per-segment Poisson noise (row-major PRNG chain)	crates/lightamer-iop-display/src/modules/highlights/segments.rs:743	串行	乙	highlights_oracle.rs
+highlights_segbased.inc	482	src/iop/hlreconstruct/segbased.c	715	output window write	crates/lightamer-iop-display/src/modules/highlights/segments.rs:1058	串行	甲	highlights_oracle.rs
+highlights_segmentation.inc	219	src/iop/hlreconstruct/segmentation.c	219	morphological dilate	crates/lightamer-iop-display/src/modules/highlights/segmentation.rs:439	rayon 按行	甲	highlights_oracle.rs
+highlights_segmentation.inc	290	src/iop/hlreconstruct/segmentation.c	290	morphological erode	crates/lightamer-iop-display/src/modules/highlights/segmentation.rs:462	rayon 按行	甲	highlights_oracle.rs
+hotpixels_bayer.inc	14	src/iop/hotpixels.c	124	detect/fix hot pixels on Bayer (fix counter reduction)	crates/lightamer-iop-raw/src/modules/hotpixels/mod.rs:527	rayon 按行	甲	hotpixels_oracle.rs
+hotpixels_mono.inc	14	src/iop/hotpixels.c	180	detect/fix hot pixels on monochrome	crates/lightamer-iop-raw/src/modules/hotpixels/mod.rs:582	rayon 按行	甲	hotpixels_oracle.rs
+hotpixels_xtrans.inc	55	src/iop/hotpixels.c	279	detect/fix hot pixels on X-Trans	crates/lightamer-iop-raw/src/modules/hotpixels/mod.rs:656	rayon 按行	甲	hotpixels_oracle.rs
+interpolation_resample.inc	62	src/common/interpolation.c	1039	1:1 copy fast path rows	crates/lightamer-raster/src/interpolation.rs:434	rayon 按行	甲	interpolation_oracle.rs
+interpolation_resample.inc	106	src/common/interpolation.c	1083	resample output rows	crates/lightamer-raster/src/interpolation.rs:470	rayon 按行	甲	interpolation_oracle.rs
+iopprofile_hdr.inc	11	src/common/iop_profile.c	64	HDR encode/decode rows	crates/lightamer-color/src/transform.rs:188	rayon 按行	甲	transform.rs 内联单测
+iopprofile_matrix.inc	7	src/common/iop_profile.c	351	profile RGB to Lab per pixel	crates/lightamer-color/src/transform.rs:229	rayon 按行	甲	transform.rs 内联单测
+iopprofile_matrix.inc	25	src/common/iop_profile.c	369	Lab to profile RGB per pixel	crates/lightamer-color/src/transform.rs:229	rayon 按行	甲	transform.rs 内联单测
+iopprofile_matrixrgb.inc	11	src/common/iop_profile.c	391	profile-to-profile matrix per pixel	crates/lightamer-color/src/transform.rs:246	rayon 按行	甲	transform.rs 内联单测
+lens_backtransform.inc	26	src/iop/lens.cc	1914	Lensfun subpixel distortion over points (backtransform)	crates/lightamer-iop-geom/src/modules/lens/mod.rs:997	串行	甲	lens_oracle.rs
+lens_distort.inc	26	src/iop/lens.cc	1873	Lensfun subpixel distortion over points (distort)	crates/lightamer-iop-geom/src/modules/lens/mod.rs:997	串行	甲	lens_oracle.rs
+lens_distort_mask.inc	54	src/iop/lens.cc	1983	distort the mask plane through the lens grid	未转写：_distort_mask_lf 无 mask 腿	-	—	没有（未转写）
+lens_grid.inc	102	src/iop/lens.cc	1207	build the coordinate grid (finite reduction)	crates/lightamer-iop-geom/src/modules/lens/grid.rs:212	串行	甲	lens_oracle.rs
+lens_grid.inc	129	src/iop/lens.cc	1234	grid error probe (max reduction)	crates/lightamer-iop-geom/src/modules/lens/grid.rs:240	串行	甲	lens_oracle.rs
+lens_process.inc	67	src/iop/lens.cc	1460	inverse grid resample rows	crates/lightamer-iop-geom/src/modules/lens/mod.rs:760	rayon 按行	甲	lens_oracle.rs
+lens_process.inc	136	src/iop/lens.cc	1529	vignetting multiply rows (reverse arm)	crates/lightamer-iop-geom/src/modules/lens/mod.rs:771	rayon 按行	甲	lens_oracle.rs
+lens_process.inc	163	src/iop/lens.cc	1556	vignetting multiply rows (forward arm)	crates/lightamer-iop-geom/src/modules/lens/mod.rs:778	rayon 按行	甲	lens_oracle.rs
+lens_process.inc	186	src/iop/lens.cc	1579	forward grid resample rows	crates/lightamer-iop-geom/src/modules/lens/mod.rs:783	rayon 按行	甲	lens_oracle.rs
+lens_vignette.inc	8	src/iop/lens.cc	2247	manual vignette spline init (512 taps)	crates/lightamer-iop-geom/src/modules/lens/vignette.rs:21	串行	甲	lens_oracle.rs
+lens_vignette.inc	49	src/iop/lens.cc	2288	vignette preprocess per pixel	crates/lightamer-iop-geom/src/modules/lens/vignette.rs:56	rayon 按行	甲	lens_oracle.rs
+mask_circle_roi.inc	49	src/develop/masks/circle.c	1199	sample circle outline (8 quadrants per step)	crates/lightamer-blend/src/mask.rs:576	串行	甲	mask_oracle.rs
+mask_circle_roi.inc	142	src/develop/masks/circle.c	1292	bbox point grid to input space	crates/lightamer-blend/src/mask.rs:641	串行	甲	mask_oracle.rs
+mask_circle_roi.inc	169	src/develop/masks/circle.c	1319	per-point quadratic falloff	crates/lightamer-blend/src/mask.rs:653	串行	甲	mask_oracle.rs
+mask_circle_roi.inc	193	src/develop/masks/circle.c	1343	bilinear upsample of the point grid	crates/lightamer-blend/src/mask.rs:667	串行	甲	mask_oracle.rs
+mask_ellipse_fill.inc	29	src/develop/masks/ellipse.c	1500	per-point ellipse falloff	crates/lightamer-blend/src/mask.rs:925	串行	甲	mask_oracle.rs
+mask_ellipse_roi.inc	60	src/develop/masks/ellipse.c	1849	ellipse outline sampling	crates/lightamer-blend/src/mask.rs:850	串行	甲	mask_oracle.rs
+mask_ellipse_roi.inc	138	src/develop/masks/ellipse.c	1927	bbox point grid to input space	crates/lightamer-blend/src/mask.rs:905	串行	甲	mask_oracle.rs
+mask_ellipse_roi.inc	177	src/develop/masks/ellipse.c	1966	bilinear upsample of the point grid	crates/lightamer-blend/src/mask.rs:945	串行	甲	mask_oracle.rs
+mask_gradient_roi.inc	27	src/develop/masks/gradient.c	1264	bbox point grid to input space	crates/lightamer-blend/src/mask.rs:705	串行	甲	mask_oracle.rs
+mask_gradient_roi.inc	79	src/develop/masks/gradient.c	1316	gradient LUT build	crates/lightamer-blend/src/mask.rs:736	串行	甲	mask_oracle.rs
+mask_gradient_roi.inc	93	src/develop/masks/gradient.c	1330	per-point gradient value	crates/lightamer-blend/src/mask.rs:749	串行	甲	mask_oracle.rs
+mask_gradient_roi.inc	118	src/develop/masks/gradient.c	1355	bilinear upsample of the point grid	crates/lightamer-blend/src/mask.rs:775	串行	甲	mask_oracle.rs
+mask_path_pts_border.inc	375	src/develop/masks/path.c	1808	shift source outline by dx/dy (source=TRUE)	未转写：source=TRUE 分支，渲染链恒 FALSE	-	—	没有（未转写）
+mask_path_pts_border.inc	404	src/develop/masks/path.c	1837	rotate source outline about its centroid (source=TRUE)	未转写：source=TRUE 分支，渲染链恒 FALSE	-	—	没有（未转写）
+mask_rawprepare_backtransform.inc	16	src/iop/rawprepare.c	248	shift mask points by raw crop (backtransform)	未转写：rawprepare 无 distort_* 转换腿	-	—	没有（未转写）
+mask_rawprepare_transform.inc	16	src/iop/rawprepare.c	223	shift mask points by raw crop (transform)	未转写：rawprepare 无 distort_* 转换腿	-	—	没有（未转写）
+overexposed_process.inc	54	src/iop/overexposed.c	168	any-RGB clipping marker	crates/lightamer-iop-display/src/modules/overexposed/mod.rs:566	rayon 按行	甲	overexposed_oracle.rs
+overexposed_process.inc	75	src/iop/overexposed.c	189	gamut marker (luminance)	crates/lightamer-iop-display/src/modules/overexposed/mod.rs:566	rayon 按行	甲	overexposed_oracle.rs
+overexposed_process.inc	125	src/iop/overexposed.c	239	luminance marker	crates/lightamer-iop-display/src/modules/overexposed/mod.rs:566	rayon 按行	甲	overexposed_oracle.rs
+overexposed_process.inc	149	src/iop/overexposed.c	263	saturation marker	crates/lightamer-iop-display/src/modules/overexposed/mod.rs:566	rayon 按行	甲	overexposed_oracle.rs
+rawprepare_process.inc	21	src/iop/rawprepare.c	347	uint16 mosaic arm：subtract/divide per sensel	crates/lightamer-iop-raw/src/modules/rawprepare/mod.rs:588	rayon 按行	甲	rawprepare_oracle.rs
+rawprepare_process.inc	58	src/iop/rawprepare.c	384	float mosaic arm（上游注释 unnormalized）：subtract/divide per sensel	crates/lightamer-iop-raw/src/modules/rawprepare/mod.rs:588	rayon 按行	甲	rawprepare_oracle.rs
+rawprepare_process.inc	86	src/iop/rawprepare.c	412	pre-downsampled multichannel leg	未转写：multichannel 腿，本管线无此输入	-	—	没有（未转写）
+rawprepare_process.inc	117	src/iop/rawprepare.c	443	DNG gain map resample + apply	未转写：gain maps 未转写	-	—	没有（未转写）
+rgbcurve_process.inc	33	src/iop/rgbcurve.c	1904	per-channel curve lookup per pixel	crates/lightamer-iop-display/src/modules/rgbcurve/mod.rs:454	rayon 按行	甲	rgbcurve_oracle.rs
+rgblevels_process.inc	62	src/iop/rgblevels.c	1300	independent-channel levels per pixel	crates/lightamer-iop-display/src/modules/rgblevels/mod.rs:369	rayon 按行	甲	rgblevels_oracle.rs
+rgblevels_process.inc	97	src/iop/rgblevels.c	1335	linked levels via luminance norm	crates/lightamer-iop-display/src/modules/rgblevels/mod.rs:369	rayon 按行	甲	rgblevels_oracle.rs
+temperature_process.inc	107	src/iop/temperature.c	640	X-Trans coefficient rows	crates/lightamer-iop-color/src/modules/temperature/mod.rs:1131	rayon 按行	甲	temperature_oracle.rs
+temperature_process.inc	145	src/iop/temperature.c	678	Bayer coefficient rows with alignment	crates/lightamer-iop-color/src/modules/temperature/mod.rs:1174	rayon 按行	甲	temperature_oracle.rs
+temperature_process.inc	184	src/iop/temperature.c	717	RGBA coefficient multiply	crates/lightamer-iop-color/src/modules/temperature/mod.rs:1207	rayon 按行	甲	temperature_oracle.rs
+tiling_ptp.inc	183	src/develop/tiling.c	764	gather input rows into the tile buffer	crates/lightamer-pipeline/src/render.rs:1693	串行	甲	tiling_roi_oracle.rs
+tiling_ptp.inc	223	src/develop/tiling.c	804	scatter processed rows back to the output	crates/lightamer-pipeline/src/stream.rs:1641	串行	甲	tiling_roi_oracle.rs
+tiling_roi.inc	272	src/develop/tiling.c	1110	gather input rows for the roi tiling	crates/lightamer-pipeline/src/stream.rs:1611	串行	甲	tiling_roi_oracle.rs
+tiling_roi.inc	299	src/develop/tiling.c	1137	scatter the good region back	crates/lightamer-pipeline/src/stream.rs:1641	串行	甲	tiling_roi_oracle.rs
+tonecurve_process.inc	32	src/iop/tonecurve.c	415	L/a/b curve lookup per pixel	crates/lightamer-iop-display/src/modules/tonecurve/mod.rs:574	rayon 按行	甲	tonecurve_oracle.rs

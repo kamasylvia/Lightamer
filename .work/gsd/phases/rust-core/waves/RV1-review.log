@@ -1,0 +1,148 @@
+FAIL / 2 error + 4 minor
+
+评审对象（pin 到字节）：
+- RV1-REPORT.md sha256 816b3ab0369070375650c42444666db9f6e29ddad92dd801d20e585cd18136c7（mtime 2026-12-10 00:14:31；被评审的 §0/§2/§3/§5.3/§5.4/§5.5 各节与前版 d3f12856 逐字相同，发现在此版逐条复核过）
+- RV1-omp-inventory.tsv sha256 3407643af80671a05f7298d288ec92c2c93f302de08128c1cb55d9bba5cb6ac8（mtime 00:09:10）
+- 注意（过程风险，非报告内容缺陷）：送审期间两个文件都在被写。报告依次为 d2d43deb → a8205a79 → d3f12856 → 816b3ab0（00:04/00:08/00:09/00:14）；TSV 依次为 4ec54c26 → 3407643a（00:03/00:09，重分类 `highlights_opposed` 137/164/177/222 为未转写）。本日志的 A 抽样的 25 行在两个 TSV 版本上逐格相同，故逐行结论不受影响；C 计数按最终 TSV 重算。00:13–00:16:13 连续 15 次观测：TSV 自 00:09:10 未变，报告于 00:14:31 后再未变，按此快照收口。
+- 只读复核：未跑 cargo，未运行 rust-anything 的任何子命令（只用 `--version` / `--help`），未运行 rust-anything 的 analyze。上游只经 `git -C …/refs/dt-master show 0217b5f1d5:<path>` 读。
+
+────────────────────────────────────────
+## 1. 抽样（A）
+
+命令（逐字，仓库根执行；种子 1210）：
+
+    awk -F'\t' 'NR>1' .work/gsd/phases/rust-core/waves/RV1-omp-inventory.tsv \
+      | uv run python3 -c 'import sys,random; rows=sys.stdin.read().splitlines(); print("\n".join(random.Random(1210).sample(rows,25)))'
+
+复算：输入 166 行，抽样 25 行，抽样结果 sha256 前 16 位 = 4b230ac7dff5ab6d（对 pin 住的 TSV 连跑两次一致，可重现）。
+
+判据（本日志统一用）：
+- rust_loc 真实性：该行/该函数体是否就是上游那条循环的 Rust 对应物（共享 row-runner 视为合法，只要被指函数确为那条腿的执行体）。
+- execution：函数内（或它直接调用的行函数内）是否有 `par_chunks*`/`par_iter*`，切分维度是否与列一致。
+- class 甲：迭代间不共享写、无浮点归约、无跨迭代前后依赖（同一迭代内部的顺序累加不算跨迭代）。
+
+逐行（片段:行 | 我的核对结论）：
+
+ 1. colorin_process.inc:309 | 对。`colorin/mod.rs:1095` = `run_rows` 的 `dst.par_chunks_exact_mut(dst_stride)`（fn 起 1083）；上游 1371 的 chunked cmatrix proper 走 `Leg::Matrix → run_rows`（:787）。按行、甲成立。
+ 2. lens_process.inc:186 | 对。`lens/mod.rs:783` `out.par_chunks_mut(ow*4)` + `resample_row`（forward 臂，:775 起）。按行、甲成立（只读 `tmp`/`src`，只写本行）。
+ 3. lens_distort_mask.inc:54 | 对。lens 模块无 mask 腿（`lens/mod.rs:1297` 自述 "with no mask leg"）；`oracle_lens_distort_mask` 只是 C 探针，不是 Rust 实现。未转写成立。
+ 4. overexposed_process.inc:125 | 对。`overexposed/mod.rs:566` `tight_out.par_chunks_mut(width*4).zip(...)`，四个 mode 臂在同一 `match` 内（:575 起）。按行、甲成立。
+ 5. colorin_hsm.inc:53 | 对。`Leg` 枚举只有 Matrix/Lcms/LabToRgb/LabPass（`colorin/mod.rs:184-194`），无 HSM 臂；全 crate grep `hsm` 零命中。未转写成立。
+ 6. cacorrect_scaled_copy.inc:18 | 对。`cacorrect/mod.rs:442` `par_chunks(src_stride).zip(par_chunks_mut(dst_stride))`，行拷贝。按行、甲成立。
+ 7. highlights_segmentation.inc:219 | 对。`segmentation.rs:439` `dilating` → :441 `dst.par_chunks_mut(stride)`；上游 :219 同为 `_dilating` 的 pragma（已 git show 确认，函数名 `_dilating`）。按行、甲成立（每行只写自己）。
+ 8. colorin_process.inc:183 | 对（同 1，`Leg::Matrix` fastpath 亦走 `run_rows`）。
+ 9. colorin_process.inc:413 | 对。上游 1475 在 `process_lcms2_proper` 内，Rust 走 `Leg::Lcms → run_rows → lcms_row`（:790、:885 起的 coeffs/blue 预处理）。按行、甲成立。
+10. demosaic_rcd.inc:26 | **半错**：未转写结论对（Rust 全仓无 box3），但理由「本钉版无调用者」不成立——同一钉版族的 `demosaic_process.inc:253` 在 `if(demosaic_mask)` 下调用 `demosaic_box3`，而 `demosaic_mask = pipe->mask_display == DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU`（`demosaic_process.inc:81`；上游 demosaic.c:891/1062）。见发现 2。
+11. highlights_process.inc:110 | 对。`inpaint.rs:427` = `run_xtrans` 的 `for c in 0..width`（:426 起），`xtrans_col_pass` 只读 `src`、只写本列。串行、甲成立。
+12. rawprepare_process.inc:58 | 映射对、**描述错**：`rawprepare/mod.rs:588` 是 `run_mosaic`，body 在 :609 `par_chunks_exact(...).zip(par_chunks_exact_mut(...))`，按行、甲成立；但「normalized arm」与上游自述相反——:384 的注释是 `// raw mosaic, fp, unnormalized`（rawprepare.c:380），而 :347 是 `TYPE_UINT16` 臂、注释只写 `// raw mosaic`（:343）。见发现 3。
+13. highlights_process.inc:127 | 对。`inpaint.rs:379` = `run_bayer` 的 `for c in 0..width`；`bayer_col_pass` 只读 `src`、只写 `dst[..,c]`（列内 `*slot += add` 属同一迭代内部顺序，不算跨迭代）。串行、甲成立。
+14. mask_rawprepare_backtransform.inc:16 | 对。rawprepare 模块内 grep `distort|transform` 零命中。未转写成立。
+15. overexposed_process.inc:149 | 对（同 4，saturation 臂共用同一段 :566）。
+16. highlights_copy.inc:84 | 对。`crop/mod.rs:341` = `copy_image_roi` 的逐像素+零填腿（:308 起，:318/:333 两条快路之前）。串行、甲成立。
+17. highlights_opposed.inc:345 | 对。`opposed.rs:234` = `dilate_masks` 内 `output.par_chunks_mut(map_w)`（:231 起，三张 mask 逐个）。按行、甲成立。
+18. colorout_tooutput.inc:85 | 对。`colorout/mod.rs:7/23/394` 自述软打样/色域告警/HDR 未转写，grep `gamut|proof` 只命中注释。未转写成立。
+19. highlights_laplacian.inc:189 | 对。`laplacian.rs:915` = `remosaic_and_replace`，:928 `output.par_chunks_exact_mut(dst_stride)`。按行、甲成立。
+20. gamma_copy.inc:6 | 对。`gamma/mod.rs:118` `dst.par_chunks_mut(dst_stride)`（`copy_output`，:116 起）。按行、甲成立。
+21. flip_buffers.inc:37 | 对。`flip/mod.rs:283` 的双层 `for` 是输出置换（每个输出格只写一次），orientation==0 的 memcpy 在 :253。串行、甲成立。
+22. demosaic_basics.inc:191 | 对。`rcd.rs:906` = `green_equilibration_favg`，:925-940 两个 `f64` 顺序求和（同一函数 :947 的 ratio 应用才是按行并行，对应表 42）。串行、乙成立。
+23. mask_gradient_roi.inc:118 | 对。`mask.rs:775` 双线性写回（四权重相加后写 `out[j*width+i]`），读 `points` 只读。串行、甲成立。
+24. colorin_process.inc:44 | 对（同 1；full pipeline 在 `LabToRgb`/`Matrix` 两臂的 row 闭包内）。
+25. colorout_tooutput.inc:131 | 对。clip 腿未转写（模块文档声明）。未转写成立。
+
+小计：25 行里 24 行的 execution/class 属实；1 行（10）结论对、理由错；1 行（12）映射对、描述错。
+
+upstream_line 抽查（要求 5，实做 9；全部落在 pragma 行）：
+- colorin.c:1371 → `DT_OMP_FOR()` + `for(size_t chunk …)`
+- lens.cc:1579 → `DT_OMP_FOR(dt_omp_sharedconst(buf2) shared(buf, grids, modifier))`
+- overexposed.c:239 → `DT_OMP_FOR()`（luminance 臂）
+- imagebuf.c:261 → `DT_OMP_FOR_SIMD_CAP_THREADS(nthreads, aligned(buf, src : 16))`
+- segmentation.c:219 → `DT_OMP_FOR(collapse(2))`，位于 `static inline void _dilating(...)` 内
+- rawprepare.c:384 → `DT_OMP_FOR_SIMD(collapse(2))`
+- gradient.c:1355 → `DT_OMP_FOR()`
+- lens.cc:1983 → `DT_OMP_FOR(dt_omp_sharedconst(buf) shared(grid, modifier))`
+- rcd.c:72 → `DT_OMP_FOR()`
+另复核报告 §1 自述的 5 处抽查（ashift.c:1078、cacorrect.c:336、segbased.c:240、circle.c:1199、box_filters.cc:310）：5 处均确为 pragma 行，且 ashift 的 `if(points_count > 100)`、circle 的 `if(circpts/8 > 1000)` 门与 §3 组 14 的备注一致。
+
+────────────────────────────────────────
+## 2. B 第 3 问（§5.3 十条「动作 → 写入位置」）依据核对
+
+依据只取：`rust-anything <sub> --help`、`rust-anything --help`、`/opt/homebrew/Cellar/rust-anything/5.2.0/README.md`、`…/CHANGELOG.md`。
+
+ 1. `bridge` 默认 `<ROOT>/rust/<name>/` + `--out`：成立。`bridge --help`：`-o, --out <OUT>  Crate folder; defaults to `<root>/rust/<name>``；`--allocator` 项：`Kept in `rust-anything.json``。
+    「并对生成的 .rs 跑 rustfmt」：成立。CHANGELOG:525「`bridge` and `refresh` run rustfmt (and gofmt for a Go crate) on the generated code」。
+    「`cases.jsonl` 是 bridge 产物」：**不成立**，见发现 4。
+ 2. `record`/`diff`/`fuzz`/`bench`/`gate` 写 crate 目录内：成立。`fuzz --keep`「Append … to `cases.jsonl`」；CHANGELOG:2254「a hash of the port's `src/`, `Cargo.toml`, `cases.jsonl`, `known-diffs.jsonl` and `rust-anything.json`」；CHANGELOG:2258「`gate` saves its last result in `<crate>/.rust-anything/last-gate.json`」；`gate --accept-known-diffs` 提到 `known-diffs.jsonl`。
+ 3. `CARGO_TARGET_DIR` / `clean` 的缓存目录表述：引文成立，但把「crate 的 Cargo 构建会照此走」写成事实**缺依据**（帮助只在 `clean` 里说），见发现 5。`clean --help` 原文：「Remove the build cache every port and bridge shares (CARGO_TARGET_DIR when set, else rust-anything/target in your cache folder).」
+ 4. `map --write` → `<REPO>/rust/PORT_MAP.md`：成立。`map --help`：「Write the map to rust/PORT_MAP.md in the repository instead of printing it」。
+ 5. `report` → `<crate>/report/`（REPORT.md、card.svg）：成立。`report --help` 描述「REPORT.md and card.svg …」；`-o, --out  Output folder; defaults to `<crate>/report``。
+ 6. `log` 读 `<repo>/rust/audit.jsonl`，不写：读成立（`log --help`「The audit log (rust/audit.jsonl)」；README:173 同）；**「不写」无原文**，见发现 5。
+ 7. `enable`/`disable` 改写原仓库源文件：成立。顶层 `--help`：「one marked block in the original source files rebinds its functions to the Rust module … `disable` removes it」。
+ 8. `setup` 写各 agent 的 MCP/skill 配置：成立。顶层 `--help`：「Register rust-anything with your coding agents (Claude Code, Codex, Cursor, Gemini CLI, OpenCode): the MCP server and, where the agent reads skills, the workflow skill. Keeps your other settings」。
+ 9. `analyze -o` 指定文件、否则 stdout：成立。`analyze --help`：「-o, --out <OUT>  Write to this file instead of stdout」。
+10. `gate` 可能访问网络（RustSec）：成立。README:183「What reaches the network is what you or your agent run: Cargo, the package managers your original needs, and the RustSec database when `gate` runs `cargo deny` or `cargo audit`」。
+
+另核（报告 §5.3 的 gate 行，00:08 版已补）：`<repo>/rust/audit.jsonl` 由 gate 追加有据——`log --help`「every enable, disable, app wire and app lift, and each gate result」+ README:173。此项现已与文档一致。
+
+────────────────────────────────────────
+## 3. C 一致性核对（TSV 重算）
+
+重算命令要点（均对 pin 住的 TSV 3407643a，行数 166）：
+- `awk -F'\t' 'NR>1{n++} END{print n}'` → 166；`… $1 … | sort -u | wc -l` → 66。
+- execution 分布 → `rayon 按行 80 / 按列 2 / 按像素块 7 / 串行 51 / 未转写（execution 列 `-`）26`。
+- class 分布 → 甲 135、乙 5、— 26。
+- `串行 && 甲` → 46；`串行 && 乙` → 5。
+
+与报告对照（816b3ab0；§0/§2 与 d3f12856 逐字相同）：
+- §0：166 / 66 片段 / 140 已转写 / 26 未转写 / 89 并行（80+2+7）/ 51 串行 / 甲 46 / 乙 5 —— 全部与重算一致；89+51=140、46+5=51、80+2+7+46=135、135+5+26=166 自洽。
+- §2 表：80/2/7/46/5/26 各行与合计 135/5/166 与重算一致；§2 的 26 行去向分档 2+2+2+4+6+4+1+5 = 26，与未转写集合逐条对得上（含 `highlights_opposed` 的 137/164/177/222 四行）。
+- §2 乙类 5 行表与 TSV 的乙集合逐条一致（`demosaic_basics:191`、`demosaic_ppg:119`、`highlights_opposed:360`、`highlights_segbased:76`、`highlights_segbased:463`）。
+- §2「51 行串行里没有一行缺门」：机检 `串行` 行 gate 列空或「没有（未转写）」→ 0 命中，成立。
+- §3「行数」加总：3+3+3+3+2+2+1+7+1+1+4+3+1+8+2+1+1 = 46，加总对。
+- §3 成员集合 vs TSV 的 46 行：**不一致（发现 1）**。对称差 = {§3 多：`highlights_segbased:7`、`:202`} / {TSV 有而 §3 漏：`:31`、`:212`}；且 `segments.rs:202` 不在 TSV 的任何串行行里（frag 212 的位置是 `segments.rs:208`）。`7`→`segments.rs:387` 与 `202`→`segments.rs:186` 在 §1 表里都标的是「rayon 按行」。
+- 送审期间的重分类（已复核为对，不计发现）：`highlights_opposed` 137/164/177/222 在 00:09 版由「已转写」改判「未转写」，依据成立——`opposed.c:82` `_process_linear_opposed` 内确有 :137/:164/:177/:222 四个 pragma（`_process_opposed` 自 :238 起），且 `opposed.rs:5-6` 自述「mosaic opposed leg; the linear-RAW leg is refused with non-mosaic input」。§1 表第 82-85 行随之与 TSV 同步。
+- §5.5 两处 file:line：成立。`laplacian.rs:207` `fn splitmix32(seed: u64)`、`:215` `fn xoshiro128plus(state: &mut [u32; 4])`；`segments.rs:127` 同签名 `splitmix32`、`:135` 同签名 `xoshiro128plus`；四者均无 `pub`（私有）。`lightamer-testkit/src/compare.rs:32` 确有 `pub fn compare_planes`。
+- §5.4 引文：`record --help` 原文「Floats match when they differ by at most this times the larger magnitude (absolute below 1) … Saved with the crate for diff and gate; 0 removes it」——「0 removes it」逐字成立。README/CHANGELOG 全文检索 `bit-for-bit|bitwise|bit-exact` 无「0 = 按位相等」的承诺（命中项均为 Python/TS 位运算符或无关语），故「帮助与变更记录都没有承诺 0 = 按位相等」成立。README:106 的原句是「`record` … saves what each call returns, throws and prints」，且「A port is done when `gate` passes: every recorded case matches」——报告把它写成「diff/gate 比对 …」属轻微转述，不构成缺陷。
+
+────────────────────────────────────────
+## 4. 发现
+
+1. **[error] §3 组 8 的成员与位置错，违反本节自己的「只列串行 + 甲」。**
+   位置：`RV1-REPORT.md` §3 组 8（表行「`highlights_segbased:7/131/140/202/298/373/482`（7） | `segments.rs:387/651/651/202/1093/1204/1058`」）；同一文件 §1 表的 #97/#98/#103/#104 与 TSV（sha 3407643a）都写作：frag 7 = rayon 按行（`segments.rs:387`）、frag 31 = 串行（`:424`）、frag 202 = rayon 按行（`:186`）、frag 212 = 串行（`:208`）。
+   问题：组 8 把两条已经并行的行（7、202）当成候选，同时漏掉两条真正串行的候选（31、212）；`segments.rs:202` 是 frag 202（并行侧栏）里的语句，不是被列那条的落点。计数 7 恰好没变，所以「46」的加总掩盖了成员错位。
+   建议改法：该行改为 `highlights_segbased:31/131/140/212/298/373/482`，位置改为 `segments.rs:424/651/651/208/1093/1204/1058`；备注可保留「`76`/`463` 是乙」。
+
+2. **[error] §2 与表 1 第 47 行（#47）把 `demosaic_box3` 说成「本钉版无调用者」，与同一钉版族的源码矛盾。**
+   位置：§2「上游死代码 2 行：`demosaic_box3`（rcd.c:65 定义、本钉版无调用者）」；表 1 第 47 行同措辞（未转写：`demosaic_box3` 在本钉版无调用者）。
+   证据：`crates/lightamer-oracle/upstream/demosaic_process.inc:252-253`「`if(demosaic_mask)` / `demosaic_box3(t_out, t_in, width, t_rows, filters, xtrans);`」，其 `demosaic_mask` 定义在同文件 :81 = `pipe->mask_display == DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU`（上游 demosaic.c:891/1062 同式）；MANIFEST 记该片段来自 demosaic.c:811-1133（钉版 34ab7258）。
+   影响：未转写的结论不变（Rust 侧无 box3，属调试视图分支未接），但「死代码」这个归类会让人以为可以永远不管；它其实是一条有条件的活分支。
+   建议改法：理由改为「只在 `pipe->mask_display == DT_DEV_PIXELPIPE_DISPLAY_PASSTHRU`（pass-through 调试视图）分支调用，生产渲染链不走；Rust 未接该视图」。§2 的「上游死代码 2 行」相应减为 1 行（只剩 `pre_median_b`），未转写 22 行的分类再配平一次。
+
+3. **[minor] 表 1 第 152/153 行（`rawprepare_process.inc:21/58`）的臂名与上游自述相反。**
+   位置：TSV/表 1 的 `loop` 列：「(non-normalized arm)」对应 upstream 347、「(normalized arm)」对应 upstream 384。
+   证据（`git show 0217b5f1d5:src/iop/rawprepare.c`）：:341-343 是 `TYPE_UINT16` 的 `// raw mosaic`；:378-380 是 `TYPE_FLOAT` 的 `// raw mosaic, fp, unnormalized`；两臂循环体逐字相同（同一个 `_BL` + 三步 fma）。`rawprepare_process.inc:52-54` 也照抄了 `// raw mosaic, fp, unnormalized`。
+   建议改法：改为「uint16 mosaic arm」（347）与「float mosaic arm（上游注释 unnormalized）」（384），或直接用「mosaic arm A/B」；两行的 Rust 落点同为 `run_mosaic`，合并说明即可。
+
+4. **[minor] §5.3 `bridge` 行把 `cases.jsonl` 算作 bridge 的产物。**
+   证据：`cases.jsonl` 由 `record` 写（`fuzz --keep`「Append … to `cases.jsonl`」、CHANGELOG:359「`enable` on a crate with no `cases.jsonl` refuses with "no cases.jsonl: nothing was recorded"」）；`bridge --help` 只承诺 crate 骨架与 `rust-anything.json`（`--allocator`/`--end-state` 的「Kept in `rust-anything.json`」）。
+   建议改法：bridge 行删去 `cases.jsonl`，写成「crate 源码、`rust-anything.json`、Cargo 骨架」；`cases.jsonl` 只在 record 行出现。
+
+5. **[minor] §5.3 有两处把推断写成事实，且与 §5.6 自相矛盾。**
+   位置一：`log` 行「读 `<repo>/rust/audit.jsonl`，不写」——「读」有据（`log --help`/README:173），「不写」在帮助与 README/CHANGELOG 里都没有表述（`log` 是展示命令，这是推断）。
+   位置二：`crate 的 Cargo 构建` 行把「`CARGO_TARGET_DIR` 若设置则生效」写成机制事实，而 §5.6 第 6 问又说「`CARGO_TARGET_DIR` 是否对 build/diff/bench 的 cargo 生效（帮助只在 clean 里提到）」——同一文档两处结论相反。
+   建议改法：`log` 行把「不写」标为推断或删除；构建行改成「`clean` 帮助写明共享缓存在 `CARGO_TARGET_DIR`，build/diff/bench 是否照此走 = 要 spike 才知道（本报告 5.6-6）」，与 §5.6 统一。
+
+6. **[minor] §2 的 hotpixels 归约说明描述的是上游，不是本仓代码。**
+   位置：§2「甲类里有三个「归约但可并行」的特例 … `hotpixels_*`（固定像素计数）…」。
+   证据：`crates/lightamer-iop-raw/src/modules/hotpixels/mod.rs:5` 模块文档自述「（… commit incl. kind-gated markfixed; pixel-fix count, GUI not transcribed）」；`run_bayer`（:514-559）没有任何计数器，上游 `DT_OMP_FOR(reduction(+ : fixed))`（hotpixels.c:124）返回的 `fixed` 未转写。
+   影响：分类结论不受影响（计数不参与像素输出），但「归约」在本仓并不存在，读者会误以为要小心一个已有的归约。
+   建议改法：改成「上游 `fixed` 计数是整数归约，本仓未转写该计数；若将来补，用每行局部计数再按固定行序求和即可」。
+
+────────────────────────────────────────
+## 5. 已核为「对」的关键项（避免重复复核）
+
+- 抽样 25 行中 24 行的 rust_loc/execution/class 三者成立（详见 §1 表）。
+- 上游行号抽查 9 处 + 报告自述的 5 处，全部落在 `DT_OMP_FOR*` pragma 行。
+- §0/§2/§3 的计数与加总（166、66 片段、140 已转写、26 未转写、89 并行、51 串行、串行甲 46、乙 5、总甲 135）与 TSV（3407643a）重算一致；§3 行数加总 = 46（成员见发现 1）。
+- §5.5 的 `laplacian.rs:207/215`、`segments.rs:127/135` 确为 `splitmix32`/`xoshiro128plus`，且均为私有；`lightamer-testkit` 确有 `compare_planes`。
+- §5.4「0 removes it」逐字有据，且「没有承诺 0 = 按位相等」经 README/CHANGELOG 全文检索成立。
+- §5.3 十条中，1（默认路径/`--out`/rustfmt，除 cases.jsonl 归属）、2、4、5、7、8、9、10 有直接原文；3 的引文对、外推无据；6 的「读」有据、「不写」无据；gate 的 audit.jsonl 已在 00:08 版补上并与 `log --help` 一致。
