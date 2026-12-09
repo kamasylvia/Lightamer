@@ -245,14 +245,15 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 6. 61 MP 引擎路门（ASH61）：`apps/lightamer-cli/tests/ashift_gate.rs` 追加
    `ashift_engine_export_61mp_matches_probe`（rot3）与 `ashift_engine_export_61mp_chain_matches_probe`
    （rot 2° + 竖移 0.2）——设置里的 `ashift` 实例经引擎导出对探针链：尺寸相等 + 16 位 PNG 逐字节相等。
-   两条都按 61 MP 内存线择机跑（`memory_pressure` 空闲 ≥40% 且 `vm.swapusage` 已用 <8.5 GB），
+   两条都按 61 MP 内存线择机跑（`memory_pressure` 空闲 ≥55% 且 `vm.swapusage` 已用 <8.5 GB），
    线关打印 `SKIPPED below memory line` 并按读数登记，不重试；不跑基线二进制，因此不比对
    `org.darktable` 偏好。两侧都走整幅：引擎 Export 管预算 `quota_for(Export, 16 GiB)` =
    2,748,779,069 B，大于最紧节点 footprint（ashift rot2-shift 约 2.37 GB），`demosaic` 恒整幅，
    其余节点 factor 2.0、ashift 2.113–2.157 落在 `NO_GAIN_FACTOR = 2.2` 门内，无分块；探针预算更大，
    同样整幅。本门把引擎保留上限抬到 4 GiB（默认 1 GiB，rot3 帧 1,086,414,336 B 会超线被逐出）；
-   抬上限只在本门内，**不代表默认配置下 61 MP 导出取得回来**——默认配置下取不回来，见 ASH61 报告
-   「产品发现」。
+   抬上限只在本门内，出图帧超过 1 GiB 时默认配置下取不回来（本批的 rot3 与 rot2-shift 两帧；
+   不旋转的 61 MP 帧 976,089,088 B 不超线）。塔台实测：进程峰值 5091 MB；默认上限下
+   `RenderReady` 照发、`rendered_image` 返回 `None`；缺陷立案为 GitHub issue #39。
 
 ## §13 曲线求值器对照面（B11-0，共享求值器 + 色度范数）
 

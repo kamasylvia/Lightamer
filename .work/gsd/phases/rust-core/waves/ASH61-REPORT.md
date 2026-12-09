@@ -178,7 +178,8 @@ swap 8548.00 MiB。
   panic 文案 `engine render produced no pixels (job status Done)`；改回后 `git diff --stat` 核对。
 - 上一条 lane 是否撞到过这个 panic：**未观察到**（它的输出塔台没有，本 lane 不代写）。
 - 本批不改引擎（产品语义，塔台立项报用户）。本门的 4 GiB 上限只适用于门内；ORACLE-BASELINE §12 第 6 条
-  与测试注释均已写明「不代表默认配置下 61 MP 导出取得回来」。
+  与测试注释均已写明「出图帧超过 1 GiB 时默认配置下取不回来」。
+- 已立案 #39。
 
 ## 9 挂账与风险
 
@@ -218,3 +219,32 @@ clippy、常跑部分见 §6；两道 61 MP 门未重跑（线关；改动只在
 - [ ] 反向对照、默认上限量：线关未做（§5/§8），塔台补。
 - [x] 自审实例跑过、结论头/条数/UTF-8 核过，5 条逐条处置（§10）。
 - [ ] 全套、rustdoc、xtask、deny、预算门：塔台收割时跑。
+
+## 12 塔台收割补记（2026-12-10）
+
+塔台在 `2f343c4a` 的测试代码上加两条临时对照测试、跑完即还原，实测如下：
+
+1. 两道新门都过：`61mp-chain-engine engine == probe at 10513x6713`（引擎 10.3 s、探针 10.3 s）；
+   `61mp-engine engine == probe at 9888x6867`（引擎 10.1 s、探针 10.6 s）；两条合计 41.66 s。
+2. 进程峰值 RSS = 5091 MB（引擎那一段开始两秒内就到 4481 MB，探针加比对推到 5091）；只跑引擎
+   那一段（默认上限）也到过 4395 MB。
+3. 反向对照：只把第二道门传给引擎的旋转格子 2.0 改成 2.01，门在尺寸断言处变红
+   （`ashift_gate.rs:1336`，`tower-ctl: engine and probe sizes`）。
+4. 默认保留上限下跑主变体的引擎导出：作业状态 `Finished { cancelled: false }`，事件依次有
+   `JobFinished { job: 1, success: true, cancelled: false }` 与 `RenderReady { kind: "export", generation: 1 }`，
+   `rendered_image` 返回 `None`。
+5. 旁证：ASH61（01:02:18）建的 `61mp-chain-engine` 工作目录是空的——失败的门会留工作目录，说明它
+   当时在引擎那一步就失败，没有写出 PNG。
+
+据此本批收三处：
+
+- 内存线回 55%：塔台在 ASH61-R 任务书里把 55% 改成 40%，依据「引擎门与别的门一个量级（峰值
+  2.5–3 GB）」经上述实测证伪（5.1 GB，两倍余量约 10 GB，与整幅演示类 4.7–5.3 GB / 55% 同档）。
+  `GATE_FREE_PERCENT_MIN` 及其注释、两条新门 `#[ignore]` 文案已回 55%；旧三道 61 MP 基线门
+  （探针链对基线，峰值 2.5 GB 一档）文案对齐 `docs/ORACLE-BASELINE.md` 的 40%。
+- 说过头的话收窄：「默认配置下 61 MP 导出取不回来」改为按帧大小说——出图帧超过 1 GiB 才逐出，
+  不旋转的 61 MP 帧 976,089,088 B 不超线。`docs/ORACLE-BASELINE.md` §12 第 6 条与
+  `GATE_KEPT_BYTES_LIMIT` 注释同批改；缺陷立案 #39（§8 已补记）。
+- 反向对照先红的是尺寸断言（`engine and probe sizes`），与 §5 的设想相反：2.01 改了格子尺寸，尺寸断言先不等，没走到字节断言。
+
+塔台填：改动后全套与静态门结果。

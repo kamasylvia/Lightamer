@@ -924,7 +924,7 @@ fn ashift_roi_log_matches_forward() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs the pinned binary, the CC0 A7R5 sample, and the 61 MP memory line (free >=55%, swap used <8.5 GB)"]
+#[ignore = "needs the pinned binary, the CC0 A7R5 sample, and the 61 MP memory line (free >=40%, swap used <8.5 GB)"]
 fn ashift_61mp_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -960,7 +960,7 @@ fn ashift_61mp_matches_baseline() {
 
 /// The A7R5 frame with rotation and vertical shift, both sides.
 #[test]
-#[ignore = "needs the pinned binary, the CC0 A7R5 sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and minutes of rendering"]
+#[ignore = "needs the pinned binary, the CC0 A7R5 sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and minutes of rendering"]
 fn ashift_61mp_chain_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -994,7 +994,7 @@ fn ashift_61mp_chain_matches_baseline() {
 /// The A7R IV portrait frame (EXIF 8) with the default flip plus ashift:
 /// ours takes the explicit direction, the baseline autodetects it.
 #[test]
-#[ignore = "needs the pinned binary, the CC0 ColorChecker sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and minutes of rendering"]
+#[ignore = "needs the pinned binary, the CC0 ColorChecker sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and minutes of rendering"]
 fn ashift_61mp_flip_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -1146,8 +1146,13 @@ fn ashift_engine_export_matches_probe() {
 // gates, not to them.
 // ---------------------------------------------------------------------------
 
-/// The 61 MP memory line: free >= 40% and swap used < 8.5 GB.
-const GATE_FREE_PERCENT_MIN: u32 = 40;
+/// The 61 MP memory line: free >= 55% and swap used < 8.5 GB.
+///
+/// Kept at the wide-band line, not the 40% one: this gate's process peaked at
+/// 5091 MB (tower measurement, 2026-12-10), and two times that is about 10 GB,
+/// over six tenths of this machine's 16 GB — the same band as the whole-frame
+/// demo gates (4.7-5.3 GB at 55%).
+const GATE_FREE_PERCENT_MIN: u32 = 55;
 const GATE_SWAP_USED_MB_MAX: f64 = 8_500.0;
 
 /// The 61 MP memory line, sampled live: `memory_pressure`'s system-wide free
@@ -1193,11 +1198,12 @@ fn memory_line_open(free: Option<u32>, swap_used: Option<f64>) -> bool {
 }
 
 /// The engine's default retention cap (`EngineConfig::default().kept_bytes_limit`)
-/// is 1 GiB, and one 61 MP RGBA f32 frame is ~1.012 GiB, so a delivered 61 MP
-/// export is evicted before `rendered_image` can hand it back. This gate
-/// raises the cap to four planes — the exported frame is the subject here,
-/// not the retention policy. Raising it here does not mean a 61 MP export is
-/// retrievable under the default cap: it is not (finding logged in the ASH61
+/// is 1 GiB. The rotated 61 MP frames here, 1,086,414,336 B and 1,129,180,304 B,
+/// exceed it, so their delivered export is evicted before `rendered_image` can
+/// hand it back; the unrotated 61 MP frame (976,089,088 B) does not. This gate
+/// raises the cap to four planes — the exported frame is the subject here, not
+/// the retention policy. Raising it here does not mean those frames are
+/// retrievable under the default cap: they are not (finding logged in the ASH61
 /// report, "product finding").
 const GATE_KEPT_BYTES_LIMIT: u64 = 4 * 1024 * 1024 * 1024;
 
@@ -1350,7 +1356,7 @@ fn run_engine_61mp_gate(tag: &str, variant: &Variant, engine_ashift: AshiftParam
 /// The 61 MP main variant through the engine settings instance and the
 /// probe chain, same 13 cells: sizes and file bytes must agree.
 #[test]
-#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and two 61 MP renders (engine + probe)"]
+#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and two 61 MP renders (engine + probe)"]
 fn ashift_engine_export_61mp_matches_probe() {
     let variant = variants_22mp()[0];
     run_engine_61mp_gate("61mp-engine", &variant, variant.ashift);
@@ -1359,7 +1365,7 @@ fn ashift_engine_export_61mp_matches_probe() {
 /// The 61 MP rotation + vertical shift chain through the engine settings
 /// instance and the probe chain: sizes and file bytes must agree.
 #[test]
-#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and two 61 MP chain renders (engine + probe)"]
+#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and two 61 MP chain renders (engine + probe)"]
 fn ashift_engine_export_61mp_chain_matches_probe() {
     let variant = rotation_and_shift(None, "rot2-shift");
     run_engine_61mp_gate("61mp-chain-engine", &variant, variant.ashift);
