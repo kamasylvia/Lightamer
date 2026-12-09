@@ -8,7 +8,7 @@
 #   ③界面重新构建（≤180s：touch 一个 lightamer-gpui 源文件后的增量构建）
 #   ④界面发行版二进制体积（≤80MB；--cold 时现编现量，平时有就量、无则 N/A）
 #   ⑤cargo check -p lightamer-iop-color（≤40s）
-#   ⑥target/ 体积（≤20GB，超则触发清理）。
+#   ⑥target/ 体积（>24GB 提示回收，>32GB 判失败）。
 # A7b 修订：gpui 进来后全工作区冷构建必超 360s，而这条门保的是核心各波的
 # 迭代速度，故核心与界面分门（核心门与命令不变，只排除 lightamer-gpui）。
 set -u
@@ -198,17 +198,25 @@ else
   FAIL=1
 fi
 
-# ⑥ target/ 体积
+# ⑥ target/ 体积。两级（2026-12-10 用户裁决「调」）：回收之后仍然需要的活跃集
+# 约 19.4GB（debug + release + 测试目标 + 文档），原 20GB 的门只剩零点几 GB 余量，
+# 一次依赖升级引起的两个 profile 全量重编就会把它撞红。现在 >24GB 只提示在下个
+# 空档跑回收，>32GB 才判失败。回收只走 Scripts/rust-target-gc.sh（它只删过期的
+# 构建单元与 incremental 单元，不动活跃集）。
+TARGET_WARN_KB=$(( 24 * 1024 * 1024 ))
+TARGET_FAIL_KB=$(( 32 * 1024 * 1024 ))
 if [ -d "$ROOT/target" ]; then
   KB=$(du -sk "$ROOT/target" | awk '{print $1}')
 else
   KB=0
 fi
 MB=$(( KB / 1024 ))
-echo "rust-budget: target/ = ${MB}MB (${KB}KB, gate <=20GB)"
-if [ "$KB" -gt 20971520 ]; then
-  echo "rust-budget: target/ exceeds 20GB: run Scripts/rust-target-gc.sh --delete FAIL"
+echo "rust-budget: target/ = ${MB}MB (${KB}KB, warn >24GB, gate <=32GB)"
+if [ "$KB" -gt "$TARGET_FAIL_KB" ]; then
+  echo "rust-budget: target/ exceeds 32GB: run Scripts/rust-target-gc.sh --delete FAIL"
   FAIL=1
+elif [ "$KB" -gt "$TARGET_WARN_KB" ]; then
+  echo "rust-budget: target/ above 24GB: run Scripts/rust-target-gc.sh --delete at the next quiet slot WARN"
 fi
 
 if [ "$FAIL" -eq 0 ]; then echo "rust-budget: overall PASS"; else echo "rust-budget: overall FAIL"; fi
