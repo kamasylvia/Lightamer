@@ -874,3 +874,91 @@ fn cropped_ellipse_matches_oracle_bitwise() {
     rasterize(&spec, &control_roi, &IdentitySpace, &mut control).unwrap();
     assert_shift_matters(&correct, &control, "a7r5-normalization");
 }
+
+/// The outer-edge bands of the cropped frame. Every earlier cropped gate sits
+/// inside the shape's bounding box, where the outline points only widen a bbox
+/// that the window already clamps away; here the window starts at the bbox
+/// origin itself, so the outline transform is the one thing that decides
+/// which pixels get filled. Dropping `input_to_roi` on the outline (upstream
+/// `dt_dev_distort_transform_plus`) shifts the bbox right/down by the crop and
+/// leaves the whole band at zero while the grid-point transform still matches.
+///
+/// The bbox origin is `floor(edge / grid) * grid - grid` over the cropped
+/// frame (`grid = 4` at scale 1):
+///
+/// - circle: total = `(0.25 + 0.05) * min(5920, 3950)` = 1185, center
+///   (2960, 1975). Leftmost outline point `2820 - 1185` = 1635 and topmost
+///   `1879 - 1185` = 694 after the 140/96 shift → origin (1628, 688).
+/// - ellipse: `total_x = 0.35 * 3950` = 1382.5, `total_y = 0.23 * 3950` =
+///   908.5, rotation 30°. The 360-point outline's leftmost point lands at
+///   1679.45 (input) = 1539.45 (cropped) and topmost at 927.71 = 831.71 →
+///   origin (1532, 824).
+#[test]
+fn cropped_edge_bands_match_oracle_bitwise() {
+    let crop_space = CropSpace::new(CROP[0], CROP[1]);
+    let circle = CircleShape {
+        center: [0.5, 0.5],
+        radius: 0.25,
+        border: 0.05,
+    };
+    let circle_cases: [(RoiGeometry, &str); 2] = [
+        (roi_uncropped(1628, 1856, 152, 48, 1.0), "circle-left-band"),
+        (roi_uncropped(2744, 688, 152, 48, 1.0), "circle-top-band"),
+    ];
+    for (r, label) in circle_cases {
+        let spec = MaskSpec::new(vec![member(Shape::Circle(circle))]);
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &crop_space, &mut ours).unwrap();
+        let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+        probe_mask_circle_roi(
+            circle.center,
+            circle.radius,
+            circle.border,
+            &region_with_crop(&r, CROP),
+            &mut theirs,
+        )
+        .expect("oracle accepts the region");
+        let nonzero = theirs.iter().filter(|v| **v > 0.0).count();
+        eprintln!("mask-oracle: {label} nonzero {nonzero}/{}", theirs.len());
+        assert!(
+            nonzero * 2 > theirs.len(),
+            "{label}: the window misses the filled band, gate is vacuous"
+        );
+        assert_bits_eq(&ours, &theirs, label);
+    }
+
+    let ellipse = EllipseShape {
+        center: [0.5, 0.5],
+        radius: [0.30, 0.18],
+        rotation: 30.0,
+        border: 0.05,
+        proportional: false,
+    };
+    let ellipse_cases: [(RoiGeometry, &str); 2] = [
+        (roi_uncropped(1532, 1488, 152, 48, 1.0), "ellipse-left-band"),
+        (roi_uncropped(2292, 824, 152, 48, 1.0), "ellipse-top-band"),
+    ];
+    for (r, label) in ellipse_cases {
+        let spec = ellipse_spec(ellipse);
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &crop_space, &mut ours).unwrap();
+        let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+        probe_mask_ellipse_roi(
+            ellipse.center,
+            ellipse.radius,
+            ellipse.rotation,
+            ellipse.border,
+            ellipse.proportional,
+            &region_with_crop(&r, CROP),
+            &mut theirs,
+        )
+        .expect("oracle accepts the region");
+        let nonzero = theirs.iter().filter(|v| **v > 0.0).count();
+        eprintln!("mask-oracle: {label} nonzero {nonzero}/{}", theirs.len());
+        assert!(
+            nonzero * 2 > theirs.len(),
+            "{label}: the window misses the filled band, gate is vacuous"
+        );
+        assert_bits_eq(&ours, &theirs, label);
+    }
+}

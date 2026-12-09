@@ -1195,6 +1195,18 @@ mod tests {
     }
 
     #[test]
+    fn ellipse_snapshot_hash_is_pinned() {
+        // The ellipse fold order (len, tag 2, opacity, invert, center x/y,
+        // radius x/y, rotation, border, proportional flag) pinned by value:
+        // `ellipse_hash_tracks_every_rendered_field` only proves variants
+        // differ from each other, so a changed shape tag would still pass it.
+        assert_eq!(
+            MaskSpec::new(vec![ellipse_member()]).hash64(),
+            0x8bc6_93f1_c6e9_30df
+        );
+    }
+
+    #[test]
     fn old_circle_snapshot_hash_is_pinned() {
         // B14-1a's fold order (len, tag, opacity, invert, four floats); the
         // ellipse addition must not move it, so old snapshots keep their
