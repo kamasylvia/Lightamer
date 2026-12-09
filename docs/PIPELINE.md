@@ -667,20 +667,24 @@ Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分�
 ## 成形蒙版（B14-1a）
 
 `BlendSettings.mask: Option<MaskSpec>`（`lightamer-blend::mask`）携带画出来的蒙版：
-有序形状表（本波 circle 与 gradient），形状参数用**未裁剪的管线输入**归一化（center/anchor
+有序形状表（本波 circle、gradient 与 ellipse），形状参数用**未裁剪的管线输入**归一化（center/anchor
 除以未裁剪宽高，radius/border 除以 `min(未裁剪宽, 未裁剪高)`，rotation 为度；上游
 `pipe->iwidth/iheight` 就是整张 raw 缓冲，装载器在管线内部裁剪）。RAW 输入的未裁剪尺寸与
 装载器裁剪取自 `ImageInfo.raw`（`RawFacts.uncropped_width/height`、`crop_x/crop_y`）；
 非 RAW 输入只有有效区，用 `IdentitySpace`。`CropSpace` 承担装载器裁剪的平移（上游
 rawprepare 的 `distort_transform` 减、`distort_backtransform` 加）。`apply_blend` 在整幅 ROI 上先光栅化
 （`rasterize` 在稀疏网格上求值再一次双线性插值，`grid = CLAMP((10·scale+2)/3, 1, 4)`，
-逐行照 `masks/circle.c:1151-1374` 与 `masks/gradient.c:1238-1386` 的运算次序），再逐像素
+逐行照 `masks/circle.c:1151-1374`、`masks/gradient.c:1238-1386` 与
+`masks/ellipse.c:1790-1998`（值函数 `:1472-1537`）的运算次序），再逐像素
 `m = mask[i] · opacity/100` 走与均匀混合同一行函数（RGB / Lab 各一，Lab 仍 scale→lerp→rescale，
 `out[3] = m`）。折叠 = flexi 组的缺省 maximum（并集）：首形状就地、后续形状经一个整 ROI
 scratch，成员 opacity 与反转按上游 `_fold_first_maximum`/`dt_masks_combine_maximum` 的
 表达式折入。缺省后处理（羽化/模糊/对比亮度/细节阈值）经实读全为零操作，本波不实现。
+椭圆（B14-1b）与圆同架但两轴独立：`radius[0]/radius[1]` 分别乘 `min(未裁剪宽, 高)`，
+ROI 路不交换长短轴、角度不减 90°，`proportional` 只改外沿（`radius·(1+border)`）；
+羽化比值用上游 `CLIP`（NaN → 0，圆用的是让 NaN 穿透的 `CLAMP`）。
 缓存键：带蒙版节点折 `b"mask"` + `MaskSpec::hash64()`（形状数、kind、每个 float、
-成员 opacity/invert、linear），没有蒙版的节点键逐位不变。
+成员 opacity/invert、linear/proportional），没有蒙版的节点键逐位不变。
 
 **已知限制**：只建模装载器裁剪，其余模块级坐标变换归 B14-3a。守卫是两道的：`build_chain`
 对带蒙版节点之前（及自身）的每个模块用两个非对称点做 `distort_transform` 行为探针，真

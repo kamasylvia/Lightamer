@@ -1,0 +1,167 @@
+GO / 16 issue
+
+范围：B141B-REPORT.md 的 §1 设计（Q1–Q5，B141B-REPORT.md:9-160）对照
+`crates/lightamer-blend/src/mask.rs`、`crates/lightamer-oracle/{tools/extract.sh,build.rs,csrc/mask_tu.c,csrc/mask_shim.h,src/lib.rs}`、
+`crates/lightamer-pipeline/{tests/mask_oracle.rs,src/cache.rs}`、`crates/lightamer-engine/src/develop.rs`、
+`crates/lightamer-history/src/settings.rs`、`apps/lightamer-cli/{src/xmp.rs,src/main.rs,src/develop_probe.rs,tests/mask_gate.rs}`，
+上游只经 `git -C .../Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 实读。未跑 cargo，未启动任何二进制。
+正文 16 条编号，首行计数自洽。结论：方向可写实现；第 5 条是硬错（片段区间少一行，会编译不过），第 3/6/13 条是需在动工前
+钉死的语义缺口，其余为完整性/证据问题。
+
+1. **Q1 模型字段与量纲：无问题。**
+   证据：`masks.h:240-247` = `center[2]; radius[2]; rotation; border; flags`；`ellipse.c:1802-1806`
+   `center[i]*wi/hi`、`radius[i]*MIN(wi,hi)`；`ellipse.c:1810` `border` 与 radius 同乘 `MIN(wi,hi)`；
+   报告 B141B-REPORT.md:10-16 的五个字段与量纲逐一对上，与 `CircleShape`（mask.rs:41-50）同单位。
+   `radius` 注释写「MAX 半径的单位」措辞别扭（应为「按 MIN(未裁剪宽,高) 归一」），不改也不错。
+
+2. **Q1 tag / for_each_float / hash64 覆盖：无问题（旧圆常量已按折序手算复核）。**
+   证据：`Shape::tag`/`for_each_float` 在 mask.rs:80-115，`hash64` 折序在 mask.rs:197-228
+   （len u64 LE → tag → opacity bits → invert → 各 float → gradient 的 `linear`）。按该折序对
+   「单成员圆 center 0.5/0.5、r 0.2、b 0.05、opacity 1、invert false」重算 FNV-1a 64 =
+   **0xa3bc09d7b0977e4a**，与 B141B-REPORT.md:32 的常量逐位一致，故该回归钉得住折序。
+   ellipse 的六个 float + tag 2 + `proportional` 覆盖了该点结构的全部渲染输入（`flags` 只有
+   EQUIDISTANT/PROPORTIONAL 两值，`masks.h:200-204`），无漏折字段。
+
+3. **Q1 `validate` 与 circle 的口径不对称（真缺陷，非阻断）。**
+   问题：报告 B141B-REPORT.md:24 写「与 circle 的负值口径一致」，但 circle 除了拒负还拒退化尺寸：
+   mask.rs:170-176 是 `radius < 0 || border < 0 || radius + border <= 0` → 零尺寸圆**被拒**；
+   报告对 ellipse 只拒负 → `radius=[0,0], border=0` 的 ellipse 被**接受**。二者对同一退化情形
+   取相反策略，而报告没有把它写成「有意偏离」。
+   证据：mask.rs:158-177（circle 三条件）；B141B-REPORT.md:24-30。
+   改法：二选一并写进报告与代码注释——(a) 镜像 circle：`total[0]=radius[0]+border`、
+   `total[1]=radius[1]+border`（proportional 时为 `radius*(1+border)`），两者同时 `<= 0` 才拒；
+   或 (b) 保留现状，明写「circle 拒、ellipse 允许」的理由，并补一条单测钉住
+   `radius=[0,0],border=0` 通过 `validate` 且光栅化为全零（现在没有任何测试覆盖这条）。
+
+4. **Q1 零尺寸推理的机制写错了（结论仍成立）。**
+   问题：报告 B141B-REPORT.md:26-29 断言「`as i32` 饱和到 `i32::MAX` → `bbxm` 钳到 `gw-1`、
+   `bbXM ≤ gw-1` → `bbw<=1` 早退，平面恒为零」，并称「两边的 extent 在 C 的 UB 转换下可能不同」。
+   两点不准确：(i) 只有 `gw >= 3` 时 `bbw = 2-(gw-1)+1 <= 1` 才成立；ROI 很窄（`gw <= 3`）时不会
+   早退，此时 `a=b=ta=tb=0` 使 `radius2`/`total2` 为 0/0=NaN，`CLIP(NaN)=0`（`math.h:75-76`），
+   求值后仍是全零 —— 结论对，但走的是另一条路。(ii) 本机 arm64 的 `(int)floorf(FLT_MAX)` 是
+   `fcvtzs` 饱和到 INT_MAX，与 Rust `as i32` 逐值相同；「可能不同」只在 x86 的 `cvttss2si`
+   （INT_MIN）下成立，不是本机的行为。
+   证据：`ellipse.c:1841-1847`（l/ellpts/alloc）、`:1877`（`xmin=FLT_MAX, xmax=FLT_MIN`）、
+   `:1896-1901`、`:1917-1921`（早退）、`:1531-1534`（NaN→CLIP→0）；mask.rs:367-376（`as i32`）。
+   改法：把「早退」改成「早退或 NaN 路径，两者都给出全零」；删掉「本机两边 extent 可能不同」
+   的说法（或限定为 x86）。零尺寸不做门可以，但推理要按上面这条写。
+
+5. **Q2 `mask_ellipse_fill.inc` 区间 `1472-1535` 少一行（硬错，会编译失败）。**
+   问题：`_fill_mask` 的 `for` 循环右括号在 1535，**函数右括号在 1536**。按 `1472-1535` 抽取的
+   片段没有函数收尾，进 `mask_tu.c` 必报语法错；`--check` 仍会「OK」（它只比对切片）。
+   证据：`nl -ba` 实测 `ellipse.c`：1535 = `    }`、1536 = `}`；对照既有片段
+   `mask_circle_roi.inc` 取 `1151-1374`，1373 是 `}`、1374 是空行 —— 既有惯例是**含**函数右括号
+   并带一个尾随空行（文件末尾实测 `}\n\n`）。
+   改法：区间改 `1472-1536`（最小正确）或 `1472-1537`（与既有片段同款、含尾随空行）；
+   `mask_ellipse_roi.inc` 的 `1790-1998`（1997=`}`、1998=空行）与惯例一致，无需改。
+   B141B-preflight.md 的同一处也写 1472-1535，修时一并纠正。
+
+6. **Q2 四处「容易转错但设计没提」的细节（需在 Q2 钉死）。**
+   (a) **填充循环上下界**：报告 B141B-REPORT.md:66-68 只给了双线性权重与 `mindex`，没写
+   `endx = MIN(w, bbXM*grid)`、`endy = MIN(h, bbYM*grid)` 与起点 `bbxm*grid`/`bbym*grid`
+   （`ellipse.c:1964-1971`）。若按「填满整个 bbox」实现，`mindex+bbw+1` 会越过
+   `bbXM/bbYM` 的网格（数组只有 `(bbXM-bbxm+1)*(bbYM-bbym+1)` 个点），直接越界 panic。
+   circle 的现成写法在 mask.rs:600-616（`endx/endy` 同名同式），照抄即可，但设计要写明。
+   (b) **包围盒初值**：`xmin/ymin = FLT_MAX`、`xmax/ymax = FLT_MIN`（`ellipse.c:1877`）。`FLT_MIN`
+   是**最小正规格化数**，不是 `f32::MIN`；mask.rs:529-532 已按 `f32::MIN_POSITIVE` 落地。
+   设计没提，写错会改退化情形的 extent。
+   (c) **旋转矩阵符号**：`x_rot = x_norm*cos_alpha + y_norm*sin_alpha`、
+   `y_rot = -x_norm*sin_alpha + y_norm*cos_alpha`（`ellipse.c:1515-1516`）——是绕 −alpha 的旋转，
+   与教科书 `x cos − y sin, x sin + y cos` 差一个符号。报告 B141B-REPORT.md:60 只写
+   「旋转投影 → cosv2/sinv2」。a≠b 时写反会被逐位门抓住，但设计应直接钉死。
+   (d) **`3.0f * lambda * lambda` 的结合**：C 是左结合两次乘（`ellipse.c:1843-1844`），报告
+   B141B-REPORT.md:47 写 `3λ²` 有歧义；`3*(λ*λ)` 与 `(3*λ)*λ` 可差 1 ulp，而 lambda 只进 `l`，
+   1 ulp 可能截到同一个整数 → **门不会红**。按 `ellipse.c:1842-1845` 的两处
+   `3.0f * lambda * lambda` 原样写。
+
+7. **Q2 其余转写：无问题（逐条核过）。**
+   证据：不交换长短轴/不减 90（`ellipse.c:1814-1820`：`a=radius[0]`、`alpha=deg2radf(rotation)`；
+   非 ROI 的 `_ellipse_get_mask` 才交换）；`M_PI` 为 double、`(1.0f+frac)` 先在 float 算再提升、
+   末尾 `(int)` 截断（`:1842-1844`）；`flags & PROPORTIONAL` 只进 `total`（`:1806-1812`）；
+   `floor/ceil → (int) → /grid → ∓1/+2 → CLAMP` 的次序（`:1896-1899`）；`CLIP` 显式比较形且
+   NaN→0，`clamp_c` 是 NaN 穿透（`math.h:75-76` 与 mask.rs:343-350 的注释一致）；双线性
+   「权重先乘后加、末尾除 `grid*grid`」与 `mindex/(+1)/(+bbw)/(+bbw+1)`（`:1976-1981`）；
+   `out_scale=1` 的原位写法（`:1956` 传 `points,points,1`，`:1534` 写 `bufptr[i<<1]`）；
+   `l ? x/l : 0` 与 Rust `l != 0.0` 对 NaN 同为「真」（`:1510-1511`）。
+
+8. **Q3「零生产改动」的结论成立，但漏了两处编译/分发触点。**
+   问题：报告 B141B-REPORT.md:70-72 说「`hash64`/serde/`develop.set` 路由自动跟上」，核过成立
+   （`parse_mask` 走 serde：`crates/lightamer-engine/src/develop.rs:336-352`；缓存键只消费
+   `MaskSpec::hash64`：`crates/lightamer-pipeline/src/cache.rs:675-711`；history 只调
+   `mask.validate()`：`crates/lightamer-history/src/settings.rs:327-331`）。但两处会因新变体
+   **主动**要改，报告没列：(i) `apps/lightamer-cli/src/main.rs:1589-1592` 是
+   `match member.shape { Circle, Gradient }` 的穷举 match（单测里），加变体即编译失败；
+   (ii) `mask_opt` 的 wanted 表与 `_ => parse_mask_gradient` 兜底（main.rs:1144-1150）：把
+   `--mask-ellipse` 放进表却不加分支，会被当 gradient 解析而报 usage 错。
+   证据：上列行号。改法：Q3 与「产品代码改动 → 改坏会红的测试」表里补这两条（一编译期、一运行期）。
+
+9. **Q3 补的测试在实现改坏时会红：无问题（除第 3 条的零尺寸缺口）。**
+   证据：逐位门 `assert_bits_eq` 逐像素 `to_bits`（tests/mask_oracle.rs:99-110）→ 转写错必红；
+   cache 门 `mask_key_tracks_every_shape_field`（cache.rs:675-711）加 ellipse 成员 + 逐字段变体
+   → 折键漏字段必红；`validate` 负值必红；`develop.set` 存读回（develop.rs 测试面）覆盖 serde。
+   唯一缺口是零尺寸行为没有任何断言（见第 3 条）。
+
+10. **Q4 片段/计数：405→409 与 16→20 都对，但漏了 `extract.sh` 的硬计数守卫。**
+    问题：报告 B141B-REPORT.md:86 只写「manifest 405 → 409」，没点名
+    `crates/lightamer-oracle/tools/extract.sh:577` 的两处字面量 `"405"`（`--pins`/`--pincheck`
+    的 total-guard，超了/少了直接 exit 1）。B14-1aF 批是「计数守卫 403→405」一并改的。
+    证据：实测 `awk -F'|' '/^dt\||^rs\|/' tools/extract.sh | wc -l` = **405**（404 dt + 1 rs），
+    `upstream/*.inc` = **397**（8 个 dest 被两个模块共用），`mask` 段 16 行（extract.sh:523-538）
+    → 追加 4 条即 409/20，报告数字正确。
+    改法：Q4 里显式写「区间改 `extract.sh:577` 的两处 `405` → `409`」，否则 `--pins` 会红。
+
+11. **Q4 (E1)/(E2) 取样与几何算术：无问题。**
+    证据：圆心 = `0.5×(5920,3950) − (140,96)` = (2820,1879)；`MIN` = 3950；(E1) 外沿最大
+    = `(0.30+0.05)×3950` = 1382.5；(E2) = `0.30×1.05×3950` = 1244.25；(100,100) 到 (2820,1879)
+    距离 = sqrt(2720²+1779²) = 3250.1 px（报告 B141B-REPORT.md:130 写「~3249」，属「~」级偏差，
+    两档都远大于外沿）。圆心落点四个相邻网格节点值都是 1（比值 > 1 → CLIP→1），双线性权重和
+    = `grid²` → 恰 1.0，「贴 noblend ≤ 2」的语义成立。
+
+12. **Q4 裁剪三档窗口坐标：无问题（核算过，不是笔误）。**
+    证据：(E1) 羽化中点在输出架 = (3931.8, 2520.9)；ROI 坐标 = `(U − crop)×scale` →
+    scale 0.5 = (1965.9, 1260.4)、0.25 = (983.0, 630.2)。报告 B141B-REPORT.md:113-114 的三窗
+    (3900,2496,64,48)/(1950,1245,32,24)/(975,622,16,12) 分别以 (3932,2520)/(1966,1257)/(982,628)
+    为中心，都在羽化带内（长轴带宽 = 1382.5−1185 = 197.5 全分辨率 px），且 `p_s = p_1 × s` 的
+    映射正是「先减 crop 再缩」的正确式。窗内 `0<v<1` 由运行时断言兜底，不空。
+
+13. **Q4 A7R5 正对照例（裁剪 0、未裁剪 ≠ 有效区）形状参数没给全（会红/或验不出东西）。**
+    问题：报告 B141B-REPORT.md:117-119 只给「硬沿 x = 0.25×6656 = 1664」与窗口 (6640,3300,64,48)，
+    没给 `border`、`rotation`、`radius` 数组。窗口起点离硬沿 112 px，只有当 `total` 超过
+    `1776/6656 = 0.2668` 时才在羽化带内：`border = 0` 时 `total = 0.25` → 窗口全 0，与正对照
+    （有效区归一，`total = 0.25`，硬沿 6378，窗口 6640 同样全 0）**两边都零** →
+    `assert_shift_matters` 必红；`border >= 0.017` 才跨带。
+    证据：报告原文 + `ellipse.c:1802-1812` 的量纲算式。
+    改法：钉 `radius [0.25,0.25]`、`rotation 0`、`border 0.05`（此时 total = 0.30×6656 = 1996.8，
+    窗口在带内、正对照 total 1912.8 也在带内且值不同），或改为由几何 helper 产出窗口。
+
+14. **Q4 `border = 0` 的 CLIP 判别例：无问题（数值逐位核过）。**
+    证据：该例沿用 circle 的窗 (3820,1888,64,48) 与 5760×3840 帧（tests/mask_oracle.rs:194-209），
+    grid 4 的节点 (3840,1920)≡i=5,j=8；center (2880,1920)、radius `0.25×3840 = 960`；
+    dx=960、dy=0 → l²=921600 精确；a2=b2=921600，x_rot=1/y_rot=0 → cosv2=1、sinv2=0；
+    `a2*b2 = 2^24·50625` 与 `a2*sinv2+b2*cosv2 = 921600` 均可精确表示 → radius2 = total2 = 921600
+    精确相等 → ratio = 0/0 = NaN → `CLIP` → **0**（`math.h:75-76`）。换成 `clamp_c` 则该节点 NaN
+    并被双线性扩散到邻域，`to_bits` 必不同 —— 与 circle 的 NaN 穿透例正好成对，判别力成立。
+
+15. **Q4 「非空羽化」/正对照断言：无问题，但两处措辞要收紧。**
+    (a) 「extent 非空」只能对对照架断言：`lightamer_oracle::probe_mask_ellipse_roi` 返回 extent，
+    而 `rasterize` 不返回（mask.rs:396-430），报告 B141B-REPORT.md:107 写「每例断言…且 extent 非空」
+    需注明「extent 只核对照架侧」。
+    (b) 整链门的四点断言（≤2 / >100）在既有体例里读的是**基线**的那张 masked PNG
+    （tests/mask_gate.rs:344-435 的 `mask_probe_baseline_reads_the_group`），而 `run_masked_variant`
+    （:682-763）只回 `Residual`。报告 B141B-REPORT.md:124-131 没写读哪一张，实现时容易把它写成
+    「我方 probe 对比基线 empty/noblend」而得跨实现 2 LSB 的假阳性；按基线体例写「基线 masked
+    对基线 empty/noblend」。
+
+16. **Q5 探针/XMP 面：无问题（28 字节、32、顺序、g13 追加都核过）。**
+    证据：`center 8 + radius 8 + rotation 4 + border 4 + flags 4 = 28`、`offsetof(flags)=24`
+    （`masks.h:240-247` 布局 + `mask_tu.c:35-46` 的 `_Static_assert` 体例）；flags 取 0/1
+    （`masks.h:200-204`），现行写盘版本 7 读 28 字节（preflight §1.1 引 `masks.c:2368-2381`）；
+    `DT_MASKS_ELLIPSE = 1 << 5 = 32`（`masks.h:45`）；成员循环自动跟进
+    （apps/lightamer-cli/src/xmp.rs:1063-1080：`type_bits()`/`points_le()` 逐成员发），既有
+    g1–g12 的字节不受影响（新类型只在新增成员上出现）；`values_in_order` 保序（main.rs:147、
+    1584-1598 的用例）；g13 是 fixtures/oracle 加一个文件 + xmp.rs 加一条 `assert_eq`，additive。
+    唯一相关缺口是 `mask_opt` 的分发（已计入第 8 条）。
+
+复核记录：本次只读；未运行 `cargo`、`extract.sh`、基线二进制或任何图形界面；上游仅经
+`git -C .../Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读取，未触碰
+`/Volumes/UNITEK/Documents/Development/darktable` 与 `darktamer`；未读任何图片与凭据文件。

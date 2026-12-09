@@ -523,3 +523,44 @@ DNG 上声明形状（0.5/0.5，r 0.25，b 0.05）→ 圆心 **(2820, 1879)**、
 对照架的 `dt_dev_distort_*` 桩不再恒等：它们按 `MaskRegion.crop_x/crop_y` 组一个栈上 piece
 （`buf_in.scale = iscale = 1`）调上面两段。B14-1a 的「链上无几何模块 ⇒ 恒等」前提只对零裁剪
 样张成立。
+
+## 21 ellipse 成形蒙版（B14-1b，2026-12-09）
+
+**形态**：`masks_history` 成员行 `mask_type = 32`（`DT_MASKS_ELLIPSE = 1 << 5`）、
+`mask_version = 7`、`mask_points` = 28 字节小端 `dt_masks_point_ellipse_t`：
+`center[2]`（8）+ `radius[2]`（8）+ `rotation`（4，度）+ `border`（4）+
+`flags`（4，`DT_MASKS_ELLIPSE_EQUIDISTANT = 0` / `_PROPORTIONAL = 1`）。布局由
+`csrc/mask_tu.c` 的 `_Static_assert(sizeof == 28)` 与 `offsetof(flags) == 24` 钉死；
+写口 = `xmp::EllipseMask::encode_le`，成员循环与 group 行沿用 B14-1a 的形态。
+
+**光栅化**（`_ellipse_get_mask_roi`，`masks/ellipse.c:1790-1998`；值函数 `_fill_mask`，
+`:1472-1537`）：归一化尺寸 = `pipe->iwidth/iheight`（未裁剪），中心 × `(wi, hi)`、
+两半径与 border × `MIN(wi, hi)`；ROI 路**不交换长短轴、角度不减 90°**；
+`total[k] = (proportional ? radius[k] * (1 + border) : radius[k] + border) * MIN(wi, hi)`；
+轮廓点数 `l = (int)(M_PI * (ta + tb) * (1 + (3λ²)/(10 + sqrtf(4 - 3λ²))))`（double 参与、
+`λ = (ta - tb)/(ta + tb)`），`ellpts = MIN(360, l)`；轮廓经 `distort_transform_plus`、
+网格点经 `distort_backtransform_plus`（rawprepare 的装载器裁剪，与我方 `CropSpace` 同构）；
+外沿比值 `ratio = (total2 - l2)/(total2 - radius2)` 用 **`CLIP`**（`math.h:75-76`，NaN → 0，
+与圆的 `CLAMP` NaN 穿透相反）。
+
+**逐字片段（append 4，`mask` 条目 20 行，manifest 405 → 409）**：
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `mask_ellipse_fill.inc` | `src/develop/masks/ellipse.c` | `b4b99a2e` | 1472-1537 (`_fill_mask`；1536 = 函数右括号、1537 = 空行) |
+| `mask_ellipse_roi.inc` | `src/develop/masks/ellipse.c` | `b4b99a2e` | 1790-1998 (`_ellipse_get_mask_roi`) |
+| `mask_ellipse_flags.inc` | `src/develop/masks.h` | `f9d1d368` | 200-204 (`dt_masks_ellipse_flags_t`) |
+| `mask_ellipse_point.inc` | `src/develop/masks.h` | `f9d1d368` | 240-247 (`dt_masks_point_ellipse_t`) |
+
+`mask_tu.c` 的 `run_ellipse` 与 `oracle_mask_ellipse_roi` 照 `run_circle` 的体例（先整幅
+清零、带 extent 调逐字函数、同一套 rawprepare 桩栈）；Rust 侧入口
+`lightamer_oracle::probe_mask_ellipse_roi`。
+
+**门**：`crates/lightamer-pipeline/tests/mask_oracle.rs` 的 `ellipse_matches_oracle_bitwise`
+（有效区帧：grid 4/3/2/1、rotation 0/30/−75、radius 次序两向、成比例 flags、ROI 偏移、
+部分在外、全在外、`border = 0` 的 rim `0/0` → CLIP → 0）与
+`cropped_ellipse_matches_oracle_bitwise`（未裁剪 5920×3950 + crop 140/96 三档，正对照 =
+有效区 + 恒等；A7R5 帧：9728×6656 对有效区 9568×6376、crop 0，正对照 = 区域尺寸）。
+`apps/lightamer-cli/tests/mask_gate.rs` 的 `ellipse_matches_baseline`（22 MP 两档 + 区域
+正对照）与 `mask_engine_ellipse_export_matches_probe`（引擎 == 探针逐字节）。
+黄金 `fixtures/oracle/expected-g13-exposure-ellipse.xmp`。
