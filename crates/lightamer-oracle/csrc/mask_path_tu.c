@@ -3,15 +3,14 @@
 // helper it calls except the self-intersection bitmap scan, which still runs
 // verbatim here but whose Rust counterpart is lane B14-1b'-2).
 //
-// The .inc fragments are byte-for-byte upstream (`0217b5f1d5`):
-// `src/develop/masks/path.c` geometry (`:55-1937` in the slices listed in
-// tools/extract.sh), the dynbuf/intbuf inline API and the path point struct
-// from `src/develop/masks.h`, `feqf` from `src/common/math.h`, and the two
-// glib list helpers from `src/common/darktable.h`.
+// The .inc fragments are byte-for-byte upstream (`0217b5f1d5`): the path.c
+// geometry slices listed in tools/extract.sh, the dynbuf/intbuf inline API
+// and the path point struct from masks.h, `feqf` from common/math.h, and the
+// two glib list helpers from common/darktable.h.
 //
-// The single transform stub models the loader crop exactly like mask_tu.c:
-// the pipe input is the whole raw buffer and rawprepare shifts mask points by
-// its left/top crop. It calls the verbatim `distort_transform` fragment.
+// The loader-crop transform (`distort_transform`) is compiled once, in
+// mask_tu.c; this TU links that definition instead of including the bytes a
+// second time (duplicate global symbol otherwise).
 #include <assert.h>
 #include <limits.h>
 #include <stddef.h>

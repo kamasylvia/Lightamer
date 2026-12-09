@@ -8259,6 +8259,9 @@ pub fn probe_mask_path_pts(
             "mask path nodes are not nine floats each",
         ));
     }
+    if image.0 < 0 || image.1 < 0 {
+        return Err(OracleError::BadInput("mask path image size"));
+    }
     let nb = c_int::try_from(nodes.len() / 9)
         .map_err(|_| OracleError::BadInput("mask path node count"))?;
     let mut counts = [0i32; 2];

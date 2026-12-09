@@ -741,3 +741,30 @@ zero-initialize by construction.
 - The Rust rasterizer keeps the ROI leg's rules: no axis swap, no 90-degree
   rotation shift, `M_PI` in the outline-count expression runs in double, and
   the feather ratio uses upstream `CLIP` (NaN -> 0) rather than glib `CLAMP`.
+
+## B14-1b'-1 additions (path geometry, no self-intersection removal)
+
+- `csrc/mask_path_tu.c` compiles the verbatim path geometry: `_path_get_pts_border`
+  (`masks/path.c:1434-1937`) and its helpers (`:55-91`, `:114-134`, `:136-255`,
+  `:258-272`, `:633-654`, `:656-714`, `:716-821`, `:823-896`, `:899-1123`,
+  `:1126-1132`), the dynbuf/intbuf inline API and the path point struct
+  (`masks.h:171-175`, `:266-274`, `:670`, `:551-557`, `:1496-1708`, `:559-565`,
+  `:1738-1821`), `feqf` (`common/math.h:130-135`) and the two list helpers
+  (`common/darktable.h:917-930`, `:938-942`). `extract.sh`'s `mask` entry gains
+  17 fragments (20 -> 37 lines, manifest 409 -> 426).
+- The self-intersection bitmap scan is still compiled verbatim here
+  (`mask_path_self_intersection.inc`); only the Rust side stubs it for
+  B14-1b'-2, so lane ② needs no oracle change.
+- The TU `_Static_assert`s `sizeof(dt_masks_point_path_t) == 36` and
+  `offsetof(..., state) == 32` (four float pairs + the 4-byte enum).
+- `mask_shim.h` gains the path-only surface: `guint`, `g_list_next` (glib's
+  unchecked field access), `g_list_length`, `g_strlcpy`, the other
+  transform-direction constants, `DT_IS_ALIGNED` (identity: a codegen hint,
+  no value change), `dt_alloc_align_int`, `dt_calloc_align_float`, and
+  `dt_masks_form_t.source[3]`.
+- `oracle_mask_path_pts` takes the flat nine-floats-per-node array and does a
+  two-pass capacity negotiation in floats (twice the upstream point counts);
+  `src/lib.rs::probe_mask_path_pts` does the allocation dance and returns the
+  `points`/`border` arrays.
+- One upstream surprise is pinned by the gate: `border_init[k*6+4]` negates a
+  `size_t`, so the stored float is `2^64 - position`, not `-position`.

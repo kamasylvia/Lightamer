@@ -796,3 +796,29 @@ Not extracted: the flexi group fold (`masks/group.c:1001-1200`) and the blend
 post-operations (`blend.c:534-590`); the first is composed in the gate from
 the single-shape probes with the upstream group expressions, the second is a
 documented no-op at the default parameters.
+
+## mask path
+
+The path geometry, its dynamic buffers and the helpers it shares with the
+self-intersection scan (that scan is compiled verbatim here too; only the
+Rust side stubs it until B14-1b'-2).
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `mask_path_point.inc` | `src/develop/masks.h` | `f9d1d368` | 171-175 (`dt_masks_points_states_t`), 266-274 (`dt_masks_point_path_t`), 670 (`DT_INVALID_COORDINATE`) |
+| `mask_dynbuf.inc` | `src/develop/masks.h` | `f9d1d368` | 551-557 (float-buffer struct), 1496-1708 (API through `dt_masks_dynbuf_free`; `debug_print` omitted) |
+| `mask_intbuf.inc` | `src/develop/masks.h` | `f9d1d368` | 559-565 (int-buffer struct), 1738-1821 (API through `dt_masks_intbuf_free`) |
+| `mask_feqf.inc` | `src/common/math.h` | `dea92cbe` | 130-135 (`feqf`) |
+| `mask_glist.inc` | `src/common/darktable.h` | `ddd30bdd` | 917-930 (`g_list_shorter_than`), 938-942 (`g_list_next_wraparound`) |
+| `mask_path_centroid.inc` | `src/develop/masks/path.c` | `d093b0e2` | 55-91 (`_path_centroid`) |
+| `mask_path_get_xy.inc` | `src/develop/masks/path.c` | `d093b0e2` | 114-134 (`_path_get_XY`) |
+| `mask_path_border_get_xy.inc` | `src/develop/masks/path.c` | `d093b0e2` | 136-255 (`_path_border_get_XY`) |
+| `mask_path_angle_2d.inc` | `src/develop/masks/path.c` | `d093b0e2` | 258-272 (`angle_2d`) |
+| `mask_path_is_clockwise.inc` | `src/develop/masks/path.c` | `d093b0e2` | 633-654 (`_path_is_clockwise`) |
+| `mask_path_fill_gaps.inc` | `src/develop/masks/path.c` | `d093b0e2` | 656-714 (`_path_fill_gaps`) |
+| `mask_path_fill_border_gaps.inc` | `src/develop/masks/path.c` | `d093b0e2` | 716-821 (`_path_points_fill_border_gaps`) |
+| `mask_path_recurs.inc` | `src/develop/masks/path.c` | `d093b0e2` | 823-896 (`_smoothstep`, `_path_points_recurs`) |
+| `mask_path_intersection_helpers.inc` | `src/develop/masks/path.c` | `d093b0e2` | 899-1123 (`_dist_squared_2d` through `_check_cutable`) |
+| `mask_path_nb_wctrl.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1126-1132 (`_nb_wctrl_points`) |
+| `mask_path_self_intersection.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1134-1432 (`_path_find_self_intersection`) |
+| `mask_path_pts_border.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1434-1937 (`_path_get_pts_border`) |

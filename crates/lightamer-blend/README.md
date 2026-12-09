@@ -3,6 +3,6 @@
 均匀不透明度混合（B14-0；栅格化与成形蒙版归 B14-1）。
 
 - 层：L1（见 `crates/README.md` 总表 `lightamer-blend` 一行；依赖方向由 `cargo xtask layers` 强制）。
-- 现状：B14-0 已填（`BlendSettings` + 显示 RGB / Lab 两条 normal 原位混合；对照架 `blend` 模块 3 段 + `csrc/blend_tu.c`）。
-- 主要入口：`BlendSettings::checked`（0–100 校验）/ `blend_uniform_rgb` / `blend_uniform_lab`（四通道 f32 面原位混合）；错误类型手写 `BlendError`。
-- 单独跑测试：`cargo test -p lightamer-blend`。
+- 现状：B14-0 已填（`BlendSettings` + 显示 RGB / Lab 两条 normal 原位混合；对照架 `blend` 模块 3 段 + `csrc/blend_tu.c`）。B14-1a/1b 的圆 / 渐变 / 椭圆栅格化在 `mask.rs`；B14-1b′-1 的 path 几何在 `path.rs`（上游 `_path_get_pts_border` 逐行转写，自交消除留 B14-1b′-2 桩）。
+- 主要入口：`BlendSettings::checked`（0–100 校验）/ `blend_uniform_rgb` / `blend_uniform_lab`（四通道 f32 面原位混合）；`mask::rasterize`（成形蒙版）；`path::path_points`（path 轮廓与羽化边界，保留上游数组布局）；错误类型手写 `BlendError`。
+- 单独跑测试：`cargo test -p lightamer-blend`；path 的逐位门在 `crates/lightamer-pipeline/tests/path_oracle.rs`。
