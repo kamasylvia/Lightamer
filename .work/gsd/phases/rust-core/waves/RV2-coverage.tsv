@@ -1,0 +1,26 @@
+# RV2 A1 探针族覆盖 TSV（HEAD 0784cd91）
+# 列：probe | oracle位置 | 产品函数 | 测试文件(测试数) | 夹具覆盖 | 退化夹具(文件:行+原因+存活变异+建议夹具) | 结论
+# 结论词：protected=现有门钉住；gap=有退化夹具/未覆盖分支；vacuous=整族空断言
+probe_colorin	oracle/lib.rs:3716	colorin commit_of iop-color/modules/colorin/mod.rs:1178 + process :730	colorin_oracle.rs(6)	6×256×256真块+64×64合成+斜坡；RGGB硬编码；XTrans facts可构造但无colorin用例；门max_abs==0.0	"定义零站外调用（grep全仓唯一命中是定义行）；XTrans码表错位存活。建议：样张清单查XTrans源+facts_for_oracle换36字节表（A2-4）"	gap
+probe_curve_table	oracle/lib.rs:7578	color curve.rs:142 sample + SplineType::from_code	curves_oracle.rs(5)	8组节点（恒等/S/密20/非单调/端点偏移/越界y/对角/中平）；65536表逐位；拒绝腿rc=100	单节点/平x/空/21节点拒绝腿全有；无退化	protected
+probe_curve_eval	oracle/lib.rs:7641	color curve.rs:211 evaluate	curves_oracle.rs(5)	网格(-1..=11)/10-0.1+节点x；越界<0/>1走到	无退化	protected
+probe_rgb_norm	oracle/lib.rs:7689	color profile.rs:751 rgb_norm	curves_oracle.rs(5)	4像素（全零/负/超1）×3profile×码0..6+99	"输入域仅4像素（norm每臂1-2点）；码99兜底有。存活变异：某norm臂常数错配在未命中值域。建议：PRNG像素向量×码全组合（A2生成器）"	protected
+probe_uncompensate	oracle/lib.rs:7728	color profile.rs:782 uncompensate_middle_grey	curves_oracle.rs(5)	x∈{0,0.18,0.5,1}×linear/sRGB输出腿	端点0/1在册；无退化	protected
+probe_rgbcurve_defaults	oracle/lib.rs:7757	rgbcurve mod.rs:289 commit（image_defaults经lookup）	rgbcurve_oracle.rs(8)	oracle零值(num/types/开关全0)逐项钉；Rust shipped值差异立档	零值是init语义本身，非退化	protected
+probe_rgbcurve_commit	oracle/lib.rs:7796	rgbcurve mod.rs:224 sample_channel	rgbcurve_oracle.rs(8)	样条0/1/2×8节点组×{auto,pesv}2档×补偿4腿；公式门+模块直门双钉	"原B11-5缺口已修（module_tables_match_oracle_directly :576）。无退化"	protected
+probe_rgbcurve_process	oracle/lib.rs:7870	rgbcurve mod.rs:392 process	rgbcurve_oracle.rs(8)	64×48+128×96；synthetic[-0.5,2]；5臂×norm0..6+99	autoscale臂只钉norm2（他臂norm走默认臂覆盖）。无退化	protected
+probe_estimate_exp	oracle/lib.rs:7979	color profile.rs:519 estimate_exp	rgbcurve_oracle.rs(8)	4向量（三零一/小数/负/全零y）；逐位比	全零y除零路径在册；无退化	protected
+probe_compensate	oracle/lib.rs:7993	color profile.rs:796 compensate_middle_grey	rgbcurve_oracle.rs(8)	x∈{0,0.18,0.5,1}×linear/sRGB输入腿	端点在册；无退化	protected
+probe_blend_rgb_normal	oracle/lib.rs:8025	blend lib.rs:158 blend_uniform_rgb（管线孪生:182）	blend_oracle.rs(3)	XorShift32面（NaN/±Inf/负/>1）；opacity{0,25,50,75,100,33.3}；64px+91px奇宽	"端点0/100在册。非有限mask的逐像素m传播无钉（mask_oracle只喂有限值）。存活变异：m的NaN处理改写。建议：faces加NaN-mask用例（返修时对齐settings MaskSpec::has_non_finite拒绝语义）"	protected
+probe_blend_lab_normal	oracle/lib.rs:8046	blend lib.rs:241 blend_uniform_lab（孪生:260）	blend_oracle.rs(3)	同上；LAB_SCALE往返在册	同上（masked-Lab逐像素m同缺口）	protected
+probe_mask_circle_roi	oracle/lib.rs:8101	blend mask.rs:476 rasterize→:559 circle	mask_oracle.rs(8)	7ROI四scale；border=0零/零NaN路；裁剪三scale+shift-matters；全外零面	"B14-1aF三处已补（edge_bands+hash钉）。包围盒-1/+2四常数构造不可见（已登记残项，非缺口）"	protected
+probe_mask_gradient_roi	oracle/lib.rs:8151	blend mask.rs:476→:703 gradient	mask_oracle.rs(8)	6ROI至1200×800；linear+sigmoidal；compression地板0.0005→0.001；裁剪	"对称单falloff无start/end两端参数（自审M-8：原两端措辞不成立）；极值未系统扫。存活变异：极值组合错配。建议：参数极值PRNG扫"	protected
+probe_mask_ellipse_roi	oracle/lib.rs:8207	blend mask.rs:476→:817 ellipse	mask_oracle.rs(8)	四scale；旋转30/-75；tall；proportional；+3偏移；半外；全外；border=0等半径CLIP零；裁剪bands	单轴极小total退化路径无门（B14-1b挂账，validate不拦）。建议：total≈0单轴用例（期望行为先由用户裁）	gap
+probe_mask_path_pts	oracle/lib.rs:8266	blend path.rs:1113 path_points	path_oracle.rs(17)	F1-F10（40/80节点spike/两节点最小）；反序；无border；逐节点羽化；自交F13-F19+塌缩F20	"B14-1b′-2七处未红已知（跨border_wrap回退/_check_cutable比例臂/竖向补点/越界早退结构不可达/头部槽MAX第二臂/(a)回填/跨环绕%）→′-3g已排。sincos已修（path.rs:494-520）"	gap
+probe_mask_path_roi	oracle/lib.rs:8352	blend path.rs:1512 path_mask_roi	path_oracle.rs(17)	全幅88MB；缩放偏移；四边裁；内全1；外 untouched+extent零；羽化-only；skip区；预填；loader裁剪；无extent；零节点	"塔台8处改坏不红已知（裁剪四遍共享l/r/包围盒跳过跳转/xx>1/遍序/边缘<=/填充<=xxmax/v>0.5）→′-3g已排；FLT_MIN种子与||!crop_success结构不可达不需钉"	gap
+probe_rgblevels_defaults	oracle/lib.rs:8430	rgblevels mod.rs:220 commit	rgblevels_oracle.rs(6)	oracle[0,0.5,1]×3+(0,0)逐项钉	零值是init语义；无退化	protected
+probe_rgblevels_commit	oracle/lib.rs:8450	rgblevels mod.rs:193 compute_lut	rgblevels_oracle.rs(6)	公式门+模块直门双钉；退化三元组（零宽/灰越界/灰零）在册；NaN容忍比对	"零宽三元组上游(int)inf是UB、模块饱和偏离已立档（:252-256），NaN==NaN容忍是文档化偏离非退化"	protected
+probe_rgblevels_process	oracle/lib.rs:8479	rgblevels mod.rs:307 process	rgblevels_oracle.rs(6)	64×48+128×96；synthetic[-0.5,2]；5臂×norm0..6+99；零宽排除在像素门外	零宽排除已立档（同上）；independent臂输出预填alpha在册	protected
+probe_tonecurve_defaults	oracle/lib.rs:8555	tonecurve mod.rs:394 commit	tonecurve_oracle.rs(5)	oracle num[2,3,3]+三组节点逐项钉	零值是init语义；无退化	protected
+probe_tonecurve_commit	oracle/lib.rs:8593	tonecurve mod.rs:325 build_commit_tables	tonecurve_oracle.rs(5)	模块直门逐位（modes0/2/3）；types全组合；末节点偏unity组；NaN容忍	Lab臂表由process门覆（:304注记）；无退化	protected
+probe_tonecurve_process	oracle/lib.rs:8637	tonecurve mod.rs:505 process	tonecurve_oracle.rs(5)	Lab synthetic（L-5..160,a/b±200）；5臂×norm（含99兜底）；RGB臂ProPhoto输入腿	无退化	protected
