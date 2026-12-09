@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Drawn masks: the circle and gradient shape models and their rasterizers
-//! (B14-1a).
+//! Drawn masks: the circle, ellipse and gradient shape models and their
+//! rasterizers (B14-1a; ellipse B14-1b).
 //!
 //! Upstream counterpart: one flexi mask group whose members are the shapes
 //! listed here (`_group_get_mask_roi_flexi`, `src/develop/masks/group.c:1001`)
-//! folded with the default maximum operator, plus the two shape rasterizers
+//! folded with the default maximum operator, plus the three shape rasterizers
 //! (`_circle_get_mask_roi`, `src/develop/masks/circle.c:1151`;
-//! `_gradient_get_mask_roi`, `src/develop/masks/gradient.c:1238`). Shapes are
+//! `_ellipse_get_mask_roi`, `src/develop/masks/ellipse.c:1790` with
+//! `_fill_mask`, `:1472`; `_gradient_get_mask_roi`,
+//! `src/develop/masks/gradient.c:1238`). Shapes are
 //! stored in input-image normalized coordinates, darktable's unit: centers and
 //! anchors are fractions of width/height, radii and borders fractions of
 //! `min(width, height)`, rotations in degrees.

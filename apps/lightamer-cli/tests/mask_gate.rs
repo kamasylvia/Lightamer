@@ -1006,7 +1006,7 @@ fn ellipse_matches_baseline() {
 /// `develop.set` with an ellipse mask through the engine, byte-identical to
 /// the probe PNG (22 MP, (E1)).
 #[test]
-#[ignore = "needs the baseline binary, the CC0 22 MP DNG and two renders (probe + engine)"]
+#[ignore = "22 MP engine + probe renders (memory line; no baseline binary)"]
 fn mask_engine_ellipse_export_matches_probe() {
     use lightamer_cli::raw_input::RawFileSource;
     use lightamer_engine::{Engine, RenderKind, SharedModuleSource};

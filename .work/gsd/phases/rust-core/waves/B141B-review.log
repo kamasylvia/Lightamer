@@ -1,0 +1,162 @@
+FAIL / 2 error + 3 minor
+
+范围：`ad51cc4f..HEAD`（`da5cbb1d` + `f60d59e2`）逐 hunk 读码；上游只经
+`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>`
+与 `git grep` 读取（`ellipse.c:1472-1537`、`:1790-1998`、`masks.h:38-48/200-204/240-247`、
+`math.h:49-61/75-76/842-845`、`masks/masks.c:2325-2400`）；未触碰
+`/Volumes/UNITEK/Documents/Development/darktable` 与 `darktamer`；未启动任何基线二进制、未跑
+22 MP 门、未开图形界面、未读图、未读凭据；未跑全工作区测试。除本文件外未写任何文件
+（两处反向对照均临时改已提交文件后 `git checkout --` 还原，收尾
+`git status --porcelain --untracked-files=no` 为 0 行）。
+
+## 实跑（一律 `CI=1`、`--locked`）
+
+- `cargo test -p lightamer-blend --lib mask::` → 6 passed（含 `ellipse_validate_*`、
+  `ellipse_hash_tracks_every_rendered_field`、`old_circle_snapshot_hash_is_pinned`）。
+- `cargo test -p lightamer-pipeline --test mask_oracle` → 7 passed
+  （`ellipse_matches_oracle_bitwise`、`cropped_ellipse_matches_oracle_bitwise` 与既有 5 法全绿）。
+- `cargo test -p lightamer-pipeline --lib cache::tests::mask_key_tracks_every_shape_field` → 1 passed。
+- `cargo test -p lightamer-cli --lib xmp::tests` → 30 passed。
+- `cargo test -p lightamer-cli --bin lightamer-cli ellipse_mask_keeps` → 1 passed。
+- `cargo test -p lightamer-engine --lib develop::tests::set_stores` → 3 passed。
+- `cargo test -p lightamer-history --lib settings::tests::non_finite` → 3 passed。
+- `crates/lightamer-oracle/tools/extract.sh mask --check` → 20/20 `OK`；`--pincheck` →
+  `PINCHECK OK: all dt fragments at 0217b5f1d5`；`grep -c '^| `mask_' upstream/MANIFEST.md` = 20。
+- `cargo xtask check-no-iop-names` → `OK (97 names, 4 roots clean)`。
+- `cargo fmt --all --check` → 退出 0；`CARGO_INCREMENTAL=0 cargo clippy`
+  （blend/pipeline/oracle/history/engine/cli，`--all-targets`，六条 `-D` 加 `-D warnings`）→ 退出 0。
+- `git diff --stat ad51cc4f..HEAD -- Cargo.lock` → 空（零改动）。
+
+反向对照（两处，均已还原）：
+
+1. 在 `apps/lightamer-cli/src/xmp.rs` 临时恢复 B14-1a 的
+   `g12_matches_golden_byte_for_byte`（`assert_eq!(g12_document(), fixture("expected-g12-exposure-circle.xmp"))`）
+   → `cargo test -p lightamer-cli --lib xmp::tests::g12` **1 passed**。即 g12 黄金对当前编码器
+   仍然逐字节成立，删除的只是断言本身（见 E2）。
+2. 把 `rasterize_ellipse` 的 `clip_c(ratio)` 临时换成 NaN 穿透的 `clamp_c(ratio, 0.0, 1.0)`
+   → `ellipse_matches_oracle_bitwise` **FAILED**：
+   `border-zero: pixel 1808 differs (ours 0x7fc00000 = NaN, oracle 0x3f800000 = 1)`。
+   该门对 `CLIP` 与 `CLAMP` 的差异确有鉴别力（NaN 经 `0 * NaN` 扩散到共点像素）。
+
+## E1 报告不完备：结论头仍是占位，§7/§8 整节缺失，§5 三条读数指向不存在的 §7
+
+**问题**：`.work/gsd/phases/rust-core/waves/B141B-REPORT.md` 只有 §1–§6。任务书 §5.2 要求的
+结论头、全套校验（§8）、偏差、挂账、风险、自审处置、验收清单一律没有；22 MP 两道门没有任何
+读数或「未跑 + 内存读数」。报告还断言「g1–g12 不动」（:160、:170），与 E2 的实况不符。
+
+**证据**：
+- `B141B-REPORT.md:3` = `> 结论头：（实现与门完成后填）`（占位原文）。
+- `grep '^## '` 只有 `## 1`–`## 6`（:5/:178/:199/:220/:230/:248），无 `## 7`/`## 8`。
+- `:243`/`:245`/`:246` 三行读数 = `见 §7`，而 §7 不存在（悬空引用）。
+- 全文无 `## 全套校验`/`## 偏差`/`## 挂账`/`## 风险`/`## 自审处置`/`## 验收清单` 任何一节。
+- 我实跑的非 22 MP 测试与 extract/静态门读数（见上）与 §5 各行一致；测试计数可推出
+  「基线 1500 + 新增 9 非忽略 = 1509、忽略 57 + 2 = 59」，但报告没有记这条算术，也没有
+  `CI=1 Scripts/rust-test.sh` 的原始读数。
+
+**修法**：填真实结论头；补 §7（逐道门的命令、读数行、22 MP 未跑时写「未跑 + 起跑前
+`memory_pressure` 读数」）与 §8（任务书 §4 逐条命令 + 结果）；补偏差（至少：`validate`
+对「两轴 total 同时 ≤ 0」的形态选择拒绝而非渲空，与上游「渲空」的差异）、挂账（22 MP 门
+待塔台补跑）、风险、自审处置、验收清单；测试数写明「基线 1500 + 9 = 1509 / 57 + 2 = 59」
+的逐文件来源。§5 的 `见 §7` 换成实际读数。
+
+## E2 既有黄金 g12 的逐字节断言被删（测试被改名成 g13）
+
+**问题**：`g12_matches_golden_byte_for_byte` 在本次提交里被直接替换成 `g13_matches_golden_byte_for_byte`，
+g12 的黄金断言从此不存在——`g12_document()` 只剩 `masks_history_rows_carry_the_group_then_its_member`
+里的子串断言。这违反硬红线 5「既有 golden 与既有门的断言不动 / 只许追加」，也与报告
+:160、:170 的「g1–g12 不动」矛盾（夹具 `expected-g12-exposure-circle.xmp` 本身未改）。
+
+**证据**：
+- `git show ad51cc4f:apps/lightamer-cli/src/xmp.rs:1247` =
+  `fn g12_matches_golden_byte_for_byte()`（断言 `g12_document() == fixture("expected-g12-exposure-circle.xmp")`）。
+- 当前树 `apps/lightamer-cli/src/xmp.rs:1291-1297` 只有 `g13_matches_golden_byte_for_byte()`；
+  `grep -n "g12"` 仅剩 `g12_document()`（:1265）与其在 `masks_history_rows_carry_the_group_then_its_member`（:1362）里的调用。
+- `git diff ad51cc4f..HEAD | grep '^-.*fn '` 只有这一条测试函数删除。
+- 反向对照 1：恢复该测试后 **1 passed**，说明这是纯删除（编码器输出未漂移），补回零成本。
+
+**修法**：在 g13 测试上方原样恢复
+
+```rust
+    #[test]
+    fn g12_matches_golden_byte_for_byte() {
+        assert_eq!(g12_document(), fixture("expected-g12-exposure-circle.xmp"));
+    }
+```
+
+（`g12_document()` 已在位且通过，无需其它改动；恢复后 xmp 测试数由 30 变 31、全套
+1509 → 1510，报告同批更正。）
+
+## m1 `mask.rs` 模块文档仍写「circle and gradient」，ellipse 未入列
+
+**问题**：`crates/lightamer-blend/src/mask.rs:2-3` 的 `//!` 仍为
+`Drawn masks: the circle and gradient shape models and their rasterizers (B14-1a)`，
+新增第三种形状后模块级说明失真。
+
+**证据**：`mask.rs:2-3` 原文如上；`Shape` 已含 `Ellipse`（:88-95）。
+
+**修法**：改为 `the circle, ellipse and gradient shape models …`，并在括号里补
+`ellipse` 的上游入口（`masks/ellipse.c:1790`、`:1472`）。
+
+## m2 新增注释的行号偏移：`DT_MASKS_ELLIPSE` 在 `masks.h:44`，不是 `:45`
+
+**问题**：`apps/lightamer-cli/src/xmp.rs:852` 写
+``/// `DT_MASKS_ELLIPSE` (`masks.h:45`).``，实际 `masks.h:44` 是
+`DT_MASKS_ELLIPSE = 1 << 5`，`:45` 是 `DT_MASKS_BRUSH`。
+
+**证据**：`git -C … grep -n "DT_MASKS_ELLIPSE = " 0217b5f1d5 -- src/develop/masks.h`
+→ `src/develop/masks.h:44:  DT_MASKS_ELLIPSE = 1 << 5,`（相邻的既有 `GRADIENT`
+注释 `:44` 也是同一处历史偏移，属既有行，不在本批处置范围）。
+
+**修法**：`:852` 改 `masks.h:44`。
+
+## m3 引擎路 22 MP 门的 `#[ignore]` 理由写了它并不需要的基线二进制
+
+**问题**：`apps/lightamer-cli/tests/mask_gate.rs:1009`
+`#[ignore = "needs the baseline binary, the CC0 22 MP DNG and two renders (probe + engine)"]`，
+但 `mask_engine_ellipse_export_matches_probe` 只跑 `Engine` + `develop_probe`，从不启动
+基线二进制；真实门槛是 22 MP 渲染的内存线。
+
+**证据**：同函数体（:1010-1113）只有 `Engine::open_draft`/`render.request` 与
+`develop_probe::run`，无 `baseline_binary()`/`run_baseline` 调用。
+
+**修法**：理由改成「22 MP 引擎 + 探针两次渲染（内存线）」，与 `ellipse_matches_baseline`
+的理由区分开。
+
+## 已核对无问题
+
+- **转写逐位**（`mask.rs` `rasterize_ellipse` 对 `_ellipse_get_mask_roi` + `_fill_mask`）：
+  归一化取 `image_width/image_height` 与 `min(wi,hi)`；`total` 两种 flags 形态与
+  `* mindim` 的左结合；`alpha = deg2radf` 的 `(deg*M_PI_F)/180.f`（`M_PI_F` = f32 PI）；
+  `lambda`、`frac`、`(int)(M_PI*(ta+tb)*(1+frac))` 的 double 提升与截断、`ellpts=min(360,l)`；
+  轮廓式两项的加减号与 `(DT_2PI_F*n)/ellpts`（`DT_2PI_F` = f32 TAU）；`dt_isnormal` 用
+  `f32::is_normal`；包围盒 `floor→截断→/grid→-1` 与 `ceil→/grid→+2` 加 `CLAMP`；`endx/endy`
+  取 `min(w, bbXM*grid)`；`FLT_MAX`/`FLT_MIN` → `f32::MAX`/`f32::MIN_POSITIVE`；
+  `_fill_mask` 的 `l ? … : …`、旋转矩阵 `-x_norm*sin`、`a2*b2/(a2*sinv2+b2*cosv2)`、
+  `CLIP` 比较形（NaN→0）；双线性四项次序与末尾 `/ (grid*grid)`；`out_scale=1` 原位写；
+  `min_c`/`max_c`/`clamp_i` 的宏语义。全部与上游逐行同序同结合。
+- **模型/哈希/校验**：`tag()`=2、`for_each_float` 六 float、`hash64` 折 `proportional`；
+  `validate` 负值 + 两轴 total 同时 `<=0`（与上游零尺寸 → 空一致，拒绝属已记录偏离）；
+  旧圆 hash 常量 `0xa3bc09d7b0977e4a` 我按当前折序（len/tag/opacity/invert/四 float）独立
+  复算一致，且 circle 折序未动。
+- **门有效性**：`ellipse_matches_oracle_bitwise` 逐例有羽化带/extent 非空（除声明在外的
+  `outside`），scale 1.0/0.7/0.5/0.25 实测 grid 4/3/2/1（0.7f 的 `10*s+2` 在 f32 恰为 9.0）；
+  `radius[0]<radius[1]` 与 −75° 是不交换长短轴的判别例；`border=0` 的 rim 例确实命中 `0/0`
+  （反向对照 2 的 1808 像素即 `0*NaN` 扩散）；裁剪三档与 A7R5 正对照各在自身帧对过对照架后
+  断言逐位不同（`assert_shift_matters`）。
+- **XMP/探针**：28 字节布局（offset 24 = flags）由 `_Static_assert`（编译期）与
+  `ellipse_member_writes_the_28_byte_point_at_type_32` 双向钉死；flags 0/1；type 32；
+  `--mask-ellipse` 进 `values_in_order` 保命令行序，`mask_opt` 表与分支一致（只进表不进
+  分支会解析成 gradient）；g13 夹具与 golden 一致；g1–g11 未动。
+- **硬规则**：diff 路径全在任务书白名单内；`Cargo.lock` 零改；无新增依赖；对照架既有片段
+  与探针零改（`mask --check` 20/20、`--pincheck` OK）；`check-no-iop-names`、`fmt`、clippy
+  全绿。
+- **处置表「收」的证据**：设计评审 16 条逐条核对，第 3 条（validate 单测）、第 5 条
+  （1472-1537，片段 66 行）、第 8 条（`main.rs` 穷举 match + `mask_opt` 两触点）、第 10 条
+  （`extract.sh` 405→409）、第 13 条（A7R5 `radius [0.25,0.25]`/rotation 0/border 0.05）均
+  在代码/测试里可指认，无「写收未收」。
+- **22 MP 两道门代码面**：取样点算术（未裁剪中心 2960/1975 减裁剪 140/96 = 2820/1879；
+  空白点 (100,100) 距心约 3250 px > 最大外沿 1382.5 / 1244.25 px）、empty/noblend 两个参照
+  与「读基线 masked PNG 而非我方 probe」的用法与设计一致——但**未跑，无读数**（见 E1）。
+
+隔离与收尾：未提交、未 push；`git status --porcelain --untracked-files=no` = 空；
+本文件 UTF-8 自检通过、首行即结论头。

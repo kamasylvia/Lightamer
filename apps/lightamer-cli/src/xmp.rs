@@ -849,7 +849,7 @@ pub mod mask_type {
     pub const GROUP: u32 = 1 << 2;
     /// `DT_MASKS_GRADIENT` (`masks.h:44`).
     pub const GRADIENT: u32 = 1 << 4;
-    /// `DT_MASKS_ELLIPSE` (`masks.h:45`).
+    /// `DT_MASKS_ELLIPSE` (`masks.h:44`).
     pub const ELLIPSE: u32 = 1 << 5;
 }
 
@@ -1286,6 +1286,15 @@ mod tests {
             }],
             &group,
         )
+    }
+
+    #[test]
+    fn g12_matches_golden_byte_for_byte() {
+        assert_eq!(
+            g12_document(),
+            fixture("expected-g12-exposure-circle.xmp"),
+            "g12 exposure+circle mask drifted"
+        );
     }
 
     #[test]

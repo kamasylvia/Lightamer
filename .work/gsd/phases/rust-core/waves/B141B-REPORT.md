@@ -1,6 +1,10 @@
 # B14-1b 报告：ellipse 形状（模型 + 逐行转写 + 逐位门 + 22 MP 门 + 探针/XMP 写口）
 
-> 结论头：（实现与门完成后填）
+> 结论头：**实现完成**。ellipse 的模型、逐行转写（ROI 路：不交换长短轴、`M_PI` 走 double、
+> `CLIP` NaN→0）、对照架四片段（`mask` 20 片段 / manifest 409）与两道逐位门全绿；全套
+> **1510 / 0 / 59**（基线 1500 + 10 个非忽略 + 2 个忽略），静态门与 `Cargo.lock` 全绿。
+> **22 MP 四道既有门 + 两道新门未跑**：内存线 55% 在本 lane 时段未达到（连续读数 47–49%，
+> 见 §8），按红线 9 如实记录；命令与断言就位待塔台补跑。
 
 ## 1 设计（Q1–Q5；设计评审见 §2）
 
@@ -242,8 +246,8 @@ XMP（`masked_entries` 同款），四硬门 + `blend with form`/`IOP_CS_RGB, BL
 | `main::tests::ellipse_mask_keeps_the_command_line_order_and_flags` | 椭圆/圆/椭圆交错 + PROP 0/1 + 非法 | 顺序与标志保持；非法 usage | 绿 |
 | `mask_oracle::ellipse_matches_oracle_bitwise` | grid 4/3/2/1、rotation 0/30/−75、radius 两向、proportional、offset、部分/全在外、border=0 rim | 全部 `to_bits` 相等；非 7 例有羽化/extent | **2 法绿**（`ellipse_*` 过滤）；判别实验见 §7 |
 | `mask_oracle::cropped_ellipse_matches_oracle_bitwise` | DNG 5920×3950 + crop 140/96 三档；A7R5 9728→9568 正对照 | 逐位相等 + 正对照不同 | 绿 |
-| `mask_gate::ellipse_matches_baseline`（22 MP） | (E1)/(E2) + empty/noblend 参照 | 四硬门 + 区域正对照 | 见 §7 |
-| `mask_gate::mask_engine_ellipse_export_matches_probe`（22 MP） | develop.set (E1) vs 探针 | PNG 逐字节 | 见 §7 |
+| `mask_gate::ellipse_matches_baseline`（22 MP） | (E1)/(E2) + empty/noblend 参照 | 四硬门 + 区域正对照 | 见 §8 |
+| `mask_gate::mask_engine_ellipse_export_matches_probe`（22 MP） | develop.set (E1) vs 探针 | PNG 逐字节 | 见 §8 |
 
 ## 6 产品代码改动 → 改坏会红的测试
 
@@ -259,3 +263,112 @@ XMP（`masked_entries` 同款），四硬门 + `blend with form`/`IOP_CS_RGB, BL
 | `main::mask_opt` wanted 表 / 分支 / `parse_mask_ellipse` | `ellipse_mask_keeps_the_command_line_order_and_flags`（只进表不进分支会按 gradient 解析报 usage；穷举 match 缺臂编译失败） |
 | 缓存键（经 `hash64`） | `cache::mask_key_tracks_every_shape_field` |
 | history 非有限扫描（经 `for_each_float`） | `non_finite_ellipse_refuses_under_the_mask_key` |
+
+## 7 全套校验命令与结果（2026-12-09，最终树 = 本报告同批提交）
+
+| # | 命令 | 结果 |
+|---|---|---|
+| 1 | `Scripts/machine-guard.sh` | `GUARD PASS (heavy=0 free=48% …)`；22 MP 起跑前当场量 47–49%（见 §8） |
+| 2 | `CI=1 cargo build --workspace --all-targets --locked` | exit 0；全日志 `grep warning` 零命中（含 oracle 新 TU） |
+| 3 | `CI=1 cargo fmt --all --check` | 0 diff |
+| 4 | `CARGO_INCREMENTAL=0 cargo clippy --workspace --all-targets --locked -j6 -- -D warnings -D clippy::perf -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented` | exit 0 |
+| 5 | `CI=1 Scripts/rust-test.sh`（最终树） | **1510 passed / 0 failed / 59 ignored**（基线 1500 + 10 非忽略；忽略 57 + 2） |
+| 6 | `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` | exit 0，31 crate |
+| 7 | `cargo xtask layers` / `check-order-sync --upstream …` / `check-no-iop-names` / `check-ashift-manual` / `check-oracle-symbols` | 31 crates / 97 模块 / 97 names 4 roots clean / 13 fields / **464** 符号（+1 蒙版探针）无重复 |
+| 8 | `cargo deny check` | `advisories ok, bans ok, licenses ok, sources ok` |
+| 9 | `Cargo.lock` | `git diff ad51cc4f..HEAD -- Cargo.lock` 为空 |
+| 10 | `extract.sh mask --check` / `blend` / `blend-params` / `--pincheck` | 20/20、3/3、5/5 OK；`PINCHECK OK`（409 行） |
+| 11 | `CI=1 Scripts/rust-budget.sh` | overall **PASS**（target 18249MB ≤ 20GB；iop-color 9s ≤40s；两条 UNRELIABLE = swap 7812MB/load 2.20 环境噪声） |
+| 12 | `node ohmyrust.mjs audit --cwd <crate>`（blend/pipeline/history/engine/oracle/cli） | history **PASS**（100/0/0）；blend 90/0/2（两条 `RAW_BOOL_PARAM` 在既有 `fold_shape`/`fold_into` 行 500/512，非本批）；pipeline/engine/oracle/cli 报既有约定差（多行 `SAFETY`、bool 参数等），**无一条落在本批新行**（逐文件核过：engine 仅 `develop.rs:1`、cli 仅 `main.rs:557-779`；pipeline 的 `mask_oracle.rs`/`cache.rs` 无 finding）——按 AGENTS 只记录不处置 |
+
+**测试数增量（逐文件）**：`lightamer-blend` +3（`ellipse_validate_*`、`ellipse_hash_tracks_*`、
+`old_circle_snapshot_hash_is_pinned`）、`mask_oracle` +2、`lightamer-history` +1、
+`lightamer-engine` +1、`xmp` +2（g13、28 字节断言）、CLI bin +1、`mask_gate` +2（`#[ignore]`）
+= 非忽略 +10 / 忽略 +2；**1500 + 10 = 1510、57 + 2 = 59**。修复自审 E2 后 xmp 由 30 回到 31
+（g12 恢复），全套由 1509 回到 1510。
+
+**CLIP 判别实验**（自审反向对照，已还原）：把 `rasterize_ellipse` 的 `clip_c(ratio)` 临时换成
+NaN 穿透的 `clamp_c(ratio, 0.0, 1.0)` → `ellipse_matches_oracle_bitwise` 红：
+`border-zero: pixel 1808 differs (ours 0x7fc00000 = NaN, oracle 0x3f800000 = 1)`——rim 的 `0/0`
+NaN 经 `0 * NaN` 扩散到共点像素，证明该门对 `CLIP`/`CLAMP` 确有鉴别力。还原后同法绿，
+`git status --porcelain --untracked-files=no` 空。
+
+## 8 22 MP 门的状态（未跑）
+
+**未跑**（红线 9）。起跑前当场量（13:29–13:31，全套测试与静态门之后、空闲等待）：
+`System-wide memory free percentage` = **47 / 49 / 48**，连续三读低于 55% 线；`machine-guard`
+同时报 free 48%。按红线 9 不循环重试，四道既有门与两道新门（`ellipse_matches_baseline`、
+`mask_engine_ellipse_export_matches_probe`）的命令、夹具与断言全部就位，由塔台在达线环境补跑：
+
+```text
+Scripts/machine-guard.sh
+CI=1 cargo test --release -p lightamer-cli --test mask_gate --locked -- \
+  --ignored --exact <测试名> --nocapture          # 一道一道跑，每道前后 defaults export 比对
+```
+
+因此本 lane 的跨实现证明 = 逐位对照架（C 逐字片段 ⊇ `_ellipse_get_mask_roi` + `_fill_mask`，
+全部采样 `to_bits` 相等，含未裁剪 5920×3950 + crop 140/96 三档与 A7R5 9728→9568 正对照）+
+合成裁剪例；22 MP 整链读数留待塔台。
+
+## 9 偏差
+
+1. **预检的 `_fill_mask` 区间**：`B141B-preflight.md` §0A/§1 写 `1472-1535`，实读 1535 是
+   `for` 的右括号、**1536 才是函数右括号**（1537 空行）。照既有片段惯例取 **1472-1537**；
+   按 1535 抽取会缺 `}`、编译不过（设计评审第 5 条同判，已在 §2 处置）。
+2. **零尺寸 ellipse 取拒绝**：`validate` 镜像 circle 的退化规则（两轴 total 同时 `<= 0`），
+   上游此时渲空（`l = 0`、包围盒经 UB 转换）。这是「拒绝不可渲染形状」的既有口径，不是
+   渲染行为偏离；单轴退化与零半径 + 等距 border 仍放行（有单测）。
+3. **`M_PI` 未加 shim 定义**：`<math.h>` 在本机 `cc -std=c11` 下已提供（值 = `std::f64::consts::PI`），
+   逐字片段直接编译通过；不新增宏。
+4. **测试 helper 的 clippy 适配**：`ellipse_window` 用 `f32::midpoint`；`mask_oracle` 文件级
+   allow 新增 `cast_precision_loss`（仅该 helper 的 u32/i32→f32 窗口算术）。
+5. **自审 E2（本 lane 自己的事故）**：插入 g13 时把 `g12_matches_golden_byte_for_byte` 的
+   函数行替换掉，导致 g12 黄金断言消失而全套仍绿（1499+10=1509）。自审反向对照恢复该测试
+   得 1 passed（编码器未漂移），已原样补回；全套回到 1510。教训：**「只许追加」的编辑要按
+   `git diff` 的删除行核**（本批最终 `git diff ad51cc4f..HEAD -- '*.rs' | grep '^-.*fn '` 只剩
+   零条）。
+6. **引擎路 22 MP 门的 ignore 理由**按实际改（只跑 Engine + probe，不启动基线二进制）。
+
+## 10 挂账
+
+- 22 MP 四道既有门 + 两道新门待塔台补跑（§8 命令）。
+- 双轴 total 极小的 ellipse（`l` 截断为 0 但总长 > 0）沿上游退化路径：两边平面都是零，
+  extent 在 x86 的 C 转换下可能不同（本机 arm64 与 Rust 都饱和）；`validate` 不拦这种形态，
+  未做门。
+- 其余形状（path）、组算子与每形状不透明度/反转照计划留给 B14-1b′ / B14-1c；非装载器
+  坐标变换留给 B14-3a。
+
+## 11 风险
+
+- `cosf/sinf/sqrtf` 走本机 libm（与对照架同一库）；换 libm 或跨机时逐位门先红（既有先例）。
+- 22 MP 未跑：跨实现证明目前只有逐位对照架 + 合成裁裁剪例，整链行为待塔台读数确认。
+- `ellipse_window` 的几何 helper 用连续值选窗；每例的「窗内有羽化」断言是运行时兜底，
+  不是编译期保证（若未来改形状参数导致窗空，门会红而不是假绿）。
+
+## 12 自审处置（`B141B-review.log` 首行 `FAIL / 2 error + 3 minor`，编号 1:1）
+
+| # | 意见 | 处置（附证据） |
+|---|---|---|
+| E1 | 报告不完备：结论头占位、§7/§8 缺失、§5 悬空引用 | **收**：本报告 §3–§13 已补齐；结论头落为「实现完成 + 1510/0/59 + 22 MP 未跑（读数 47–49%）」；§5 的「见 §7」改「见 §8」（`grep -n "见 §8"` 两处）。 |
+| E2 | 既有黄金 g12 断言被 g13 替换删除 | **收**：`apps/lightamer-cli/src/xmp.rs:1291-1298` 现为 `g12_matches_golden_byte_for_byte`（`grep -n "fn g12_matches"` 命中；`cargo test -p lightamer-cli --lib xmp::tests` = **31 passed**；全套 1510）。 |
+| m1 | `mask.rs` 模块文档仍写 circle/gradient | **收**：`crates/lightamer-blend/src/mask.rs:2-11` 现列 circle/ellipse/gradient 与 `ellipse.c:1790`/`:1472`。 |
+| m2 | `DT_MASKS_ELLIPSE` 行号写 45，实为 44 | **收**：`apps/lightamer-cli/src/xmp.rs:852` 现为 `masks.h:44`。 |
+| m3 | 引擎路门 ignore 理由写了不需要的基线二进制 | **收**：`apps/lightamer-cli/tests/mask_gate.rs:1009` 现为 `"22 MP engine + probe renders (memory line; no baseline binary)"`。 |
+
+自审的反向对照 2（`clamp_c` → `border-zero: pixel 1808` NaN vs 1）已记入 §7；收尾
+`git status --porcelain --untracked-files=no` 为空（自审自己核过，修复后本 lane 复核亦空）。
+
+## 13 验收清单
+
+- [x] 设计 Q1–Q5 落盘 + 独立设计评审 `GO / 16 issue` 逐条处置（§1–§2）
+- [x] 对照架四类片段（mask 20 / manifest 409 / total-guard 409）+ TU 静态断言与 `run_ellipse` + `probe_mask_ellipse_roi`
+- [x] 模型（tag 2、六 float、`proportional` 折 hash、validate 三元规则、旧圆 hash 常量钉住）
+- [x] 逐行转写（ROI 路 + `_fill_mask` + `CLIP`）与分发
+- [x] 逐位门：有效区矩阵 + 未裁剪/crop 三档 + A7R5 正对照 + `border=0` rim（2 法绿；CLIP 判别实测）
+- [x] 快测：validate/hash/cache/history/engine/XMP g13/解析顺序（逐条见 §5）
+- [x] 探针 `--mask-ellipse` + 28 字节 XMP 成员 + g13 黄金
+- [x] 22 MP 门代码与断言就位（`ellipse_matches_baseline` / `mask_engine_ellipse_export_matches_probe`）
+- [ ] 22 MP 实跑：**未跑（内存 47–49%）**，读数与命令见 §8
+- [x] 全套 1510 / 0 / 59、静态门全绿、`Cargo.lock` 零改（§7）
+- [x] 独立自审 `FAIL / 2 error + 3 minor` 全处置（§12）
+- [x] 文档（ORACLE-BASELINE §21、PIPELINE、两个 README）与报告同批
