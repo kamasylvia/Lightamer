@@ -216,9 +216,9 @@ clippy、常跑部分见 §6；两道 61 MP 门未重跑（线关；改动只在
 - [x] `docs/ORACLE-BASELINE.md` §12 第 6 条、`apps/lightamer-cli/README.md` 门清单行。
 - [x] 两轮设计评审 11 条逐条处置（§2）。
 - [x] fmt / clippy / 常跑测试通过（§6）。
-- [ ] 反向对照、默认上限量：线关未做（§5/§8），塔台补。
+- [x] 反向对照、默认上限量：线关未做（§5/§8），塔台补——已补，见 §12 第 3、4 条。
 - [x] 自审实例跑过、结论头/条数/UTF-8 核过，5 条逐条处置（§10）。
-- [ ] 全套、rustdoc、xtask、deny、预算门：塔台收割时跑。
+- [x] 全套、rustdoc、xtask、deny、预算门：塔台收割时跑，结果见 §12 末。
 
 ## 12 塔台收割补记（2026-12-10）
 
@@ -247,4 +247,9 @@ clippy、常跑部分见 §6；两道 61 MP 门未重跑（线关；改动只在
   `GATE_KEPT_BYTES_LIMIT` 注释同批改；缺陷立案 #39（§8 已补记）。
 - 反向对照先红的是尺寸断言（`engine and probe sizes`），与 §5 的设想相反：2.01 改了格子尺寸，尺寸断言先不等，没走到字节断言。
 
-塔台填：改动后全套与静态门结果。
+塔台填（最终提交 `b7d6fc91`，2026-12-10 02:08 → 02:38）：`CI=1 Scripts/rust-test.sh` **1520 通过 / 0 失败 / 61 忽略**
+（183 个结果块全是 0 失败、154 条 `Running`、30 组文档测试；fmt / clippy / `check-oracle-symbols` 在内；12 分 34 秒；
+跑前跑后树干净、无 `omp -p` 孤儿）。静态门八项全绿：rustdoc 0 警告（226 秒）；`layers` 31；`check-order-sync` 97；
+`check-no-iop-names` 97 / 4；`check-ashift-manual` 13；`check-oracle-symbols` 465；`cargo deny check` 四项 ok
+（两条 yanked 未动，升级已批、排在 B14-1b′-3 收割之后）；`Scripts/rust-budget.sh` overall PASS（`target/` 18953 MB ≤ 20 GB；
+ui 重建 146 秒 ≤ 180 秒，交换区 8.4 GB、负载 2.0，脚本判 UNRELIABLE 的 advisory）。
