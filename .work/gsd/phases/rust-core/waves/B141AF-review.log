@@ -1,0 +1,135 @@
+FAIL / 1 error + 2 minor
+
+范围：`1cb2690a..47ab8c58`（b6a143e2 / 9442632d / 47ab8c58），逐 hunk 读码 + 只读钉子克隆
+`Lightamer-rust-spike/refs/dt-master@0217b5f1d5` 对义 + 快测实跑 + 两道反向对照。
+22 MP 门（含 `mask_shapes_match_baseline` / `mask_engine_export_matches_probe`）按任务约束未跑，
+其结论只能读记录——报告未记（见 m2）。
+
+== A 已核对无问题 ==
+
+1. CropSpace 与上游 `src/iop/rawprepare.c:208-256` 同构。
+   `crates/lightamer-blend/src/mask.rs:296-327`：`dx/dy = crop as f32`；`roi_to_input` 加
+   （= `distort_backtransform` `:251-252`），`input_to_roi` 减（= `distort_transform`
+   `:226-227`）；上游 `scale = buf_in.scale / iscale`（`:218`、`:243`）在本管线恒 1（管线输入
+   = 全分辨率未裁剪帧），不乘 `roi.scale` 正确。调用侧与上游一一对应：外轮廓先算未裁剪帧坐标
+   再 `input_to_roi`（`mask.rs:512-516` ↔ `circle.c:1229-1231`），网格点先 `(grid*i+px)*iscale`
+   再 `roi_to_input`（`mask.rs:573-578` / `:637-641` ↔ `circle.c:1297-1307`、
+   `gradient.c:1270-1282`）；归一化尺寸用未裁剪帧（`mask.rs:488-495`、`:646-650` ↔
+   `circle.c:1163-1168`、`gradient.c:1293-1296`）。无修。
+
+2. `apply_blend` 接缝（`crates/lightamer-pipeline/src/render.rs:1070-1206`）正确。
+   整幅守卫仍读 `image.width/height`（`:1128-1137`）；RAW 取 `raw.uncropped_*` +
+   `CropSpace::new(raw.crop_x, raw.crop_y)`（`:1143-1146`、`:1147-1156`），负值走
+   `RenderError::Frame`（`:1149-1154`）；非 RAW = 有效区 + `IdentitySpace`（`:1157-1160`）。
+   `rasterize` 在产线只有这一个调用点（`grep -rn "rasterize(" crates apps` 仅
+   `render.rs:1182` + 测试），无残留 `ImageInfo.width/height` 蒙版调用点。`run_untiled` /
+   `run_tiled` 都把 `req.image` 透传（`:636`、`:652`、`:1302`、`:1444`），tiled 仍走整幅
+   assembly 后一次 blend（`:1436-1444`）。`chain.rs` 本批纯注释（`git diff -U0` 过滤后无代码行）。
+   无修。
+
+3. `RawFacts` 四件齐（字段/eq/hash/键折叠）。
+   `crates/lightamer-iop-traits/src/image.rs:365-377` 字段（文档写明「未裁剪整张 raw = 蒙版
+   归一化架」）；手写 `PartialEq` `:446-447`、`Hash` `:474-475` 均折入；`mix_raw`
+   `crates/lightamer-pipeline/src/cache.rs:288-289` 在 `p_height` 后折；flips 数组 21 项与
+   声明一致（`:947-948`）。字面量抽查全部诚实：唯二非零裁剪构造是
+   `crates/lightamer-pipeline/src/render.rs:2236-2241`（crop 40/10、p 160×90、uncropped
+   200×100，组内自洽）与 `crates/lightamer-decode/src/pipe.rs:163-166`（取
+   `meta.uncropped_*`）；其余 33 处 `crop_x = crop_y = 0` 处 `uncropped = p_width/p_height`
+   （`lens_oracle.rs:155-164`、`cacorrect_oracle.rs:181-191`、`crop_oracle.rs:33-51`、
+   `default_chain.rs:49-53` 逐个核过）。无修。
+
+4. 对照架逐位可复现。
+   `LIGHTAMER_DT_REF=…/refs/dt-master sh crates/lightamer-oracle/tools/extract.sh mask --check`
+   → 16/16 `OK:`，exit 0；`--pincheck` → `PINCHECK OK: all dt fragments at 0217b5f1d5`。
+   两段新片段与上游 `:208-231` / `:233-256` 逐字节一致（blob `79f724de`，`extract.sh:523-524`
+   的 rev-parse 守卫先行）。桩按 `MaskRegion.crop_*` 组栈上 piece、`buf_in.scale = iscale =
+   1.0f` 调逐字片段（`csrc/mask_tu.c:53-56`、`:62-100`），`MaskRegion` 两字段与 FFI 透传齐
+   （`src/lib.rs:8031-8041`、`:8077-8078`、`:8133-8134`）。两个新门都有非平凡性断言 + 正对照，
+   且正对照断的是「任一 bit 不同」：`tests/mask_oracle.rs:351-354`（窗内存在 0<v<1）、
+   `:357-372` + `:376-383`（`assert_shift_matters` 逐 `to_bits` 比较）、渐变侧 `:413-446`。
+   实跑通过（见 C）。无修。
+
+5. 硬规则全绿。`git diff --stat 1cb2690a..HEAD -- Cargo.lock Cargo.toml 'crates/*/Cargo.toml'
+   'apps/*/Cargo.toml' Scripts/` 空；无 `process`/封存面（DrtRecord/TerminalTail/PixelPipe/
+   V50Order/GradeCatalog/sidecar schema/HistoryHash…）改动；oracle 侧纯追加（+2 `.inc`、
+   MANIFEST +2 行、`extract.sh` +2 行 + 计数守卫 403→405），既有 `.inc` 字节零改
+   （`--check` 全 OK 为证）；C 改动只在 `oracle/csrc`（对照架），产线 crate 全 Rust。
+
+6. 设置拆支正确。`crates/lightamer-history/src/settings.rs:504-519`：opacity 非有限 →
+   `BLEND_OPACITY_KEY`（`:507`），mask 非有限 → `"mask"`（`:518`），与 validate 腿已有口径一致
+   （`:327-331`）；回归断言参数名（`:822-826`）。旧串无消费者
+   （`grep -rn BLEND_OPACITY_KEY` 仅 settings 两处 + 常量定义），不会打断任何诊断读取。
+
+7. 快测全绿（逐条单跑）：
+   `cargo test -p lightamer-blend --lib mask::` 3 passed；
+   `cargo test -p lightamer-pipeline --test mask_oracle cropped_circle_matches_oracle_bitwise`
+   1 passed；同 `cropped_gradient_matches_oracle_bitwise` 1 passed；
+   `cargo test -p lightamer-history --lib non_finite_mask_refuses` 1 passed；
+   `cargo test -p lightamer-pipeline --lib blended_mask_normalizes_against_the_uncropped_sensor`
+   1 passed；`… --lib every_image_fact_flips_the_key` 1 passed；
+   `… --lib apply_blend_refuses_a_mask_off_the_identity_geometry` 1 passed；
+   `cargo test -p lightamer-cli --test mask_gate -- --list` 编译通过（4 tests，含新
+   `mask_zero_crop_sample_matches_baseline`）；`cargo fmt --all --check` OK；
+   `cargo clippy`（blend/pipeline/history/iop-traits/decode 的 lib+tests，cli 的 tests，
+   同 CI 的 `-D warnings` 六条）OK。
+
+== B 发现 ==
+
+E1（error，§7 表可证伪项）`fill_facts` 的 uncropped 映射没有会红的快测。
+   `crates/lightamer-decode/src/pipe.rs:163-166` 把 `meta.uncropped_*` 写进 `RawFacts`，是整条
+   修复在产线唯一的生效链；报告 §7 第 2 行称覆盖 = 「22 MP 整链门 + 解码 pipe 快测」，但快测侧
+   并不存在该断言：`crates/lightamer-decode/tests/probe.rs:164` 只断 `p_width/p_height` 与
+   `:163` 的 crop，全仓 `grep -rn 9728` 无任何 `RawFacts.uncropped` 断言
+   （`exif_facts.rs:45` 只断 `meta.subifd_w`）。按码面推断（未实跑：两次反向对照预算已用尽）：
+   把 `fill_facts` 两字段换成 `meta.width/height`，除 `#[ignore]` 的 22 MP 门以外没有测试会红
+   ——该链在 CI 无守卫。
+   修：在 `crates/lightamer-decode/tests/probe.rs:164` 邻行补一行断言，同一 ARW 样例的未裁剪
+   尺寸本就与 p 不同、代价为零：
+   `assert_eq!((raw.uncropped_width, raw.uncropped_height), (9728, 6656), "{file}: uncropped");`
+
+m1（minor）`RawFacts` 新增两字段的 `PartialEq`/`Hash` 折入无测试覆盖。
+   `crates/lightamer-iop-traits/src/image.rs:446-447`、`:474-475` 是新写的手工实现；现有
+   `raw_facts_compare_floats_bitwise` / `raw_facts_hash_floats_bitwise`（`:555-596`）只翻
+   `wb`/矩阵，删掉这两行比较/哈希不会有任何测试变红。这不是纯装饰：`ImageInfo` 派生的
+   `PartialEq` 正是 `apps/lightamer-cli/tests/raw_input.rs:53`（probe vs decode 事实漂移）与
+   `crates/lightamer-engine/src/render.rs:3782` 的判据，漏折会让这两处假绿。报告 §7 第 1 行把
+   eq/hash 归给 `every_image_fact_flips_the_key`，而该法只走 `mix_raw`。
+   修：在 `image.rs` 测试里对 `sample_raw()` 各翻一次
+   `uncropped_width`/`uncropped_height` 断 `assert_ne!` + `assert_ne!(hash_of(..))`。
+
+m2（minor）22 MP 读数没有落账，报告的 §6 指向不存在的 §8。
+   `.work/gsd/phases/rust-core/waves/B141AF-REPORT.md` 结论头仍是
+   「（实现与门完成后填）」，§6 表四行写「见 §8」而文件止于 §7，全档无整链读数。任务约束禁跑
+   该门，因此「修正后四硬门已过」这一用户可见结论在本审查内不可验证。
+   修：补 §8 实测行（三法读数 + best offset）并把结论头落成 `PASS / …`；若刻意留给 orchestrator
+   填，请在 §6 标明「待塔台填」。
+
+== C 反向对照（2 次，均已 `git checkout --` 还原，`git status --porcelain
+--untracked-files=no` 空）==
+
+R1 符号反了会红：
+  `crates/lightamer-blend/src/mask.rs:319` `point[0] + self.crop_x` → `-`（y 同）
+  `cargo test -p lightamer-pipeline --test mask_oracle cropped_circle_matches_oracle_bitwise`
+  → `test cropped_circle_matches_oracle_bitwise ... FAILED` /
+    `panicked at crates/lightamer-pipeline/tests/mask_oracle.rs:352:9:` /
+    `crop-grid4: the region misses the feather band, gate is vacuous`
+  还原后同法 1 passed。
+
+R2 接线退回有效区尺寸会红：
+  `crates/lightamer-pipeline/src/render.rs:1147-1154` 的 `Some(raw) => (uncropped…)` 换成
+  `Some(_raw) => (image.width, image.height)`
+  `cargo test -p lightamer-pipeline --lib blended_mask_normalizes_against_the_uncropped_sensor`
+  → `panicked at crates/lightamer-pipeline/src/render.rs:2273:9:` /
+    `assertion `left == right` failed` / `left: 1045136810`（0x3E4B4BAA ≈ 0.1986）/ `right:
+    1065353216`（1.0）
+  还原后 1 passed。
+
+== D 未覆盖 / 约束声明 ==
+- 22 MP 四硬门与零裁剪 RW2 门（`#[ignore]`）未跑（任务禁止），只核了源码与登记。
+- 未跑全工作区套件；只跑上述单法 + 两 crate 组 clippy + fmt。
+- 预览/缩略路径核查：engine 不为 preview/thumbnail 降采样输入（`crates/lightamer-engine/src/render.rs:1066-1190`
+  同一 `RenderFacts`），故 `uncropped` 在 `geo.scale = 1` 的前提下无「尺寸/比例不一致」面；将来若
+  有降采样输入携带 raw 事实，现有整幅守卫（只查 scale=1 与有效区尺寸）拦不住——本批不必处理，
+  仅登记。
+
+reviewed: 47ab8c58fe0e21e745eca6d8091f8a2bad50a125 + working tree
