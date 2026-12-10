@@ -89,7 +89,7 @@ fn variants() -> [Variant; 5] {
             rgblevels: Some(RgbLevelsParams {
                 autoscale: 0,
                 preserve: 1,
-                levels: [[0.01, 0.45, 0.99], [0.01, 0.45, 0.99], [0.01, 0.45, 0.99]],
+                levels: [[0.0, 0.47, 0.998], [0.0, 0.47, 0.998], [0.0, 0.47, 0.998]],
             }),
             tonecurve: None,
         },
@@ -105,7 +105,7 @@ fn variants() -> [Variant; 5] {
             rgblevels: Some(RgbLevelsParams {
                 autoscale: 0,
                 preserve: 1,
-                levels: [[0.01, 0.45, 0.99], [0.01, 0.45, 0.99], [0.01, 0.45, 0.99]],
+                levels: [[0.0, 0.47, 0.998], [0.0, 0.47, 0.998], [0.0, 0.47, 0.998]],
             }),
             tonecurve: Some(tonecurve_l()),
         },
