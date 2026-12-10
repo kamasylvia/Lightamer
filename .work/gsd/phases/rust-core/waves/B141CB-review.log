@@ -1,0 +1,39 @@
+PASS / 0 error + 3 minor
+
+m1 [minor] apps/lightamer-cli/tests/mask_gate.rs:1518-1519（同句见提交 28fb02ab 正文）「Its center sits inside the circle」不成立：椭圆中心归一化 0.56 × 5920 = 3315.2（输入系），圆中心 0.44 × 5920 = 2604.8，圆心距 0.12 × 5920 = 710.4 px，而圆的外缘（硬半径 474 + 羽化 158，均按 min(5920,3950)=3950 计，circle.c:1116-1128）只有 632 px —— 椭圆中心落在圆羽化外 78 px。两形状仍部分相交（y=1879 行，圆硬右缘 3078.8、椭圆硬左缘 2872.5，交叠带约 206 px），所以区域期望不受影响。建议改成「椭圆中心在圆外（710 px > 632 px 外缘），但两者在黑边区间相交」；提交正文同句也宜勘误。
+
+m2 [minor] apps/lightamer-cli/tests/mask_gate.rs:1597-1598「Each site sits several feather widths inside or outside its shape's edge」对两个（点, 形状）组合不成立：点 (2820,1879) 距圆心 355.2 px，离硬半径 474 只差 118.8 px = 0.75 个羽化宽（158）；同点离椭圆投影硬半径 442.7 px 只差 87.5 px = 0.55 个羽化宽。掩码仍精确为 1 的原因是羽化在硬半径之外（circle.c 的 ratio=(total²-l²)/border² 在 l<radius 时被 CLIP 到 1），不是「数个羽化宽」的余量。建议改成「离硬边 ≥87 px，羽化向外，故取值为 1」，避免后人误以为该点有数个羽化宽的余量。
+
+m3 [minor] apps/lightamer-cli/tests/mask_gate.rs:1794-1799 新增的 LIGHTAMER_MASK_OP_ONLY 窄化通道可让门槛静默空跑：值拼错（如 op-differenc）时 8 个变体全部 continue，operators_match_baseline 零断言通过（本 crate 其余测试无同类 ONLY 通道先例）。建议把 only 与 operator_cases() 的名字表比对（未知名直接 panic），或累计实际执行的变体数并 assert ≥1。
+
+## 对照核验（12 项任务书）
+
+1 范围：`git diff d23aae34..HEAD --name-only` = README.md / main.rs / xmp.rs / tests/mask_gate.rs 四件；crates/**、Cargo.toml、Cargo.lock 零改动；`git diff … -- '*.rs' | grep -cE '^-[^-].*\bfn '` = 0；mask_gate.rs 该批 475 行全为新增（0 删除），既有测试函数与断言未动。
+2 缺省字节：按布局手算 240 字节（formid 1 / parentid 0 / state 0x00040000 / opacity 1 / 28B 精修 / 128B 名 / 172 处 group_opacity 1 / 64B preset）与 DEFAULT_MARKER_HEX 逐字节相等（脚本比对 480 hex 字符 match=True）；g12/g13 golden 与 pinned 测试在 lib 套件实跑通过。
+3 算子位：`masks.h:60-126` 逐位核对 screen 1<<9、minimum 1<<12、product 1<<15、sum 1<<19、difference 1<<20、exclusion 1<<21、OP_INVERT 1<<16、GROUP_MARKER 1<<18，与 operator_state_bit 全同；marker 自身 opacity 仍 1.0，172..176 写组不透明度。
+4 类型：复用 lightamer_blend::mask::MaskOperator（serde rename_all=snake_case，CLI 名字单一来源）；无新增依赖/重导出。
+5 区域表：按 group.c 折叠式独立重推 (A,B)∈{0,1}²：maximum/screen/sum 任一成员即为 1；minimum/product 只在 A∩B 为 1；difference/exclusion 在 A∩B 为 0；invert 把 union 外变成混合区；0.6 组不透明度使覆盖区变 partial —— operator_cases 的 8×3 与推导一致；_fold_extent 的 clear 语义（minimum/product 全幅清 0、difference 只动自身 extent）也核过。
+6 点位几何：按未裁 5920×3950 + crop(140,96) 复算，三点掩码值精确为 (A,B)=(1,0)/(1,1)/(0,0)（f64 复算 circle ratio 2.06/1.56/-41.1，ellipse ratio -2.72/1.41/-62.1）；偏差见 m1/m2。
+7 自校准：Between 先证 spread>40、再证严格介于两参照之间且不等于任一、gain 落 0.5..=0.7（0.646 在编码域由显示域混合产生，band 能抓 0/1 与反相）；其余通道留在参照对内。
+8 门与 extent 路径：每变体均经 run_masked_variant（blend with form 行 + 四硬门 + 最佳对齐），区间断言读 dt-<name>.png 基线面；maximum/minimum/product/difference 走 _fold_extent、screen/sum/exclusion 走整幅组合，两路都被覆盖。
+9 CLI：--mask-op 用 values() 检查重复（两次 = usage 错）、名字走 serde、--mask-opacity 拒非有限/越界、组旗标无形状 = usage 错；check_only 三旗标在册；HELP 与 README 同提交；单测覆盖字段/顺序（形状未动）、每条用法错误、显式 maximum 的 spec 序列化与 marker 字节对无旗标逐字节相同。
+10 引擎门：op-difference / group-invert 各一测试函数，mask JSON 取自 serde_json::to_value(&variant.spec)（无手写第二份数字），断言 engine 与 probe PNG 逐字节同。
+11 风格：三个新公开字段均有文档注释；无新 #[allow]/#[expect]；无新死代码；main.rs 新增仅测试内 .expect()。
+12 提交：四提交各只含该块文件；Conventional Commits + 详细 body；尾注仅 refs #32，无 fixes/closes/resolves；提交内无 .mimosa/pid/prompt/日志/PNG。
+
+## 已跑核验（本实例实跑）
+
+- `CI=1 cargo check -p lightamer-cli --all-targets --locked` → Finished dev（4m42s，无 warning 输出）。
+- `CI=1 cargo test -p lightamer-cli --lib --locked` → 109 passed / 0 failed。
+- `CI=1 cargo test -p lightamer-cli --bins --locked` → 14 passed / 0 failed（含 explicit_maximum_writes_the_same_bytes_as_no_group_flags、mask_op_names_are_the_serialized_names）。
+- `CI=1 cargo test -p lightamer-cli --test mask_gate --locked` → 2 passed / 0 failed / 11 ignored。
+- `CI=1 cargo fmt --all --check` → 无 diff。
+- ohmyrust audit（--cwd apps/lightamer-cli）：15 error/13 warning 全为既有命中（main.rs 的 `let _ = Write::flush` 等），本批新增代码零命中；按本仓口径只作参考不作门。
+- 22 MP `#[ignore]` 门（operators_match_baseline、两个 engine 门）按任务书未跑；其区域期望由上游 group.c/masks.h 逐公式重推 + 夹具数值复算佐证，实际渲染未验。
+
+## 技能偏差
+
+- ohmyrust 要求 `#[expect(..., reason = "...")]`、`unsafe` 上紧邻 `// SAFETY:`、禁 `let _ =` 吞错；本仓用 `#[expect(lint)] // 理由`、多行 `// SAFETY (…)`、且 CLI 的 stdout flush 吞错为既有形态。本批未新增任何 allow/expect/unsafe/吞错，无实际冲突。
+- ohmyrust 的 `init --apply` / `gate` / `clean --apply` 按仓规不跑；本次只用其只读 audit，符合本仓「只读、不作门」的落地口径。
+- rust-best-practices 的「one assertion per test」「thiserror」不合本仓口径：本仓测试多断言、错误类型手写；本批遵守本仓口径，未引入 thiserror，未拆断言。
+- ponytail 的「最小完整改动」与任务书强制的 8 变体区域门 + 两个引擎门不冲突：新代码量均由任务书验收项决定，无超出范围的抽象或选项。
