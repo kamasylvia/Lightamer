@@ -962,3 +962,140 @@ fn cropped_edge_bands_match_oracle_bitwise() {
         assert_bits_eq(&ours, &theirs, label);
     }
 }
+
+/// One degenerate case: ours against the verbatim function, plus the
+/// qualitative shape of the oracle plane (empty mask / drawn line).
+/// Exact 1.0 compares by bits: the plane holds computed floats, and the
+/// gate is bit-exact by contract.
+fn check_degenerate_case(
+    shape: &EllipseShape,
+    r: &RoiGeometry,
+    label: &str,
+) -> (Vec<f32>, [i32; 4]) {
+    let spec = ellipse_spec(*shape);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, r, &IdentitySpace, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+    let extent = probe_mask_ellipse_roi(
+        shape.center,
+        shape.radius,
+        shape.rotation,
+        shape.border,
+        shape.proportional,
+        &region(r),
+        &mut theirs,
+    )
+    .expect("oracle accepts the region");
+    let one = 1.0f32.to_bits();
+    let nonzero = theirs.iter().filter(|v| **v > 0.0).count();
+    let band = theirs.iter().filter(|v| **v > 0.0 && **v < 1.0).count();
+    let ones = theirs.iter().filter(|v| v.to_bits() == one).count();
+    eprintln!("mask-oracle: {label} extent={extent:?} nonzero={nonzero} band={band} ones={ones}");
+    assert_bits_eq(&ours, &theirs, label);
+    (theirs, extent)
+}
+
+/// Row span of the nonzero samples, for the thin-line coverage claim.
+fn degenerate_row_span(plane: &[f32], width: usize, label: &str) -> (i32, i32) {
+    let mut minrow = i32::try_from(width).expect("window width fits");
+    let mut maxrow = -1i32;
+    for (idx, v) in plane.iter().enumerate() {
+        if *v > 0.0 {
+            let row = i32::try_from(idx / width).expect("row fits");
+            minrow = minrow.min(row);
+            maxrow = maxrow.max(row);
+        }
+    }
+    eprintln!("mask-oracle: {label} rows={minrow}..={maxrow}");
+    (minrow, maxrow)
+}
+
+#[test]
+fn ellipse_degenerate_axis_matches_oracle_bitwise() {
+    // One axis exactly zero, equidistant, no feather: the dead axis makes
+    // `total2 - l2` and `total2 - radius2` funnel through `CLIP`, and the
+    // oracle leaves the whole 96x96 center window at zero.
+    let zero_eq = EllipseShape {
+        center: [0.5, 0.5],
+        radius: [0.25, 0.0],
+        rotation: 0.0,
+        border: 0.0,
+        proportional: false,
+    };
+    let r = roi(2832, 1872, 96, 96, 1.0);
+    let spec = ellipse_spec(zero_eq);
+    let mut ours = vec![0.0f32; 96 * 96];
+    rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+    let (theirs, extent) = check_degenerate_case(&zero_eq, &r, "degenerate-zero-eq");
+    assert_eq!(extent, [0, 44, 96, 56], "degenerate-zero-eq: oracle extent");
+    assert!(
+        theirs.iter().all(|v| *v == 0.0),
+        "degenerate-zero-eq: the oracle plane must be all zero"
+    );
+    assert!(
+        ours.iter().all(|v| *v == 0.0),
+        "degenerate-zero-eq: our plane must be all zero too"
+    );
+    // Positive control in the same test: the same shape with `radius[1]`
+    // at 0.02 draws interior ones plus rim partials, so the all-zero gate
+    // above cannot pass on two empty planes. The window straddles the top
+    // rim (hard edge at row 1843.2 in full-frame pixels).
+    let control = EllipseShape {
+        radius: [0.25, 0.02],
+        ..zero_eq
+    };
+    let rc = roi(2832, 1795, 96, 96, 1.0);
+    let (theirs, _) = check_degenerate_case(&control, &rc, "degenerate-zero-control");
+    let one = 1.0f32.to_bits();
+    let ones = theirs.iter().filter(|v| v.to_bits() == one).count();
+    let band = theirs.iter().filter(|v| **v > 0.0 && **v < 1.0).count();
+    assert_eq!(
+        (ones, band),
+        (4224, 288),
+        "degenerate-zero-control: ones/band"
+    );
+    // Near-zero axis with a feather: the hard core is a thin line (the
+    // whole center row reads 1.0) inside a wide feathered band.
+    let tiny = EllipseShape {
+        radius: [0.25, 1e-6],
+        border: 0.05,
+        ..zero_eq
+    };
+    let (theirs, _) = check_degenerate_case(&tiny, &r, "degenerate-tiny");
+    assert_eq!(
+        theirs.iter().filter(|v| **v > 0.0).count(),
+        9216,
+        "degenerate-tiny: the feather covers the window"
+    );
+    assert_eq!(
+        theirs.iter().filter(|v| v.to_bits() == one).count(),
+        96,
+        "degenerate-tiny: the 1.0 core is one row"
+    );
+    assert!(
+        theirs[48 * 96..49 * 96].iter().all(|v| v.to_bits() == one),
+        "degenerate-tiny: the core is the center row"
+    );
+    let (minrow, maxrow) = degenerate_row_span(&theirs, 96, "degenerate-tiny");
+    assert!(
+        minrow <= 48 && 48 <= maxrow,
+        "degenerate-tiny: rows must cover the center row"
+    );
+    // Zero axis under proportional feathering: `total = 0 * 1.5` stays
+    // zero, so the oracle plane is empty exactly like the equidistant one.
+    let zero_prop = EllipseShape {
+        border: 0.5,
+        proportional: true,
+        ..zero_eq
+    };
+    let (theirs, extent) = check_degenerate_case(&zero_prop, &r, "degenerate-zero-prop");
+    assert_eq!(
+        extent,
+        [0, 44, 96, 56],
+        "degenerate-zero-prop: oracle extent"
+    );
+    assert!(
+        theirs.iter().all(|v| *v == 0.0),
+        "degenerate-zero-prop: the oracle plane must be all zero"
+    );
+}
