@@ -1183,6 +1183,24 @@ fn five_member_json_spelling_is_pinned() {
     assert_eq!(back, spec, "the pinned spelling must read back");
 }
 
+/// The path wire spelling, pinned next to the five-member nail: the full
+/// string must read back to the same spec, so the B14-1c group fields can
+/// only extend it.
+#[test]
+fn path_member_json_spelling_is_pinned() {
+    let spec = path_spec(path_with_border(
+        path_square(&[[0.3, 0.3], [0.7, 0.3], [0.5, 0.7]]),
+        0.01,
+    ));
+    let json = serde_json::to_string(&spec).expect("mask serializes");
+    assert_eq!(
+        json,
+        "{\"shapes\":[{\"kind\":\"path\",\"nodes\":[{\"corner\":[0.3,0.3],\"ctrl1\":[0.3,0.3],\"ctrl2\":[0.3,0.3],\"border\":[0.01,0.01],\"state\":1},{\"corner\":[0.7,0.3],\"ctrl1\":[0.7,0.3],\"ctrl2\":[0.7,0.3],\"border\":[0.01,0.01],\"state\":1},{\"corner\":[0.5,0.7],\"ctrl1\":[0.5,0.7],\"ctrl2\":[0.5,0.7],\"border\":[0.01,0.01],\"state\":1}],\"opacity\":1.0,\"invert\":false}]}"
+    );
+    let back: MaskSpec = serde_json::from_str(&json).expect("mask round-trips");
+    assert_eq!(back, spec, "the pinned spelling must read back");
+}
+
 // ---------------------------------------------------------------------------
 // Path shapes through `MaskSpec` (B141BP4A §2.3): bit-exact against
 // `probe_mask_path_roi`, reusing the `path_oracle` node fixtures.

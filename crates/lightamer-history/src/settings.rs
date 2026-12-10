@@ -772,6 +772,29 @@ mod tests {
         });
         assert_ne!(other.hash64(), masked.hash64());
     }
+    /// The masked snapshot's whole wire spelling, pinned before the B14-1c
+    /// group fields land: the new fields must skip serialization when
+    /// default, so this string stays byte-identical.
+    #[test]
+    fn masked_snapshot_json_spelling_is_pinned() {
+        use lightamer_blend::BlendSettings;
+        let mut masked = sample_settings();
+        let instance = masked.instances.get("mod_a", 0).unwrap().clone();
+        masked.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings {
+                opacity: 50.0,
+                mask: Some(sample_mask(0.25)),
+            }),
+            ..instance
+        });
+        let text = masked.canonical_json().unwrap();
+        assert_eq!(
+            text,
+            "{\"format_version\":1,\"process\":1,\"instances\":[{\"module\":\"mod_a\",\"multi\":0,\"name\":null,\"enabled\":true,\"params\":{\"p_bool\":{\"type\":\"bool\",\"value\":true},\"p_enum\":{\"type\":\"enum\",\"value\":\"choice_one\"},\"p_float\":{\"type\":\"float\",\"value\":1.5},\"p_floats\":{\"type\":\"floats\",\"value\":[0.0,0.25,1.0]},\"p_int\":{\"type\":\"int\",\"value\":-42},\"p_text\":{\"type\":\"text\",\"value\":\"free text\"}},\"blend\":{\"opacity\":50.0,\"mask\":{\"shapes\":[{\"kind\":\"circle\",\"center\":[0.5,0.5],\"radius\":0.25,\"border\":0.05,\"opacity\":1.0,\"invert\":false}]}}},{\"module\":\"mod_b\",\"multi\":1,\"name\":\"second\",\"enabled\":false,\"params\":{\"p_float\":{\"type\":\"float\",\"value\":2.0}}}]}"
+        );
+        let back = PhotoSettings::from_json(&text).unwrap();
+        assert_eq!(back, masked);
+    }
 
     #[test]
     fn validate_rejects_unrenderable_mask() {
