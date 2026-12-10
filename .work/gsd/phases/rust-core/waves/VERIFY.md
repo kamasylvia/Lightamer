@@ -2523,5 +2523,27 @@
 - **遗留**：path 经 XMP 对真实基线的整链门 = ′-4b；circle 轮廓与 ellipse 轮廓三对 sin / cos 仍是分开调用（搜过的范围内无差别）；parametric = 1c-c。
 - **下一步**：′-4b → 1c-a → 1c-b → 1c-c → 1c-d（演示）→ B14-2 → B14-3a / 3b → 波后停下汇报。
 
+## B14-1b′-4b：path 蒙版的 XMP 形式与整链门（2026-12-10 16:03 → 16:39；lane 36 分钟〔盒 150〕，exit 0，无孤儿；提交 `741a435b` `abb1de4c` + 报告 `2b2856cd`；塔台收割 16:40 → 17:25）
+
+- **交付**：
+  1. XMP 写入侧（`741a435b`，只动 `apps/lightamer-cli/src/xmp.rs`）：`mask_type::PATH = 1 << 1`（`masks.h:40`）；`PathPoint`（`dt_masks_point_path_t`，`masks.h:266-274`：corner / ctrl1 / ctrl2 / border 四对 f32 小端 + `state` u32 在偏移 32，共 36 字节；`state` 取 u32，与上游的 int 同 4 字节，零转换）；`PathMask`（`36 × n`，按节点序拼接，空表 `debug_assert`）；`MaskShape::Path` 臂；path 成员行的 `mask_nb` 写节点数（其余三形仍写 1，整文档 golden g12 / g13 照绿）；`MaskShape` 与 `MaskMember` 去 `Copy`（Path 臂持有 `Vec`，使用点本来就全是借用）。
+  2. 单测两道：两节点 blob 对手写 hex 金标，另加转换器回读双写（防手抄错字藏在金标里）；成员行 `mask_type="2"`、`mask_nb="2"`（按 `mask_id="2"` 切片定位，避开组行同值）。
+  3. 整链门（`abb1de4c`，`apps/lightamer-cli/tests/mask_gate.rs` 纯追加 352 行）：三个夹具——`path-blob`（中心八节点平滑环 + 羽化 0.02，内部）/ `path-beyond`（右侧四成、越过右 / 上 / 下边界，裁到 ROI 的分支）/ `path-encloses`（ROI 整个在 path 内、零羽化，整幅 1.0）；`path_matches_baseline`（两侧区域控制：内点 ≈ 不混合参照、外点 ≈ 空链参照，≤ 2 LSB；交叉读数与整幅均值都 > 100 LSB——两边都没混合、或模块没开，都会被任一对照抓住；基线日志里没有 `blend with form` 即红）；`mask_engine_path_export_matches_probe`（引擎 `develop.set` 的 `"kind": "path"` 与探针逐字节相同）。`--mask-path` 已在 README 的探针行登记，README 零改。
+- **设计评审查出任务书的两处错**（动代码之前处置）：手写金标里 0.125 / 0.0625 两个字写反（正确是 `0000003e` / `0000803d`）；`PathPoint.state` 原定 i32，上游是 int，改成 u32 零转换。另有五条 minor 也在提交前处置（公开项文档注释、`mask_gate.rs` 只追加所以用全限定路径、`MaskMember.shape` 的过期注释、空表 `debug_assert`、成员行定位）。
+- **lane 的门读数**（release，机器守卫每次过，起跑空闲 60% / 50% / 52%）：`path_matches_baseline` 两次过（第一次日志被 `tail` 截掉 blob 行，为补日志重跑；两次 beyond / encloses 的读数逐值相同）；引擎门一次过。
+- **塔台收割**：
+  - 边界：五个文件（`xmp.rs` +199 / −5、`mask_gate.rs` +352 / −0、报告 + 两份评审日志），合计 +690 / −5；没有 Cargo、`crates/**`、PNG。`xmp.rs` 删掉的五行情有可原：两行 `Copy` 派生、一行过时的字段注释、一行过时的点 blob 注释、一个写死的 `1`。
+  - 评审日志三查：设计评审 `GO`，12 条（含两条 P0，见上）；自审 `PASS / 0 error + 0 minor`，逐条确认设计评审的 12 条已关；UTF-8 都过。设计评审实例把文件名写成 `B141BP4b-design-review.log`（小写 b），塔台在账本提交里 `git mv` 成任务书的名字 `B141BP4B-design-review.log`。
+  - 源码比对：对照钉版 `masks.h:36-52`（类型位）、`:171-175`（state 枚举 NORMAL 1 / USER 2）、`:266-274`（点结构体字段序）——一致；hex 金标里出现的七个不同浮点值逐个手算过。
+  - **反向对照七处**（Edit 改 → 跑 → `git checkout --`），全部红在主断言。单元级四处：①path 成员行的节点数写死 1：`path_member_row_carries_the_node_count` 红（`node count`）；②`ctrl1` / `ctrl2` 两对对调：hex 金标红；③`PATH` 改成 `1 << 5`：两道单测都红；④塔台自选——`state` 写 0：金标红。整链级三处：⑤节点数写死 1 → `path_matches_baseline` 红，红在它自己的哨兵（基线日志 `blend without form`）；⑥塔台自选——只把 XMP 侧的羽化清零（我方仍带羽化）→ 同一道门红在残差，blob 均值 82.30 LSB（正常 0.0026）；⑦塔台自选——引擎少喂一个节点（7 个对探针的 8 个）→ 引擎门红（字节不等）。失败的三次各留一个临时目录（约 0.2–0.45 GB），已清。
+  - 读数工具的一个坑：`perl -MEncode` 的 `decode` 会就地改写入参，查 UTF-8 的同时量字节数要带 `Encode::LEAVE_SRC`，否则长度读成 0；这次的判据带了它，并用一段坏字节做了反向对照（报 BAD）。
+- **验证链**（`/tmp/tower-b141bp4b-harvest-20261210/`，`2b2856cd`）：
+  - 八道 22 MP 门（16:55:20 → 17:01:42，线 50%，起跑空闲 55%）：8 / 8 过——既有六道的读数与 ′-4a 收割时逐值相同（`mask_shapes_match_baseline`：circle 0.002246、gradient 0.002651 LSB，峰值 2536 MB；`ellipse_matches_baseline` 0.002268 / 0.002239，3137 MB；`mask_zero_crop_sample_matches_baseline` 0.002177 / 0.002472，3068 MB；`mask_probe_baseline_reads_the_group` 31.6 秒、1595 MB；两道引擎门 21.5 秒 / 7.8 秒）；`path_matches_baseline` 55.6 秒、峰值 2898 MB（blob 0.002632、beyond 0.006814、encloses 0.002728 LSB，`best=(0,0)`；整幅 encloses 对不混合参照 0.000、对空链参照 7941.839 LSB）；`mask_engine_path_export_matches_probe` 7.3 秒、2812 MB。与 lane 报的读数逐值相同。偏好前后逐字节相同。
+  - 全套（17:01:43 → 17:12:00）：**1559 通过 / 0 失败 / 63 忽略**（= 1557 + 2：CLI 的 xmp 单测两道；忽略 61 + 2：两道 path 门；183 个结果组，154 个测试二进制，30 组文档测试；fmt / clippy / 对照架符号 470 都过，零警告汇总行）。分项：`mask_gate` 2 过 / 8 忽略；`path_oracle` 20 / 20；`mask_oracle` 19 / 19；`blend_oracle` 3 / 3；`lightamer-blend` 单元 27 / 27；CLI 单元 104 + 8（上一批 102 + 8）。
+  - 静态门（17:12:01 → 17:15:50）：rustdoc 门 exit 0（78 秒）、`layers` 31、`check-order-sync` 97、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、`check-oracle-symbols` 470、`cargo deny check` 四项 ok（yanked 0 条；警告 70 行 = 68 条 duplicate + 2 条 license-not-encountered，都是旧的）、`Scripts/rust-budget.sh` PASS（`target/` 19692 MB；两条计时 `UNRELIABLE` 提示是旧的 advisory，与 ′-4a 收割时逐字相同）、`extract.sh mask --check` 41 / 41、`--pincheck` OK；链前后树干净，无孤儿、无残留测试目录。
+- **教训**：任务书里的手写金标（hex 字节）派前要自己算一遍——这次的两个字是设计评审实例手算查出的，塔台预检时没算。
+- **遗留**：circle 轮廓与 ellipse 轮廓三对 sin / cos 仍是分开调用（搜过的范围内无差别）；path 经 XMP 只覆盖了三格（内部 / 越界 / 全包），平滑与自交节点的 XMP 路径没有单独的整链门（规格级门 `mask_oracle.rs` 覆盖几何本身）；parametric = 1c-c。
+- **下一步**：1c-a → 1c-b → 1c-c-1 → 1c-c-2 → 1c-d（演示）→ B14-2 → B14-3a / 3b → 波后停下汇报。
+
 
 
