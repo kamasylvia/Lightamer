@@ -1,0 +1,17 @@
+GO
+
+1 [P0] xmp.rs 新单测·手写金标 border 两字错误。计划写 0.125=00 00 80 3d、0.0625=00 00 00 3d；实际 0.125=2^-3→exp124→0x3E000000→LE 00 00 00 3e，0.0625=2^-4→exp123→0x3D800000→LE 00 00 80 3d（计划两字恰为 0.0625 与 0.03125；另 0.1=0x3DCCCCCD 介于 0x3D800000 与 0x3E000000 之间佐证）。其余四字正确（0.5=00 00 00 3f，0.25=00 00 80 3e，0.75=00 00 40 3f，1.0=00 00 80 3f）。改法：按修正值写字面量，且与 `0.125f32.to_le_bytes()` 程序化断言双写，禁纯手写 hex 单断言；state 另断 01 00 00 00 / 02 00 00 00。
+2 [P0] xmp.rs PathPoint.state 符号未定。PathNode.state 为 u32（path.rs:63-74），计划 PathPoint.state 为 i32，encode_le 无失败路径，转换点未指定；直接 `as` 撞 ohmyrust 禁静默有损转换（cast_sign_loss）。改法（推荐前者）：(a) PathPoint.state 用 u32，`to_le_bytes` 直写，加 why 注释“与上游 int 同 4 字节 LE，NORMAL/USER 值逐位一致”——零转换零失败路径；(b) 留 i32 则在 path_variant 构造侧 `i32::try_from` 显式处理。记“技能建议 TryFrom 显式转换，本仓按 (a) u32 零转换，按 Y”。另 PathPoint 建议补 Copy（36B 定长值，与 CircleMask/EllipseMask 一致），PathMask 只 Clone（Vec 不可 Copy）。
+3 [P1] xmp.rs 新公开项缺文档注释。PathPoint/PathMask/encode_le/MaskShape::Path 新臂须 `///`（本仓口径公开项写文档注释，与 rust-best-practices Ch.8 一致），含 masks.h:266-274 引用与 36*n 布局/state 偏移 32；`//` 只写 why。
+4 [P1] mask_gate.rs 只追加与 use 块冲突。追加段需 PathNode/PathShape/PathMask，若动顶部 `use lightamer_cli::xmp::{...}`（mask_gate.rs:39-42）即违反只追加。改法：追加段一律全限定路径，不动现有行；`path_variant` 内 `nodes.clone()`（PathNode: Copy）分别喂 `Shape::Path` 与 XMP。
+5 [P1] xmp.rs:999 `MaskMember.shape` 字段注释“Circle or gradient.”已过期（ellipse 落地时未改）。改法：改为“One drawn shape.”或列全四形。
+6 [P1] Copy 去除无漏改（已核对通过）。grep 全仓：xmp MaskShape/MaskMember 仅 xmp.rs 内部（`&group.members`/`&member.shape.points_le()`/`type_bits(&self)` 全借用）与 mask_gate.rs 构造位；main.rs/develop_probe.rs 用的是 blend 侧类型。去掉 Copy 后零按值移动/复制点，无需他改。
+7 [P1] 空 path 未定义。`PathMask{points: vec![]}` → 空 blob + mask_nb=0，基线行为未知；CLI 侧 parse 永不产空，引擎 JSON/手写可达。改法：`encode_le` 加 `debug_assert!(!points.is_empty())` 或文档注明调用者保证非空。
+8 [P2] 单测 masks_history 须按行定位。2 节点 path 组 group 行 nb=2（1+1 成员）与成员行 nb=2（2 节点）同值，笼统 contains 通不过区分。改法：按 `mask_id="2"` 行切成员行再断 `mask_type="2"` + `mask_nb`；抄 g12 `masks_history_rows_carry_the_group_then_its_member` 体例。
+9 [P2] encloses 整幅阈值 metric 未点名。改法：`mean_abs_diff`（f64 LSB）对不混合参照 <2.0、对空参照 >100；区域控制读基线面 dt-*.png 非探针面（ellipse 门注记：跨实现 2 LSB 残差会使反向 >100 误 pass）。
+10 [P2] `path_matches_baseline` 未明写 prefs 隔离与清理。改法：照 ellipse 体例补 prefs before/after + `remove_dir_all`；三夹具名 path-blob/beyond/encloses 合规（无 crop 子串）。
+11 [P2] 新字面量禁 `crop` 子串。eprintln!/assert! 消息避英文 crop（如“loader crop”→“loader shift”）；中文“裁剪”与注释不受限；标识符不受限。计划坐标正确：中心 (0.5,0.5)→输出 (2820,1879)（2960-140，1975-96）；beyond 内 (4596,1879)→uncrop x=0.8，外 (1000,1879)→uncrop x≈0.19；loop_corners(8,0.15)/square/with_border 在 path_oracle.rs:93/140/122 在位可抄。
+12 [P2] README。`--mask-path NODES` 已在 README 探针行登记（grep 命中），若无新增面则零改并在执行报告记“已核对无需改”；计划未点名，执行时先核对。
+13 技能冲突备忘（本仓优先）：单断言（Ch.5 建议一测一断言，本仓多断言钉行为——本 lane 单测多断言，按 Y）；类型状态（Ch.7，本仓不跟，本设计无，按 Y）；thiserror（Ch.4，本 lane 无新失败路径，不引，按 Y）；`#[expect]` 须 reason（ohmyrust；mask_gate 顶部已有 crate 级 allow，新代码不新增 allow）。
+
+跳过/未验：未读任何 PNG/JPG/RAW；未跑 #[ignore] 门；未核 masks.h 原文（PATH=1<<1、36 字节字段序采信计划与 4a 冻结 PathNode，XMP 字段序与之同序）；hex 修正值未执行验证，执行 lane 单测即验。30 分钟盒内。

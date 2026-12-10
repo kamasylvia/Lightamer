@@ -1,0 +1,36 @@
+PASS
+
+自审对象：741a435b（xmp.rs path 形式）+ abb1de4c（mask_gate 追加 + xmp.rs 单测内 clippy 修）。只读審查，未改任何源码，未跑任何测试/命令 effect（git 只读读数除外），未读图。三份技能已读；冲突按本仓口径裁决，见末节。
+ upstream 依据：masks.h:36-52 类型位、:171-175 state 枚举、:266-274 point 布局（经 git show 0217b5f1d5 核对原文）。
+
+设计评审 12 条（B141BP4b-design-review.log）逐条关闭：
+1. [P0] 手写金标 border 两字 → 已按修正值落地（0.125=`0000003e`=0x3E000000，0.0625=`0000803d`=0x3D800000），另有 to_bits 程序化交叉断言双写。位置 xmp.rs `path_encodes_two_nodes_at_36_bytes_each`。关闭。
+2. [P0] state 符号 → `PathPoint.state: u32`，`to_le_bytes` 直写零转换，why 注释在位（与上游 int 同 4 字节 LE；NORMAL=1/USER=2 逐位一致）；`PathPoint` 补 `Copy`，`PathMask` 仅 Clone。关闭。
+3. [P1] 公开项文档 → `PATH` 常量、`PathPoint`（含全部 5 字段）/`encode_le`×2、`PathMask`/`points`、`MaskShape::Path` 臂均有 `///`（含 masks.h:266-274、36*n、state@32）。方括号仅反引号内 `[x, y]`/`[incoming, outgoing]` 与类型 `[f32; 2]`，无 rustdoc 链接，门安全。关闭。
+4. [P1] 只追加 → mask_gate 差异单 hunk（1127 起，352 行纯加，零 `-` 行）；顶部 use 不动，全限定路径；`path_variant` 取 `&[PathNode]`（比计划的 `Vec` 更省一次 clone，两边 `to_vec`+`map` 同源）。关闭。
+5. [P1] `MaskMember.shape` 注释 → 已改为“One drawn shape.”。关闭。
+6. [P1] Copy 去除漏改 → `MaskShape`/`MaskMember` 去 Copy 后全仓使用点皆借用（`&member.shape`、`type_bits(&self)`、`points_le(&self)`）；唯一按值构造处为 move 进 vec；单测显式 `mask.clone()`。无漏改。关闭。
+7. [P1] 空 path → `encode_le` 首行 `debug_assert!(!points.is_empty())` + 文档“调用者保证非空”。关闭。
+8. [P2] 成员行定位 → `split(mask_id="2").nth(1)` 后断 `mask_type="2"`+`mask_nb="2"`，抄 g12 体例，group 行（id 1，nb=2）不再混淆。关闭。
+9. [P2] encloses 度量 → `mean_abs_diff` 对 noblend `<2.0`、对 empty `>100.0`，读基线面三图（非探针面）。关闭。
+10. [P2] prefs 隔离 → 两门均有 prefs before/after + 相等断言 + `remove_dir_all`，照 ellipse 体例。关闭。
+11. [P2] crop 子串与坐标 → 新增 352 行零 `crop`（大小写不敏感 grep 零命中；注释用 untrimmed/loader shift/clip-to-ROI，标识符与中文不受限且亦无）。坐标有据：blob 中心 (0.5,0.5)→2960-140/1975-96=(2820,1879)，羽化 79px 到不了 (100,100)（~3700px 外）；beyond 内 (4596,1879)→uncrop x0.8（距左缘 1184px，羽化外深处），外 (1000,1879)→uncrop x≈0.19（左缘 0.6=3412px output，远离）；正对照充分（hit/miss≤2 + crossed>100 + 双 mean>100，任一边未混合必红其一）。关闭。
+12. [P2] README → `--mask-path NODES` 已在探针行登记，零改正确（两提交文件清单无 README，`git show --stat` 相符）。
+
+布局/字节審查（逐字验算）：
+- 字段序 corner/ctrl1/ctrl2/border/state 与 `dt_masks_point_path_t` 同序，36 字节，state@32；`PATH=1<<1` 与 `DT_MASKS_PATH` 一致；`DEVELOP_MASKS_VERSION=7` 行沿用既有 `mask_version="7"`。
+- 金标 18 字全对：0.5=`0000003f`，0.25=`0000803e`，0.75=`0000403f`，1.0=`0000803f`，0=`00000000`，0.125=`0000003e`，0.0625=`0000803d`，state=`01000000`/`02000000`（node2 @68）；node2 corner/ctrl1/ctrl2 三组字与 [1.0,0.0]/[0.0,1.0]/[0.5,0.25] 逐字相符。
+- mask_nb：path 行写 `points.len()`，其余臂 `_ => 1`；非 path 行的 type_bits/points/nb 三值与改前同一，g12/g13 逐字节主张在代码层面成立（未跑测试，见未验项）。
+
+一致性審查：
+- 三夹具注释与节点自洽：blob=中心 8 节点 Catmull 平滑+0.02 羽化（普通分支）；beyond=x0.6..1.2/y-0.2..1.2 越右上，下三边（裁剪分支）；encloses=四节点全外+零羽化（ROI 全内，≈全1）。
+- `smooth_loop`/`catmull_to_bezier`/`loop_corners`/`square`/`with_border` 与 `path_oracle.rs:73/93/122/140/182` 逐式一致（`smooth(c,c,c)` 内联为同值结构体字面量）。
+- 引擎门与 `mask_engine_ellipse_export_matches_probe` 同构（develop.set/render.request/`from_mins(30)`/逐字节断言）；`masked_probe_request(&sample,&probed,&variant.spec)` 与 `run_masked_variant` 的 `dt-<name>.png` 落点对应。
+- abb1de4c 顺带 xmp.rs 单测 clippy 修（`chunks_exact`→`as_chunks`+`rest.is_empty()`）仅测内，删去的 `words.len()==18` 由 `bytes.len()==72`+整除断言蕴含，无覆盖损失；commit body 已披露。
+
+技能偏差（本仓优先，按 Y）：
+- 技能建议 TryFrom 显式转换，本仓按 (a) u32 零转换（issue 2 已记）。
+- rust-best-practices Ch.5 一测一断言 → 本仓多断言钉行为，本 lane 单测多断言按 Y（设计评审备忘 13 已记）。
+- Ch.7 类型状态不跟；Ch.4 thiserror 不引（无新失败路径）；ohmyrust `#[expect]+reason`：无新增 allow；prod 面零 unwrap/expect/unsafe/clone（唯一 `.clone()` 在单测）。
+
+跳过/未验项 + 风险：未跑 `cargo test`（任务禁令；含 g12/g13 整文档 golden 与两道 `#[ignore]` 重活门）——字节等价结论来自代码级逐字推导；风险：基线行为（form 丢弃日志、`blend with form`）与像素门最终以 lane §2.3 实跑为准，若红按任务书先分 XMP 布局类再停报告。
