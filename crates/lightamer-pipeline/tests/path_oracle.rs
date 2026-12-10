@@ -38,7 +38,9 @@ use lightamer_blend::mask::{CropSpace, IdentitySpace, MaskExtent, MaskSpace, Roi
 use lightamer_blend::path::{
     INVALID_COORDINATE, PathNode, PathRoiOutcome, path_mask_roi, path_points,
 };
-use lightamer_oracle::{MaskRegion, probe_mask_path_pts, probe_mask_path_roi};
+use lightamer_oracle::{
+    MaskRegion, probe_mask_path_pts, probe_mask_path_roi, probe_mask_path_roi_no_extent,
+};
 
 const IMAGE_W: u32 = 5760;
 const IMAGE_H: u32 = 3840;
@@ -1078,4 +1080,179 @@ fn roi_too_few_points() {
     let (ok, _) = probe_mask_path_roi(&flat(&nodes), &roi.region(), &mut theirs).unwrap();
     assert_eq!(ok, 0, "upstream return value");
     assert_bits_eq(&ours, &theirs, "empty node list");
+}
+
+/// B14-1b'-3g #3: `path_in_roi` 的整数判定是 `xx > 1`（一像素内缩的整数
+/// 采样环）。改成 `xx > 0` 会把截断落在 {0, 1} 的采样也算进来，本用例即红。
+/// 搜索读数：8 形 × {1, 0.5} × {identity, [4,2]} × {8,16,32}² × 全位置共
+/// 144480 候选的首个不同（`shape=0`：`[(0.30,0.30),(0.70,0.30),(0.50,0.72)]`
+/// 无羽化；ROI `(21,13,8,8)`，scale 1，identity）。
+#[test]
+fn roi_edge_inset_matches_oracle() {
+    let nodes = square(&[[0.30, 0.30], [0.70, 0.30], [0.50, 0.72]]);
+    let roi = RoiSpec {
+        image: (64, 48),
+        crop: [0, 0],
+        x: 21,
+        y: 13,
+        width: 8,
+        height: 8,
+        scale: 1.0,
+    };
+    check_roi(&nodes, roi, 0.0, "edge inset");
+    // Positive control: the triangle's top edge is flat, so an x shift moves
+    // nothing; shifting down must change the buffer (the empty top row drops
+    // out). A covering region is also non-empty, so the shape itself renders.
+    let (_, _, _, ours_a, _) = run_roi(&nodes, roi, 0.0);
+    let down = RoiSpec {
+        y: roi.y + 8,
+        ..roi
+    };
+    let (_, _, _, ours_b, _) = run_roi(&nodes, down, 0.0);
+    assert!(
+        ours_a
+            .iter()
+            .zip(ours_b.iter())
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "edge inset control: shifting the ROI down changed nothing"
+    );
+    let covering = RoiSpec {
+        x: 8,
+        y: 8,
+        width: 48,
+        height: 32,
+        ..roi
+    };
+    let (_, _, _, reached, _) = run_roi(&nodes, covering, 0.0);
+    assert!(
+        reached.iter().any(|v| *v != 0.0),
+        "edge inset control: covering region is empty"
+    );
+}
+
+/// B14-1b'-3g #8: 填实扫描的翻转条件是 `v > 0.5`。`extent = None` 时盒内不
+/// 清零，0.5 预填保留，扫描读到恰好 0.5 的格子才翻转；改成 `v >= 0.5` 即红。
+/// 这是上游合同（「缓冲区全零，除非给 extent」）之外的输入，只为钉比较符：
+/// 对照架侧走 `probe_mask_path_roi_no_extent`（NULL extent；与
+/// `probe_mask_path_roi` 同形但不传 extent，上游三处 extent 写全有守卫）。
+#[test]
+fn roi_half_prefill_no_extent_matches_oracle() {
+    let nodes = square(&[[0.30, 0.30], [0.70, 0.30], [0.50, 0.72]]);
+    let roi = RoiSpec {
+        image: (64, 48),
+        crop: [0, 0],
+        x: 16,
+        y: 12,
+        width: 32,
+        height: 24,
+        scale: 1.0,
+    };
+    let space = space_for(roi.crop);
+    let mut ours = vec![0.5f32; roi.pixels()];
+    let outcome = path_mask_roi(&nodes, &roi.geometry(), space.as_ref(), &mut ours, None).unwrap();
+    let mut theirs = vec![0.5f32; roi.pixels()];
+    let ok = probe_mask_path_roi_no_extent(&flat(&nodes), &roi.region(), &mut theirs).unwrap();
+    match outcome {
+        PathRoiOutcome::Drawn => assert_eq!(ok, 1, "no extent return"),
+        PathRoiOutcome::NotEnoughPoints => assert_eq!(ok, 0, "no extent return"),
+    }
+    assert_bits_eq(&ours, &theirs, "half prefill no extent");
+
+    // Positive control 1: shifting the ROI must move the stamp.
+    let shifted = RoiSpec {
+        x: roi.x + 8,
+        ..roi
+    };
+    let mut moved = vec![0.5f32; shifted.pixels()];
+    path_mask_roi(
+        &nodes,
+        &shifted.geometry(),
+        space.as_ref(),
+        &mut moved,
+        None,
+    )
+    .unwrap();
+    assert!(
+        ours.iter()
+            .zip(moved.iter())
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "no extent control: shifting the ROI changed nothing"
+    );
+    // Positive control 2: `Some` clears the box to zero, `None` keeps the
+    // 0.5 prefill (B14-1b'-3 #10 已有形）；同 ROI 下两者必不同。
+    let mut ext = MaskExtent {
+        x0: -7,
+        y0: -7,
+        x1: -7,
+        y1: -7,
+    };
+    let mut cleared = vec![0.5f32; roi.pixels()];
+    path_mask_roi(
+        &nodes,
+        &roi.geometry(),
+        space.as_ref(),
+        &mut cleared,
+        Some(&mut ext),
+    )
+    .unwrap();
+    assert!(
+        ours.iter()
+            .zip(cleared.iter())
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "no extent control: Some and None agree"
+    );
+}
+
+/// B14-1b'-3g #7: 填实扫描含末列（`for xx in xxmin..=xxmax`）。改成不含末列，
+/// 末列为内部的行即红。搜索读数：12 形 × 4 scale × 2 空间 × {8,16,32}² ×
+/// 全位置共 433440 候选的首个不同（`shape=8` 缺口四边形；ROI `(44,38,8,8)`，
+/// scale 2，crop `[4,2]`）。
+#[test]
+fn roi_fill_last_column_matches_oracle() {
+    let nodes = square(&[
+        [0.20, 0.20],
+        [0.80, 0.20],
+        [0.80, 0.80],
+        [0.50, 0.80],
+        [0.50, 0.50],
+        [0.20, 0.50],
+    ]);
+    let roi = RoiSpec {
+        image: (64, 48),
+        crop: [4, 2],
+        x: 44,
+        y: 38,
+        width: 8,
+        height: 8,
+        scale: 2.0,
+    };
+    check_roi(&nodes, roi, 0.0, "last column");
+    // Positive control: shifting down must change the buffer; a covering
+    // region is also non-empty, so the shape itself renders. (An x shift
+    // moves nothing on this edge, same as the #3 fixture's flat top.)
+    let (_, _, _, ours_a, _) = run_roi(&nodes, roi, 0.0);
+    let down = RoiSpec {
+        y: roi.y + 8,
+        ..roi
+    };
+    let (_, _, _, ours_b, _) = run_roi(&nodes, down, 0.0);
+    assert!(
+        ours_a
+            .iter()
+            .zip(ours_b.iter())
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "last column control: shifting the ROI down changed nothing"
+    );
+    let covering = RoiSpec {
+        x: 36,
+        y: 30,
+        width: 24,
+        height: 16,
+        ..roi
+    };
+    let (_, _, _, reached, _) = run_roi(&nodes, covering, 0.0);
+    assert!(
+        reached.iter().any(|v| *v != 0.0),
+        "last column control: covering region is empty"
+    );
 }
