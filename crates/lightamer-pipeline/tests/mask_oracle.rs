@@ -2282,7 +2282,9 @@ fn blendif_factor_matches_the_oracle() {
     set_channel(&mut parameters, 1, [0.6, 0.7, 0.9, 1.0]);
     let processed = process_parameters((1 << 0) | (1 << 1), &parameters, &boost);
     for block in [0usize, 1] {
-        let six = &processed[6 * block..6 * block + 6];
+        let six: &[f32; 6] = processed[6 * block..6 * block + 6]
+            .try_into()
+            .expect("process_parameters yields six-wide channel blocks");
         for value in [0.0f32, 0.15, 0.25, 0.5, 0.6, 0.75, 0.9, 0.95] {
             for invert in [false, true] {
                 let ours = compute_factor(value, invert, six);

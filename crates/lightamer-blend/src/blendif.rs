@@ -37,10 +37,10 @@ use crate::BlendError;
 /// channel at `value`, from its six processed parameters
 /// `[p0, p1, p2, p3, up-slope, down-slope]`. The comparisons are the
 /// upstream ones, so `value == p1` lands on the upper plateau and
-/// `value == p2` on the plateau's last sample.
+/// `value == p2` on the plateau's last sample. The fixed width makes a short
+/// parameter block unrepresentable.
 #[must_use]
-#[expect(clippy::indexing_slicing)] // six fixed parameters; a short slice is a programmer bug
-pub fn compute_factor(value: f32, invert: bool, parameters: &[f32]) -> f32 {
+pub fn compute_factor(value: f32, invert: bool, parameters: &[f32; 6]) -> f32 {
     let factor = if value <= parameters[0] {
         0.0
     } else if value < parameters[1] {
@@ -109,7 +109,7 @@ pub fn process_parameters(blendif: u32, parameters: &[f32; 64], boost: &[f32; 16
 /// `_blendif_lab_l` (`blendif_lab.c:94-105`): `mask *= factor(L / 100)`,
 /// with the pipeline's Lab lightness in 0..100.
 #[expect(clippy::indexing_slicing)] // the caller sizes the row to four lanes per pixel
-fn lab_l(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32], invert: bool) {
+fn lab_l(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32; 6], invert: bool) {
     for x in 0..stride {
         mask[x] *= compute_factor(pixels[4 * x] / 100.0, invert, parameters);
     }
@@ -117,7 +117,7 @@ fn lab_l(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32], in
 
 /// `_blendif_lab_a` (`blendif_lab.c:107-118`): `mask *= factor(a / 256)`.
 #[expect(clippy::indexing_slicing)]
-fn lab_a(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32], invert: bool) {
+fn lab_a(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32; 6], invert: bool) {
     for x in 0..stride {
         mask[x] *= compute_factor(pixels[4 * x + 1] / 256.0, invert, parameters);
     }
@@ -125,10 +125,20 @@ fn lab_a(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32], in
 
 /// `_blendif_lab_b` (`blendif_lab.c:120-131`): `mask *= factor(b / 256)`.
 #[expect(clippy::indexing_slicing)]
-fn lab_b(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32], invert: bool) {
+fn lab_b(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32; 6], invert: bool) {
     for x in 0..stride {
         mask[x] *= compute_factor(pixels[4 * x + 2] / 256.0, invert, parameters);
     }
+}
+
+/// Six processed parameters of one channel. `process_parameters` always
+/// yields sixteen six-wide blocks, and the output row passes a slice that
+/// starts on channel 4, so every index used here is in range.
+#[expect(clippy::indexing_slicing, clippy::expect_used)] // the block width is fixed by `process_parameters`
+fn channel_block(parameters: &[f32], channel: usize) -> &[f32; 6] {
+    parameters[6 * channel..6 * channel + 6]
+        .try_into()
+        .expect("process_parameters yields sixteen six-wide channel blocks")
 }
 
 /// `_blendif_combine_channels` (`blendif_lab.c:152-189`) for the L / A / B
@@ -142,7 +152,6 @@ fn lab_b(pixels: &[f32], mask: &mut [f32], stride: usize, parameters: &[f32], in
 /// # Errors
 ///
 /// [`BlendError::MaskInvalid`] when a C or h channel is active.
-#[expect(clippy::indexing_slicing)] // the channel blocks are six wide by construction
 pub(crate) fn combine_channels(
     pixels: &[f32],
     mask: &mut [f32],
@@ -153,15 +162,15 @@ pub(crate) fn combine_channels(
     // DEVELOP_BLENDIF_L_in / A_in / B_in.
     if blendif & (1 << 0) != 0 {
         let invert = (blendif >> 16) & (1 << 0) != 0;
-        lab_l(pixels, mask, stride, &parameters[0..], invert);
+        lab_l(pixels, mask, stride, channel_block(parameters, 0), invert);
     }
     if blendif & (1 << 1) != 0 {
         let invert = (blendif >> 16) & (1 << 1) != 0;
-        lab_a(pixels, mask, stride, &parameters[6..], invert);
+        lab_a(pixels, mask, stride, channel_block(parameters, 1), invert);
     }
     if blendif & (1 << 2) != 0 {
         let invert = (blendif >> 16) & (1 << 2) != 0;
-        lab_b(pixels, mask, stride, &parameters[12..], invert);
+        lab_b(pixels, mask, stride, channel_block(parameters, 2), invert);
     }
     // DEVELOP_BLENDIF_C_in / h_in.
     if blendif & ((1 << 8) | (1 << 9)) != 0 {
