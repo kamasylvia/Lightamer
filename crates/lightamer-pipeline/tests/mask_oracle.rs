@@ -1763,3 +1763,450 @@ fn path_negative_border_matches_oracle() {
         "path-negative-border: the loop must leave part of the window empty"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Flexi group settings (B14-1c-a): the seven operators, the output invert and
+// the group opacity, against `_group_get_mask_roi_flexi` step by step.
+// ---------------------------------------------------------------------------
+
+use lightamer_blend::mask::MaskOperator;
+use lightamer_oracle::{
+    probe_mask_combine_difference, probe_mask_combine_exclusion, probe_mask_combine_maximum,
+    probe_mask_combine_minimum, probe_mask_combine_product, probe_mask_combine_screen,
+    probe_mask_combine_sum, probe_mask_fill, probe_mask_fold_first, probe_mask_invert,
+    probe_mask_mul_const,
+};
+
+/// Replays `_group_get_mask_roi_flexi` (`group.c:1001-1199`) through the
+/// verbatim probes, one upstream step at a time, and returns the plane the
+/// Rust rasterizer must match bit for bit.
+///
+/// This is a second transcription of the loop, not a proof of it: if the
+/// driver and the implementation misread the seed / in-place / finishing
+/// order the same way, nothing here turns red. The structural other leg is
+/// the hand-computed operator test in `lightamer-blend`'s `mask.rs`, whose
+/// expected values never touch this loop.
+fn oracle_group_plane(spec: &MaskSpec, area: &RoiGeometry) -> Vec<f32> {
+    let width = usize::try_from(area.width).unwrap();
+    let height = usize::try_from(area.height).unwrap();
+    let pixels = width * height;
+    // group.c:1048-1050
+    let first_in_place = !matches!(
+        spec.operator,
+        MaskOperator::Minimum
+            | MaskOperator::Product
+            | MaskOperator::Screen
+            | MaskOperator::Sum
+            | MaskOperator::Exclusion
+    );
+    let mut buffer = vec![0.0f32; pixels];
+    if !first_in_place {
+        let seed = if matches!(spec.operator, MaskOperator::Minimum | MaskOperator::Product) {
+            1.0
+        } else {
+            0.0
+        };
+        probe_mask_fill(&mut buffer, seed, width, height).unwrap();
+    }
+    let mut bufs = vec![0.0f32; pixels];
+    // Every member renders here (no hidden/disabled/gone forms), so the loop
+    // index is upstream's `nb_folded` (`group.c:1061`).
+    for (folded, member) in spec.shapes.iter().enumerate() {
+        let in_place = first_in_place && folded == 0;
+        if in_place {
+            draw_member(&member.shape, area, &mut buffer);
+            // group.c:1137-1138
+            probe_mask_fold_first(&mut buffer, width, height, member.opacity, member.invert)
+                .unwrap();
+        } else {
+            // group.c:1096, then the operator branch of :1139-1153
+            probe_mask_fill(&mut bufs, 0.0, width, height).unwrap();
+            draw_member(&member.shape, area, &mut bufs);
+            fold_probe(
+                spec.operator,
+                &mut buffer,
+                &bufs,
+                member.opacity,
+                member.invert,
+            );
+        }
+    }
+    // group.c:1187-1188
+    if spec.invert_output {
+        probe_mask_invert(&mut buffer, 1.0, width, height).unwrap();
+    }
+    // group.c:1195-1196 (`!= 1.0f`; the bits are the same test for every
+    // value `validate` lets through)
+    if spec.group_opacity.to_bits() != 1.0f32.to_bits() {
+        probe_mask_mul_const(&mut buffer, spec.group_opacity, width, height).unwrap();
+    }
+    buffer
+}
+
+/// Renders one member's raw mask through the same shape probes the other
+/// gates use.
+fn draw_member(shape: &Shape, area: &RoiGeometry, plane: &mut [f32]) {
+    match shape {
+        Shape::Circle(circle) => {
+            probe_mask_circle_roi(
+                circle.center,
+                circle.radius,
+                circle.border,
+                &region(area),
+                plane,
+            )
+            .unwrap();
+        }
+        Shape::Gradient(gradient) => {
+            probe_mask_gradient_roi(
+                gradient.anchor,
+                gradient.rotation,
+                gradient.compression,
+                gradient.steepness,
+                gradient.curvature,
+                gradient.linear,
+                &region(area),
+                plane,
+            )
+            .unwrap();
+        }
+        Shape::Ellipse(ellipse) => {
+            probe_mask_ellipse_roi(
+                ellipse.center,
+                ellipse.radius,
+                ellipse.rotation,
+                ellipse.border,
+                ellipse.proportional,
+                &region(area),
+                plane,
+            )
+            .unwrap();
+        }
+        Shape::Path(path) => {
+            probe_mask_path_roi(&flat_path_nodes(&path.nodes), &region(area), plane).unwrap();
+        }
+    }
+}
+
+fn fold_probe(
+    operator: MaskOperator,
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    invert: bool,
+) {
+    let result = match operator {
+        MaskOperator::Maximum => probe_mask_combine_maximum(dest, member, opacity, invert),
+        MaskOperator::Minimum => probe_mask_combine_minimum(dest, member, opacity, invert),
+        MaskOperator::Product => probe_mask_combine_product(dest, member, opacity, invert),
+        MaskOperator::Screen => probe_mask_combine_screen(dest, member, opacity, invert),
+        MaskOperator::Sum => probe_mask_combine_sum(dest, member, opacity, invert),
+        MaskOperator::Difference => probe_mask_combine_difference(dest, member, opacity, invert),
+        MaskOperator::Exclusion => probe_mask_combine_exclusion(dest, member, opacity, invert),
+    };
+    result.unwrap();
+}
+
+/// Every gate case must vary: at least three distinct bit patterns and one
+/// sample strictly inside (0, 1). The literal "has both 0 and 1" of the task
+/// book does not hold for every operator on one member set (minimum flattens
+/// toward its seed, exclusion of equal plates is 0) or for `group_opacity =
+/// 0.7` (nothing can reach 1); the distinctness plus the interior sample is
+/// what makes each case discriminating.
+fn assert_nontrivial(plane: &[f32], label: &str) {
+    let mut distinct = std::collections::HashSet::new();
+    let mut interior = false;
+    for value in plane {
+        assert!(value.is_finite(), "{label}: non-finite output");
+        distinct.insert(value.to_bits());
+        if *value > 0.0 && *value < 1.0 {
+            interior = true;
+        }
+    }
+    assert!(
+        distinct.len() >= 3,
+        "{label}: only {} distinct values",
+        distinct.len()
+    );
+    assert!(interior, "{label}: no sample strictly inside (0, 1)");
+}
+
+fn group_spec(
+    operator: MaskOperator,
+    shapes: Vec<MaskShapeSettings>,
+    invert_output: bool,
+    group_opacity: f32,
+) -> MaskSpec {
+    let mut spec = MaskSpec::new(shapes);
+    spec.operator = operator;
+    spec.invert_output = invert_output;
+    spec.group_opacity = group_opacity;
+    spec
+}
+
+fn operator_members() -> [MaskShapeSettings; 3] {
+    [
+        MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.45, 0.5],
+                radius: 0.08,
+                border: 0.02,
+            }),
+            opacity: 0.4,
+            invert: false,
+        },
+        MaskShapeSettings {
+            shape: Shape::Ellipse(EllipseShape {
+                center: [0.55, 0.5],
+                radius: [0.08, 0.12],
+                rotation: 25.0,
+                border: 0.3,
+                proportional: true,
+            }),
+            opacity: 0.3,
+            invert: false,
+        },
+        MaskShapeSettings {
+            shape: Shape::Gradient(GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: 0.0,
+                compression: 0.2,
+                steepness: 1.0,
+                curvature: 0.1,
+                linear: false,
+            }),
+            opacity: 0.2,
+            invert: true,
+        },
+    ]
+}
+
+#[test]
+fn group_operators_match_the_oracle_loop() {
+    // A window straddling both feather bands: the circle's right rim around
+    // input x 2899-2976, the ellipse's left rim around 2570-2708, so partial
+    // members reach the fold (see `operator_members`).
+    let area = roi(2600, 1800, 320, 180, 1.0);
+    let pixels = (area.width * area.height) as usize;
+    let members = operator_members();
+    for operator in [
+        MaskOperator::Maximum,
+        MaskOperator::Screen,
+        MaskOperator::Minimum,
+        MaskOperator::Product,
+        MaskOperator::Sum,
+        MaskOperator::Difference,
+        MaskOperator::Exclusion,
+    ] {
+        for members_used in [2usize, 3] {
+            let shapes: Vec<MaskShapeSettings> = members[..members_used].to_vec();
+            let mut plain = vec![0.0f32; pixels];
+            let plain_spec = group_spec(operator, shapes.clone(), false, 1.0);
+            let plain_oracle = oracle_group_plane(&plain_spec, &area);
+            rasterize(&plain_spec, &area, &IdentitySpace, &mut plain).unwrap();
+            assert_bits_eq(
+                &plain,
+                &plain_oracle,
+                &format!("{operator:?}-{members_used}"),
+            );
+            assert_nontrivial(&plain, &format!("{operator:?}-{members_used}"));
+
+            // Output invert plus group opacity: `0.7 * (1 - x)`, and the two
+            // settings actually reach the oracle probe legs.
+            let mut settings = vec![0.0f32; pixels];
+            let settings_spec = group_spec(operator, shapes, true, 0.7);
+            let settings_oracle = oracle_group_plane(&settings_spec, &area);
+            rasterize(&settings_spec, &area, &IdentitySpace, &mut settings).unwrap();
+            assert_bits_eq(
+                &settings,
+                &settings_oracle,
+                &format!("{operator:?}-{members_used}-settings"),
+            );
+            assert_nontrivial(&settings, &format!("{operator:?}-{members_used}-settings"));
+            assert!(
+                plain
+                    .iter()
+                    .zip(&settings)
+                    .any(|(a, b)| a.to_bits() != b.to_bits()),
+                "{operator:?}-{members_used}: the settings changed nothing"
+            );
+        }
+    }
+}
+
+#[test]
+fn difference_and_exclusion_put_the_first_member_first() {
+    let area = roi(2600, 1800, 320, 180, 1.0);
+    let pixels = (area.width * area.height) as usize;
+    let members = operator_members();
+    let ab = vec![members[0].clone(), members[1].clone()];
+    let ba = vec![members[1].clone(), members[0].clone()];
+    // Difference: the first member is the base, the second subtracts, so the
+    // swapped order must change every differing pixel.
+    let diff_ab = group_spec(MaskOperator::Difference, ab.clone(), false, 1.0);
+    let diff_ba = group_spec(MaskOperator::Difference, ba.clone(), false, 1.0);
+    let mut ours_ab = vec![0.0f32; pixels];
+    let mut ours_ba = vec![0.0f32; pixels];
+    rasterize(&diff_ab, &area, &IdentitySpace, &mut ours_ab).unwrap();
+    rasterize(&diff_ba, &area, &IdentitySpace, &mut ours_ba).unwrap();
+    assert_bits_eq(
+        &ours_ab,
+        &oracle_group_plane(&diff_ab, &area),
+        "difference-ab",
+    );
+    assert_bits_eq(
+        &ours_ba,
+        &oracle_group_plane(&diff_ba, &area),
+        "difference-ba",
+    );
+    assert!(
+        ours_ab
+            .iter()
+            .zip(&ours_ba)
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "difference must depend on member order"
+    );
+    // Exclusion is commutative over two members (design review I6): the swap
+    // is bit-identical, which documents the operator, not a missing base.
+    let excl_ab = group_spec(MaskOperator::Exclusion, ab, false, 1.0);
+    let excl_ba = group_spec(MaskOperator::Exclusion, ba, false, 1.0);
+    let mut ours_ab = vec![0.0f32; pixels];
+    let mut ours_ba = vec![0.0f32; pixels];
+    rasterize(&excl_ab, &area, &IdentitySpace, &mut ours_ab).unwrap();
+    rasterize(&excl_ba, &area, &IdentitySpace, &mut ours_ba).unwrap();
+    assert_bits_eq(
+        &ours_ab,
+        &oracle_group_plane(&excl_ab, &area),
+        "exclusion-ab",
+    );
+    assert_bits_eq(
+        &ours_ba,
+        &oracle_group_plane(&excl_ba, &area),
+        "exclusion-ba",
+    );
+    assert_bits_eq(&ours_ab, &ours_ba, "exclusion-commutes");
+}
+
+/// The seven combine probes share one signature, so the direct gate can walk
+/// them from a table.
+type CombineProbe = fn(&mut [f32], &[f32], f32, bool) -> Result<(), lightamer_oracle::OracleError>;
+
+/// The direct probe gate (§2.2): hand-computed values, no Rust rasterizer in
+/// the loop, so the C side's own transcription is checked, both invert arms
+/// and opacity 0 / 0.5 / 1.
+#[test]
+fn combine_probes_match_hand_computed_values() {
+    let dest = [0.0f32, 1.0, 0.4, -0.2, 0.75];
+    let newmask = [0.8f32, 0.5, 0.0, 0.7, 0.25];
+    for inverted in [false, true] {
+        for opacity in [1.0f32, 0.5, 0.0] {
+            let mask_of = |raw: f32| {
+                if inverted {
+                    opacity * (1.0 - raw)
+                } else {
+                    opacity * raw
+                }
+            };
+            let mut expected = vec![Vec::new(); 7];
+            for (index, raw) in newmask.iter().enumerate() {
+                let d = dest[index];
+                let m = mask_of(*raw);
+                let pos = if d > 0.0 && m > 0.0 { 1.0f32 } else { 0.0 };
+                let neg = 1.0f32 - pos;
+                expected[0].push(if d > m { d } else { m });
+                let max_d = if d > 0.0 { d } else { 0.0 };
+                let max_m = if m > 0.0 { m } else { 0.0 };
+                expected[1].push(if max_d < max_m { max_d } else { max_m });
+                expected[2].push(d * m);
+                expected[3].push(d + m - d * m);
+                let sum = d + m;
+                expected[4].push(if 1.0 < sum { 1.0 } else { sum });
+                expected[5].push(d * (1.0 - m * pos));
+                let left = (1.0 - d) * m;
+                let right = d * (1.0 - m);
+                let larger = if left > right { left } else { right };
+                let base = if d > m { d } else { m };
+                expected[6].push(pos * larger + neg * base);
+            }
+            let mut probes: Vec<Vec<f32>> = vec![dest.to_vec(); 7];
+            let fns: [CombineProbe; 7] = [
+                probe_mask_combine_maximum,
+                probe_mask_combine_minimum,
+                probe_mask_combine_product,
+                probe_mask_combine_screen,
+                probe_mask_combine_sum,
+                probe_mask_combine_difference,
+                probe_mask_combine_exclusion,
+            ];
+            for (plane, combine) in probes.iter_mut().zip(fns) {
+                combine(plane, &newmask, opacity, inverted).unwrap();
+            }
+            for (index, (plane, want)) in probes.iter().zip(&expected).enumerate() {
+                let label = format!("probe-{index}-inv{inverted}-op{opacity}");
+                assert_bits_eq(plane, want, &label);
+            }
+            // `_fold_first_maximum`: MAX(0, opacity * (inverted ? 1 - x : x)).
+            let mut folded = dest.to_vec();
+            probe_mask_fold_first(&mut folded, dest.len(), 1, opacity, inverted).unwrap();
+            let want: Vec<f32> = dest
+                .iter()
+                .map(|raw| {
+                    let m = mask_of(*raw);
+                    if 0.0 > m { 0.0 } else { m }
+                })
+                .collect();
+            assert_bits_eq(
+                &folded,
+                &want,
+                &format!("probe-fold-first-inv{inverted}-op{opacity}"),
+            );
+        }
+    }
+}
+
+#[test]
+fn image_helpers_match_hand_computed_values() {
+    let mut filled = [1.0f32; 4];
+    probe_mask_fill(&mut filled, 0.3, 2, 2).unwrap();
+    assert_bits_eq(&filled, &[0.3f32; 4], "image-fill");
+    let mut zeroed = [1.0f32; 4];
+    probe_mask_fill(&mut zeroed, 0.0, 2, 2).unwrap();
+    assert_bits_eq(&zeroed, &[0.0f32; 4], "image-fill-zero");
+    let source = [0.0f32, 0.25, 1.0, 0.125];
+    let mut inverted = source;
+    probe_mask_invert(&mut inverted, 1.0, 2, 2).unwrap();
+    let want: Vec<f32> = source.iter().map(|value| 1.0 - value).collect();
+    assert_bits_eq(&inverted, &want, "image-invert");
+    let mut scaled = source;
+    probe_mask_mul_const(&mut scaled, 0.7, 2, 2).unwrap();
+    let want: Vec<f32> = source.iter().map(|value| value * 0.7).collect();
+    assert_bits_eq(&scaled, &want, "image-mul-const");
+    // Length guards: a mis-shaped buffer never reaches the C side.
+    assert!(probe_mask_fold_first(&mut [0.0f32; 3], 2, 2, 1.0, false).is_err());
+    assert!(probe_mask_invert(&mut [0.0f32; 3], 1.0, 2, 2).is_err());
+}
+
+#[test]
+fn group_fields_serialize_only_when_non_default() {
+    let spec = five_member_spec();
+    let json = serde_json::to_string(&spec).unwrap();
+    assert!(!json.contains("\"operator\""), "default operator written");
+    assert!(
+        !json.contains("\"invert_output\""),
+        "default invert written"
+    );
+    assert!(
+        !json.contains("\"group_opacity\""),
+        "default opacity written"
+    );
+    let mut spec = five_member_spec();
+    spec.operator = MaskOperator::Screen;
+    spec.invert_output = true;
+    spec.group_opacity = 0.7;
+    let json = serde_json::to_string(&spec).unwrap();
+    assert!(json.contains("\"operator\":\"screen\""), "{json}");
+    assert!(json.contains("\"invert_output\":true"), "{json}");
+    assert!(json.contains("\"group_opacity\":0.7"), "{json}");
+    let back: MaskSpec = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, spec, "the group fields must read back");
+}
