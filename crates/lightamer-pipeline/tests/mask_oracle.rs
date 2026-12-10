@@ -1657,6 +1657,7 @@ fn path_fold_matches_group_expressions() {
 #[test]
 fn fused_sincos_matches_oracle_bitwise() {
     // Ellipse, rotation 7 degrees: the fill pair lands on a fused angle.
+    // Separate calls read pixel 1173 as 0x3f7f3798, the oracle as 0x3f7f3797.
     let ellipse = EllipseShape {
         center: [0.5, 0.5],
         radius: [0.3, 0.2],
@@ -1685,7 +1686,8 @@ fn fused_sincos_matches_oracle_bitwise() {
     );
     assert_bits_eq(&ours, &theirs, "fused-ellipse");
     // Gradient, rotation -141.5 degrees: the single rotation pair lands on
-    // a fused angle.
+    // a fused angle. Separate calls read pixel 0 as 0x3e7547b7, the oracle
+    // as 0x3e7547ab.
     let gradient = GradientShape {
         anchor: [0.5, 0.5],
         rotation: -141.5,
@@ -1715,4 +1717,31 @@ fn fused_sincos_matches_oracle_bitwise() {
         "fused-gradient: the plane is uniform, gate is vacuous"
     );
     assert_bits_eq(&ours, &theirs, "fused-gradient");
+}
+
+/// The negative-feather pin: a negative border mirrors upstream instead of
+/// breaking it (the C border math is linear in the radius), so `validate`
+/// accepts it. This gate keeps that accept arm honest against the oracle.
+#[test]
+fn path_negative_border_matches_oracle() {
+    let mut nodes = sharp_quad();
+    for node in &mut nodes {
+        node.border = [-0.02, -0.02];
+    }
+    let r = roi(1100, 750, 300, 200, 1.0);
+    assert_path_matches(&nodes, &r, &IdentitySpace, "path-negative-border");
+    let spec = path_spec(nodes);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+    // The mirrored feather can collapse to a hard step on the grid (no
+    // partials); the oracle agreement above is the gate, this only proves
+    // the rim cuts the window both ways.
+    assert!(
+        ours.iter().any(|v| v.to_bits() == 1.0f32.to_bits()),
+        "path-negative-border: the loop must fill part of the window"
+    );
+    assert!(
+        ours.iter().any(|v| v.to_bits() == 0.0f32.to_bits()),
+        "path-negative-border: the loop must leave part of the window empty"
+    );
 }

@@ -1157,7 +1157,8 @@ fn mask_opt(args: &Args) -> Result<Option<lightamer_blend::MaskSpec>, Failure> {
             "--mask-circle" => parse_mask_circle(&text)?,
             "--mask-gradient" => parse_mask_gradient(&text)?,
             "--mask-ellipse" => parse_mask_ellipse(&text)?,
-            _ => parse_mask_path(&text)?,
+            "--mask-path" => parse_mask_path(&text)?,
+            _ => return Err(Failure::Usage("unknown mask flag".to_owned())),
         });
     }
     if shapes.is_empty() {
