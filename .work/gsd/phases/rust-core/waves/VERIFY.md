@@ -2593,5 +2593,28 @@
 - **遗留**：`--mask-opacity` 给两次不报错（取第一个；任务书只要求 `--mask-op`）；`28fb02ab` 的提交正文里留着一句错话（历史不改写）；blend 手算单元门的夹具仍全是满覆盖成员（规格门与整链门已覆盖非平凡值，补夹具属低优先）。
 - **下一步**：1c-c-1 → 1c-c-2 → 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
 
+## B14-1c-c-1：Lab L parametric（blendif）蒙版（2026-12-11 00:31 → 01:59；lane 88 分钟〔盒 150；报告自报 95〕，exit 0，无孤儿；提交 `1742baf7`〔对照架逐字片段〕`1f4b090b`〔转写〕`47699f87`〔门〕`3ee98000`〔评审修正 + 报告〕；塔台收割 01:59 → 05:10，其中 01:59 → 04:35 本机线一直关着）
+
+- **交付**：
+  1. 对照架（`1742baf7`）：11 个新片段 + `csrc/blendif_lab_tu.c`（verbatim 链 + 三个纯入口包装 `probe_blendif_process_parameters` / `_lab_factor` / `_lab_make_mask`）；`tools/extract.sh mask --check` 63 / 63（manifest 守卫 441 → 452）；对照架全局符号 491 → 496。
+  2. 转写（`1f4b090b`，`crates/lightamer-blend/src/blendif.rs`，668 行）：`process_parameters`（`blend.c:162-217`）、`compute_factor`（`_blendif_compute_factor`）、`lab_l` / `lab_a` / `lab_b` 三个行乘子、`combine_channels`、`make_mask_lab`（三条早退路 + 主路）与四式 `compose`。C / h 活动位类型化拒绝（`BlendError::MaskInvalid`：配对走 `_blendif_lch`，本批没转写，静默跳过会渲染出不同的蒙版）；非零 boost 由 `validate` 拒绝（`exp2f` 是 libm 调用，要先有自己的逐位门）。
+  3. 蒙版模型（同上提交，`mask.rs`）：`ParametricShape` 七字段（= `dt_masks_point_parametric_t`，340 字节）、`ParametricColorspace::Lab`（码 2）、`Shape::Parametric`（tag 4）、`array_serde`（64 / 16 的定长数组；serde 内建到 32）、`validate`、`hash64`（浮点之后依次折 `blendif` / `disabled` / `colorspace` / `channel` / `in_out`）、`member_counts`（`dt_masks_parametric_is_noop`）、`counted == 0` 早退（整幅 1.0，在组反转与组不透明度之前）、`ParametricGuides` + `rasterize_with_guides`（`rasterize` 原签名转调 `None`：没有引导图时 parametric 成员渲染成 1.0，同上游）。
+  4. 门（`47699f87`，`mask_oracle.rs` +576）：7 个规格级 / 直接门（参数处理、单通道响应、整幅 make-mask〔活动位 × `mask_combine` 矩阵〕、组折叠、无引导图、JSON 往返）；`lightamer-blend` 单元新增 19 个。`apps/lightamer-cli/src/main.rs` 三个穷举 `match` 各加一臂（编译所迫，唯一的 `apps/**` 改动）。
+  5. 评审修正（`3ee98000`）：四条文档 / 构建卫生（常量出处、`DT_OMP_PRAGMA` 行号、`build.rs` 的 rerun-if-changed 加共享头、`clamp_simd` 的 NaN 注释）。
+- **设计评审查出 8 条 issue**（动代码之前处置，首行 `NO-GO`）：cli 的穷举 `match`；产线 `unreachable!` 改成类型化错误；`counted == 0` 跳过组设置却没有断言；`mask_combine` 写死 0 的文档义务（1c-c-2 要带上或类型化拒绝）；`clamp_simd` 的 `-0.0` / NaN 语义；`hash64` 文档的 tag 范围；noop 与 boost 的位比较改数值比较（`-0.0` 与上游一致放行）。
+- **任务书三处读数被 lane 订正**（源头都是塔台的预检，lane 是对的，三处都对着钉版复核过）：① 输入 + 输出相乘的金标例子里第二、三个像素是 `0x3E7FFFFC` / `0x3EAAAAA3`——塔台写的那组数没算过；②「没有活动通道」走第一条早退路（`mask *= opacity`），第二条只由「极性位在、活动位不在」的抵消通道进入；③ 两个量程都被 `disabled` 摘掉时结果是 1.0，极性位残留才是 0。
+- **塔台收割**：
+  - 边界：四个提交 26 个文件（对照架 18、转写 4、门 1、报告 3）；没有 Cargo 文件、没有 `crates/lightamer-pipeline/src/**`。隐私扫描 0 命中。
+  - 评审日志：设计评审 `NO-GO` 8 条、自审 `PASS` / 9 条 minor，UTF-8 过（带坏字节对照）。**报告勘误**：报告写自审「0 error + 4 minor」，日志是 9 条；修了前四条（文档 / 构建卫生），后五条报告里没有处置。塔台处置：5 号（C / h 拒绝经 `validate` 走不到，删掉那四行全部门仍绿）→ 1c-c-1g 直接打在 `make_mask_lab` 上，四个用例按输入行 / 输出行两个调用点分开；6 号（`MaskInvalid` 的文档与文案只说画出来的形状）→ 1c-c-1g，复核时补一条：命令面（`lightamer-engine/src/develop.rs:349`、`:351`）与设置校验（`lightamer-history/src/settings.rs:331`）各有一份自己的字面量、不走 Display，全仓没有测试断言这三处，engine / history 两个 crate 没有 parametric 测试；7 号（命令面已能写入 parametric 规格，管线侧没有引导图时渲染恒 1.0）→ 接受为 1c-c-1 与 1c-c-2 之间的过渡，1c-c-2 任务书把「`apply_blend` 传引导图」写成必做；8 号（`build.rs` +12 行，任务书说「加一行」；多出的 11 行是 rerun-if-changed 登记）→ 本段补记，不返工；9 号（`compute_factor` 取 `&[f32]`，任务书给的是 `&[f32; 6]`，短切片即 panic）→ 1c-c-1g。
+  - 源码比对（钉版经 `git show`）：常量逐项一致——`DEVELOP_BLENDIF_Lab_MASK = 0x3377`、`DEVELOP_MASK_CONDITIONAL = 1 << 2`、`DEVELOP_COMBINE_INV = 0x01`、`DEVELOP_COMBINE_INCL = 0x02`、`L_in = 0 / L_out = 4 / C_in = 8 / h_in = 9`、`DEVELOP_BLENDIF_SIZE = 16`、`DEVELOP_BLENDIF_PARAMETER_ITEMS = 6`；`dt_develop_blendif_process_parameters` 在 `blend.c:162-217`（0.5 偏移 `:175-183`，开区间改写 `:196-205`）；`_parametric_get_mask_roi` 在 `parametric.c:166-269`（缺任何一张引导图即整幅 1.0，`:185-191`）；`dt_mm_enable_flush_zero` 只在 SSE2 下有动作，arm64 不转写是对的。
+  - **反向对照 18 处**（04:56 → 05:01，在 `78860106` 上逐处改坏 → 跑 → 还原，读数落盘在塔台的临时日志里）：**12 处红**——`compute_factor` 丢反转（3 个测试红）、升 / 降斜边对调（4）、`lab_l` 读错通道（5）、输出行不移位（1）、第一条早退条件取反（6）、开区间改写删掉（单元 + 规格）、`channel != 0` 的拒绝删掉、哈希不折 `disabled`、反转成员不计数（2）、parametric 平面预填 0（单元 + 规格）、`disabled` 清错位（单元）、无引导图预填 0（单元 + 规格）；**2 处只在规格级红**——0.5 偏移的集合去掉 2 或 6；**4 处不红**——`array_serde` 改成补零 / 截断、`validate` 放进负 boost、偏移集合去掉 5、`lab_a` 的除数改 255。不红的来由（读源码）：单元测试 `process_parameters_ab_shift_by_half` 两条断言都打在通道 1；规格门里通道 5 的量程是 `[0, 0, 1, 1]`，两端全开被改写，偏移不露头；`lab_a` / `lab_b` 这一波经 `validate` 走不到，两头都没有门。六处全部进补门小批 **B14-1c-c-1g**（任务书 `waves/B141CC1G-prompt.md`）。
+- **验证链**（`/tmp/tower-b141cc1-harvest-20261211/`；跑在最终提交 `78860106` 上——它比 `3ee98000` 只多文档和两个脚本，`git diff 3ee98000 78860106 -- crates apps xtask` 为空）：
+  - 等线：收割期本机线一直关着（可用内存在 4.7–6.2 GiB 之间抖动，线是 6 GiB；04:16 有一次单采样过线，25 秒内 6 次读数都回到 4.8，换成「三个采样都过才算开」），远程线也一直关着（宿主负载 10–31，线是 8）。04:34:32 本机线三采样过线（6.56–6.61 GiB），04:35:05 起跑。
+  - 全套（04:35:05 → 04:49:52）：**1611 通过 / 0 失败 / 66 忽略**（= 1585 + 26：blend 单元 19、mask_oracle 7；忽略 66 = 63 + 3，本批没有新增 `#[ignore]` 门；183 个结果组，154 个测试二进制，30 组文档测试；fmt / clippy / 对照架符号 496 都过，零警告汇总行）。分项：blend 单元 54、mask_oracle 32。
+  - 静态门（04:49:52 → 04:55:12）：rustdoc 门 exit 0（75 秒）、`layers` 31、`check-order-sync` 97、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、`check-oracle-symbols` 496 / 3 archives、`cargo deny check` 四项 ok、`Scripts/rust-budget.sh` PASS（`target/` 20209 MB）、`extract.sh mask --check` 63 / 63、`--pincheck` OK；`org.darktable` 偏好域前后逐字节相同；链前后树干净，无孤儿、无残留测试目录。
+- **同批推送的文档提交 `78860106`**：AGENTS.md 新节「Where the gate runs」（本机 / 远程 / 等待的次序、两边的线与耗时）、`PLAN-AMENDMENTS.md` 的 A-41（AI 蒙版整个移出计划，B14A 取消，人像修饰另立 #40）、`PLAN-B.md` / `PLAN-B-TABLES.md` 的卡片状态注记、`Scripts/gate-runner.py` 与 `Scripts/ci-setup.sh`（远程门；远程构建本身还没跑过）。
+- **遗留**：`lab_a` / `lab_b` 的行乘子到 C-6（A / B 通道）才有可达路径，门在 1c-c-1g 先补；注释里三处上游行号差一两行（`mask.rs:831`、`:1105`、`:1134`），不影响结论，留给后续顺路。
+- **下一步**：1c-c-1g（补门小批）→ 1c-c-2（管线接线、XMP 340 字节点行、22 MP 整链门）→ 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
+
 
 
