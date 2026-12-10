@@ -1406,6 +1406,60 @@ unsafe extern "C" {
         roi_scale: f32,
         buffer: *mut f32,
     ) -> c_int;
+    fn oracle_mask_combine_maximum(
+        dest: *mut f32,
+        member: *const f32,
+        n: usize,
+        opacity: f32,
+        inverted: c_int,
+    );
+    fn oracle_mask_combine_minimum(
+        dest: *mut f32,
+        member: *const f32,
+        n: usize,
+        opacity: f32,
+        inverted: c_int,
+    );
+    fn oracle_mask_combine_product(
+        dest: *mut f32,
+        member: *const f32,
+        n: usize,
+        opacity: f32,
+        inverted: c_int,
+    );
+    fn oracle_mask_combine_sum(
+        dest: *mut f32,
+        member: *const f32,
+        n: usize,
+        opacity: f32,
+        inverted: c_int,
+    );
+    fn oracle_mask_combine_difference(
+        dest: *mut f32,
+        member: *const f32,
+        n: usize,
+        opacity: f32,
+        inverted: c_int,
+    );
+    fn oracle_mask_combine_exclusion(
+        dest: *mut f32,
+        member: *const f32,
+        n: usize,
+        opacity: f32,
+        inverted: c_int,
+    );
+    fn oracle_mask_combine_screen(
+        dest: *mut f32,
+        member: *const f32,
+        n: usize,
+        opacity: f32,
+        inverted: c_int,
+    );
+    fn oracle_mask_fold_first(buffer: *mut f32, n: usize, opacity: f32, inverted: c_int);
+    fn oracle_mask_both_positive(a: f32, b: f32) -> c_int;
+    fn oracle_mask_image_fill(buf: *mut f32, fill_value: f32, width: usize, height: usize);
+    fn oracle_mask_image_invert(buf: *mut f32, max_value: f32, width: usize, height: usize);
+    fn oracle_mask_image_mul_const(buf: *mut f32, mul_value: f32, width: usize, height: usize);
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -8282,6 +8336,286 @@ pub fn probe_mask_ellipse_roi(
         );
     }
     Ok(extent)
+}
+
+/// One verbatim flexi-group fold over two planes: `dest` folds `member` in
+/// with `opacity`, inverting the member first when `inverted` is true.
+/// The seven functions below call the verbatim `dt_masks_combine_*`
+/// (`src/develop/masks/group.c:643-785,905-964`) with no dispatch, so a
+/// driver that picks the wrong one fails instead of agreeing with a
+/// same-shaped mistake in the implementation.
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+#[expect(unsafe_code)]
+fn probe_mask_combine(
+    oracle: unsafe extern "C" fn(*mut f32, *const f32, usize, f32, c_int),
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    if dest.len() != member.len() {
+        return Err(OracleError::BadInput(
+            "mask combine planes differ in length",
+        ));
+    }
+    unsafe {
+        // SAFETY: both planes hold exactly the same count the wrapper folds.
+        oracle(
+            dest.as_mut_ptr(),
+            member.as_ptr(),
+            dest.len(),
+            opacity,
+            c_int::from(inverted),
+        );
+    }
+    Ok(())
+}
+
+/// Verbatim `dt_masks_combine_maximum` (`src/develop/masks/group.c:643-667`).
+/// Same contract as the combine driver above.
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+pub fn probe_mask_combine_maximum(
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    probe_mask_combine(oracle_mask_combine_maximum, dest, member, opacity, inverted)
+}
+
+/// Verbatim `dt_masks_combine_minimum` (`src/develop/masks/group.c:669-693`).
+/// Same contract as [`probe_mask_combine_maximum`].
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+pub fn probe_mask_combine_minimum(
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    probe_mask_combine(oracle_mask_combine_minimum, dest, member, opacity, inverted)
+}
+
+/// Verbatim `dt_masks_combine_product` (`src/develop/masks/group.c:905-932`).
+/// Same contract as [`probe_mask_combine_maximum`].
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+pub fn probe_mask_combine_product(
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    probe_mask_combine(oracle_mask_combine_product, dest, member, opacity, inverted)
+}
+
+/// Verbatim `dt_masks_combine_sum` (`src/develop/masks/group.c:728-752`).
+/// Same contract as [`probe_mask_combine_maximum`].
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+pub fn probe_mask_combine_sum(
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    probe_mask_combine(oracle_mask_combine_sum, dest, member, opacity, inverted)
+}
+
+/// Verbatim `dt_masks_combine_difference`
+/// (`src/develop/masks/group.c:702-726`). Same contract as
+/// [`probe_mask_combine_maximum`].
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+pub fn probe_mask_combine_difference(
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    probe_mask_combine(
+        oracle_mask_combine_difference,
+        dest,
+        member,
+        opacity,
+        inverted,
+    )
+}
+
+/// Verbatim `dt_masks_combine_exclusion`
+/// (`src/develop/masks/group.c:754-785`). Same contract as
+/// [`probe_mask_combine_maximum`].
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+pub fn probe_mask_combine_exclusion(
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    probe_mask_combine(
+        oracle_mask_combine_exclusion,
+        dest,
+        member,
+        opacity,
+        inverted,
+    )
+}
+
+/// Verbatim `dt_masks_combine_screen` (`src/develop/masks/group.c:935-964`).
+/// Same contract as [`probe_mask_combine_maximum`].
+///
+/// # Errors
+///
+/// A length error when the two planes differ in length.
+pub fn probe_mask_combine_screen(
+    dest: &mut [f32],
+    member: &[f32],
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    probe_mask_combine(oracle_mask_combine_screen, dest, member, opacity, inverted)
+}
+
+/// Verbatim `_fold_first_maximum` (`src/develop/masks/group.c:967-991`),
+/// the in-place first-member fold, via the TU's pure forwarding wrapper.
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_fold_first(
+    buffer: &mut [f32],
+    width: usize,
+    height: usize,
+    opacity: f32,
+    inverted: bool,
+) -> Result<(), OracleError> {
+    let pixels = width
+        .checked_mul(height)
+        .ok_or(OracleError::BadInput("mask fold region overflows"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput("mask fold buffer misfits its region"));
+    }
+    unsafe {
+        // SAFETY: the buffer holds exactly the count the wrapper folds.
+        oracle_mask_fold_first(
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            opacity,
+            c_int::from(inverted),
+        );
+    }
+    Ok(())
+}
+
+/// Verbatim `both_positive` (`src/develop/masks/group.c:695-700`), via the
+/// TU's pure forwarding wrapper: the `int` 0/1 contract the difference and
+/// exclusion folds multiply with.
+#[must_use]
+#[expect(unsafe_code)]
+pub fn probe_mask_both_positive(a: f32, b: f32) -> bool {
+    unsafe {
+        // SAFETY: pure function of two floats; no memory access.
+        oracle_mask_both_positive(a, b) != 0
+    }
+}
+
+/// Verbatim `dt_iop_image_fill` (`src/common/imagebuf.c:273-313`) with the
+/// channel fixed at 1: fills `buffer` (row-major, `width * height`) with
+/// `fill_value`.
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_fill(
+    buffer: &mut [f32],
+    fill_value: f32,
+    width: usize,
+    height: usize,
+) -> Result<(), OracleError> {
+    let pixels = width
+        .checked_mul(height)
+        .ok_or(OracleError::BadInput("mask fill region overflows"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput("mask fill buffer misfits its region"));
+    }
+    unsafe {
+        // SAFETY: the buffer holds exactly the count the wrapper fills.
+        oracle_mask_image_fill(buffer.as_mut_ptr(), fill_value, width, height);
+    }
+    Ok(())
+}
+
+/// Verbatim `dt_iop_image_invert` (`src/common/imagebuf.c:399-425`) with the
+/// channel fixed at 1: `buffer[k] = max_value - buffer[k]`.
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_invert(
+    buffer: &mut [f32],
+    max_value: f32,
+    width: usize,
+    height: usize,
+) -> Result<(), OracleError> {
+    let pixels = width
+        .checked_mul(height)
+        .ok_or(OracleError::BadInput("mask invert region overflows"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput(
+            "mask invert buffer misfits its region",
+        ));
+    }
+    unsafe {
+        // SAFETY: the buffer holds exactly the count the wrapper inverts.
+        oracle_mask_image_invert(buffer.as_mut_ptr(), max_value, width, height);
+    }
+    Ok(())
+}
+
+/// Verbatim `dt_iop_image_mul_const` (`src/common/imagebuf.c:427-453`) with
+/// the channel fixed at 1: `buffer[k] *= mul_value`.
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_mul_const(
+    buffer: &mut [f32],
+    mul_value: f32,
+    width: usize,
+    height: usize,
+) -> Result<(), OracleError> {
+    let pixels = width
+        .checked_mul(height)
+        .ok_or(OracleError::BadInput("mask gain region overflows"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput("mask gain buffer misfits its region"));
+    }
+    unsafe {
+        // SAFETY: the buffer holds exactly the count the wrapper scales.
+        oracle_mask_image_mul_const(buffer.as_mut_ptr(), mul_value, width, height);
+    }
+    Ok(())
 }
 
 /// Verbatim `_path_get_pts_border` (`src/develop/masks/path.c:1436-1937`)

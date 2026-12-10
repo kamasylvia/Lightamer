@@ -561,6 +561,17 @@ dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|289-2
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|310-319|mask_refinement.inc
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|325-342|mask_group_point.inc
 dt|0217b5f1d5|src/develop/masks.h|f9d1d36817840ceac67751549568094984898874|1844-1850|mask_roundup.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|643-667|mask_group_maximum.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|669-693|mask_group_minimum.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|695-700|mask_group_both_positive.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|702-726|mask_group_difference.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|728-752|mask_group_sum.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|754-785|mask_group_exclusion.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|905-932|mask_group_product.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|935-964|mask_group_screen.inc
+dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|967-991|mask_group_fold_first.inc
+dt|0217b5f1d5|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|399-425|mask_image_invert.inc
+dt|0217b5f1d5|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|427-453|mask_image_mul_const.inc
 EOF
       ;;
     blend)
@@ -599,7 +610,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "430" ]; then echo "extract.sh: manifest has $n lines, want 430" >&2; exit 1; fi
+  if [ "$n" != "441" ]; then echo "extract.sh: manifest has $n lines, want 441" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

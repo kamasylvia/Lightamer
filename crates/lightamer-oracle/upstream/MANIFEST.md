@@ -826,3 +826,24 @@ Rust side stubs it until B14-1b'-2).
 | `mask_path_crop_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5271-5428 (`_path_crop_to_roi`, header comment included) |
 | `mask_path_falloff_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5430-5463 (`_path_falloff_roi`, header comment included) |
 | `mask_path_get_mask_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5465-5827 (`_path_get_mask_roi`, header comment included) |
+
+## mask group (flexi fold)
+
+The flexi group's seven per-pixel fold operators, its in-place first-member
+fold, and the two imagebuf tail helpers the group's finishing settings use
+(`dt_iop_image_fill`, `:273-313`, is already carried byte-for-byte as
+`highlights_fill.inc` from the same pin, so it is not repeated here).
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `mask_group_maximum.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 643-667 (`dt_masks_combine_maximum`) |
+| `mask_group_minimum.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 669-693 (`dt_masks_combine_minimum`) |
+| `mask_group_both_positive.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 695-700 (`both_positive`, `static inline`) |
+| `mask_group_difference.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 702-726 (`dt_masks_combine_difference`) |
+| `mask_group_sum.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 728-752 (`dt_masks_combine_sum`) |
+| `mask_group_exclusion.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 754-785 (`dt_masks_combine_exclusion`) |
+| `mask_group_product.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 905-932 (`dt_masks_combine_product`) |
+| `mask_group_screen.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 935-964 (`dt_masks_combine_screen`, header comment included) |
+| `mask_group_fold_first.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 967-991 (`_fold_first_maximum`, `static`; wrapper in `csrc/mask_group_tu.c`) |
+| `mask_image_invert.inc` | `src/common/imagebuf.c` | `0791c030` | 399-425 (`dt_iop_image_invert`) |
+| `mask_image_mul_const.inc` | `src/common/imagebuf.c` | `0791c030` | 427-453 (`dt_iop_image_mul_const`) |

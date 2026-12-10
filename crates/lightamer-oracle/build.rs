@@ -54,6 +54,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/blend_params_tu.c",
     "csrc/mask_tu.c",
     "csrc/mask_path_tu.c",
+    "csrc/mask_group_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -474,6 +475,17 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/mask_refinement.inc",
     "upstream/mask_group_point.inc",
     "upstream/mask_roundup.inc",
+    "upstream/mask_group_maximum.inc",
+    "upstream/mask_group_minimum.inc",
+    "upstream/mask_group_both_positive.inc",
+    "upstream/mask_group_difference.inc",
+    "upstream/mask_group_sum.inc",
+    "upstream/mask_group_exclusion.inc",
+    "upstream/mask_group_product.inc",
+    "upstream/mask_group_screen.inc",
+    "upstream/mask_group_fold_first.inc",
+    "upstream/mask_image_invert.inc",
+    "upstream/mask_image_mul_const.inc",
 ];
 
 fn main() {

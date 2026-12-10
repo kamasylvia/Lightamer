@@ -812,3 +812,35 @@ zero-initialize by construction.
   no clear); its call site records why. `oracle_mask_path_pts` /
   `oracle_mask_path_roi` signatures and behavior are unchanged
   (`check-oracle-symbols`: 466 -> 470, no duplicates).
+
+## B14-1c additions (flexi group fold operators, output invert, group opacity)
+
+- `csrc/mask_group_tu.c` compiles the verbatim fold functions of
+  `_group_get_mask_roi_flexi` (`masks/group.c:643-667`, `:669-693`,
+  `:695-700`, `:702-726`, `:728-752`, `:754-785`, `:905-932`, `:935-964`,
+  `:967-991`) and the two imagebuf tail helpers (`common/imagebuf.c:399-425`,
+  `:427-453`). `extract.sh`'s `mask` entry gains 11 fragments (41 -> 52
+  lines, manifest 430 -> 441; the `--pins` total-guard moves with it).
+- `dt_iop_image_fill` (`imagebuf.c:273-313`) is **not** re-extracted: it is
+  already `upstream/highlights_fill.inc` at the same pin (identical bytes),
+  and a second definition would duplicate the global symbol. The new TU
+  declares it and links `highlights_tu.c`'s definition.
+- Two upstream functions are `static` and get non-static pure forwarding
+  wrappers: `_fold_first_maximum` (as `oracle_mask_fold_first`) and
+  `both_positive` (as `oracle_mask_both_positive`, pinning its `int` 0/1
+  contract). The seven combines and the two imagebuf helpers are already
+  non-static; their entries only fix `ch = 1` and drop the `restrict`
+  qualifiers.
+- `src/lib.rs` gains **one probe per operator**
+  (`probe_mask_combine_maximum/minimum/product/sum/difference/exclusion/screen`)
+  rather than an operator-enum dispatch: an enum would add a second mapping
+  that can be misread the same way in the driver and the implementation, and
+  reusing `lightamer-blend`'s enum would add a dependency row this wave
+  freezes. Plus `probe_mask_fold_first`, `probe_mask_both_positive`,
+  `probe_mask_fill`, `probe_mask_invert`, `probe_mask_mul_const`.
+- The imagebuf `#ifdef _OPENMP` leg is not compiled (the oracle never defines
+  it), so `dt_iop_image_fill` takes the scalar tail: `memset` at `0.0f`,
+  otherwise the per-element store.
+- `oracle_mask_image_invert` / `_mul_const` pass `max_value` / `mul_value`
+  straight through; the group applies them as `1.0f` and `head->group_opacity`
+  exactly as upstream does.
