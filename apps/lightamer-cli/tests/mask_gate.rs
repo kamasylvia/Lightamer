@@ -191,6 +191,7 @@ fn center_circle() -> MaskGroup {
             opacity: 1.0,
             invert: false,
         }],
+        ..MaskGroup::default()
     }
 }
 
@@ -214,6 +215,7 @@ fn center_gradient() -> MaskGroup {
             opacity: 1.0,
             invert: false,
         }],
+        ..MaskGroup::default()
     }
 }
 
@@ -480,6 +482,7 @@ fn circle_variant() -> MaskVariant {
             opacity: 1.0,
             invert: false,
         }],
+        ..MaskGroup::default()
     };
     MaskVariant {
         name: "circle",
@@ -518,6 +521,7 @@ fn gradient_variant() -> MaskVariant {
             opacity: 1.0,
             invert: false,
         }],
+        ..MaskGroup::default()
     };
     MaskVariant {
         name: "gradient",
@@ -927,6 +931,7 @@ fn ellipse_variant(
             opacity: 1.0,
             invert: false,
         }],
+        ..MaskGroup::default()
     };
     MaskVariant { name, spec, group }
 }
@@ -1242,6 +1247,7 @@ fn path_variant(name: &'static str, nodes: &[lightamer_blend::path::PathNode]) -
             opacity: 1.0,
             invert: false,
         }],
+        ..xmp::MaskGroup::default()
     };
     MaskVariant { name, spec, group }
 }

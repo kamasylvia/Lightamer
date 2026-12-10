@@ -7,6 +7,8 @@
 
 use std::fmt::Write as _;
 
+use lightamer_blend::mask::MaskOperator;
+
 /// Encoder from strongly-typed module params to darktable's param blob.
 ///
 /// Implementors write exactly the bytes the oracle binary `memcpy`s for
@@ -1105,6 +1107,44 @@ pub struct MaskGroup {
     pub formid: i32,
     /// Member shapes in fold order.
     pub members: Vec<MaskMember>,
+    /// How the members fold together: the marker's `DT_MASKS_STATE_FLEXI_*`
+    /// bit (`masks.h:60-126`); none set is [`MaskOperator::Maximum`].
+    pub operator: MaskOperator,
+    /// `DT_MASKS_STATE_OP_INVERT` (`1 << 16`) on the marker: invert the
+    /// folded mask before `group_opacity`. Not a member's `INVERSE` bit.
+    pub invert_output: bool,
+    /// The marker's `group_opacity` (offset 172): a multiplicative gain on
+    /// the folded mask, applied after the output inversion; 1.0 is neutral.
+    pub group_opacity: f32,
+}
+
+/// The pre-B14-1c group: maximum fold, no output inversion, unit opacity.
+/// Hand-written because `f32`'s `Default` is 0.0, which would turn every
+/// default group into an empty mask.
+impl Default for MaskGroup {
+    fn default() -> Self {
+        Self {
+            formid: 0,
+            members: Vec::new(),
+            operator: MaskOperator::Maximum,
+            invert_output: false,
+            group_opacity: 1.0,
+        }
+    }
+}
+
+/// The marker `state` bit naming `operator` (`masks.h:60-126`): none for the
+/// default maximum.
+fn operator_state_bit(operator: MaskOperator) -> i32 {
+    match operator {
+        MaskOperator::Maximum => 0,
+        MaskOperator::Screen => 1 << 9,
+        MaskOperator::Minimum => 1 << 12,
+        MaskOperator::Product => 1 << 15,
+        MaskOperator::Sum => 1 << 19,
+        MaskOperator::Difference => 1 << 20,
+        MaskOperator::Exclusion => 1 << 21,
+    }
 }
 
 impl MaskGroup {
@@ -1115,14 +1155,19 @@ impl MaskGroup {
     pub fn group_points_le(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(240 * (1 + self.members.len()));
         // The marker carries the group's own settings: its id in its own
-        // list, no parent, maximum fold (no operator bits), opacity 1.
+        // list, no parent, the fold operator and invert-output bits, opacity
+        // 1 (the marker's own field is never read for the mask), then the
+        // group opacity at offset 172.
+        let state = (1i32 << 18)
+            | operator_state_bit(self.operator)
+            | if self.invert_output { 1 << 16 } else { 0 };
         out.extend_from_slice(&self.formid.to_le_bytes());
         out.extend_from_slice(&0i32.to_le_bytes());
-        out.extend_from_slice(&(1i32 << 18).to_le_bytes());
+        out.extend_from_slice(&state.to_le_bytes());
         out.extend_from_slice(&1.0f32.to_le_bytes());
         out.extend_from_slice(&[0u8; 28]);
         out.extend_from_slice(&[0u8; 128]);
-        out.extend_from_slice(&1.0f32.to_le_bytes());
+        out.extend_from_slice(&self.group_opacity.to_le_bytes());
         out.extend_from_slice(&[0u8; 64]);
         for member in &self.members {
             out.extend_from_slice(&member.group_point_le(self.formid));
@@ -1352,6 +1397,7 @@ mod tests {
                 opacity: 1.0,
                 invert: false,
             }],
+            ..MaskGroup::default()
         };
         let exposure = ExposureParams::manual_plus_1ev();
         emit_xmp_with_masks(
@@ -1398,6 +1444,7 @@ mod tests {
                 opacity: 1.0,
                 invert: false,
             }],
+            ..MaskGroup::default()
         };
         let exposure = ExposureParams::manual_plus_1ev();
         emit_xmp_with_masks(
@@ -1468,6 +1515,7 @@ mod tests {
                     opacity: 1.0,
                     invert: false,
                 }],
+                ..MaskGroup::default()
             };
             group.group_points_le()
         });
@@ -1495,10 +1543,76 @@ mod tests {
         let group = MaskGroup {
             formid: 1,
             members: vec![],
+            ..MaskGroup::default()
         };
         let marker = group.group_points_le();
         assert_eq!(marker.len(), 240, "default group has only its marker");
         assert_eq!(hex_lower(&marker), DEFAULT_MARKER_HEX, "default marker");
+    }
+
+    /// The marker's `state` word (bytes 8..12), little-endian.
+    fn marker_state_hex(group: &MaskGroup) -> String {
+        hex_lower(&group.group_points_le()[8..12])
+    }
+
+    /// `1 << 18` (`DT_MASKS_STATE_GROUP_MARKER`) plus the operator's
+    /// `DT_MASKS_STATE_FLEXI_*` bit, spelled out by hand (`masks.h:60-126`).
+    #[test]
+    fn operator_state_bits_are_pinned() {
+        use lightamer_blend::mask::MaskOperator;
+        for (operator, state) in [
+            (MaskOperator::Maximum, "00000400"),
+            (MaskOperator::Screen, "00020400"),
+            (MaskOperator::Minimum, "00100400"),
+            (MaskOperator::Product, "00800400"),
+            (MaskOperator::Sum, "00000c00"),
+            (MaskOperator::Difference, "00001400"),
+            (MaskOperator::Exclusion, "00002400"),
+        ] {
+            let group = MaskGroup {
+                operator,
+                ..MaskGroup::default()
+            };
+            assert_eq!(marker_state_hex(&group), state, "{operator:?}");
+        }
+    }
+
+    /// `DT_MASKS_STATE_OP_INVERT` is `1 << 16`; the member's own `INVERSE`
+    /// (bit 2) never rides the marker.
+    #[test]
+    fn output_invert_sets_bit_16() {
+        let group = MaskGroup {
+            invert_output: true,
+            ..MaskGroup::default()
+        };
+        assert_eq!(marker_state_hex(&group), "00000500");
+    }
+
+    /// The group opacity sits at offset 172 (4 + 4 + 4 + 4 + 28 + 128).
+    #[test]
+    fn group_opacity_rides_offset_172() {
+        for (opacity, hex) in [(1.0f32, "0000803f"), (0.6, "9a99193f"), (0.0, "00000000")] {
+            let group = MaskGroup {
+                group_opacity: opacity,
+                ..MaskGroup::default()
+            };
+            let marker = group.group_points_le();
+            assert_eq!(hex_lower(&marker[172..176]), hex, "opacity {opacity}");
+        }
+    }
+
+    /// Spelling the default out explicitly must not move a byte: the marker
+    /// writes the operator's bit only when set.
+    #[test]
+    fn explicit_default_settings_write_the_pinned_marker() {
+        let group = MaskGroup {
+            formid: 1,
+            members: vec![],
+            operator: lightamer_blend::mask::MaskOperator::Maximum,
+            invert_output: false,
+            group_opacity: 1.0,
+        };
+        assert_eq!(hex_lower(&group.group_points_le()), DEFAULT_MARKER_HEX);
     }
 
     #[test]
@@ -2256,6 +2370,7 @@ mod tests {
                     opacity: 1.0,
                     invert: false,
                 }],
+                ..MaskGroup::default()
             },
         );
         assert!(
