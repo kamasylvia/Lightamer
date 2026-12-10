@@ -2389,5 +2389,68 @@
 - **下一步**：账本提交 → 推双远端（带 `c7ba50c0`、`8331b7ab`）→ #32 评论 → B14-1b′-3g（全范围，开发依赖已放行）→ ′-4 → B14-1c → B14-2 → B14-3a / 3b → 波后停。
 - **仍欠 / 待裁**：在上一节的基础上新增：fat LTO / PGO 进不进仓库 profile（塔台建议不进）；椭圆单轴趋零时 `total` 的期望行为（RV-2）。
 
+## 用户 2026-12-10 第二轮四条裁决（上午答复；塔台落地）
+
+- **fat LTO / PGO 进不进仓库 profile**：「按建议」→ **不进**。release 维持 thin LTO；实验目录（仓库外，五个构建约 1 GB 一个）可删，61 MP 补量不再需要。
+- **「之前几项不变」→「按推荐」**：塔台此前把这句读成「维持现状、都不动」，**读错了**——用户那句话沿用的是塔台汇报里的小标题。六项逐条按塔台的建议做（排期见「下一步」与 memory 规则第 34 条）：
+  1. 去马赛克计时门（A-30 追记三）：门改成「10 线程全程 ≤ 250 ms」，作为 `demosaic_mem` 汇报探针的**参考线、不拦**；`crates/lightamer-iop-raw/tests/demosaic_mem.rs` 头注释还写 120 ms → CFG-1 改注释。
+  2. `rgblevels` 演示取值：改温和些。没有在案的建议 → 塔台定做法：三张实拍 + CC0 样张上做黑位参数对照，取纯黑占比接近原图的值 → 改完进 CFG-1。
+  3. `lightamer-blend` 的并行形：加 `rayon` 直接依赖（不手写 `std::thread::scope`），做三个蒙版写回循环 → B14 波后的优化 lane。
+  4. #39：方案 A（刚落地的那张不逐出，上限只管其它缓存结果）→ B14 波后的独立小 lane。
+  5. swap 半条线：**去掉**（swap 已用是存量，不是压力读数——一次 61 MP 跑动顶高 0.7–1.8 GB，几小时回不来）。只留空闲百分比线：22 MP ≥ 50%，61 MP 2.5 GB 档 ≥ 40%，5 GB 档 ≥ 55%；脚本以 `SWAP_MAX_MB=999999` 调用。本节起生效（下面验证链的 `verify-chain-2.sh` 已按此跑）。
+  6. RA1 路线：**仓内做**——确定性 PRNG 随机输入差分 + 同进程计时，接在现有 `*_oracle.rs` 门里，不接 rust-anything → B14 波后的测试基建 lane。
+- **serde / serde_core / serde_derive 1.0.229 的 yanked**：「升」→ `e27c25d1`（三口一起 1.0.229 → 1.0.230，锁文件六行）。
+- **椭圆单轴趋零时 `total` 的期望行为**（RV-2 发现没有门碰得到、`validate` 也不拦）：「我不知道，按你的建议来」→ 塔台定：**行为跟上游逐位一致，`validate` 不改**。规则写成一句话：两轴都不成形才拒；单轴退化是可画的线段；恰为零得空蒙版。只补测试：单轴恰为零、单轴极小两个对照架夹具 + 「两轴皆零被 `validate` 拒」的单测 → CFG-1。
+- **教训**（已记 memory 规则第 34 条）：呈报待裁项时逐条写出建议与后果，不要只列选项；用户引用塔台的原话作答时，先把建议摆出来确认一遍。
+
+## B14-1b′-3g：path 蒙版 ROI 光栅化的门加固（2026-12-10 08:20 → 10:59；lane 159 分钟〔时间盒 120，超 39〕，exit 0，无孤儿；提交 `d2151bc6` `e64970b7` `0fc4a44f` `bd3573a6` `cdd21241` `3823cfe5` `76b5420b`；塔台收割 10:59 → 11:10）
+
+- **结果**：**产品代码零改动**（`path.rs` 的 `#[cfg(test)]` 行以上逐字节不变）。八处「改坏不红」钉住七处（#1 #2 #3 #4 #5 #7 #8）；**#6（边界标志 `<=` → `<`）没钉住**——三族约 63 万个候选零命中，机制是 `xcross` 必须恰为 f32 的 `*.5`。
+- **新门（+9）**：`lightamer-blend` 单元测试 6 个，在 `path.rs` 底部（`clip_minimal_matches_oracle_and_hand_readout`、`clip_batch_matches_oracle_bitwise`、`box_skip_zones_match_oracle`、`box_plain_and_terminated_match_oracle`、`falloff_inside_matches_oracle`、`falloff_crossing_matches_oracle`）；`lightamer-pipeline` 的 `path_oracle.rs` 3 个（`roi_edge_inset_matches_oracle`、`roi_fill_last_column_matches_oracle`、`roi_half_prefill_no_extent_matches_oracle`）。17 → 22。
+- **对照架**：`csrc/mask_path_tu.c` 加三个只转调的包装（`oracle_mask_path_crop_to_roi` / `_bounding_box_raw` / `_falloff_roi`），`src/lib.rs` 加四个安全探针（`probe_mask_path_crop_to_roi` / `_bounding_box_raw` / `_falloff_roi` / `_roi_no_extent`）；`check-oracle-symbols` 466 → 470，无重复。既有探针签名与行为不动。
+- **开发依赖**（用户 12-10 上午放行）：`lightamer-blend` 加 `[dev-dependencies] lightamer-oracle`；`Cargo.lock` 只多一行（塔台核过 diff）。
+- **评审**：设计评审 `GO / 6 issue`；自审 `PASS / 0 error + 1 minor`。两份日志首行与条数塔台核过。
+- **全套（lane 自己跑）**：1540 / 0 / 61（= 1531 + 9）；零警告汇总行。
+- **塔台收割**：
+  - 树 == HEAD；暂存区**残留三个过期条目**（`lightamer-blend/Cargo.toml`、对照架 `README.md`、`mask_path_tu.c` 标 `MM`，内容 = HEAD 加重复的新增，含第二个 `[dev-dependencies]` 表）→ `git restore --staged`，核 index == HEAD == 工作树。
+  - 边界审计：12 个文件，995 增 / 9 删。越界一处：`B141BP3G-design-review-task.md`（29 行）被提交进 `waves/` → 随本节账本提交 `git rm --cached`（盘上副本留着，不入库）。
+  - 塔台基线亲跑：`path_oracle` 22 / 22；`lightamer-blend` 单元 20 / 20。
+  - **反向对照七处**（Edit 改 → 跑两个套件 → `git checkout --` 还原）：
+    - T1 裁剪 `*r = k - 1` → `k`：红（两个 clip 门，主断言）。
+    - T3 包围盒跳过区跳转 `head..num_points` → `0..num_points`：**新的包围盒直接门不红**，只靠旧的 `roi_full_frame_matches_oracle` 红（extent `[1389,700,4660,3140]` 对 `[1553,820,4496,3021]`）→ 缺口：夹具的控制头没有落在保留盒之外 → CFG-1 补一个夹具。
+    - T4 羽化多写一列被中和 → 红（两个羽化门 + 9 个 ROI 门）。
+    - T6 羽化端点纵坐标 `.ceil()` → `.floor()`：红（8 个羽化 ROI 门）。
+    - T7 裁剪起点余量 `x >= xmin + 1.0` → `x >= xmin`：红（`clip_batch` + 2 个 ROI 门）。
+    - 复做 #1（每遍重置 `l` / `r`）：红（两个 clip 门）。
+    - 复做 #3（`xx > 1` → `xx > 0`）：红（`roi_edge_inset_matches_oracle`，`edge inset: sample 0: 0 != 1`）。
+    - 全部还原，树 == HEAD。
+- **教训**：
+  - lane 用了提交工具（`only()` / `take()`）——任务书只写了「不许用 omp 的 commit 工具」，没堵住别名：首个提交多带了任务书文件、漏了 `Cargo.lock`，退出时留三个暂存残留。以后任务书写「不许用任何提交工具（含 omp 的 `commit` / `only()` / `take()`），只许 `git add <显式路径>` + `git commit -F`」，并且**收割第一步先看 `git diff --cached`**。
+  - 时间盒没执行到位：120 分钟的盒跑了 159 分钟（lane 自己记的是超 19 分钟，把 build 9 分、全套 18 分算作机器慢）。10:20 到点时塔台在写追踪报告、处理裁决，没有按取舍次序收。
+- **遗留**：#6 结构上观测不到，不排；CFG-1（见上节）。
+- **下一步**：验证链（见下节）→ 账本提交 → 推双远端 → #32 评论 → `rgblevels` 参数对照 → CFG-1 → ′-4 拆两条（′-4a：模型接入 + 规格级门 + CLI；′-4b：XMP + 22 MP 门 + 演示）→ B14-1c → B14-2 → B14-3a / 3b → 波后停下汇报。
+
+## serde 三口升级 + 验证链（2026-12-10 11:00 → 12:37；塔台亲做；提交 `e27c25d1`）
+
+- **升级**：`cargo update -p serde` 把 serde / serde_core / serde_derive 一起从 1.0.229 挪到 1.0.230，别的没动；`Cargo.lock` 六行（三个版本号 + 三个校验和）。serde 在产品依赖树里（`lightamer-blend` 带 derive 用它），所以走完整验证链。
+- **验证链**（`/tmp/tower-b141bp3-harvest-20261210/verify-chain-2.sh`，11:11:48 → 12:37:12，HEAD `e27c25d1`，树干净，覆盖 lane 最终提交 `76b5420b` 与本升级）：
+  - 全套 `CI=1 Scripts/rust-test.sh`（11:11 → 11:30）：**1540 通过 / 0 失败 / 61 忽略**（183 个结果组，154 个测试二进制，30 组文档测试）；fmt OK、clippy OK、对照架符号 470；**零警告汇总行**；跑完树仍干净。
+  - 22 MP 门 `mask_shapes_match_baseline`（11:30 → 11:32）：门二进制重建 exit 0、零警告行；**过**（29.66 秒）；峰值 RSS 3538 MB（门限 9 GB）；`org.darktable` 偏好前后逐字节相同。线 = 空闲 ≥ 50%，swap 半条线已去掉（`SWAP_MAX_MB=999999`；开跑时空闲 65%、swap 已用 10858 MB——按旧线这道门今天开不了）。
+  - `target/` 回收（`Scripts/rust-target-gc.sh --delete --verify`，11:32 → 12:27，54.5 分钟）：单元目录 2730 个，活跃 1727 + 166 + 50，过期 787 个（8440 MB）；增量目录 815 个，过期 439 个（2393 MB）；`target/debug` 24920 → 14964 MB；verify 阶段没有任何单元重建，overall PASS。
+  - 静态门十项（12:27 → 12:37）全绿：
+    1. 整个工作区的 rustdoc（`-D warnings`）exit 0（151 秒）。
+    2. `cargo xtask layers`：31 个 crate，零分层违规。
+    3. `check-order-sync`：97 个模块。
+    4. `check-no-iop-names`：97 个名字、4 个根干净。
+    5. `check-ashift-manual`：13 个手填字段。
+    6. `check-oracle-symbols`：3 个归档、470 个全局符号、无重复。
+    7. `cargo deny check`：advisories / bans / licenses / sources 全 ok；**yanked 零条**；其余警告是老的 68 条重复依赖 + 2 条未遇到的许可证。
+    8. `Scripts/rust-budget.sh`（两级门下第一次整跑，302 秒）：`target/` = 18451 MB（提示线 24 GB、失败线 32 GB），overall PASS；两段计时因为 swap 已用 8337 MB > 2048 MB 落在告诫档（界面重建 180 秒、`check lightamer-iop-color` 17 秒），读数标 UNRELIABLE。
+    9. `extract.sh mask --check`：41 / 41。
+    10. `extract.sh --pincheck`：全部片段在 `0217b5f1d5`。
+- **判读**：`cargo deny` 的 yanked 警告清零；两级预算门下 `target/` 离提示线还有 5.5 GB。
+- **下一步**：账本提交 → 推双远端（带 `d2151bc6` 起的 9 个提交）→ #32 评论 → `rgblevels` 参数对照 → CFG-1 → ′-4a → ′-4b → B14-1c → B14-2 → B14-3a / 3b → 波后停下汇报。
+- **仍欠 / 待裁**：无新的待裁。在案的待办：Mimosa 完整审计（只在用户明示时跑）；上游待追 `06981984b6`（lens 单像素修正）与 `7dd434c42b`（flip 点镜像），追的动作等用户定。
+
 
 
