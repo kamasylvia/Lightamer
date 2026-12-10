@@ -1,0 +1,26 @@
+PASS
+
+范围：HEAD 上 5 个提交（基线 c6ca6068），每提交恰 1 文件，与任务书列举一一对应。
+- 89f1c1bf crates/lightamer-pipeline/tests/mask_oracle.rs +137（纯新增 helper + 1 测试）
+- 939b0d7c crates/lightamer-blend/src/mask.rs +31（纯新增 1 测试）
+- 970c680e crates/lightamer-blend/src/path.rs +24（纯新增 1 测试）
+- 663f9b50 crates/lightamer-iop-raw/tests/demosaic_mem.rs +4/-3（头注释 1-7 行）
+- e96cd040 apps/lightamer-cli/src/curve_demo.rs 2 行常量（92、108 行）
+
+红线核对（均为亲眼核实，命令见各条）：
+1. 产品代码零越界：`git diff HEAD~5 HEAD -U0` hunk 头仅 5 处——mask.rs @@1186（#[cfg(test)] 在 978 行之后）、path.rs @@2354（cfg 在 2076 行之后），两处皆纯 `+` 无删行；demosaic_mem @@4（注释）；curve_demo @@92/@@108（levels 数组）；mask_oracle @@964（tests 文件尾）。其它 crate `src/` 无 diff（name-only 恰为上述 5 文件）。
+2. 范围外零触碰：diff name-only 无 Cargo.toml/lock、*oracle*（命中仅 mask_oracle.rs 本体，对照架 path_oracle.rs/tiling_roi_oracle.rs/blend_oracle.rs 均未动）、target/；`git diff HEAD` 与 `git diff --cached` 皆空（tracked 干净）。工作区 391 untracked（.mimosa/、*.pid、*-prompt.md 等）为历史遗留未进仓，5 提交文件清单内无此类文件（`git diff HEAD~5 HEAD --name-only | grep -E 'mimosa|pid$|prompt.md|task.md'` 零命中）；tracked 历史遗留的 *-prompt.md 与本批无关。
+3. 字面量无基线模块名：新测试全部 `"..."` 字面量 grep 逐行过目，无 `crop`（唯一含 crop 的是 hunk 头既有函数名 cropped_edge_bands，非字面量）；字面量仅 degenerate-*/oracle/plane/extent/rows/feather/window/core/hand（mask_oracle.rs:993-1097、path.rs:2374）。
+4. 正对照 + 改坏自查记录：三新门皆有正对照——mask_oracle control 钉 ones/band（1048-1056 行）+ tiny 钉整窗/单行（1064-1083 行）配两处全零断言；mask.rs:1201-1215 两个 Ok 对一个 Err；path.rs:2372-2376 手算期望 + oracle + 我方三方对齐。改坏自查三提交 message 均有记录且与代码自洽（下见评审面）。
+5. 无禁入文件进仓库：同第 2 条，5 提交零新增禁入类文件。
+
+评审面（静态，未运行任何测试/探针/改坏验证——按任务要求默认不动产品代码）：
+- 钉死值内部自洽：message 探针读数 control 4512/288/4224 = 代码钉 (4224,288)（1049-1056 行，4512=4224+288）；tiny 9216/9120/96 = 代码钉 nonzero 9216（96² 整窗）+ ones 96（1065-1071 行，9120=9216-96）+ 中心行 48 全 1.0（1073-1076 行）+ 行跨覆盖 48（1079-1083 行）；zero-eq/prop extent [0,44,96,56] + 双面全零（1029-1045、1091-1100 行）。helper check_degenerate_case（970-997 行）复用既有 assert_ellipse_matches 形态（region/ellipse_spec/rasterize/probe_mask_ellipse_roi/assert_bits_eq），eprintln 格式与文件既有约定一致。是否真跑出自对照架未独立重跑——只核到“代码断言与 message 声称读数精确互锁”。
+- §2.2 `&&`→`||` 反向结论自洽：validate（mask.rs:219-232 行）total 定义 radius*(1+border)/radius+border；单零 [0.25,0.0]+border 0 → totals {0.25,0}，`&&` 下 false→Ok，`||` 下 (false||true)→Err，主张变红成立；near-zero [0.25,1e-6]+0.05 → totals {0.30,0.050001} 全正，双算子下皆 Ok，主张保持绿成立。既有 ellipse_validate_refuses_negative_or_empty_shapes（1132-1185 行）已盖双零 equidistant/双零 proportional 小 feather，新门补双零 proportional 宽 feather + 单零无 feather + near-zero feather，不重复。
+- path 门数据自洽：nb_corner=2 → head=nb_wctrl_points=2*3=6（path.rs:635-637 行），points/border 各 20 浮点=10 点，前 6 跳过后保留 (10,10)/(20,10)/(10,20)/(20,20)→[10,20,10,20]，border 保留样本 12..18 全在盒内不扩极值；±1e5 有限非哨兵（哨兵 INVALID_COORDINATE=-f32::MAX，56-57 行），任一循环起点改 0 都会吞入极值→[-1e5,1e5] 变红，主张成立。oracle==手算后再 ours==oracle（2373-2376 行）。
+- §2.5 curve_demo 真不钉哈希：apps/lightamer-cli/tests/curve_demo.rs:79-147 亲读——仅 dims（96-101 行）、各 variant 与 original 不等 + mad>0（102-109 行）、双跑逐字节相等（117-127 行，PNG 与 thumb）、thumb 尺寸/5MB 预算（130-142 行），无哈希断言；且为 #[ignore] 门（79 行），本次未跑。新 levels [0.0,0.47,0.998] 在值域内且 black<gray<white，rgblevels/chain 两处同值（curve_demo.rs:92,108 行）。
+- fmt/clippy 抽查：三测试模组 #![allow(indexing_slicing,unwrap_used,expect_used)]（mask.rs:981、path.rs:2078 行）与 mask_oracle.rs:24-31（含 cast 系）覆盖新代码全部手法；新代码无新 allow、无新依赖、无 Cargo 变动。path.rs:2376 `expected,)` 行尾逗号为 rustfmt 可接受形态（用户已跑 --check OK）。
+
+信息级（非 minor，不计入结论）：
+- mask_oracle.rs:1025-1029 zero_eq 的 ours 光栅化做两次（直写一次 + helper 内一次），无害冗余。
+- 本次纯静态：未重跑对照架/未执行改坏验证，数值真实性以 message 声称探针为准；如需执行改坏验证，按任务要求先请示。
