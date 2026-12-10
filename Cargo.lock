@@ -3885,6 +3885,7 @@ name = "lightamer-blend"
 version = "0.1.0"
 dependencies = [
  "lightamer-iop-traits",
+ "lightamer-oracle",
  "serde",
 ]
 
