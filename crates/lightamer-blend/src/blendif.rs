@@ -451,6 +451,26 @@ mod tests {
                 0x40a0_0001,
             ],
         );
+        // B_in, A_out and B_out take the same 0.5 shift.
+        for channel in [2usize, 5, 6] {
+            let out = process_parameters(
+                1u32 << channel,
+                &ranges(&[(channel, [0.2, 0.4, 0.8, 1.0])]),
+                &boost,
+            );
+            assert_block(
+                &out,
+                channel,
+                &[
+                    0xbe99_999a,
+                    0xbdcc_cccc,
+                    0x3e99_999a,
+                    0x3f00_0000,
+                    0x409f_ffff,
+                    0x40a0_0001,
+                ],
+            );
+        }
     }
 
     #[test]
@@ -624,6 +644,54 @@ mod tests {
                 "inclusive {inclusive}, inversed {inversed}"
             );
         }
+    }
+
+    #[test]
+    fn make_mask_lab_refuses_c_and_h_channels() {
+        let parameters = ranges(&[(0, [0.2, 0.4, 0.8, 1.0])]);
+        // Two pixels on one row, four channels each.
+        let guide = vec![0.0f32; 8];
+        // C/h input bits, an L input bit beside a C bit (rejected on the
+        // input row), and the C output bit (rejected on the output row,
+        // where `blendif >> 4` lands on C input).
+        for blendif in [1 << 8, 1 << 9, (1 << 0) | (1 << 8), 1 << 12] {
+            let mut mask = [1.0f32; 2];
+            assert_eq!(
+                make_mask_lab(
+                    blendif,
+                    &parameters,
+                    &[0.0; 16],
+                    1 | (1 << 2),
+                    0,
+                    100.0,
+                    &guide,
+                    &guide,
+                    2,
+                    1,
+                    &mut mask,
+                ),
+                Err(crate::BlendError::MaskInvalid),
+                "blendif {blendif:#x}"
+            );
+        }
+        // Positive control: the L input bit alone renders.
+        let mut mask = [1.0f32; 2];
+        assert_eq!(
+            make_mask_lab(
+                1,
+                &parameters,
+                &[0.0; 16],
+                1 | (1 << 2),
+                0,
+                100.0,
+                &guide,
+                &guide,
+                2,
+                1,
+                &mut mask,
+            ),
+            Ok(())
+        );
     }
 
     #[test]

@@ -2786,3 +2786,119 @@ fn parametric_member_json_round_trips() {
     let back: MaskSpec = serde_json::from_str(&json).unwrap();
     assert_eq!(back, spec);
 }
+
+#[test]
+fn parametric_fixed_arrays_refuse_wrong_lengths() {
+    let spec = MaskSpec::new(vec![parametric_member(
+        &parametric_shape(
+            (1 << 0) | (1 << 4),
+            [0.2, 0.4, 0.6, 0.8],
+            [0.0, 0.0, 0.45, 0.6],
+        ),
+        0.5,
+        true,
+    )]);
+    let good = serde_json::to_value(&spec).unwrap();
+    for (field, good_len) in [("parameters", 64usize), ("boost", 16)] {
+        for len in [good_len - 1, good_len + 1] {
+            let mut bad = good.clone();
+            let array = bad["shapes"][0][field].as_array_mut().unwrap();
+            assert_eq!(array.len(), good_len, "{field}");
+            if len < good_len {
+                array.pop();
+            } else {
+                array.push(serde_json::json!(0.0));
+            }
+            assert_eq!(array.len(), len, "{field}");
+            let err = serde_json::from_value::<MaskSpec>(bad)
+                .expect_err("a wrong-length array must not decode");
+            assert!(
+                err.to_string().contains("invalid length"),
+                "{field} len {len}: {err}"
+            );
+        }
+    }
+}
+
+#[test]
+fn blendif_process_parameters_shifts_the_a_and_b_blocks() {
+    let boost = [0.0f32; 16];
+    let mut parameters = ramp_ranges();
+    for channel in [2usize, 5, 6] {
+        set_channel(&mut parameters, channel, [0.2, 0.4, 0.8, 1.0]);
+    }
+    // Channel 5 alone, then the B_in / A_out / B_out trio, all with
+    // non-degenerate ranges so the 0.5 shift reaches the slopes.
+    for blendif in [1u32 << 5, (1 << 2) | (1 << 5) | (1 << 6)] {
+        let ours = process_parameters(blendif, &parameters, &boost);
+        let mut theirs = [0.0f32; 96];
+        probe_blendif_process_parameters(blendif, &parameters, &boost, &mut theirs).unwrap();
+        assert_bits_eq(&ours, &theirs, &format!("shifted-blocks-{blendif:#x}"));
+    }
+}
+
+/// `a` / `b` lanes that sweep most of the stored range, so the `/ 256`
+/// row multipliers sit on their slopes for many pixels.
+fn ab_guides(width: usize, height: usize) -> (Vec<f32>, Vec<f32>) {
+    let pixels = width * height;
+    let mut input = vec![0.0f32; pixels * 4];
+    let mut output = vec![0.0f32; pixels * 4];
+    let (input_pixels, _) = input.as_chunks_mut::<4>();
+    let (output_pixels, _) = output.as_chunks_mut::<4>();
+    for (index, (pixel_in, pixel_out)) in input_pixels.iter_mut().zip(output_pixels).enumerate() {
+        let t = index as f32 / (pixels - 1) as f32;
+        pixel_in[0] = 50.0;
+        pixel_in[1] = -128.0 + 256.0 * t;
+        pixel_in[2] = 100.0 - 200.0 * t;
+        pixel_out[0] = 50.0;
+        pixel_out[1] = 120.0 - 240.0 * t;
+        pixel_out[2] = -100.0 + 200.0 * t;
+    }
+    (input, output)
+}
+
+#[test]
+fn blendif_make_mask_covers_the_a_and_b_rows() {
+    let width = 16usize;
+    let height = 4usize;
+    let (input, output) = ab_guides(width, height);
+    let mut parameters = ramp_ranges();
+    set_channel(&mut parameters, 1, [0.2, 0.4, 0.8, 1.0]);
+    set_channel(&mut parameters, 2, [0.1, 0.3, 0.7, 0.9]);
+    set_channel(&mut parameters, 5, [0.25, 0.45, 0.75, 0.95]);
+    set_channel(&mut parameters, 6, [0.05, 0.2, 0.6, 0.85]);
+    let boost = [0.0f32; 16];
+    for blendif in [(1u32 << 1) | (1 << 2), (1 << 5) | (1 << 6)] {
+        let mut ours = vec![1.0f32; width * height];
+        make_mask_lab(
+            blendif,
+            &parameters,
+            &boost,
+            1 | (1 << 2),
+            0,
+            100.0,
+            &input,
+            &output,
+            width,
+            height,
+            &mut ours,
+        )
+        .unwrap();
+        let mut theirs = vec![1.0f32; width * height];
+        probe_blendif_lab_make_mask(
+            blendif,
+            &parameters,
+            &boost,
+            1 | (1 << 2),
+            0,
+            100.0,
+            &input,
+            &output,
+            width,
+            height,
+            &mut theirs,
+        )
+        .unwrap();
+        assert_bits_eq(&ours, &theirs, &format!("ab-rows-{blendif:#x}"));
+    }
+}

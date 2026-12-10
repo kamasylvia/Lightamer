@@ -2642,6 +2642,17 @@ mod parametric_tests {
             p.boost[0] = 1.0;
         }
         assert_eq!(bad_boost.validate(), Err(BlendError::MaskInvalid));
+        let mut negative_boost = base();
+        if let Shape::Parametric(p) = &mut negative_boost.shapes[0].shape {
+            p.boost[0] = -0.5;
+        }
+        assert_eq!(negative_boost.validate(), Err(BlendError::MaskInvalid));
+        // `exp2f(-0.0) == 1.0` upstream, so a negative-zero boost is neutral.
+        let mut negative_zero_boost = base();
+        if let Shape::Parametric(p) = &mut negative_zero_boost.shapes[0].shape {
+            p.boost[0] = -0.0;
+        }
+        assert_eq!(negative_zero_boost.validate(), Ok(()));
         let mut bad_range = base();
         if let Shape::Parametric(p) = &mut bad_range.shapes[0].shape {
             p.parameters[0] = f32::NAN;
