@@ -1515,8 +1515,11 @@ fn operator_circle() -> CircleMask {
 
 /// The fixture's ellipse: center (0.56, 0.5), axes 0.12 x 0.08 of the shorter
 /// side (474 x 316 px), rotated 20 degrees, feathered 0.04 in both axes
-/// (equidistant, not proportional). Its center sits inside the circle; the
-/// circle's center sits outside the ellipse, so the two overlap partially.
+/// (equidistant, not proportional). Neither centre lies inside the other
+/// shape: the centres are 0.12 of the width (710 px) apart, past the circle's
+/// feathered edge (632 px), and the circle's centre is far outside the
+/// ellipse. The two still intersect: at the fixture row the circle's hard
+/// right edge is at x 3078.8 and the ellipse's at 2872.5, a 206 px band.
 fn operator_ellipse() -> EllipseMask {
     EllipseMask {
         center: [0.56, 0.5],
@@ -1594,12 +1597,14 @@ enum Region {
 }
 
 /// The three interior points, output pixels. The circle covers (2265, 1879)
-/// and not (288, 192); both shapes overlap at (2820, 1879). Each site sits
-/// several feather widths inside or outside its shape's edge: the circle's
-/// hard radius is 474 px and its feather 158, the rotated ellipse's hard
-/// axes 474 x 316 with the same feather. Both references also differ by
-/// more than 100 LSB at every site (the circle/gradient probe gate pinned
-/// (288, 192) as a cleared point of the same sample).
+/// and not (288, 192); both shapes overlap at (2820, 1879). Each site keeps
+/// at least 87 px clear of the nearest hard edge (circle hard radius 474 px,
+/// rotated ellipse hard axes 474 x 316, feather 158 px), and the feather lies
+/// outside the hard radius, so the mask is exactly 1 or 0 there even though
+/// the overlap point is under one feather width from either edge. Both
+/// references also differ by more than 100 LSB at every site (the
+/// circle/gradient probe gate pinned (288, 192) as a cleared point of the
+/// same sample).
 const OPERATOR_POINTS: [(u32, u32); 3] = [(2265, 1879), (2820, 1879), (288, 192)];
 const OPERATOR_POINT_NAMES: [&str; 3] = ["only A", "A+B", "outside"];
 
@@ -1791,13 +1796,22 @@ fn operators_match_baseline() {
 
     // Iteration aid: LIGHTAMER_MASK_OP_ONLY=op-sum narrows the run to one
     // variant while a failure is being located. Unset (the recorded run)
-    // covers all eight.
+    // covers all eight. A misspelt name must fail loudly: silently running no
+    // variant would make this gate pass with zero renders.
     let only = std::env::var("LIGHTAMER_MASK_OP_ONLY").ok();
+    if let Some(only) = &only {
+        assert!(
+            operator_cases().iter().any(|(name, _, _)| name == only),
+            "LIGHTAMER_MASK_OP_ONLY={only} names no operator case"
+        );
+    }
+    let mut ran = 0usize;
     for (name, settings, regions) in operator_cases() {
         if only.as_deref().is_some_and(|only| only != name) {
             eprintln!("mask-gate: {name} skipped (LIGHTAMER_MASK_OP_ONLY)");
             continue;
         }
+        ran += 1;
         let variant = operator_variant(name, settings);
         run_masked_variant(&binary, &DNG22, &variant, &work);
         // Region controls read the baseline's masked plane, not our probe: a
@@ -1823,6 +1837,7 @@ fn operators_match_baseline() {
         eprintln!("mask-gate: {name} mean {vs_noblend:.3}/{vs_empty:.3}");
     }
 
+    assert!(ran > 0, "the operator gate ran no variant");
     export_prefs(&prefs_after);
     assert_eq!(
         std::fs::read(&prefs_before).expect("prefs before"),
