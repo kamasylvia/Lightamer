@@ -1885,6 +1885,10 @@ fn draw_member(shape: &Shape, area: &RoiGeometry, plane: &mut [f32]) {
         Shape::Path(path) => {
             probe_mask_path_roi(&flat_path_nodes(&path.nodes), &region(area), plane).unwrap();
         }
+        // A parametric member has no geometry: the guide-carrying driver
+        // (`oracle_parametric_plane`) draws it through the blendif probe.
+        #[expect(clippy::panic, reason = "parametric members have no shape probe")]
+        Shape::Parametric(_) => panic!("parametric members need the guide-carrying driver"),
     }
 }
 
@@ -2209,4 +2213,576 @@ fn group_fields_serialize_only_when_non_default() {
     assert!(json.contains("\"group_opacity\":0.7"), "{json}");
     let back: MaskSpec = serde_json::from_str(&json).unwrap();
     assert_eq!(back, spec, "the group fields must read back");
+}
+
+// ---------------------------------------------------------------------------
+// Lab L parametric members (B14-1c-c-1): the blendif transcription against
+// the verbatim `dt_develop_blendif_process_parameters`,
+// `_blendif_compute_factor` and `dt_develop_blendif_lab_make_mask`, then the
+// group fold with guide images through the probe driver.
+// ---------------------------------------------------------------------------
+
+use lightamer_blend::mask::{
+    ParametricColorspace, ParametricGuides, ParametricShape, compute_factor, make_mask_lab,
+    process_parameters, rasterize_with_guides,
+};
+use lightamer_oracle::{
+    probe_blendif_lab_factor, probe_blendif_lab_make_mask, probe_blendif_process_parameters,
+};
+
+/// Deterministic ranges in 0..1, the same on both sides.
+fn ramp_ranges() -> [f32; 64] {
+    let mut parameters = [0.0f32; 64];
+    for (index, value) in parameters.iter_mut().enumerate() {
+        *value = ((index * 37) % 101) as f32 / 100.0;
+    }
+    parameters
+}
+
+fn set_channel(parameters: &mut [f32; 64], channel: usize, values: [f32; 4]) {
+    parameters[4 * channel..4 * channel + 4].copy_from_slice(&values);
+}
+
+#[test]
+fn blendif_process_parameters_matches_the_oracle() {
+    let boost = [0.0f32; 16];
+    let mut mixed = ramp_ranges();
+    // Mix the interesting shapes into the same array: an inactive channel, an
+    // open low end, an open high end and the two A/B blocks.
+    set_channel(&mut mixed, 0, [0.2, 0.4, 0.8, 0.9]);
+    set_channel(&mut mixed, 1, [0.2, 0.4, 0.8, 1.0]);
+    set_channel(&mut mixed, 2, [0.0, 0.0, 0.6, 0.8]);
+    set_channel(&mut mixed, 3, [0.2, 0.4, 1.0, 1.0]);
+    set_channel(&mut mixed, 4, [0.6, 0.7, 0.9, 1.0]);
+    set_channel(&mut mixed, 5, [0.0, 0.0, 1.0, 1.0]);
+    set_channel(&mut mixed, 6, [0.1, 0.1, 0.1, 0.1]);
+    for blendif in [
+        0u32,
+        1,
+        1 << 0,
+        1 << 4,
+        (1 << 1) | (1 << 5),
+        1 | (1 << 4),
+        (1 << 0) | (1 << 1) | (1 << 2),
+        (1 << 4) | (1 << 5) | (1 << 6),
+        0xffff,
+    ] {
+        let ours = process_parameters(blendif, &mixed, &boost);
+        let mut theirs = [0.0f32; 96];
+        probe_blendif_process_parameters(blendif, &mixed, &boost, &mut theirs).unwrap();
+        assert_bits_eq(&ours, &theirs, &format!("process-parameters-{blendif:#x}"));
+    }
+}
+
+#[test]
+fn blendif_factor_matches_the_oracle() {
+    let boost = [0.0f32; 16];
+    let mut parameters = ramp_ranges();
+    set_channel(&mut parameters, 0, [0.25, 0.5, 0.75, 0.9]);
+    set_channel(&mut parameters, 1, [0.6, 0.7, 0.9, 1.0]);
+    let processed = process_parameters((1 << 0) | (1 << 1), &parameters, &boost);
+    for block in [0usize, 1] {
+        let six = &processed[6 * block..6 * block + 6];
+        for value in [0.0f32, 0.15, 0.25, 0.5, 0.6, 0.75, 0.9, 0.95] {
+            for invert in [false, true] {
+                let ours = compute_factor(value, invert, six);
+                let theirs = probe_blendif_lab_factor(value, invert, six).unwrap();
+                assert_eq!(
+                    ours.to_bits(),
+                    theirs.to_bits(),
+                    "factor block {block} value {value} invert {invert}"
+                );
+            }
+        }
+    }
+}
+
+/// Four-channel guides over `96 x 64`: the L lane is a ramp 0..100 with
+/// explicit breakpoint plateaus, the a/b lanes are small constants. The
+/// output L is the input L squared, so the output range selects a different
+/// set of pixels.
+fn blendif_guides() -> (Vec<f32>, Vec<f32>) {
+    let width = 96usize;
+    let height = 64usize;
+    let mut input = vec![0.0f32; width * height * 4];
+    let mut output = vec![0.0f32; width * height * 4];
+    for y in 0..height {
+        for x in 0..width {
+            let index = 4 * (y * width + x);
+            let l = match x {
+                0..=15 => 20.0f32,
+                16..=63 => 30.0 + (x - 16) as f32 * (60.0 / 48.0),
+                _ => 90.0f32,
+            };
+            input[index] = l;
+            input[index + 1] = 5.0;
+            input[index + 2] = -3.0;
+            output[index] = l * l / 100.0;
+            output[index + 1] = 5.0;
+            output[index + 2] = -3.0;
+        }
+    }
+    // Breakpoint plateaus: a few columns carry exactly the range limits the
+    // make-mask matrix uses.
+    for (column, value) in [
+        (2usize, 0.0f32),
+        (4, 30.0),
+        (6, 50.0),
+        (8, 70.0),
+        (10, 90.0),
+    ] {
+        for y in 0..height {
+            input[4 * (y * width + column)] = value;
+            output[4 * (y * width + column)] = value * value / 100.0;
+        }
+    }
+    (input, output)
+}
+
+#[test]
+fn blendif_make_mask_matches_the_oracle() {
+    let (input, output) = blendif_guides();
+    let width = 96usize;
+    let height = 64usize;
+    let pixels = width * height;
+    let boost = [0.0f32; 16];
+    let mut parameters = ramp_ranges();
+    set_channel(&mut parameters, 0, [0.2, 0.4, 0.7, 0.9]);
+    set_channel(&mut parameters, 4, [0.1, 0.2, 0.6, 0.85]);
+    let narrow = {
+        let mut narrowed = parameters;
+        // Zero-width slopes: `1 / fmaxf(0.001f, 0)` caps at 1000.
+        set_channel(&mut narrowed, 0, [0.4, 0.4, 0.7, 0.7]);
+        narrowed
+    };
+    let prefills: [&dyn Fn(usize) -> f32; 3] = [&|_| 0.0, &|_| 1.0, &|index| {
+        index as f32 / (pixels - 1) as f32
+    }];
+    let mut cases = 0usize;
+    for ranges in [&parameters, &narrow] {
+        for blendif in [
+            1u32,
+            1 << 4,
+            (1 << 0) | (1 << 4),
+            1 | (1 << 16),
+            (1 << 4) | (1 << 20),
+            (1 << 0) | (1 << 4) | (1 << 16) | (1 << 20),
+        ] {
+            for combine in [0u32, 1, 2, 3] {
+                for opacity in [0.0f32, 60.0, 100.0] {
+                    let prefill = prefills[cases % 3];
+                    let mut ours: Vec<f32> = (0..pixels).map(prefill).collect();
+                    let mut theirs = ours.clone();
+                    make_mask_lab(
+                        blendif,
+                        ranges,
+                        &boost,
+                        1 | (1 << 2),
+                        combine,
+                        opacity,
+                        &input,
+                        &output,
+                        width,
+                        height,
+                        &mut ours,
+                    )
+                    .unwrap();
+                    probe_blendif_lab_make_mask(
+                        blendif,
+                        ranges,
+                        &boost,
+                        1 | (1 << 2),
+                        combine,
+                        opacity,
+                        &input,
+                        &output,
+                        width,
+                        height,
+                        &mut theirs,
+                    )
+                    .unwrap();
+                    assert_bits_eq(
+                        &ours,
+                        &theirs,
+                        &format!("make-mask b{blendif:#x} c{combine} o{opacity}"),
+                    );
+                    cases += 1;
+                }
+            }
+        }
+    }
+    assert!(cases >= 100, "the matrix must actually run");
+}
+
+/// Draws a parametric member through the make-mask probe, the way
+/// `_parametric_get_mask_roi` (`parametric.c:166-269`) assembles it: cleared
+/// `disabled` bits, the member's ranges, opacity 100, `ENABLED |
+/// CONDITIONAL` and the module's `mask_combine` (0 here).
+fn oracle_parametric_plane(
+    parametric: &ParametricShape,
+    guides: &ParametricGuides<'_>,
+    plane: &mut [f32],
+) {
+    plane.fill(1.0);
+    let mut blendif = parametric.blendif;
+    if parametric.disabled & 1 != 0 {
+        blendif &= !(1 << 0);
+    }
+    if parametric.disabled & 2 != 0 {
+        blendif &= !(1 << 4);
+    }
+    probe_blendif_lab_make_mask(
+        blendif,
+        &parametric.parameters,
+        &parametric.boost,
+        1 | (1 << 2),
+        0,
+        100.0,
+        guides.input,
+        guides.output,
+        guides.width,
+        guides.height,
+        plane,
+    )
+    .unwrap();
+}
+
+#[expect(clippy::float_cmp)] // upstream's `!= 0.0f` / `!= 1.0f` tests: -0.0 is neutral there and here
+fn neutral_range(range: &[f32]) -> bool {
+    range[0] == 0.0 && range[1] == 0.0 && range[2] == 1.0 && range[3] == 1.0
+}
+
+/// `dt_masks_parametric_is_noop` (`parametric.c:62-77`) on the test side:
+/// both Lab L ranges neutral and no polarity bit. Used only for the driver's
+/// `nb_members`, exactly like `group.c:1161`.
+fn parametric_noop(shape: &Shape, invert: bool) -> bool {
+    let Shape::Parametric(parametric) = shape else {
+        return false;
+    };
+    if invert {
+        return false;
+    }
+    for channel in [0usize, 4] {
+        if parametric.blendif & (1 << (channel + 16)) != 0 {
+            return false;
+        }
+        if !neutral_range(&parametric.parameters[4 * channel..4 * channel + 4]) {
+            return false;
+        }
+    }
+    true
+}
+
+/// `_group_get_mask_roi_flexi` (`group.c:1001-1199`) replayed through the
+/// probes, with a guide-carrying leg for parametric members. Same contract as
+/// [`oracle_group_plane`]: a second transcription, the structural other leg
+/// is the hand-computed unit tests.
+fn oracle_group_plane_guided(
+    spec: &MaskSpec,
+    area: &RoiGeometry,
+    guides: Option<&ParametricGuides<'_>>,
+) -> Vec<f32> {
+    let width = usize::try_from(area.width).unwrap();
+    let height = usize::try_from(area.height).unwrap();
+    let pixels = width * height;
+    let first_in_place = !matches!(
+        spec.operator,
+        MaskOperator::Minimum
+            | MaskOperator::Product
+            | MaskOperator::Screen
+            | MaskOperator::Sum
+            | MaskOperator::Exclusion
+    );
+    let mut buffer = vec![0.0f32; pixels];
+    if !first_in_place {
+        let seed = if matches!(spec.operator, MaskOperator::Minimum | MaskOperator::Product) {
+            1.0
+        } else {
+            0.0
+        };
+        probe_mask_fill(&mut buffer, seed, width, height).unwrap();
+    }
+    let mut bufs = vec![0.0f32; pixels];
+    let mut members = 0usize;
+    for (folded, member) in spec.shapes.iter().enumerate() {
+        let in_place = first_in_place && folded == 0;
+        if in_place {
+            draw_guided(&member.shape, area, guides, &mut buffer);
+            probe_mask_fold_first(&mut buffer, width, height, member.opacity, member.invert)
+                .unwrap();
+        } else {
+            probe_mask_fill(&mut bufs, 0.0, width, height).unwrap();
+            draw_guided(&member.shape, area, guides, &mut bufs);
+            fold_probe(
+                spec.operator,
+                &mut buffer,
+                &bufs,
+                member.opacity,
+                member.invert,
+            );
+        }
+        if !parametric_noop(&member.shape, member.invert) {
+            members += 1;
+        }
+    }
+    if members == 0 {
+        // group.c:1165-1174, before the group invert and opacity.
+        probe_mask_fill(&mut buffer, 1.0, width, height).unwrap();
+        return buffer;
+    }
+    if spec.invert_output {
+        probe_mask_invert(&mut buffer, 1.0, width, height).unwrap();
+    }
+    if spec.group_opacity.to_bits() != 1.0f32.to_bits() {
+        probe_mask_mul_const(&mut buffer, spec.group_opacity, width, height).unwrap();
+    }
+    buffer
+}
+
+fn draw_guided(
+    shape: &Shape,
+    area: &RoiGeometry,
+    guides: Option<&ParametricGuides<'_>>,
+    plane: &mut [f32],
+) {
+    match shape {
+        Shape::Parametric(parametric) => match guides {
+            // `parametric.c:184-189`: no guide image, mask = 1.
+            None => plane.fill(1.0),
+            Some(guides) => oracle_parametric_plane(parametric, guides, plane),
+        },
+        other => draw_member(other, area, plane),
+    }
+}
+
+fn parametric_shape(blendif: u32, input: [f32; 4], output: [f32; 4]) -> ParametricShape {
+    let mut parameters = [0.0f32; 64];
+    parameters[0..4].copy_from_slice(&input);
+    parameters[16..20].copy_from_slice(&output);
+    ParametricShape {
+        blendif,
+        parameters,
+        boost: [0.0; 16],
+        colorspace: ParametricColorspace::Lab,
+        channel: 0,
+        in_out: 0,
+        disabled: 0,
+    }
+}
+
+fn parametric_member(shape: &ParametricShape, opacity: f32, invert: bool) -> MaskShapeSettings {
+    MaskShapeSettings {
+        shape: Shape::Parametric(*shape),
+        opacity,
+        invert,
+    }
+}
+
+fn blendif_area() -> RoiGeometry {
+    RoiGeometry {
+        x: 0,
+        y: 0,
+        width: 96,
+        height: 64,
+        scale: 1.0,
+        image_width: 96,
+        image_height: 64,
+    }
+}
+
+fn circle_member() -> MaskShapeSettings {
+    MaskShapeSettings {
+        shape: Shape::Circle(CircleShape {
+            center: [0.5, 0.5],
+            radius: 0.12,
+            border: 0.08,
+        }),
+        opacity: 1.0,
+        invert: false,
+    }
+}
+
+#[test]
+fn parametric_group_fold_matches_the_oracle() {
+    let area = blendif_area();
+    let (input, output) = blendif_guides();
+    let guides = ParametricGuides {
+        input: &input,
+        output: &output,
+        width: 96,
+        height: 64,
+    };
+    let pixels = 96 * 64;
+    let parametric = parametric_member(
+        &parametric_shape(
+            (1 << 0) | (1 << 4),
+            [0.2, 0.4, 0.7, 0.85],
+            [0.1, 0.2, 0.5, 0.75],
+        ),
+        1.0,
+        false,
+    );
+    // Single parametric member.
+    let single = MaskSpec::new(vec![parametric.clone()]);
+    let mut ours = vec![0.0f32; pixels];
+    rasterize_with_guides(&single, &area, &IdentitySpace, Some(&guides), &mut ours).unwrap();
+    assert_bits_eq(
+        &ours,
+        &oracle_group_plane_guided(&single, &area, Some(&guides)),
+        "single",
+    );
+    assert_nontrivial(&ours, "single-parametric");
+    // With a feathered circle under three operators.
+    for operator in [
+        MaskOperator::Maximum,
+        MaskOperator::Minimum,
+        MaskOperator::Product,
+    ] {
+        let spec = group_spec(
+            operator,
+            vec![parametric.clone(), circle_member()],
+            false,
+            1.0,
+        );
+        let mut ours = vec![0.0f32; pixels];
+        rasterize_with_guides(&spec, &area, &IdentitySpace, Some(&guides), &mut ours).unwrap();
+        assert_bits_eq(
+            &ours,
+            &oracle_group_plane_guided(&spec, &area, Some(&guides)),
+            &format!("parametric-circle-{operator:?}"),
+        );
+        assert_nontrivial(&ours, &format!("parametric-circle-{operator:?}"));
+    }
+    // Member inversion and half opacity.
+    for (invert, opacity) in [(true, 1.0f32), (false, 0.5)] {
+        let spec = MaskSpec::new(vec![parametric_member(
+            &parametric_shape(
+                (1 << 0) | (1 << 4),
+                [0.2, 0.4, 0.7, 0.85],
+                [0.1, 0.2, 0.5, 0.75],
+            ),
+            opacity,
+            invert,
+        )]);
+        let mut ours = vec![0.0f32; pixels];
+        rasterize_with_guides(&spec, &area, &IdentitySpace, Some(&guides), &mut ours).unwrap();
+        assert_bits_eq(
+            &ours,
+            &oracle_group_plane_guided(&spec, &area, Some(&guides)),
+            &format!("parametric-inv{invert}-op{opacity}"),
+        );
+    }
+}
+
+#[test]
+fn parametric_without_guides_is_the_drawn_member_plus_one() {
+    let area = blendif_area();
+    let pixels = 96 * 64;
+    let parametric = parametric_member(
+        &parametric_shape(1, [0.2, 0.4, 0.7, 0.85], [0.0, 0.0, 1.0, 1.0]),
+        1.0,
+        false,
+    );
+    let circle = MaskSpec::new(vec![circle_member()]);
+    let mut circle_plane = vec![0.0f32; pixels];
+    rasterize(&circle, &area, &IdentitySpace, &mut circle_plane).unwrap();
+    assert!(
+        circle_plane
+            .iter()
+            .any(|value| value.to_bits() != 0x3f80_0000),
+        "the circle must leave part of the region below 1"
+    );
+    // Maximum: the parametric plane of 1.0 wins everywhere.
+    let maximum = group_spec(
+        MaskOperator::Maximum,
+        vec![circle_member(), parametric.clone()],
+        false,
+        1.0,
+    );
+    let mut ours = vec![0.0f32; pixels];
+    rasterize(&maximum, &area, &IdentitySpace, &mut ours).unwrap();
+    assert_bits_eq(
+        &ours,
+        &oracle_group_plane_guided(&maximum, &area, None),
+        "no-guides-max",
+    );
+    assert!(ours.iter().all(|value| value.to_bits() == 0x3f80_0000));
+    assert!(
+        ours.iter()
+            .zip(&circle_plane)
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "maximum must differ from the circle alone"
+    );
+    // Minimum: 1.0 is the operator's identity, so the circle decides.
+    let minimum = group_spec(
+        MaskOperator::Minimum,
+        vec![circle_member(), parametric],
+        false,
+        1.0,
+    );
+    let mut minimum_circle = vec![0.0f32; pixels];
+    let circle_minimum = group_spec(MaskOperator::Minimum, vec![circle_member()], false, 1.0);
+    rasterize(&circle_minimum, &area, &IdentitySpace, &mut minimum_circle).unwrap();
+    let mut ours = vec![0.0f32; pixels];
+    rasterize(&minimum, &area, &IdentitySpace, &mut ours).unwrap();
+    assert_bits_eq(
+        &ours,
+        &oracle_group_plane_guided(&minimum, &area, None),
+        "no-guides-min",
+    );
+    assert_bits_eq(&ours, &minimum_circle, "no-guides-min-is-circle");
+}
+
+#[test]
+fn all_neutral_parametric_members_fall_back_to_opaque() {
+    let area = blendif_area();
+    let (input, output) = blendif_guides();
+    let guides = ParametricGuides {
+        input: &input,
+        output: &output,
+        width: 96,
+        height: 64,
+    };
+    let pixels = 96 * 64;
+    let neutral = parametric_shape(1, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+    let spec = MaskSpec::new(vec![parametric_member(&neutral, 0.5, false)]);
+    let mut ours = vec![0.0f32; pixels];
+    rasterize_with_guides(&spec, &area, &IdentitySpace, Some(&guides), &mut ours).unwrap();
+    assert!(ours.iter().all(|value| value.to_bits() == 0x3f80_0000));
+    assert_bits_eq(
+        &ours,
+        &oracle_group_plane_guided(&spec, &area, Some(&guides)),
+        "all-neutral",
+    );
+    // The early return sits before the group invert and opacity
+    // (`group.c:1165-1174`): neither reaches the 1.0 plane.
+    let mut settings = MaskSpec::new(vec![parametric_member(&neutral, 1.0, false)]);
+    settings.invert_output = true;
+    settings.group_opacity = 0.5;
+    let mut ours = vec![0.0f32; pixels];
+    rasterize_with_guides(&settings, &area, &IdentitySpace, Some(&guides), &mut ours).unwrap();
+    assert!(ours.iter().all(|value| value.to_bits() == 0x3f80_0000));
+    assert_bits_eq(
+        &ours,
+        &oracle_group_plane_guided(&settings, &area, Some(&guides)),
+        "all-neutral-settings",
+    );
+}
+
+#[test]
+fn parametric_member_json_round_trips() {
+    let spec = MaskSpec::new(vec![parametric_member(
+        &parametric_shape(
+            (1 << 0) | (1 << 4),
+            [0.2, 0.4, 0.6, 0.8],
+            [0.0, 0.0, 0.45, 0.6],
+        ),
+        0.5,
+        true,
+    )]);
+    let json = serde_json::to_string(&spec).unwrap();
+    assert!(json.contains("\"kind\":\"parametric\""), "{json}");
+    assert!(json.contains("\"colorspace\":\"lab\""), "{json}");
+    let back: MaskSpec = serde_json::from_str(&json).unwrap();
+    assert_eq!(back, spec);
 }
