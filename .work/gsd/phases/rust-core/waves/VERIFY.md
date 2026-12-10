@@ -2545,5 +2545,29 @@
 - **遗留**：circle 轮廓与 ellipse 轮廓三对 sin / cos 仍是分开调用（搜过的范围内无差别）；path 经 XMP 只覆盖了三格（内部 / 越界 / 全包），平滑与自交节点的 XMP 路径没有单独的整链门（规格级门 `mask_oracle.rs` 覆盖几何本身）；parametric = 1c-c。
 - **下一步**：1c-a → 1c-b → 1c-c-1 → 1c-c-2 → 1c-d（演示）→ B14-2 → B14-3a / 3b → 波后停下汇报。
 
+## B14-1c-a / 1c-aR：蒙版组的七个组合算子 + 组反转 + 组不透明度（2026-12-10 17:23 派，17:37 首实例随会话中断被杀；19:49 → 20:54 续做 lane 65 分钟〔盒 130〕，exit 0，无孤儿；提交 `1de51aa4`〔首实例的钉子〕`f6d4dd8d` `b6041506` `1c5edf3c` `0dba8473` + 报告 `b0124151`；塔台收割 20:54 → 21:55）
+
+- **交付**：
+  1. 对照架（`f6d4dd8d`）：`group.c` 九段逐字片段（`mask_group_{maximum,minimum,sum,difference,exclusion,product,screen,fold_first,both_positive}.inc`）+ `imagebuf.c` 两段（`mask_image_{invert,mul_const}.inc`）、`csrc/mask_group_tu.c`、每个算子一个探针加 `_fold_first` / `both_positive` / `invert` / `mul_const`。`dt_iop_image_fill` 不重抽——`highlights_fill.inc` 已是同钉版的同一段，再抽一次是重复定义（续做实例核出来的）；片段 +11，守卫 430 → 441。
+  2. 模型与折叠（`b6041506`，只动 `crates/lightamer-blend`）：`MaskOperator` 七个变体（`Maximum` / `Screen` / `Minimum` / `Product` / `Sum` / `Difference` / `Exclusion`，对应上游 marker 的 `DT_MASKS_STATE_FLEXI_*` 位）；`MaskSpec` 加 `operator` / `invert_output` / `group_opacity`，缺省时 serde 不写键、`hash64` 不折字节，旧规格的 JSON 与哈希逐字节不变（既有钉子测试照绿）；`rasterize` 照 `_group_get_mask_roi_flexi`（`group.c:1001-1199`）重排：种子随算子（minimum / product 填 1.0，其余 0.0），maximum 与 difference 的首成员就地折叠，其余成员画进清零的暂存面再按算子折，组反转 `1 − x`，组不透明度在其后。extent 通道不转写（整幅折叠逐位等价，`_fold_extent` `:818-888` 的逐臂对照在报告 §2.3）；空组填 1.0 的兜底类型化为不可达（`validate` 已拒空表）。
+  3. 规格门（`1c5edf3c`，`mask_oracle.rs` 纯追加 447 行）：`group_operators_match_the_oracle_loop`（7 算子 × {2, 3 成员} × {缺省, 反转 + 0.7}，经探针逐位）、`difference_and_exclusion_put_the_first_member_first`（difference 换序不同；exclusion 两成员交换律、逐位相同——设计评审 I6）、`combine_probes_match_hand_computed_values`、`image_helpers_match_hand_computed_values`、`group_fields_serialize_only_when_non_default`。
+  4. 自审修正（`0dba8473`）：`nb_members` 计数（`member_counts` 谓词，parametric 的实体归 1c-c）；`seeds_one` 的文档说反；一条测试名与断言相反（改名 `inverted_member_contributes_nothing_to_a_difference`）；crate README 的现状行。
+- **续做**：首实例被杀时留下钉子提交 `1de51aa4`（history 的 `canonical_json` 钉子 + `mask_oracle.rs` 的 path JSON 钉子）、三个已改文件、十三个未跟踪文件。续做实例没有推倒重来，核出并修了半成品里的三处：探针函数里的语法残骸与四处 `usize` / `Result` 直接比较；`#[expect(unsafe_code)]` 挂在不含 `unsafe` 的包装上（真正含 `unsafe` 的 helper 没挂）；重复符号 `_dt_iop_image_fill`。
+- **与任务书的偏差**（lane 报告 §1 六条，塔台逐条核过）：`MaskSpec { … }` 字面量全仓不存在（都走 `MaskSpec::new`），`settings.rs` / `cache.rs` 零改动；`dt_iop_image_fill` 已在册；exclusion 换序逐位相同；非平凡性断言的措辞；JSON 键门放在 `mask_oracle.rs`（`lightamer-blend` 没有 `serde_json` 开发依赖，本批冻结 `Cargo.toml`）；模块文档一句。
+- **塔台收割**：
+  - 边界：23 个文件（对照架 17、blend 2、`mask_oracle.rs` 1、history 1、报告 + 自审日志 2），没有 Cargo、`apps/**`；`mask_oracle.rs` 相对 `c5a8687a` +465 / −0。
+  - 评审日志：设计评审（首实例，`GO`）的 I1–I10 由自审实例逐条核过，塔台复核 I1 / I3 / I8 / I9；自审 `PASS / 0 error + 4 minor`，四条都在 `0dba8473` 里处置；UTF-8 过（带坏字节对照）。
+  - 源码比对（钉版经 `git -C …/refs/dt-master show 0217b5f1d5:<path>` 读）：`group.c:1001-1199` 的循环骨架、六个 `dt_masks_combine_*` 与 `_fold_first_maximum`、`imagebuf.c` 的 `invert` / `mul_const`、glib 的 `MAX` / `MIN`（`gmacros.h:975` / `:978`，严格比较）——逐式一致。
+  - **反向对照四处**（Edit → 跑 → `git checkout --`），全部红：①非就地成员画进暂存面前不清零 → `mask_oracle` 两道红；②`hash64` 不折 `0x11` → `group_settings_move_the_hash` 红；③`validate` 去掉组不透明度的范围检查 → `validate_and_non_finite_cover_group_opacity` 红；④反转成员的式子换成代数相同、舍入不同的写法 → `mask_oracle` 两道红。①④ 在 blend 单元门上是绿的——那组门全用满覆盖成员（raw 恒 1.0）。lane 自报不红的⑤（difference 首成员改走暂存面 + maximum）与⑥（`min_c` 换 `f32::min`）读源码确认是域内的等价改坏。
+  - 测试数自数：`#[test]` 行 blend 单元 11 → 19、`mask_oracle.rs` 19 → 25（其中 1 条来自 `1de51aa4`）、history 24 → 25；合计 +15 = 1559 + 15。
+  - 塔台自己的一次读错：源码比对时先直接读了 `refs/dt-master` 的工作区文件（那里的 HEAD 是旧基线 `679d594f5d`，不是钉版）。逐文件核过——引用过的文件里只有 `blend_gui.c` 与钉版不同，而模式表那一段逐行相同，已写进任务书的行号没错；比对本身改用 `git show` 重做。
+- **验证链**（`/tmp/tower-b141ca-harvest-20261210/`，`b0124151`）：
+  - 八道 22 MP 门（21:08:18 → 21:14:29，线 50%，起跑空闲 71%）：8 / 8 过，残差与 ′-4b 收割时逐值相同（circle 0.002246、gradient 0.002651、ellipse 0.002268 / 0.002239、零裁剪样张 0.002177 / 0.002472、path 0.002632 / 0.006814 / 0.002728 LSB，`best=(0,0)`）——折叠循环重排之后单成员蒙版的出图逐位没变。门的墙钟时间比上次长（探针门 108 秒对 31.6 秒；三道引擎门各约 20 秒对 21.5 / 7.8 / 7.3 秒），我方链的计时没变（3229 / 3193 / 3672 / 3245 毫秒对 3265 / 3887 / 3826 / 3447），差在链外（解码、基线进程、盘；当时 swap 占用 6–8 GB）。偏好前后逐字节相同。
+  - 全套（21:14:30 → 21:27:50）：**1574 通过 / 0 失败 / 63 忽略**（= 1559 + 15；183 个结果组，154 个测试二进制，30 组文档测试；fmt / clippy / 对照架符号 491 都过，零警告汇总行）。分项：`lightamer-blend` 单元 35 / 35；`mask_oracle` 25 / 25；`path_oracle` 20 / 20；`mask_gate` 2 过 / 8 忽略；history 单元 48 / 48。
+  - 静态门（21:27:52 → 21:43:49）：rustdoc 门 exit 0（222 秒）、`layers` 31、`check-order-sync` 97、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、`check-oracle-symbols` 491 无重复、`cargo deny check` 四项 ok（警告 70 行 = 68 条 duplicate + 2 条 license-not-encountered，都是旧的）、`Scripts/rust-budget.sh` PASS（`target/` 19806 MB）、`extract.sh mask --check` 52 / 52、`--pincheck` OK；链前后树干净，无孤儿、无残留测试目录。
+- **遗留**：规格门的驱动函数是测试里照上游循环手写的第二份转写——驱动与实现同错则同绿，结构的真证据是 1c-b 的 22 MP 整链门；blend 手算单元门缺带非平凡 raw 值的夹具（反向对照①④不红）；parametric 成员的计数实体归 1c-c。
+- **计划卡出入**（`PLAN-AMENDMENTS.md` A-40 同批落账）：B14-1c 的组合算子是七个不是五个。
+- **下一步**：1c-b → 1c-c-1 → 1c-c-2 → 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
+
 
 
