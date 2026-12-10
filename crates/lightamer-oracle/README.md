@@ -844,3 +844,32 @@ zero-initialize by construction.
 - `oracle_mask_image_invert` / `_mul_const` pass `max_value` / `mul_value`
   straight through; the group applies them as `1.0f` and `head->group_opacity`
   exactly as upstream does.
+
+## B14-1c-c-1 additions (Lab L parametric mask)
+
+- `csrc/blendif_lab_tu.c` compiles the verbatim Lab parametric make-mask
+  chain: `dt_develop_blendif_process_parameters` (`blend.c:162-217`),
+  `_blendif_compute_factor` / `_blendif_lab_l` / `_a` / `_b` /
+  `_blendif_combine_channels` / `dt_develop_blendif_lab_make_mask`
+  (`blendif_lab.c:60-324`), `clamp_simd` (`openmp_maths.h:83-87`), and the
+  enum / macro surface from `blend.h`. `extract.sh`'s `mask` entry gains 11
+  fragments (52 -> 63 lines, manifest 441 -> 452; the `--pins` total-guard
+  moves with it).
+- `_blendif_lch` (`blendif_lab.c:133-150`) and `dt_Lab_2_LCH`
+  (`colorspaces_inline_conversions.h:803-816`) are compiled **only for the
+  linker**: the Rust transcription refuses an active C or h channel
+  (`BlendError::MaskInvalid`), and neither fragment is probed. The
+  `blendif_lab.c:19-27` `#pragma GCC optimize(... "fast-math" ...)` block is
+  not extracted (the verbatim build passes `-fno-fast-math
+  -ffp-contract=off`).
+- `mask_shim.h` gains, append-only: `DT_OMP_PRAGMA`, the
+  `dt_aligned_pixel_t` / `DT_ALIGNED_PIXEL` vocabulary, and the
+  `piece->colors` field (only `make_mask` reads it; zero in the shape TUs).
+  `dt_iop_image_fill` / `dt_iop_image_mul_const` are declared, not
+  re-defined: they already live in `highlights_tu.c` / `mask_group_tu.c`.
+- `src/lib.rs` gains `probe_blendif_process_parameters` (Lab colorspace
+  fixed: it selects the A/B `offset = 0.5`), `probe_blendif_lab_factor`, and
+  `probe_blendif_lab_make_mask` (`roi_in == roi_out`, `piece->colors = 4`,
+  guides four channels per pixel, the caller's mask plane in and out). The
+  arm64 `dt_mm_enable_flush_zero()` leg is a no-op upstream and is stubbed,
+  not transcribed.

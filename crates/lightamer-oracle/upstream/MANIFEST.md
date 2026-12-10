@@ -847,3 +847,33 @@ fold, and the two imagebuf tail helpers the group's finishing settings use
 | `mask_group_fold_first.inc` | `src/develop/masks/group.c` | `7cff2f2c` | 967-991 (`_fold_first_maximum`, `static`; wrapper in `csrc/mask_group_tu.c`) |
 | `mask_image_invert.inc` | `src/common/imagebuf.c` | `0791c030` | 399-425 (`dt_iop_image_invert`) |
 | `mask_image_mul_const.inc` | `src/common/imagebuf.c` | `0791c030` | 427-453 (`dt_iop_image_mul_const`) |
+
+## blendif Lab parametric mask (B14-1c-c-1)
+
+The parametric member's Lab make-mask, its per-channel response and the
+processed parameter blocks, plus the two link-only fragments `_blendif_lch` /
+`dt_Lab_2_LCH` (compiled so the TU links; not transcribed or probed: this
+wave refuses an active C or h channel) and the enum / macro surface the
+fragments read. `blendif_lab.c:19-27`'s file-top `#pragma GCC
+optimize(... "fast-math" ...)` is not extracted; the verbatim build already
+passes `-fno-fast-math -ffp-contract=off`.
+
+| File | Upstream path | Blob | Ranges |
+|---|---|---|---|
+| `blendif_process_parameters.inc` | `src/develop/blend.c` | `d241317e` | 162-217 (`dt_develop_blendif_process_parameters`) |
+| `blendif_lab_factor.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 60-92 (`_blendif_compute_factor`) |
+| `blendif_lab_l.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 94-105 (`_blendif_lab_l`) |
+| `blendif_lab_a.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 107-118 (`_blendif_lab_a`) |
+| `blendif_lab_b.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 120-131 (`_blendif_lab_b`) |
+| `blendif_lab_lch.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 133-150 (`_blendif_lch`, link-only) |
+| `blendif_lab_combine_channels.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 152-189 (`_blendif_combine_channels`) |
+| `blendif_lab_make_mask.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 191-324 (`dt_develop_blendif_lab_make_mask`) |
+| `blendif_lab_to_lch.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 803-816 (`dt_Lab_2_LCH`, link-only) |
+| `blendif_clamp_simd.inc` | `src/develop/openmp_maths.h` | `5db7b3ac` | 83-87 (`clamp_simd`) |
+| `blendif_mask_modes.inc` | `src/develop/blend.h` | `f96a17de` | 41-48 (colorspace enum), 99-121 (mask mode + combine enums), 886-886 (`DEVELOP_BLENDIF_PARAMETER_ITEMS`) |
+
+`dt_iop_image_fill` / `dt_iop_image_mul_const` are declared, not re-extracted:
+they already live in `highlights_tu.c` / `mask_group_tu.c` at the same pin.
+`csrc/blendif_lab_tu.c` carries the glue: `DT_BLENDIF_LAB_CH`, `M_SQRT2_F`,
+`DT_ALIGNED_ARRAY`, the arm64 no-op `dt_mm_*_flush_zero` stubs
+(`src/develop/imageop.h:690-710`), and the three `oracle_blendif_*` wrappers.

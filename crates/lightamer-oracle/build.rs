@@ -55,6 +55,7 @@ const VERBATIM_TUS: &[&str] = &[
     "csrc/mask_tu.c",
     "csrc/mask_path_tu.c",
     "csrc/mask_group_tu.c",
+    "csrc/blendif_lab_tu.c",
 ];
 
 const UPSTREAM_SOURCES: &[&str] = &[
@@ -486,6 +487,17 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/mask_group_fold_first.inc",
     "upstream/mask_image_invert.inc",
     "upstream/mask_image_mul_const.inc",
+    "upstream/blendif_process_parameters.inc",
+    "upstream/blendif_lab_factor.inc",
+    "upstream/blendif_lab_l.inc",
+    "upstream/blendif_lab_a.inc",
+    "upstream/blendif_lab_b.inc",
+    "upstream/blendif_lab_lch.inc",
+    "upstream/blendif_lab_combine_channels.inc",
+    "upstream/blendif_lab_make_mask.inc",
+    "upstream/blendif_lab_to_lch.inc",
+    "upstream/blendif_clamp_simd.inc",
+    "upstream/blendif_mask_modes.inc",
 ];
 
 fn main() {

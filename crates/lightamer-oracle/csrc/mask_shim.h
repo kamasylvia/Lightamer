@@ -43,6 +43,15 @@ typedef int gboolean;
 #define DT_OMP_FOR(...)
 #define DT_OMP_FOR_CAP_THREADS(...)
 #define DT_OMP_FOR_SIMD(...)
+// Generic pragma (`src/common/darktable.h:125`): empty without OpenMP, like
+// the loop macros above. Only `blendif_lab_make_mask`'s row loops use it.
+#define DT_OMP_PRAGMA(...)
+
+// Upstream's aligned four-lane pixel vector (`src/common/dttypes.h`): the
+// alignment is a codegen hint, so the shim drops it. Only the linking-only
+// `_blendif_lch` / `dt_Lab_2_LCH` fragments name it.
+typedef float dt_aligned_pixel_t[4];
+#define DT_ALIGNED_PIXEL
 
 #define DT_DEV_TRANSFORM_DIR_BACK_INCL 0
 #define DT_DEV_TRANSFORM_DIR_ALL 1
@@ -122,6 +131,10 @@ typedef struct dt_dev_pixelpipe_iop_t
   void *data;
   dt_iop_roi_t buf_in;
   float iscale;
+  // Channels per pixel of the module's output (`piece->colors`); only
+  // `dt_develop_blendif_lab_make_mask` reads it (4 = Lab). Zero in the shape
+  // TUs, which never touch it.
+  int colors;
 } dt_dev_pixelpipe_iop_t;
 
 typedef struct dt_iop_module_t

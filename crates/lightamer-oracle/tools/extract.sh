@@ -572,6 +572,17 @@ dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7
 dt|0217b5f1d5|src/develop/masks/group.c|7cff2f2cb79222b81f02cc4316e15b612b21b8d7|967-991|mask_group_fold_first.inc
 dt|0217b5f1d5|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|399-425|mask_image_invert.inc
 dt|0217b5f1d5|src/common/imagebuf.c|0791c030cb15feaf78c203a8d562aea8cedb2255|427-453|mask_image_mul_const.inc
+dt|0217b5f1d5|src/develop/blend.c|d241317e8edc632075a122bd602d5a457d32a63c|162-217|blendif_process_parameters.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|60-92|blendif_lab_factor.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|94-105|blendif_lab_l.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|107-118|blendif_lab_a.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|120-131|blendif_lab_b.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|133-150|blendif_lab_lch.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|152-189|blendif_lab_combine_channels.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|191-324|blendif_lab_make_mask.inc
+dt|0217b5f1d5|src/common/colorspaces_inline_conversions.h|450cfcf9bc176f192daf67dd5838c1183dc5ee5f|803-816|blendif_lab_to_lch.inc
+dt|0217b5f1d5|src/develop/openmp_maths.h|5db7b3acc5b4e531a663d252c15a4a2b5576499d|83-87|blendif_clamp_simd.inc
+dt|0217b5f1d5|src/develop/blend.h|f96a17de1f3e34da782ddb50ab6c82aaff969233|41-48,99-121,886-886|blendif_mask_modes.inc
 EOF
       ;;
     blend)
@@ -610,7 +621,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "441" ]; then echo "extract.sh: manifest has $n lines, want 441" >&2; exit 1; fi
+  if [ "$n" != "452" ]; then echo "extract.sh: manifest has $n lines, want 452" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

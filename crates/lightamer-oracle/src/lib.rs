@@ -1460,6 +1460,26 @@ unsafe extern "C" {
     fn oracle_mask_image_fill(buf: *mut f32, fill_value: f32, width: usize, height: usize);
     fn oracle_mask_image_invert(buf: *mut f32, max_value: f32, width: usize, height: usize);
     fn oracle_mask_image_mul_const(buf: *mut f32, mul_value: f32, width: usize, height: usize);
+    fn oracle_blendif_process_parameters(
+        blendif: u32,
+        parameters_in: *const f32,
+        boost: *const f32,
+        out: *mut f32,
+    );
+    fn oracle_blendif_lab_factor(value: f32, invert_mask: u32, parameters: *const f32) -> f32;
+    fn oracle_blendif_lab_make_mask(
+        blendif: u32,
+        parameters_in: *const f32,
+        boost: *const f32,
+        mask_mode: u32,
+        mask_combine: u32,
+        opacity: f32,
+        guide_in: *const f32,
+        guide_out: *const f32,
+        width: c_int,
+        height: c_int,
+        mask_io: *mut f32,
+    );
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -8614,6 +8634,142 @@ pub fn probe_mask_mul_const(
     unsafe {
         // SAFETY: the buffer holds exactly the count the wrapper scales.
         oracle_mask_image_mul_const(buffer.as_mut_ptr(), mul_value, width, height);
+    }
+    Ok(())
+}
+
+/// Verbatim `dt_develop_blendif_process_parameters`
+/// (`src/develop/blend.c:162-217`) with the blend colorspace fixed at Lab
+/// (2), the only one this wave reaches: it selects the A/B `offset = 0.5`.
+/// Writes one six-item block per channel into `out`.
+///
+/// # Errors
+///
+/// A length error when `parameters_in` / `boost` / `out` are not 64 / 16 / 96
+/// long.
+#[expect(unsafe_code)]
+pub fn probe_blendif_process_parameters(
+    blendif: u32,
+    parameters_in: &[f32],
+    boost: &[f32],
+    out: &mut [f32],
+) -> Result<(), OracleError> {
+    if parameters_in.len() != 64 {
+        return Err(OracleError::BadInput("blendif parameters not 64 values"));
+    }
+    if boost.len() != 16 {
+        return Err(OracleError::BadInput("blendif boost not 16 values"));
+    }
+    if out.len() != 96 {
+        return Err(OracleError::BadInput("blendif output not 96 values"));
+    }
+    unsafe {
+        // SAFETY: the three windows hold exactly the counts read above; the
+        // wrapper writes the 96 output slots the function documents.
+        oracle_blendif_process_parameters(
+            blendif,
+            parameters_in.as_ptr(),
+            boost.as_ptr(),
+            out.as_mut_ptr(),
+        );
+    }
+    Ok(())
+}
+
+/// Verbatim `_blendif_compute_factor`
+/// (`src/develop/blends/blendif_lab.c:60-92`): one channel's response at
+/// `value` from its six-processed-parameter block.
+///
+/// # Errors
+///
+/// A length error when `parameters` is not six values.
+#[expect(unsafe_code)]
+pub fn probe_blendif_lab_factor(
+    value: f32,
+    invert_mask: bool,
+    parameters: &[f32],
+) -> Result<f32, OracleError> {
+    if parameters.len() != 6 {
+        return Err(OracleError::BadInput("blendif factor parameters not 6"));
+    }
+    unsafe {
+        // SAFETY: the block holds exactly the six values the function reads.
+        Ok(oracle_blendif_lab_factor(
+            value,
+            u32::from(invert_mask),
+            parameters.as_ptr(),
+        ))
+    }
+}
+
+/// Verbatim `dt_develop_blendif_lab_make_mask`
+/// (`src/develop/blends/blendif_lab.c:191-324`) with `roi_in == roi_out`
+/// (`{0, 0, width, height, scale 1}`), the model's identity region, and
+/// `piece->colors = 4` (Lab). `mask_io` is the caller's prefilled plane, in
+/// and out; `guide_in` / `guide_out` are four-channel row-major.
+///
+/// # Errors
+///
+/// A length error when `parameters_in` / `boost` / the guides / `mask_io`
+/// do not match 64 / 16 / `4*width*height` / `width*height`, or when
+/// `width`/`height` do not fit `c_int`.
+#[expect(unsafe_code)]
+#[expect(clippy::too_many_arguments)] // one verbatim entry point; a struct would rename the upstream fields
+pub fn probe_blendif_lab_make_mask(
+    blendif: u32,
+    parameters_in: &[f32],
+    boost: &[f32],
+    mask_mode: u32,
+    mask_combine: u32,
+    opacity: f32,
+    guide_in: &[f32],
+    guide_out: &[f32],
+    width: usize,
+    height: usize,
+    mask_io: &mut [f32],
+) -> Result<(), OracleError> {
+    if parameters_in.len() != 64 {
+        return Err(OracleError::BadInput("blendif parameters not 64 values"));
+    }
+    if boost.len() != 16 {
+        return Err(OracleError::BadInput("blendif boost not 16 values"));
+    }
+    let pixels = width
+        .checked_mul(height)
+        .ok_or(OracleError::BadInput("blendif region overflows"))?;
+    let lanes = pixels
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("blendif guide overflows"))?;
+    if mask_io.len() != pixels {
+        return Err(OracleError::BadInput(
+            "blendif mask buffer misfits its region",
+        ));
+    }
+    if guide_in.len() != lanes || guide_out.len() != lanes {
+        return Err(OracleError::BadInput(
+            "blendif guide is not four channels per pixel",
+        ));
+    }
+    let width = c_int::try_from(width)
+        .map_err(|_| OracleError::BadInput("blendif width does not fit c_int"))?;
+    let height = c_int::try_from(height)
+        .map_err(|_| OracleError::BadInput("blendif height does not fit c_int"))?;
+    unsafe {
+        // SAFETY: every window holds exactly the counts checked above; the
+        // wrapper sizes both ROIs from `width`/`height`.
+        oracle_blendif_lab_make_mask(
+            blendif,
+            parameters_in.as_ptr(),
+            boost.as_ptr(),
+            mask_mode,
+            mask_combine,
+            opacity,
+            guide_in.as_ptr(),
+            guide_out.as_ptr(),
+            width,
+            height,
+            mask_io.as_mut_ptr(),
+        );
     }
     Ok(())
 }
