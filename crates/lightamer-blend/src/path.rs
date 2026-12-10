@@ -14,8 +14,10 @@
 //!
 //! The gate is `crates/lightamer-pipeline/tests/path_oracle.rs`, which compares
 //! the geometry and every rasterized buffer bit for bit against the verbatim
-//! fragments (`crates/lightamer-oracle/`). Product wiring is still ahead: no
-//! pipeline code calls [`path_mask_roi`] yet.
+//! fragments (`crates/lightamer-oracle/`). Product wiring is in place: the
+//! `MaskSpec` rasterizer in `mask.rs` reaches [`path_mask_roi`] through
+//! `Shape::Path`, and the spec-level gate is
+//! `crates/lightamer-pipeline/tests/mask_oracle.rs`.
 //!
 //! Not transcribed here:
 //!

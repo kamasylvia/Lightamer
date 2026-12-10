@@ -276,8 +276,10 @@ impl MaskSpec {
                 // `src/develop/masks/path.c:1605-1629`), so a negative value
                 // mirrors the feather instead of breaking an invariant, and
                 // the transcription reproduces the oracle bit for bit
-                // (B141BP4A negative-border probe: two shapes, two scales,
-                // identity and loader-crop spaces). Upstream's load-time
+                // (bit-for-bit pinned by `path_negative_border_matches_oracle` in
+                // `crates/lightamer-pipeline/tests/mask_oracle.rs`: a sharp
+                // quadrilateral, scale 1.0, identity space; the 12-group ad-hoc
+                // probe during B14-1b'-4a agreed). Upstream's load-time
                 // sanitize only repairs non-finite first-node borders
                 // (`src/develop/masks/masks.c:2508-2522`); `state` is never
                 // read by the renderer, so neither it nor the sign of
@@ -304,7 +306,7 @@ impl MaskSpec {
     /// that differ in any rendered value must differ here.
     ///
     /// Fold order per member: the shape tag, the opacity bits, the invert
-    /// flag, every float in [`Shape::for_each_float`] order, then the variant
+    /// flag, every float in `Shape::for_each_float` order, then the variant
     /// flags (`linear`, `proportional`). A path member folds two more words
     /// after its floats: the node count (`u64` little-endian, same width as
     /// the member count) and every node's `state` (`u32` little-endian, in
