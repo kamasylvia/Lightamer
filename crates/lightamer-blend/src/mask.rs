@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Drawn masks: the circle, ellipse and gradient shape models and their
-//! rasterizers (B14-1a; ellipse B14-1b).
+//! Drawn masks: the circle, ellipse, gradient and path shape models and their
+//! rasterizers (B14-1a; ellipse B14-1b; path B14-1b′-4a).
 //!
 //! Upstream counterpart: one flexi mask group whose members are the shapes
 //! listed here (`_group_get_mask_roi_flexi`, `src/develop/masks/group.c:1001`)
-//! folded with the default maximum operator, plus the three shape rasterizers
+//! folded with the default maximum operator, plus the four shape rasterizers
 //! (`_circle_get_mask_roi`, `src/develop/masks/circle.c:1151`;
 //! `_ellipse_get_mask_roi`, `src/develop/masks/ellipse.c:1790` with
 //! `_fill_mask`, `:1472`; `_gradient_get_mask_roi`,
-//! `src/develop/masks/gradient.c:1238`). Shapes are
+//! `src/develop/masks/gradient.c:1238`; `_path_get_mask_roi`,
+//! `src/develop/masks/path.c:5467`). Shapes are
 //! stored in input-image normalized coordinates, darktable's unit: centers and
 //! anchors are fractions of width/height, radii and borders fractions of
 //! `min(width, height)`, rotations in degrees.
@@ -38,6 +39,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::path::{PathNode, path_mask_roi};
 use crate::{BlendError, mask_ffi};
 
 /// One circle form (`dt_masks_point_circle_t`, `masks.h:232-238`).
@@ -86,7 +88,7 @@ pub struct EllipseShape {
 }
 
 /// A drawn shape, tagged by `"kind"` on the wire.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Shape {
     /// A circle with quadratic falloff.
@@ -95,6 +97,19 @@ pub enum Shape {
     Gradient(GradientShape),
     /// A rotated ellipse with per-axis radii.
     Ellipse(EllipseShape),
+    /// A free-form Bezier outline with per-node feathering.
+    Path(PathShape),
+}
+
+/// One path form: the node list of one upstream path shape
+/// (`dt_masks_point_path_t`, `masks.h:266-274`), in form order.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct PathShape {
+    /// Outline nodes in form order. Each node carries one
+    /// `dt_masks_point_path_t`: `corner`/`ctrl1`/`ctrl2` are fractions of
+    /// the image width/height, `border` fractions of the smaller side, and
+    /// `state` (normal/user) is stored but never read by the renderer.
+    pub nodes: Vec<PathNode>,
 }
 
 impl Shape {
@@ -103,11 +118,14 @@ impl Shape {
             Shape::Circle(_) => 0,
             Shape::Gradient(_) => 1,
             Shape::Ellipse(_) => 2,
+            Shape::Path(_) => 3,
         }
     }
 
     /// Appends every float this shape carries (for the finiteness gate and
-    /// the cache hash).
+    /// the cache hash). Visit order is the hash order; the path arm walks
+    /// node by node (`corner`, `ctrl1`, `ctrl2`, `border`), so reordering it
+    /// would move the cache key.
     fn for_each_float(&self, mut f: impl FnMut(f32)) {
         match self {
             Shape::Circle(circle) => {
@@ -144,12 +162,28 @@ impl Shape {
                     f(value);
                 }
             }
+            Shape::Path(path) => {
+                for node in &path.nodes {
+                    for value in [
+                        node.corner[0],
+                        node.corner[1],
+                        node.ctrl1[0],
+                        node.ctrl1[1],
+                        node.ctrl2[0],
+                        node.ctrl2[1],
+                        node.border[0],
+                        node.border[1],
+                    ] {
+                        f(value);
+                    }
+                }
+            }
         }
     }
 }
 
 /// One member shape plus its fold settings.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MaskShapeSettings {
     /// The shape, flattened onto this struct (`kind` picks the variant).
     #[serde(flatten)]
@@ -184,7 +218,8 @@ impl MaskSpec {
     }
 
     /// Rejects a mask that could not render: no shapes, a non-finite number,
-    /// a negative radius/border, or a member opacity outside 0..1.
+    /// a negative radius/border, an empty path, or a member opacity
+    /// outside 0..1.
     ///
     /// # Errors
     ///
@@ -231,6 +266,26 @@ impl MaskSpec {
                     return Err(BlendError::MaskInvalid);
                 }
             }
+            if let Shape::Path(path) = &member.shape {
+                // An empty node list has no outline to walk: upstream returns
+                // 0 and leaves the buffer alone (`NotEnoughPoints`), so the
+                // mask contributes nothing, same as the other shapes'
+                // zero-outline arms. Negative feather radii are accepted,
+                // not clamped: the C border math is linear in the radius
+                // (the segment p-array carries `cw * border * min(wd, ht)`,
+                // `src/develop/masks/path.c:1605-1629`), so a negative value
+                // mirrors the feather instead of breaking an invariant, and
+                // the transcription reproduces the oracle bit for bit
+                // (B141BP4A negative-border probe: two shapes, two scales,
+                // identity and loader-crop spaces). Upstream's load-time
+                // sanitize only repairs non-finite first-node borders
+                // (`src/develop/masks/masks.c:2508-2522`); `state` is never
+                // read by the renderer, so neither it nor the sign of
+                // `border` is validated here.
+                if path.nodes.is_empty() {
+                    return Err(BlendError::MaskInvalid);
+                }
+            }
         }
         Ok(())
     }
@@ -247,6 +302,14 @@ impl MaskSpec {
     /// Stable 64-bit identity of the mask (FNV-1a over every field, floats by
     /// bits): the pipeline folds it into the node's cache key, so two masks
     /// that differ in any rendered value must differ here.
+    ///
+    /// Fold order per member: the shape tag, the opacity bits, the invert
+    /// flag, every float in [`Shape::for_each_float`] order, then the variant
+    /// flags (`linear`, `proportional`). A path member folds two more words
+    /// after its floats: the node count (`u64` little-endian, same width as
+    /// the member count) and every node's `state` (`u32` little-endian, in
+    /// node order). Earlier members' bytes never move, so pre-path snapshots
+    /// keep their keys bit for bit.
     #[must_use]
     pub fn hash64(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -269,6 +332,12 @@ impl MaskSpec {
             }
             if let Shape::Ellipse(ellipse) = &member.shape {
                 fold(&[u8::from(ellipse.proportional)]);
+            }
+            if let Shape::Path(path) = &member.shape {
+                fold(&(path.nodes.len() as u64).to_le_bytes());
+                for node in &path.nodes {
+                    fold(&node.state.to_le_bytes());
+                }
             }
         }
         hash
@@ -537,6 +606,12 @@ fn fold_into(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
 
 /// Rasterizes one shape into `out` (already zeroed; only the shape's drawn
 /// rectangle is written).
+///
+/// The path arm passes `None` for the extent: this rasterizer pre-zeroes the
+/// whole plane and folds the full plane, which is exactly the NULL-extent
+/// contract (pinned by `roi_half_prefill_no_extent_matches_oracle`). The
+/// outcome is discarded: `NotEnoughPoints` only fires on an empty node list,
+/// which `validate` rejects before `rasterize` ever runs.
 fn rasterize_shape(
     shape: &Shape,
     roi: &RoiGeometry,
@@ -547,6 +622,7 @@ fn rasterize_shape(
         Shape::Circle(circle) => rasterize_circle(circle, roi, space, out),
         Shape::Gradient(gradient) => rasterize_gradient(gradient, roi, space, out),
         Shape::Ellipse(ellipse) => rasterize_ellipse(ellipse, roi, space, out),
+        Shape::Path(path) => path_mask_roi(&path.nodes, roi, space, out, None).map(|_| ()),
     }
 }
 
@@ -980,9 +1056,10 @@ mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
         CircleShape, EllipseShape, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec,
-        RoiGeometry, Shape, rasterize,
+        PathShape, RoiGeometry, Shape, rasterize,
     };
     use crate::BlendError;
+    use crate::path::PathNode;
 
     fn circle(radius: f32) -> MaskShapeSettings {
         MaskShapeSettings {
@@ -1352,10 +1429,124 @@ mod tests {
         ];
         for (member, pinned) in spec.shapes.iter().zip(singles) {
             assert_eq!(
-                MaskSpec::new(vec![*member]).hash64(),
+                MaskSpec::new(vec![member.clone()]).hash64(),
                 pinned,
                 "single-member hash moved"
             );
         }
+    }
+
+    fn path_nodes() -> Vec<PathNode> {
+        vec![
+            PathNode {
+                corner: [0.3, 0.3],
+                ctrl1: [0.3, 0.3],
+                ctrl2: [0.35, 0.25],
+                border: [0.01, 0.01],
+                state: 1,
+            },
+            PathNode {
+                corner: [0.7, 0.3],
+                ctrl1: [0.65, 0.25],
+                ctrl2: [0.7, 0.3],
+                border: [0.02, 0.015],
+                state: 1,
+            },
+            PathNode {
+                corner: [0.5, 0.7],
+                ctrl1: [0.5, 0.7],
+                ctrl2: [0.5, 0.7],
+                border: [0.01, 0.01],
+                state: 2,
+            },
+        ]
+    }
+
+    fn path_member() -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Path(PathShape {
+                nodes: path_nodes(),
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    /// The path hash nail: one pinned value, plus the arms that must move it.
+    #[test]
+    fn path_member_hash_pins_nodes_and_states() {
+        let spec = MaskSpec::new(vec![path_member()]);
+        assert_eq!(spec.hash64(), 0x4750_bf9f_2954_d8dc);
+        // The second node's feather and the third node's state both fold:
+        // changing either moves the key.
+        let mut feather = path_member();
+        if let Shape::Path(path) = &mut feather.shape {
+            path.nodes[1].border = [0.03, 0.015];
+        }
+        assert_ne!(
+            MaskSpec::new(vec![feather]).hash64(),
+            spec.hash64(),
+            "feather must fold"
+        );
+        let mut state = path_member();
+        if let Shape::Path(path) = &mut state.shape {
+            path.nodes[2].state = 1;
+        }
+        assert_ne!(
+            MaskSpec::new(vec![state]).hash64(),
+            spec.hash64(),
+            "state must fold"
+        );
+        let mut reversed = path_member();
+        if let Shape::Path(path) = &mut reversed.shape {
+            path.nodes.reverse();
+        }
+        assert_ne!(
+            MaskSpec::new(vec![reversed]).hash64(),
+            spec.hash64(),
+            "node order must fold"
+        );
+    }
+
+    #[test]
+    fn path_validate_covers_empty_nonfinite_and_signed_feather() {
+        let empty = MaskSpec::new(vec![MaskShapeSettings {
+            shape: Shape::Path(PathShape { nodes: vec![] }),
+            opacity: 1.0,
+            invert: false,
+        }]);
+        assert_eq!(empty.validate(), Err(BlendError::MaskInvalid));
+        let mut bad = path_member();
+        if let Shape::Path(path) = &mut bad.shape {
+            path.nodes[0].corner[0] = f32::NAN;
+        }
+        assert_eq!(
+            MaskSpec::new(vec![bad]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        // A negative feather mirrors upstream instead of breaking it
+        // (B141BP4A probe): accepted.
+        let mut negative = path_member();
+        if let Shape::Path(path) = &mut negative.shape {
+            for node in &mut path.nodes {
+                node.border = [-0.02, -0.02];
+            }
+        }
+        assert_eq!(MaskSpec::new(vec![negative]).validate(), Ok(()));
+        // `state` is stored, never rendered: any value validates.
+        let mut any_state = path_member();
+        if let Shape::Path(path) = &mut any_state.shape {
+            for node in &mut path.nodes {
+                node.state = 999;
+            }
+        }
+        assert_eq!(MaskSpec::new(vec![any_state]).validate(), Ok(()));
+        // The opacity gate still applies to path members.
+        let mut over = path_member();
+        over.opacity = 1.5;
+        assert_eq!(
+            MaskSpec::new(vec![over]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
     }
 }

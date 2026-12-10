@@ -1617,10 +1617,11 @@ mod tests {
         let kinds: Vec<&str> = spec
             .shapes
             .iter()
-            .map(|member| match member.shape {
+            .map(|member| match &member.shape {
                 Shape::Circle(_) => "circle",
                 Shape::Gradient(_) => "gradient",
                 Shape::Ellipse(_) => "ellipse",
+                Shape::Path(_) => "path",
             })
             .collect();
         assert_eq!(
@@ -1644,10 +1645,11 @@ mod tests {
         let kinds: Vec<&str> = spec
             .shapes
             .iter()
-            .map(|member| match member.shape {
+            .map(|member| match &member.shape {
                 Shape::Circle(_) => "circle",
                 Shape::Gradient(_) => "gradient",
                 Shape::Ellipse(_) => "ellipse",
+                Shape::Path(_) => "path",
             })
             .collect();
         assert_eq!(
