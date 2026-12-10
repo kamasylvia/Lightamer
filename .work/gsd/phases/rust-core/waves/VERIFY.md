@@ -2497,5 +2497,31 @@
 - **遗留**：无。
 - **下一步**：账本提交 → 推双远端 → #32 评论（带勘误）→ ′-4a（模型接入 + 规格级门 + CLI）→ ′-4b（XMP + 整链门）→ B14-1c → B14-2 → B14-3a / 3b → 波后停下汇报。
 
+## B14-1b′-4a：path 形状接进蒙版模型（2026-12-10 13:50 → 14:59；lane 69 分钟〔盒 150〕，exit 0，无孤儿；提交 `19b1603b` `80920607` `9d726919` `a937d43e` `8f6fb2af` `cf873fbf` + 报告 `ca08bf0a`；注释订正 FIXDOC-1 `c20f86e6`；塔台收割 15:00 → 16:00）
+
+- **交付**：
+  1. 钉子（`19b1603b`）：五成员规格的 JSON 串与 `hash64`（整规格 + 五个单成员）在动模型之前钉住。JSON 钉子落在 `mask_oracle.rs`——`lightamer-blend` 没有 `serde_json` 依赖，锁文件不许动（任务书写的位置不对）。
+  2. 模型（`80920607`）：`PathShape { nodes }` 与 `Shape::Path`；`Shape` 与 `MaskShapeSettings` 去 `Copy`（三个内层形状保留——去掉会让 `mask_oracle.rs` 既有 12 处编译错，而那个文件只许追加）；`tag()` = 3；`for_each_float` 逐节点 8 个浮点；`hash64` 在浮点之后折节点数（u64 小端）与逐节点 `state`（u32 小端）；`validate` 拒空节点表、负羽化接受；`rasterize_shape` 的 path 臂接 `path_mask_roi(…, None)`。
+  3. 规格级门（`9d726919`）：`mask_oracle.rs` 七道，逐位对 `probe_mask_path_roi`——ROI 在 path 内（整幅 1.0）/ 跨边缘（平滑、折线、自交三组节点，先断言跳过区的无效坐标样本再比）/ 只有羽化带 / 缩放 0.5 与 0.25 / 裁剪坐标架（与不裁剪的输出必须不同）/ 全幅两臂（唯二的全幅用例）/ 与 circle 两成员折叠（含 path 整个落在 ROI 外）。
+  4. CLI（`a937d43e`）：`--mask-path`，节点用 `;` 分隔，每个节点 `X,Y`（控制点与节点重合、羽化 0、state 1）或 `X,Y,C1X,C1Y,C2X,C2Y,B0,B1`；四个 `--mask-*` 共用法保序；九条用法错误各一例。
+  5. **成对 sin / cos（`8f6fb2af`，`fix`）**：lane 找到了正对照——ellipse 填充那一对（旋转 7°，像素 1173：分开调用 `0x3f7f3798`，对照架 `0x3f7f3797`）与 gradient 旋转那一对（旋转 −141.5°，像素 0：`0x3e7547b7` 对 `0x3e7547ab`）；两处换成 `sincos_f32`，换前红、换后绿。circle 轮廓一对（690 组扫描）与 ellipse 轮廓两对在搜过的范围内融合与分开没有可观测差别，按「找不到不换」保留分开调用。**含义：此前 ellipse 与 gradient 的逐位门绿，是夹具角度下恰好一致；22 MP 门看不出来（差在 1 ulp，远在门的容差内）。**
+  6. 自审三条 minor 的修正（`cf873fbf`）：负羽化的树内门 `path_negative_border_matches_oracle`；`mask_opt` 由通配臂改成四个显式臂；融合门红侧的两个像素写进门的注释。
+- **负羽化**：上游的羽化数学对半径线性（`path.c:1605-1629`），负值把羽化镜像到另一侧，不是未定义；lane 的临时探针在 12 组配置上（平滑 / 折线 × 缩放 1.0 / 0.5 × 恒等 / 裁剪，加跨窗复测）对照架与 `path_mask_roi` 逐位相等、不 panic → 接受。上游读入时的卫生检查只修首节点的非有限羽化（`masks/masks.c:2508-2522`），不管符号；图形界面把羽化钳在 [0.0005, 1.0]，负值只能经手写输入进入。树内提交的门只覆盖其中一格（折线四边形、缩放 1.0、恒等坐标架）。
+- **塔台收割**：
+  - 边界：八个文件（五个产品 / 测试 / 文档 + 三个 `waves/` 文件），+1295 / −22；`path.rs` 只有 `sincos_f32` 两处 `pub(crate)`（§2.5 改了调用点，属任务书许可）；`mask_oracle.rs` 零删除行；没有 Cargo、`xmp.rs`、对照架、`path_oracle.rs`。
+  - 评审日志三查：设计评审 `NO-GO / 3 error`（另 7 条 minor），三条 error 在动代码前处置；自审 `PASS / 0 error + 3 minor`，三条已修；UTF-8 都过。
+  - 四个套件亲跑（`ca08bf0a`）：`lightamer-blend` 27 / 27（24 + 3）；`mask_oracle` 19 / 19（9 + 10）；`path_oracle` 20 / 20；CLI 的 `path_mask_parses_nodes_and_keeps_flag_order` 过。
+  - **反向对照六处**（Edit 改 → 跑 → `git checkout --`），全部红在主断言：①gradient 旋转对改回分开调用：融合门红（`fused-gradient: pixel 0 differs`）；②ellipse 填充对改回分开调用：融合门红（`fused-ellipse: pixel 1173 differs`）；③塔台自选——path 接线丢掉首节点：七道 path 门红；④塔台自选——`hash64` 去掉节点数：哈希钉子红；⑤塔台自选——空 path 的校验关掉：`validate` 单测红（`left: Ok(()), right: Err(MaskInvalid)`）；⑥塔台自选——CLI 的两个羽化字段对调：解析测试红（`[0.02, 0.01]` 对 `[0.01, 0.02]`）。
+  - **塔台任务书的不精确**（lane 与设计评审查出；行为结论都没错）：「三处调 `dt_masks_get_mask_roi(…, NULL)`」——1099 行其实是条件式，path 可以走带 extent 的那条臂；`extent = None` 的正确依据是我方 `rasterize` 预清零整平面 + 整平面折叠。「path 进 XMP 时显式报错」——CLI 的 `emit-xmp` 子命令不收蒙版旗标，没有这条路径，那条要求已删。JSON 钉子的位置（见上）。负羽化的验收标准原写「不 panic 不越界就接受」，评审指出太弱，改成对照架逐位相等。
+- **验证链**（`/tmp/tower-b141bp4a-harvest-20261210/`）：
+  - 六道既有 22 MP 蒙版门（15:09:29 → 15:13:31，线 50%，起跑空闲 64%）：6 / 6 过——`mask_probe_baseline_reads_the_group` 34.0 秒、峰值 1595 MB；`mask_shapes_match_baseline` 26.6 秒、2835 MB（circle 均值 0.002246、gradient 0.002651 LSB）；`mask_engine_export_matches_probe` 19.0 秒、3025 MB；`mask_zero_crop_sample_matches_baseline` 25.9 秒、3812 MB（0.002177 / 0.002472）；`ellipse_matches_baseline` 39.0 秒、3276 MB（0.002268 / 0.002239）；`mask_engine_ellipse_export_matches_probe` 6.9 秒、2789 MB。偏好前后逐字节相同。读数与 ′-4a 之前相同——两处 sin / cos 的 1 ulp 修正不改变 22 MP 门的读数。
+  - 全套（15:13:32 → 15:24:22，`ca08bf0a`）：**1557 通过 / 0 失败 / 61 忽略**（= 1543 + 14：blend +3、`mask_oracle` +10、CLI +1；183 个结果组，154 个测试二进制，30 组文档测试；fmt / clippy / 对照架符号 470 都过，零警告汇总行）。
+  - 静态门（15:24:23 → 15:27:45）：`layers` 31、`check-order-sync` 97、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、`check-oracle-symbols` 470、`cargo deny check` 四项 ok（yanked 0 条，68 条 duplicate 是旧的）、`Scripts/rust-budget.sh` PASS（`target/` 19355 MB）、`extract.sh mask --check` 41 / 41、`--pincheck` OK；**rustdoc 门红**（exit 101）：`mask.rs:307` 的文档注释用方括号链接了私有的 `Shape::for_each_float`，`-D warnings` 下是 error——全套脚本里没有这道门，只有塔台的十项静态门里有。
+  - **FIXDOC-1**（微型修复 lane，15:30 → 15:36，exit 0，无孤儿；提交 `c20f86e6`，`mask.rs` 与 `path.rs` 两个文件，+9 / −5）：只改注释三处——`hash64` 的文档注释把方括号链接私有的 `Shape::for_each_float` 改成行内代码；`path.rs` 文件头那句「产品接线待办」改成现状（`MaskSpec` 光栅化经 `Shape::Path` 调到 `path_mask_roi`，规格级门在 `mask_oracle.rs`）；`validate` 里引用的「12 组临时探针」改成指向树内的门 `path_negative_border_matches_oracle`（它只覆盖一格）。塔台机检：`git diff ca08bf0a..c20f86e6 -- crates` 里非注释的增删行为零。
+  - **订正后的最终链**（`c20f86e6`，15:37:22 → 15:52:30）：全套 **1557 通过 / 0 失败 / 61 忽略**（183 个结果组；fmt / clippy / 对照架符号 470 都过，零警告汇总行）；十项静态门全绿，含此前红的那道 rustdoc（exit 0，49 秒）——`layers` 31、`check-order-sync` 97、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、`check-oracle-symbols` 470、`cargo deny check` 四项 ok（yanked 0 条；警告 70 行 = 68 条 duplicate + 2 条 license-not-encountered，都是旧的）、`Scripts/rust-budget.sh` PASS（`target/` 19365 MB）、`extract.sh mask --check` 41 / 41、`--pincheck` OK；链前后树干净。六道 22 MP 门没有重跑（订正只动注释，已机检）。
+- **教训**：执行 lane 的任务书要加一条「对动过的每个 crate 跑 rustdoc 门」（已加进 ′-4b、1c-a、1c-b、1c-d 的任务书）。
+- **遗留**：path 经 XMP 对真实基线的整链门 = ′-4b；circle 轮廓与 ellipse 轮廓三对 sin / cos 仍是分开调用（搜过的范围内无差别）；parametric = 1c-c。
+- **下一步**：′-4b → 1c-a → 1c-b → 1c-c → 1c-d（演示）→ B14-2 → B14-3a / 3b → 波后停下汇报。
+
 
 
