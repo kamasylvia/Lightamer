@@ -2569,5 +2569,29 @@
 - **计划卡出入**（`PLAN-AMENDMENTS.md` A-40 同批落账）：B14-1c 的组合算子是七个不是五个。
 - **下一步**：1c-b → 1c-c-1 → 1c-c-2 → 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
 
+## B14-1c-b / 1c-bR：蒙版组设置的 XMP 形式 + 22 MP 整链门（2026-12-10 21:55 首实例开工、22:19 因模型连接中断退出；22:21 → 23:21 续做 lane 60 分钟〔盒 150〕，exit 0，无孤儿；提交 `76cfd85d`〔首实例的钉子〕`4ee9ebc0` `28fb02ab` `36cdd207` `498952e3` + 报告 `e1edd128` `5298841e` `ac69a149`；塔台收割 23:21 → 12-11 00:25）
+
+- **交付**：
+  1. 钉子（`76cfd85d`）：缺省设置的 marker 240 字节钉成手写十六进制 golden（`DEFAULT_MARKER_HEX`）。
+  2. XMP 模型（`4ee9ebc0`，`xmp.rs`）：`MaskGroup` 加 `operator` / `invert_output` / `group_opacity`；marker 的 `state` = `1 << 18` | 算子位 | 输出反转 `1 << 16`，偏移 172 写组不透明度；手写 `Default`（不透明度 1.0——派生的 `Default` 会给 0.0，把所有缺省组变成空蒙版）；算子类型复用 `lightamer_blend::mask::MaskOperator`（经模块路径；`crates/**` 冻结，不加重导出），`operator_state_bit` 只管枚举到位的映射。单元测试五个：缺省 marker、七个算子的 `state` 四字节、输出反转、偏移 172 的三个取值、显式缺省与不给设置逐字节相同——期望值全是手写常量。
+  3. 整链门（`28fb02ab`，`mask_gate.rs` 纯追加 469 行）：`operators_match_baseline`——两个部分相交、带羽化的形状（圆心 (0.44, 0.5)，硬半径 0.12、羽化 0.04；椭圆心 (0.56, 0.5)，硬半径 0.12 × 0.08、旋转 20°），八个变体（六个非缺省算子、组反转、组不透明度 0.6）；每个变体走 `run_masked_variant`（基线出图、`-d pipe` 的 `blend with form`、四道硬门、最佳对齐），再加读**基线**出图的三个点的区域断言（(2265, 1879) 只在 A、(2820, 1879) A∩B、(288, 192) 两者之外；「介于两者之间」一档自校准：先证两个参照差 > 40 LSB，再证严格介于其间、不等于任何一个、增益落在 0.5..=0.7）。另两个引擎门 `mask_engine_difference_export_matches_probe` / `mask_engine_group_invert_export_matches_probe`（引擎导出对探针逐字节；蒙版 JSON 取自 `MaskSpec` 自己的序列化）。
+  4. CLI（`36cdd207`）：`--mask-op NAME` / `--mask-invert-output` / `--mask-opacity V`；名字走 serde（单一来源，没有第二张拼写表）；`--mask-op` 给两次、组旗标没有形状、不透明度非有限或越界都是用法错误；六个 CLI 单测；HELP / README / `check_only` 三处同批。
+  5. 自审修正（`498952e3`）：两处夹具注释说错（「椭圆的心在圆内」——心距 710 px 大于圆的外缘 632 px；「离硬边数个羽化宽」——重叠点只有 0.75 / 0.55 个羽化宽，取值为 1 是因为羽化在硬半径之外）；过滤器 `LIGHTAMER_MASK_OP_ONLY` 的空跑防护（未知名 panic、至少跑一个变体）。
+- **中断与续做**：首实例的 omp 进程 22:19 报 `OpenCode Go: connection lost mid-reply (http2: client connection lost)`，以 exit 0 退出，没有收尾消息、没有报告，`xmp.rs` 的半成品留在工作树里。续做实例没有推倒重来：对着设计评审复核了半成品（I1 / I2 / I5 已在），再往下做。
+- **设计评审查出两处 error**（动代码之前处置）：派生 `Default` 会让 `group_opacity` = 0.0；`lightamer_blend::MaskOperator` 这个路径不存在（枚举只在 `mask` 模块里）。另有八条（「介于两者之间」的固定阈值会假红 → 自校准；字面量 10 处 → 实为 11 处；README 同步点；CLI 单测清单；报告措辞；迭代期过滤器；引擎门拆成两个测试函数）全部处置。
+- **lane 自己的一次跑红**：第一次跑 `operators_match_baseline`（22:47）红在 `op-minimum` 的「只在 A」——它把 minimum / product 在这一格写成了「混合」（`min(1, 0) = 0`、`1 · 0 = 0`，应为不混合）。改表后第二次绿。任务书的表本来就是「不混合」；这次红反过来证明区域断言对算子类别有判别力。
+- **塔台收割**：
+  - 边界：产品面只有 `apps/lightamer-cli` 的四个文件（`xmp.rs` +144 / −3、`mask_gate.rs` +490 / −0、`main.rs` +177 / −1、README 的探针一行 +1 / −1），没有 `crates/**`、Cargo、`develop_probe.rs`。删掉的几行情有可原（marker 的两处常量写入与一句注释、`MaskSpec::new` 一行、README 的旧行）。
+  - 评审日志：设计评审 `NO-GO` 10 条、自审 `PASS / 0 error + 3 minor`，逐条对着代码核过处置；UTF-8 过（带坏字节对照）。
+  - 源码比对（钉版经 `git show`）：`src/develop/masks.h:62-125` 的状态位（screen `1<<9`、minimum `1<<12`、product `1<<15`、`OP_INVERT 1<<16`、`GROUP_MARKER 1<<18`、sum `1<<19`、difference `1<<20`、exclusion `1<<21`）与 `operator_state_bit` 逐位一致；`dt_masks_point_group_t`（`:325-342`）4 + 4 + 4 + 4 + 28 + 128 → `group_opacity` 在偏移 172，加 64 字节 preset note 共 240。单测里八个 `state` 四字节与 0.6 的 `9a 99 19 3f` 塔台手算过。
+  - **反向对照五处**，全部红。单元级四处（`cargo test -p lightamer-cli --lib`）：①minimum 写成 product 的位 → `operator_state_bits_are_pinned` 红；②偏移 172 不写组不透明度 → `group_opacity_rides_offset_172` 红；③输出反转写成成员的 `INVERSE` 位 → `output_invert_sets_bit_16` 红；④`Default` 的不透明度改 0.0 → `default_group_marker_is_pinned_byte_for_byte` 加 g12 / g13 两份 golden 侧车一起红。链级一处：⑤minimum 写成 product 的位、`LIGHTAMER_MASK_OP_ONLY=op-minimum` 只跑一格 → 红在四道硬门（均值 1.198 LSB 对正常 0.002，最大 3230，`in_tol` 0.9988）——minimum 与 product 在三个点上的区域格局相同，区域断言分不开它们，硬门能。⑤失败留下的 446 MB 临时目录已清。
+  - 0.6 的实测增益是 0.646 而不是 0.600：混合在显示域线性值上做，PNG 存的是编码后的值。塔台按 γ 2.4 复算得 37547，对实测 37505，解释成立。
+- **验证链**（`/tmp/tower-b141cb-harvest-20261210/`，`ac69a149`；lane 的绿读数落在最后两个修正提交之前，这一轮才是最终提交上的读数）：
+  - 十一道 22 MP 门（门跑器 23:35 起等了 4 分钟线——空闲 42% 起步，同机用户自己的会话在跑重活；23:42:09 → 23:56:38，线 50%）：11 / 11 过。既有八道的残差与前两次收割逐值相同。`operators_match_baseline` 157 秒、峰值 3861 MB：八个变体 `max = 1`、`p99 = 0`、`in_tol = 1.000000000`，均值 0.002146–0.002704 LSB；区域表八列三行逐格落位（minimum / product [不混合, 混合, 不混合]；screen / sum [混合, 混合, 不混合]；difference / exclusion [混合, 不混合, 不混合]；反转 [不混合, 不混合, 混合]；不透明度 [介于, 介于, 不混合]，两点读数 30194 → 37505 → 41511 与 7465 → 9860 → 11172）。**基线的 extent 通道（maximum / minimum / product / difference 走的优化路）与整幅通道（screen / sum / exclusion）都与我方整幅折叠一致**——1c-a 留下的「规格门证不到循环结构」由这一道门补上。两道引擎门各约 8 秒，`engine == probe`。偏好前后逐字节相同。
+  - 全套（23:56:39 → 00:06:01）：**1585 通过 / 0 失败 / 66 忽略**（= 1574 + 11：xmp 单测 5、CLI 单测 6；忽略 63 + 3：本批三个新门；183 个结果组，154 个测试二进制，30 组文档测试；fmt / clippy / 对照架符号 491 都过，零警告汇总行）。分项：CLI 单元 109 + 14；`mask_gate` 2 过 / 11 忽略；`lightamer-blend` 35；`mask_oracle` 25；history 48。
+  - 静态门（00:06:01 → 00:11:17）：rustdoc 门 exit 0（83 秒）、`layers` 31、`check-order-sync` 97、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、`check-oracle-symbols` 491、`cargo deny check` 四项 ok（警告 70 行 = 68 条 duplicate + 2 条 license-not-encountered，都是旧的）、`Scripts/rust-budget.sh` PASS（`target/` 19908 MB）、`extract.sh mask --check` 52 / 52、`--pincheck` OK；链前后树干净，无孤儿、无残留测试目录。
+- **遗留**：`--mask-opacity` 给两次不报错（取第一个；任务书只要求 `--mask-op`）；`28fb02ab` 的提交正文里留着一句错话（历史不改写）；blend 手算单元门的夹具仍全是满覆盖成员（规格门与整链门已覆盖非平凡值，补夹具属低优先）。
+- **下一步**：1c-c-1 → 1c-c-2 → 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
+
 
 
