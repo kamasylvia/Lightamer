@@ -1182,3 +1182,470 @@ fn five_member_json_spelling_is_pinned() {
     let back: MaskSpec = serde_json::from_str(&json).expect("mask round-trips");
     assert_eq!(back, spec, "the pinned spelling must read back");
 }
+
+// ---------------------------------------------------------------------------
+// Path shapes through `MaskSpec` (B141BP4A §2.3): bit-exact against
+// `probe_mask_path_roi`, reusing the `path_oracle` node fixtures.
+// ---------------------------------------------------------------------------
+
+use lightamer_blend::mask::PathShape;
+use lightamer_blend::path::{INVALID_COORDINATE, PathNode, path_points};
+use lightamer_oracle::probe_mask_path_roi;
+
+/// Sharp (polygonal) node: controls coincide with the corner.
+fn path_sharp(corner: [f32; 2]) -> PathNode {
+    PathNode {
+        corner,
+        ctrl1: corner,
+        ctrl2: corner,
+        border: [0.0, 0.0],
+        state: 1,
+    }
+}
+
+fn path_square(corners: &[[f32; 2]]) -> Vec<PathNode> {
+    corners.iter().map(|&c| path_sharp(c)).collect()
+}
+
+/// Control points from `_path_catmull_to_bezier`, the same f32 order.
+fn path_catmull_to_bezier(
+    p1: [f32; 2],
+    p2: [f32; 2],
+    p3: [f32; 2],
+    p4: [f32; 2],
+) -> ([f32; 2], [f32; 2]) {
+    let b1 = [
+        (-p1[0] + 6.0 * p2[0] + p3[0]) / 6.0,
+        (-p1[1] + 6.0 * p2[1] + p3[1]) / 6.0,
+    ];
+    let b2 = [
+        (p2[0] + 6.0 * p3[0] - p4[0]) / 6.0,
+        (p2[1] + 6.0 * p3[1] - p4[1]) / 6.0,
+    ];
+    (b1, b2)
+}
+
+/// The same corner loop smoothed the way `_path_init_ctrl_points` does.
+fn path_smooth_loop(corners: &[[f32; 2]]) -> Vec<PathNode> {
+    let n = corners.len();
+    let mut nodes: Vec<PathNode> = corners
+        .iter()
+        .map(|&corner| PathNode {
+            corner,
+            ctrl1: corner,
+            ctrl2: corner,
+            border: [0.0, 0.0],
+            state: 1,
+        })
+        .collect();
+    for i in 0..n {
+        let p1 = corners[(i + n - 1) % n];
+        let p2 = corners[i];
+        let p3 = corners[(i + 1) % n];
+        let p4 = corners[(i + 2) % n];
+        let (b1, b2) = path_catmull_to_bezier(p1, p2, p3, p4);
+        nodes[i].ctrl2 = b1;
+        nodes[(i + 1) % n].ctrl1 = b2;
+    }
+    nodes
+}
+
+fn path_with_border(mut nodes: Vec<PathNode>, border: f32) -> Vec<PathNode> {
+    for node in &mut nodes {
+        node.border = [border, border];
+    }
+    nodes
+}
+
+fn path_with_border_per_node(mut nodes: Vec<PathNode>, radius: &[f32]) -> Vec<PathNode> {
+    assert_eq!(nodes.len(), radius.len(), "one radius per node");
+    for (node, &r) in nodes.iter_mut().zip(radius) {
+        node.border = [r, r];
+    }
+    nodes
+}
+
+/// Nine floats per node: corner, ctrl1, ctrl2, border, state.
+fn flat_path_nodes(nodes: &[PathNode]) -> Vec<f32> {
+    let mut out = Vec::with_capacity(nodes.len() * 9);
+    for node in nodes {
+        out.extend_from_slice(&node.corner);
+        out.extend_from_slice(&node.ctrl1);
+        out.extend_from_slice(&node.ctrl2);
+        out.extend_from_slice(&node.border);
+        out.push(node.state as f32);
+    }
+    out
+}
+
+fn path_spec(nodes: Vec<PathNode>) -> MaskSpec {
+    MaskSpec::new(vec![member(Shape::Path(PathShape { nodes }))])
+}
+
+/// Our `rasterize` against the verbatim probe over the same zeroed plane.
+fn assert_path_matches(nodes: &[PathNode], r: &RoiGeometry, space: &dyn MaskSpace, label: &str) {
+    let spec = path_spec(nodes.to_vec());
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, r, space, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+    let region = MaskRegion {
+        x: r.x,
+        y: r.y,
+        width: r.width,
+        height: r.height,
+        scale: r.scale,
+        image_width: i32::try_from(r.image_width).unwrap(),
+        image_height: i32::try_from(r.image_height).unwrap(),
+        crop_x: 0,
+        crop_y: 0,
+    };
+    probe_mask_path_roi(&flat_path_nodes(nodes), &region, &mut theirs)
+        .expect("oracle accepts the region");
+    assert_bits_eq(&ours, &theirs, label);
+}
+
+/// The smooth closed loop with per-node feathers.
+fn smooth_feathered_loop() -> Vec<PathNode> {
+    path_with_border_per_node(
+        path_smooth_loop(&[[0.3, 0.3], [0.7, 0.25], [0.75, 0.7], [0.35, 0.75]]),
+        &[0.02, 0.03, 0.025, 0.035],
+    )
+}
+
+/// The sharp quadrilateral (controls coincide with the corners).
+fn sharp_quad() -> Vec<PathNode> {
+    path_with_border(
+        path_square(&[[0.2, 0.2], [0.8, 0.2], [0.8, 0.8], [0.2, 0.8]]),
+        0.01,
+    )
+}
+
+/// The sharp triangle with a feather wide enough to open skip zones.
+fn skip_triangle() -> Vec<PathNode> {
+    path_with_border(
+        path_square(&[[0.5, 0.15], [0.85, 0.75], [0.15, 0.75]]),
+        0.05,
+    )
+}
+
+#[test]
+fn path_inside_fills_the_whole_roi() {
+    // A small region wholly inside the loop: the coarse middle-row scan sees
+    // an odd sample count, so upstream fills the stamp and skips the feather.
+    let nodes = path_smooth_loop(&[[0.3, 0.3], [0.7, 0.25], [0.75, 0.7], [0.35, 0.75]]);
+    let r = roi(2800, 1800, 200, 200, 1.0);
+    assert_path_matches(&nodes, &r, &IdentitySpace, "path-inside");
+    let spec = path_spec(nodes);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+    assert!(
+        ours.iter().all(|v| v.to_bits() == 1.0f32.to_bits()),
+        "path-inside: the encircled region must read all ones"
+    );
+}
+
+#[test]
+fn path_edge_crossing_matches_oracle() {
+    // The smooth loop with per-node feathers, the sharp quad, and the
+    // self-intersecting triangle, each over a window that straddles its rim
+    // so the feather band is actually exercised.
+    let cases: [(Vec<PathNode>, RoiGeometry, &str); 3] = [
+        (
+            smooth_feathered_loop(),
+            roi(1500, 800, 500, 400, 1.0),
+            "path-edge-smooth",
+        ),
+        (
+            sharp_quad(),
+            roi(1000, 700, 500, 400, 1.0),
+            "path-edge-polygon",
+        ),
+        (
+            skip_triangle(),
+            roi(2000, 1000, 1800, 1800, 1.0),
+            "path-edge-skip",
+        ),
+    ];
+    for (nodes, r, label) in &cases {
+        if *label == "path-edge-skip" {
+            let head = 3 * nodes.len();
+            let border = path_points(nodes, (IMAGE_W, IMAGE_H), &IdentitySpace, true)
+                .border
+                .unwrap();
+            assert!(
+                (head..border.len() / 2)
+                    .any(|i| border[i * 2].to_bits() == INVALID_COORDINATE.to_bits()),
+                "{label}: the fixture must carry a skip zone"
+            );
+        }
+        assert_path_matches(nodes, r, &IdentitySpace, label);
+        let spec = path_spec(nodes.clone());
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, r, &IdentitySpace, &mut ours).unwrap();
+        assert!(
+            ours.iter().any(|v| *v > 0.0 && *v < 1.0),
+            "{label}: the window misses the feather band, gate is vacuous"
+        );
+        let shifted = RoiGeometry { x: r.x + 40, ..*r };
+        let mut moved = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &shifted, &IdentitySpace, &mut moved).unwrap();
+        assert!(
+            ours.iter()
+                .zip(&moved)
+                .any(|(a, b)| a.to_bits() != b.to_bits()),
+            "{label}: shifting the window changed nothing (control is not a control)"
+        );
+    }
+}
+
+#[test]
+fn path_feather_only_matches_oracle() {
+    // Above the loop's topmost path sample but inside the feather's reach:
+    // no pixel reaches 1, some lift off 0.
+    let nodes = path_with_border(
+        path_smooth_loop(&[[0.3, 0.3], [0.7, 0.25], [0.75, 0.7], [0.35, 0.75]]),
+        0.03,
+    );
+    let r = roi(2700, 710, 400, 110, 1.0);
+    assert_path_matches(&nodes, &r, &IdentitySpace, "path-feather");
+    let spec = path_spec(nodes);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+    assert!(
+        ours.iter().all(|v| *v < 1.0),
+        "path-feather: no hard fill this far out"
+    );
+    assert!(
+        ours.iter().any(|v| *v > 0.0),
+        "path-feather: the falloff must reach the window"
+    );
+}
+
+#[test]
+fn path_scaled_offset_matches_oracle() {
+    // Half and quarter resolution with a nonzero origin: the quad crosses the
+    // window after the shift/scale.
+    for (x, y, width, height, scale, label) in [
+        (100, 80, 2000, 1500, 0.5, "path-scale05"),
+        (50, 40, 1000, 750, 0.25, "path-scale025"),
+    ] {
+        let r = roi(x, y, width, height, scale);
+        let nodes = sharp_quad();
+        assert_path_matches(&nodes, &r, &IdentitySpace, label);
+        let spec = path_spec(nodes);
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+        assert!(
+            ours.iter().any(|v| *v > 0.0 && *v < 1.0),
+            "{label}: the window misses the feather band, gate is vacuous"
+        );
+    }
+}
+
+#[test]
+fn path_crop_matches_oracle_and_differs_from_uncropped() {
+    // The 22 MP gate sample's loader crop (140/96 over 5920x3950). The
+    // window straddles the loop's left/top rim in uncropped input pixels.
+    let nodes = smooth_feathered_loop();
+    let r = roi_uncropped(1400, 800, 500, 400, 1.0);
+    let crop_space = CropSpace::new(CROP[0], CROP[1]);
+    let spec = path_spec(nodes.clone());
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &crop_space, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+    probe_mask_path_roi(
+        &flat_path_nodes(&nodes),
+        &region_with_crop(&r, CROP),
+        &mut theirs,
+    )
+    .expect("oracle accepts the region");
+    assert_bits_eq(&ours, &theirs, "path-crop");
+    assert!(
+        ours.iter().any(|v| *v > 0.0 && *v < 1.0),
+        "path-crop: the window misses the feather band, gate is vacuous"
+    );
+    // Positive control: the active-area frame with no shift. It is checked
+    // against the oracle in its own right, then must differ.
+    let control_roi = roi(r.x, r.y, r.width, r.height, r.scale);
+    assert_path_matches(&nodes, &control_roi, &IdentitySpace, "path-crop-control");
+    let mut control = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &control_roi, &IdentitySpace, &mut control).unwrap();
+    assert!(
+        ours.iter()
+            .zip(&control)
+            .any(|(a, b)| a.to_bits() != b.to_bits()),
+        "path-crop: the crop shift left the plane unchanged (control is not a control)"
+    );
+}
+
+#[test]
+fn path_full_frame_matches_oracle() {
+    // Two full-frame arms, 88 MB per side, each freed before the next.
+    let strides = [
+        (
+            path_smooth_loop(&[[0.3, 0.3], [0.7, 0.25], [0.75, 0.7], [0.35, 0.75]]),
+            RoiGeometry {
+                x: 0,
+                y: 0,
+                width: i32::try_from(IMAGE_W).unwrap(),
+                height: i32::try_from(IMAGE_H).unwrap(),
+                scale: 1.0,
+                image_width: IMAGE_W,
+                image_height: IMAGE_H,
+            },
+            "path-full-uncropped",
+        ),
+        (
+            path_with_border(
+                path_smooth_loop(&[[0.3, 0.3], [0.7, 0.25], [0.75, 0.7], [0.35, 0.75]]),
+                0.03,
+            ),
+            RoiGeometry {
+                x: 0,
+                y: 0,
+                width: i32::try_from(UNCROPPED_W).unwrap(),
+                height: i32::try_from(UNCROPPED_H).unwrap(),
+                scale: 1.0,
+                image_width: UNCROPPED_W,
+                image_height: UNCROPPED_H,
+            },
+            "path-full-cropped",
+        ),
+    ];
+    for (nodes, r, label) in strides {
+        let space: Box<dyn MaskSpace> = if label == "path-full-cropped" {
+            Box::new(CropSpace::new(CROP[0], CROP[1]))
+        } else {
+            Box::new(IdentitySpace)
+        };
+        let spec = path_spec(nodes.clone());
+        let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+        rasterize(&spec, &r, space.as_ref(), &mut ours).unwrap();
+        let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+        let region = MaskRegion {
+            x: r.x,
+            y: r.y,
+            width: r.width,
+            height: r.height,
+            scale: r.scale,
+            image_width: i32::try_from(r.image_width).unwrap(),
+            image_height: i32::try_from(r.image_height).unwrap(),
+            crop_x: if label == "path-full-cropped" {
+                CROP[0]
+            } else {
+                0
+            },
+            crop_y: if label == "path-full-cropped" {
+                CROP[1]
+            } else {
+                0
+            },
+        };
+        probe_mask_path_roi(&flat_path_nodes(&nodes), &region, &mut theirs)
+            .expect("oracle accepts the region");
+        assert_bits_eq(&ours, &theirs, label);
+        if label == "path-full-cropped" {
+            assert!(
+                ours.iter().any(|v| *v > 0.0 && *v < 1.0),
+                "{label}: the frame misses the feather band, gate is vacuous"
+            );
+        } else {
+            // No feather requested: the hard rim still cuts the frame, so
+            // both sides must be present instead of a partial band.
+            assert!(
+                ours.iter().any(|v| v.to_bits() == 1.0f32.to_bits()),
+                "{label}: the loop must fill the frame's interior"
+            );
+            assert!(
+                ours.iter().any(|v| v.to_bits() == 0.0f32.to_bits()),
+                "{label}: the loop must leave the frame's corners empty"
+            );
+        }
+    }
+}
+
+#[test]
+fn path_fold_matches_group_expressions() {
+    // The flexi group's maximum fold over a path plus a circle, written
+    // independently from the upstream expressions.
+    let area = roi(2600, 1700, 1200, 800, 1.0);
+    let pixels = (area.width * area.height) as usize;
+    let nodes = sharp_quad();
+    let circle = CircleShape {
+        center: [0.6, 0.55],
+        radius: 0.15,
+        border: 0.03,
+    };
+    let mut path_raw = vec![0.0f32; pixels];
+    probe_mask_path_roi(&flat_path_nodes(&nodes), &region(&area), &mut path_raw)
+        .expect("oracle accepts the region");
+    let mut circle_raw = vec![0.0f32; pixels];
+    probe_mask_circle_roi(
+        circle.center,
+        circle.radius,
+        circle.border,
+        &region(&area),
+        &mut circle_raw,
+    )
+    .expect("oracle accepts the region");
+    assert!(
+        path_raw.iter().any(|v| *v > 0.0),
+        "path-fold-overlap: the path must reach the window"
+    );
+    assert!(
+        circle_raw.iter().any(|v| *v > 0.0),
+        "path-fold-overlap: the circle must reach the window"
+    );
+    let expected = fold(&path_raw, &circle_raw, 1.0, false, 0.7, false);
+    let spec = MaskSpec::new(vec![
+        member(Shape::Path(PathShape {
+            nodes: nodes.clone(),
+        })),
+        MaskShapeSettings {
+            shape: Shape::Circle(circle),
+            opacity: 0.7,
+            invert: false,
+        },
+    ]);
+    let mut ours = vec![0.0f32; pixels];
+    rasterize(&spec, &area, &IdentitySpace, &mut ours).unwrap();
+    assert_bits_eq(&ours, &expected, "path-fold-overlap");
+
+    // A path drawn fully outside the region, followed by a circle: the
+    // maximum fold over an all-zero first plane.
+    let corner = roi(0, 0, 64, 48, 1.0);
+    let corner_pixels = (corner.width * corner.height) as usize;
+    let mut outside_raw = vec![0.0f32; corner_pixels];
+    probe_mask_path_roi(&flat_path_nodes(&nodes), &region(&corner), &mut outside_raw)
+        .expect("oracle accepts the region");
+    assert!(
+        outside_raw.iter().all(|v| v.to_bits() == 0.0f32.to_bits()),
+        "path-fold-outside: the path must miss the corner window"
+    );
+    let near = CircleShape {
+        center: [0.01, 0.01],
+        radius: 0.005,
+        border: 0.002,
+    };
+    let mut near_raw = vec![0.0f32; corner_pixels];
+    probe_mask_circle_roi(
+        near.center,
+        near.radius,
+        near.border,
+        &region(&corner),
+        &mut near_raw,
+    )
+    .expect("oracle accepts the region");
+    assert!(
+        near_raw.iter().any(|v| *v > 0.0),
+        "path-fold-outside: the circle must draw in the corner window"
+    );
+    let expected = fold(&outside_raw, &near_raw, 1.0, false, 1.0, false);
+    let spec = MaskSpec::new(vec![
+        member(Shape::Path(PathShape { nodes })),
+        member(Shape::Circle(near)),
+    ]);
+    let mut ours = vec![0.0f32; corner_pixels];
+    rasterize(&spec, &corner, &IdentitySpace, &mut ours).unwrap();
+    assert_bits_eq(&ours, &expected, "path-fold-outside");
+}
