@@ -80,6 +80,9 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
                     [--mask-circle CX,CY,R,B ...] [--mask-gradient AX,AY,ROT,COMP,CURV,LINEAR ...]
                     [--mask-ellipse CX,CY,RX,RY,ROT,B,PROP ...]
                     [--mask-path NODES ...] (NODES = X,Y[;...] or X,Y,C1X,C1Y,C2X,C2Y,B0,B1[;...])
+                    [--mask-op NAME] [--mask-invert-output] [--mask-opacity V]
+                     group: NAME = maximum/screen/minimum/product/sum/difference/exclusion
+                     (default maximum); V in 0..1 (default 1) scales the folded mask
                      export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
@@ -801,6 +804,9 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--mask-gradient",
         "--mask-ellipse",
         "--mask-path",
+        "--mask-op",
+        "--mask-invert-output",
+        "--mask-opacity",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -1161,13 +1167,79 @@ fn mask_opt(args: &Args) -> Result<Option<lightamer_blend::MaskSpec>, Failure> {
             _ => return Err(Failure::Usage("unknown mask flag".to_owned())),
         });
     }
+    let group = mask_group_opt(args)?;
     if shapes.is_empty() {
+        if group.is_some() {
+            return Err(Failure::Usage(
+                "--mask-op, --mask-invert-output and --mask-opacity need a --mask-* shape"
+                    .to_owned(),
+            ));
+        }
         return Ok(None);
     }
-    let spec = lightamer_blend::MaskSpec::new(shapes);
+    let mut spec = lightamer_blend::MaskSpec::new(shapes);
+    if let Some(group) = group {
+        spec.operator = group.operator;
+        spec.invert_output = group.invert_output;
+        spec.group_opacity = group.group_opacity;
+    }
     spec.validate()
         .map_err(|_| Failure::Usage("--mask-* is not renderable".to_owned()))?;
     Ok(Some(spec))
+}
+
+/// The group-level mask settings, applied to the whole group.
+struct MaskGroupOpts {
+    operator: lightamer_blend::mask::MaskOperator,
+    invert_output: bool,
+    group_opacity: f32,
+}
+
+/// Reads `--mask-op` / `--mask-invert-output` / `--mask-opacity`; `None`
+/// when none is given, so the group keeps its pre-B14-1c spelling.
+fn mask_group_opt(args: &Args) -> Result<Option<MaskGroupOpts>, Failure> {
+    let mut present = false;
+    let mut operator = lightamer_blend::mask::MaskOperator::Maximum;
+    let ops = args.values("--mask-op")?;
+    if ops.len() > 1 {
+        return Err(Failure::Usage(
+            "--mask-op takes exactly one name".to_owned(),
+        ));
+    }
+    if let Some(text) = ops.first() {
+        present = true;
+        // The accepted names are the enum's serialized names: one source,
+        // no second spelling table here.
+        operator = serde_json::from_value::<lightamer_blend::mask::MaskOperator>(
+            serde_json::Value::String(text.clone()),
+        )
+        .map_err(|_| {
+            Failure::Usage(format!(
+                "--mask-op wants maximum, screen, minimum, product, sum, difference or \
+                 exclusion, got {text}"
+            ))
+        })?;
+    }
+    let invert_output = args.present("--mask-invert-output");
+    present |= invert_output;
+    let mut group_opacity = 1.0f32;
+    if let Some(text) = args.value("--mask-opacity")? {
+        present = true;
+        let opacity: f32 = text.parse().map_err(|_| {
+            Failure::Usage("--mask-opacity wants a finite number in 0..1".to_owned())
+        })?;
+        if !opacity.is_finite() || !(0.0..=1.0).contains(&opacity) {
+            return Err(Failure::Usage(
+                "--mask-opacity wants a finite number in 0..1".to_owned(),
+            ));
+        }
+        group_opacity = opacity;
+    }
+    Ok(present.then_some(MaskGroupOpts {
+        operator,
+        invert_output,
+        group_opacity,
+    }))
 }
 
 fn mask_member(shape: lightamer_blend::mask::Shape) -> lightamer_blend::MaskShapeSettings {
@@ -1675,6 +1747,110 @@ mod tests {
             "flag order is kept"
         );
         assert!(ok(mask_opt(&args(&[]))).is_none(), "no flag, no mask");
+    }
+
+    /// The group flags ride the same spec: operator, output inversion and the
+    /// group opacity, with the shape list untouched.
+    #[test]
+    fn mask_group_flags_read_the_group_settings() {
+        use lightamer_blend::mask::MaskOperator;
+        let flags = args(&[
+            ("--mask-circle", Some("0.44,0.5,0.12,0.04")),
+            ("--mask-ellipse", Some("0.56,0.5,0.12,0.08,20,0.04,0")),
+            ("--mask-op", Some("difference")),
+            ("--mask-invert-output", None),
+            ("--mask-opacity", Some("0.6")),
+        ]);
+        let spec = ok(mask_opt(&flags)).expect("mask parses");
+        assert_eq!(spec.operator, MaskOperator::Difference);
+        assert!(spec.invert_output);
+        assert_eq!(spec.group_opacity, 0.6);
+        assert_eq!(spec.shapes.len(), 2, "the shapes are untouched");
+    }
+
+    /// Every operator name is its serialized name, and nothing else parses.
+    #[test]
+    fn mask_op_names_are_the_serialized_names() {
+        use lightamer_blend::mask::MaskOperator;
+        let shape = ("--mask-circle", Some("0.5,0.5,0.2,0.05"));
+        for (name, operator) in [
+            ("maximum", MaskOperator::Maximum),
+            ("screen", MaskOperator::Screen),
+            ("minimum", MaskOperator::Minimum),
+            ("product", MaskOperator::Product),
+            ("sum", MaskOperator::Sum),
+            ("difference", MaskOperator::Difference),
+            ("exclusion", MaskOperator::Exclusion),
+        ] {
+            let spec = ok(mask_opt(&args(&[shape, ("--mask-op", Some(name))]))).expect("operator");
+            assert_eq!(spec.operator, operator, "{name}");
+        }
+        for name in ["Maximum", "max", "", "exclusion "] {
+            assert_usage(mask_opt(&args(&[shape, ("--mask-op", Some(name))])));
+        }
+    }
+
+    /// `--mask-op` twice cannot name one operator.
+    #[test]
+    fn mask_op_twice_is_a_usage_error() {
+        assert_usage(mask_opt(&args(&[
+            ("--mask-circle", Some("0.5,0.5,0.2,0.05")),
+            ("--mask-op", Some("screen")),
+            ("--mask-op", Some("sum")),
+        ])));
+    }
+
+    /// Group settings without a shape describe nothing to fold.
+    #[test]
+    fn mask_group_settings_need_a_shape() {
+        for flag in [
+            ("--mask-op", Some("screen")),
+            ("--mask-invert-output", None),
+            ("--mask-opacity", Some("0.5")),
+        ] {
+            assert_usage(mask_opt(&args(&[flag])));
+        }
+    }
+
+    /// The group opacity is a fraction: finite and inside 0..=1.
+    #[test]
+    fn mask_opacity_must_be_finite_and_in_range() {
+        let shape = ("--mask-circle", Some("0.5,0.5,0.2,0.05"));
+        for text in ["1.5", "-0.1", "NaN", "inf", "abc"] {
+            assert_usage(mask_opt(&args(&[shape, ("--mask-opacity", Some(text))])));
+        }
+        for text in ["0", "1"] {
+            let spec =
+                ok(mask_opt(&args(&[shape, ("--mask-opacity", Some(text))]))).expect("range");
+            assert_eq!(spec.group_opacity, text.parse::<f32>().expect("number"));
+        }
+    }
+
+    /// An explicit `maximum` with default inversion and opacity must leave the
+    /// mask byte for byte where the group without settings was: both the
+    /// spec's serialized form and the XMP group marker.
+    #[test]
+    fn explicit_maximum_writes_the_same_bytes_as_no_group_flags() {
+        let shape = ("--mask-circle", Some("0.5,0.5,0.2,0.05"));
+        let explicit =
+            ok(mask_opt(&args(&[shape, ("--mask-op", Some("maximum"))]))).expect("explicit");
+        let implicit = ok(mask_opt(&args(&[shape]))).expect("implicit");
+        assert_eq!(
+            serde_json::to_vec(&explicit).expect("serialize explicit"),
+            serde_json::to_vec(&implicit).expect("serialize implicit"),
+            "explicit maximum must serialize identically to unset"
+        );
+        let marker = |spec: &lightamer_blend::MaskSpec| {
+            lightamer_cli::xmp::MaskGroup {
+                formid: 1,
+                members: Vec::new(),
+                operator: spec.operator,
+                invert_output: spec.invert_output,
+                group_opacity: spec.group_opacity,
+            }
+            .group_points_le()
+        };
+        assert_eq!(marker(&explicit), marker(&implicit), "marker bytes moved");
     }
 
     #[test]
