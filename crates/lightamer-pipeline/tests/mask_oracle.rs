@@ -1649,3 +1649,70 @@ fn path_fold_matches_group_expressions() {
     rasterize(&spec, &corner, &IdentitySpace, &mut ours).unwrap();
     assert_bits_eq(&ours, &expected, "path-fold-outside");
 }
+
+/// The fused-`sincosf` pin (B141BP4A §2.5): at these configs the verbatim
+/// TU's contracted `__sincosf_stret` rounds one angle 1 ulp away from
+/// separate `sinf`/`cosf`, which flips rim samples. Separate calls fail this
+/// gate; the single `sincos_f32` call passes it.
+#[test]
+fn fused_sincos_matches_oracle_bitwise() {
+    // Ellipse, rotation 7 degrees: the fill pair lands on a fused angle.
+    let ellipse = EllipseShape {
+        center: [0.5, 0.5],
+        radius: [0.3, 0.2],
+        rotation: 7.0,
+        border: 0.05,
+        proportional: false,
+    };
+    let r = roi(2300, 1300, 1200, 800, 1.0);
+    let spec = MaskSpec::new(vec![member(Shape::Ellipse(ellipse))]);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+    probe_mask_ellipse_roi(
+        ellipse.center,
+        ellipse.radius,
+        ellipse.rotation,
+        ellipse.border,
+        ellipse.proportional,
+        &region(&r),
+        &mut theirs,
+    )
+    .expect("oracle accepts the region");
+    assert!(
+        theirs.iter().any(|v| *v > 0.0 && *v < 1.0),
+        "fused-ellipse: the window misses the feather band, gate is vacuous"
+    );
+    assert_bits_eq(&ours, &theirs, "fused-ellipse");
+    // Gradient, rotation -141.5 degrees: the single rotation pair lands on
+    // a fused angle.
+    let gradient = GradientShape {
+        anchor: [0.5, 0.5],
+        rotation: -141.5,
+        compression: 0.1,
+        steepness: 1.0,
+        curvature: 0.0,
+        linear: false,
+    };
+    let r = roi(2600, 1700, 1200, 800, 1.0);
+    let spec = MaskSpec::new(vec![member(Shape::Gradient(gradient))]);
+    let mut ours = vec![0.0f32; (r.width * r.height) as usize];
+    rasterize(&spec, &r, &IdentitySpace, &mut ours).unwrap();
+    let mut theirs = vec![0.0f32; (r.width * r.height) as usize];
+    probe_mask_gradient_roi(
+        gradient.anchor,
+        gradient.rotation,
+        gradient.compression,
+        gradient.steepness,
+        gradient.curvature,
+        gradient.linear,
+        &region(&r),
+        &mut theirs,
+    )
+    .expect("oracle accepts the region");
+    assert!(
+        theirs.iter().any(|v| v.to_bits() != theirs[0].to_bits()),
+        "fused-gradient: the plane is uniform, gate is vacuous"
+    );
+    assert_bits_eq(&ours, &theirs, "fused-gradient");
+}

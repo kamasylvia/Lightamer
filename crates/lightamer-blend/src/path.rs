@@ -500,7 +500,7 @@ fn path_fill_gaps(lastx: i32, lasty: i32, x: i32, y: i32, points: &mut DynBuf) -
 /// paired function the reference is compiled to.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
 #[expect(unsafe_code)] // one extern declaration, SAFETY note at the call
-fn sincos_f32(x: f32) -> (f32, f32) {
+pub(crate) fn sincos_f32(x: f32) -> (f32, f32) {
     #[repr(C)]
     struct Float2 {
         sin: f32,
@@ -517,7 +517,7 @@ fn sincos_f32(x: f32) -> (f32, f32) {
 /// Other hosts have no `__sincosf_stret`, and clang does not contract the
 /// pair there either.
 #[cfg(not(all(target_os = "macos", target_arch = "aarch64")))]
-fn sincos_f32(x: f32) -> (f32, f32) {
+pub(crate) fn sincos_f32(x: f32) -> (f32, f32) {
     (x.sin(), x.cos())
 }
 

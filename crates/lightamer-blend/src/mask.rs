@@ -39,7 +39,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::path::{PathNode, path_mask_roi};
+use crate::path::{PathNode, path_mask_roi, sincos_f32};
 use crate::{BlendError, mask_ffi};
 
 /// One circle form (`dt_masks_point_circle_t`, `masks.h:232-238`).
@@ -810,8 +810,9 @@ fn rasterize_gradient(
     let hwscale = 1.0f32 / (wd * wd + ht * ht).sqrt();
     let ihwscale = 1.0f32 / hwscale;
     let v = (-gradient.rotation) * std::f32::consts::PI / 180.0f32;
-    let sinv = v.sin();
-    let cosv = v.cos();
+    // One fused call like the TU (`__sincosf_stret`): separate calls round
+    // some rotations 1 ulp away and move falloff samples (see `sincos_f32`).
+    let (sinv, cosv) = sincos_f32(v);
     let xoffset = cosv * gradient.anchor[0] * wd + sinv * gradient.anchor[1] * ht;
     let yoffset = sinv * gradient.anchor[0] * wd - cosv * gradient.anchor[1] * ht;
     let compression = if gradient.compression > 0.001f32 {
@@ -1011,8 +1012,9 @@ fn rasterize_ellipse(
     let b2 = radius_y * radius_y;
     let ta2 = total_x * total_x;
     let tb2 = total_y * total_y;
-    let cos_alpha = alpha.cos();
-    let sin_alpha = alpha.sin();
+    // One fused call like the TU (`__sincosf_stret`): separate calls round
+    // some rotations 1 ulp away and move rim samples (see `sincos_f32`).
+    let (sin_alpha, cos_alpha) = sincos_f32(alpha);
     for index in 0..count {
         let x = points[2 * index] - centerx;
         let y = points[2 * index + 1] - centery;
