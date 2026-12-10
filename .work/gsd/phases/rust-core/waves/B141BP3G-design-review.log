@@ -1,0 +1,7 @@
+GO / 6 issue
+1. `_no_extent`包装不可照“与run_path_roi同形传NULL”字面经run_path_roi转调（其尾无条件写extent_out会空解引用崩），必须直调`_path_get_mask_roi`传NULL且不碰extent_out，落文件尾pts之后。证据：`crates/lightamer-oracle/csrc/mask_path_tu.c:212` + `.work/gsd/phases/rust-core/waves/B141BP3G-REPORT.md:49`。
+2. “四处extent写”实为三处写加三处守卫（148是块头、159是块内写），NULL安全结论不变但执行前改字样，免得执行者去找第4处。证据：`crates/lightamer-oracle/upstream/mask_path_get_mask_roi.inc:135` + `:148` + `:201`。
+3. 回退线触发明确但内容不足：公开入口正是8处绿的来源，回退后丢哪些#、回退后是否仍算过门未声明。证据：`.work/gsd/phases/rust-core/waves/B141BP3G-REPORT.md:15` + `.work/gsd/phases/rust-core/waves/B141BP3-REPORT.md:170`。
+4. 搜索ROI扫密未定：#3窄窗（x∈[0,2)与其余条件合取）要求位置逐像素扫过边缘，“扫过路径边缘”无步长，整数步长可能跳过。证据：`.work/gsd/phases/rust-core/waves/B141BP3G-REPORT.md:67` + `.work/gsd/phases/rust-core/waves/B141BP3-REPORT.md:170`。
+5. #8正对照弱：同夹具位移ROI只能证非空，不能证钉住None语义，需加同ROI下Some-vs-None差异对照（B141-#10已有形）。证据：`.work/gsd/phases/rust-core/waves/B141BP3G-REPORT.md:73` + `.work/gsd/phases/rust-core/waves/B141BP3-REPORT.md:247`。
+6. 搜索空间未定：须含CropSpace非零裁剪档，Identity下轮廓变换是空操作（恒等前提教训），只用Identity位移对照会空转。证据：`.work/gsd/phases/rust-core/waves/B141BP3G-REPORT.md:67` + `.work/gsd/phases/rust-core/waves/RV2-REPORT.md:68`。
