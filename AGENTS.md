@@ -27,6 +27,42 @@
 
 **运行时 RSS 上限（2026-10-24 第四次重启后追加，12GB Lightamer 顶死整机实锤）**：guard G1 只门起跑时刻，管不住运行中膨胀——一切验收/执行 agent 的 GUI 实例必须在 test-direct/xcodebuild **起跑前 ps 验证清零**（同命令链内联验证，非口头纪律）；全套/验收轮伴跑 `Scripts/machine-guard.sh --monitor 21600 &`（v1.4 运行时看门狗：Lightamer 单实例 RSS >9GB 自动 kill-9 登记——**宁可单测失败不可整机重启**）。已知峰值标尺：测试宿主 8G 门（IOP 峰 7.6-8.1G）、GUI 实例常态 0.4-2.8G、12GB = 异常泄漏级。
 
+### Where the gate runs（2026-12-11 用户指令：跑东西不必等本机内存线）
+
+跑门之前先看资源线，按序定在哪跑：
+
+1. 本机线开 → 本机跑。
+2. 本机线关、远程线开 → 远程跑。
+3. 都关 → 等，每 5 分钟重查一次。
+
+**量过再写数**：两边的线和耗时都是实测；没量的写「未量」，不估。
+
+**本机**（Apple M4，10 核，16 GiB）
+
+- 线：1 分钟负载 < 5，且可用内存（`vm_stat` 的 free + inactive + speculative × 16384）≥ 6 GiB（内存的三分之一是 5.3 GiB，取整到 6）。`memory_pressure` 的「空闲百分比」口径更宽，不拿它替代。
+- 耗时：全套约 10 分钟；370 个单元全量重编约 20 分钟；十项静态门约 13 分钟（2026-12-11 实测 02:19 → 02:32）。
+- 只能在本机跑的门：对照架逐位门（比的是 Apple clang 与 libm 的字节）、`darktable-cli` 门（要官方 macOS 二进制和 CC0 样张）、22 / 61 MP 重门（内存线见上文）。
+
+**远程**（QNAP 上的容器 `lightamer-ci`，2026-12-11 建；和别的项目的容器互不相干）
+
+- 容器：镜像 `docker.m.daocloud.io/library/ubuntu:26.04`，3 核 / 32 GiB，`sleep infinity`，不自动重启。Docker volume `lightamer-ci` 挂在 `/mnt/lightamer`，工具链（`rs/`）、源码（`src/`）、`target/` 都在上面；容器重建只丢 apt 包，跑一遍 `Scripts/ci-setup.sh` 就回来（实测约 21 分钟，瓶颈是 apt 官方源约 1.2 MB/s）。
+- 线：宿主 5 分钟负载 < 8，且宿主可用内存 ≥ 12 GiB。负载是宿主级的，别的项目在构建时线会一直关着。
+- 耗时：冷构建、增量构建都**未量**（建好当天宿主负载 25–31，线没开过）。已量的只有装环境约 21 分钟、上传约 3.2 MB/s。
+- 远程只接不依赖对照架和 `darktable-cli` 的部分。全套 1647 个测试函数里约 1292 个是这种；它们在 Linux 上能不能编过、能过多少，**未验**。
+
+**调用**：`Scripts/gate-runner.py`（只用标准库）。它要两个环境变量：`PORTAINER_URL_QNAP`（Portainer 地址）和 `PORTAINER_ACCESS_TOKEN_QNAP`（API key）。塔台用一个私有的加载器在进程内从凭据库取；加载器不入这个公开仓。密钥不进命令行、不进文件、不打印。
+
+- `python3 Scripts/gate-runner.py state`：看容器状态。
+- `python3 Scripts/gate-runner.py exec [--tail N] '<一条 shell 命令>'`：跑完才回，退出码透传；输出留在内存里，回显最后 N 字节。它不写本地文件。
+- `python3 Scripts/gate-runner.py start '<命令>'`：后台起（`setsid` 加 `nohup`），立刻回；命令自己写日志和 rc 文件。
+- `python3 Scripts/gate-runner.py put <tar 名> <容器内 /tmp 或 /mnt/lightamer 下的目录>`：上传 `<本机临时目录>/lightamer-gate/<tar 名>.tar`。上传用 curl，urllib 到 29 MB 会 broken pipe。
+
+**同步源码**：`git archive --format=tar <sha> -- Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates apps xtask` 只带工作区（8.5 MB；整仓 730 MB，不传）。两个子模块 `git archive` 不带，容器也连不上 GitHub，从本机检出打包上传：`COPYFILE_DISABLE=1 tar --no-xattrs -C external/rawspeed -cf rawspeed.tar .`（lensfun 同理）。**macOS 打 tar 必须带这两个选项**，否则扩展属性让 Docker 解包报 500。
+
+**两轮之间别改编译 flag，改了等于全量重编。** 远程固定用 `CARGO_TARGET_DIR=/mnt/lightamer/target`、`CARGO_BUILD_JOBS=3`、`CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0`，不加 `RUSTFLAGS`。
+
+**本仓现状（2026-12-11）**：远程一次门都没跑过。三个构建脚本（`lightamer-decode`、`lightamer-lensfun`、`lightamer-oracle`）写死 `/opt/homebrew`，在 Linux 上是不是只是无害的查找提示还没验；验完再定要不要改成读环境变量。
+
 ## 暂停机制（2026-09-24 用户指令，Phase 7 起强制）
 
 **`.work/config.toml [gsd]` 开关**（2026-09-24 起替代旧 PAUSE 文件）——两个字段，消费方每任务边界与派发前必读：
