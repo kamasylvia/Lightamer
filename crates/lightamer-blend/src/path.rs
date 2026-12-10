@@ -2352,6 +2352,30 @@ mod tests {
         );
     }
 
+    /// 包围盒（控制头不计入）：头部的 12 个浮点放着合法但远在保留盒之外的
+    /// 坐标（正负 1e5 量级，有限浮点、非哨兵），保留段落在 [10, 20] 内。
+    /// 先对照架 == 手算 `[10, 20, 10, 20]`（xmin/xmax/ymin/ymax），再我方 ==
+    /// 对照架。把任一循环起点改回 0，正负 1e5 都会进盒，主断言变红。
+    #[test]
+    fn box_ignores_the_control_head() {
+        // `nb_corner = 2` → 头 6 个点（12 个浮点）；`num_points = 10`、
+        // `num_borders = 10`。保留样本：points 的 (10,10)/(20,10)/
+        // (10,20)/(20,20) 定出四边，border 样本全落在盒内不影响极值。
+        let points: Vec<f32> = vec![
+            1e5, -1e5, -1e5, 1e5, 1e5, 1e5, -1e5, -1e5, 1e5, -1e5, -1e5, 1e5, 10.0, 10.0, 20.0,
+            10.0, 10.0, 20.0, 20.0, 20.0,
+        ];
+        let border: Vec<f32> = vec![
+            -1e5, 1e5, 1e5, -1e5, -1e5, -1e5, 1e5, 1e5, 1e5, -1e5, -1e5, 1e5, 12.0, 14.0, 16.0,
+            12.0, 14.0, 16.0, 18.0, 18.0,
+        ];
+        let expected = [10.0, 20.0, 10.0, 20.0];
+        let got_oracle = probe_mask_path_bounding_box_raw(&points, &border, 2, 10, 10).unwrap();
+        assert_eq!(got_oracle, expected, "oracle vs hand");
+        let got_ours = path_bounding_box_raw(&points, &border, 2, 10, 10);
+        assert_eq!([got_ours.0, got_ours.1, got_ours.2, got_ours.3], expected,);
+    }
+
     /// 羽化（框内段）：预填 0 与非零（`MAX` 语义，预填保留）各一。
     #[test]
     fn falloff_inside_matches_oracle() {
