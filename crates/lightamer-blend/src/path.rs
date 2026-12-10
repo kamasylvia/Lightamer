@@ -2075,7 +2075,23 @@ fn clamp_c(x: f32, low: f32, high: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::{border_index_order, border_index_wrap_around};
+    //! 直接门：`path_get_mask_roi` 的三个私有辅助函数。
+    //!
+    //! 这三个函数是私有的，集成测试够不到，所以门写成 crate 内单元测试，
+    //! 对照架走 `[dev-dependencies]` 的 `lightamer-oracle`（`Cargo.lock`
+    //! 只多一条边；`cargo xtask layers` 把 `lightamer-oracle` 登记为
+    //! testkit，开发依赖合法）。钉住的改坏（任务书 §1）：
+    //! - `clip_*`：#1（四遍共享 `l`/`r`）、#4（「上」遍缺失）、#5（遍序）；
+    //! - `box_*`：#2（跳过区不跳）；
+    //! - `falloff_*`：羽化段逐位（ROI 级 #6/#7/#8 由 `path_oracle.rs` 钉）。
+    //! 比较一律 `to_bits` 逐位，无容差；红读数见反向对照（报告 §6）。
+    use super::{
+        INVALID_COORDINATE, border_index_order, border_index_wrap_around, path_bounding_box_raw,
+        path_crop_to_roi, path_falloff_roi,
+    };
+    use lightamer_oracle::{
+        probe_mask_path_bounding_box_raw, probe_mask_path_crop_to_roi, probe_mask_path_falloff_roi,
+    };
 
     #[test]
     fn wrap_around_truncates_toward_zero() {
@@ -2092,5 +2108,276 @@ mod tests {
         assert_eq!(border_index_order(9, 12, 100), 109);
         assert_eq!(border_index_order(11, 12, 100), 111);
         assert_eq!(border_index_order(12, 12, 100), 12);
+    }
+
+    /// `to_bits` 逐位比：`NaN` 负载不同也算不同，无容差。
+    fn assert_bits_eq(ours: &[f32], theirs: &[f32], label: &str) {
+        assert_eq!(ours.len(), theirs.len(), "{label}: length");
+        for (i, (&a, &b)) in ours.iter().zip(theirs.iter()).enumerate() {
+            assert_eq!(a.to_bits(), b.to_bits(), "{label}: index {i}: {a} vs {b}");
+        }
+    }
+
+    /// 批量夹具的确定性 PRNG（xorshift32，固定种子；几十行，不引依赖）。
+    struct XorShift32(u32);
+
+    impl XorShift32 {
+        fn next(&mut self) -> u32 {
+            let mut x = self.0;
+            x ^= x << 13;
+            x ^= x >> 17;
+            x ^= x << 5;
+            self.0 = x;
+            x
+        }
+
+        fn below(&mut self, n: u32) -> u32 {
+            self.next() % n
+        }
+
+        /// `[lo, hi]` 内 0.5 步进的量化值（`lo <= hi` 才调）。
+        fn half_in(&mut self, lo: f32, hi: f32) -> f32 {
+            let steps = ((hi - lo) * 2.0).round() as u32;
+            lo + (self.below(steps + 1) as f32) * 0.5
+        }
+    }
+
+    /// 最小夹具（钉 #1）：8 个点，`xmin = 0, xmax = 7, ymin = 0, ymax = 6`。
+    /// 断言分两层：先对照架 == 手算读数（共享 `l`/`r` 时第 4/5/6 个点是
+    /// `(8,7) (0,7) (7,7)`；每遍重置时是 `(7,4) (7,6) (7,6)`），再我方 ==
+    /// 对照架。对照架若跑不出手算读数，红的是第一层：停机情形（报告 §2.3），
+    /// 不修门、不改断言。
+    #[test]
+    fn clip_minimal_matches_oracle_and_hand_readout() {
+        let flat: [f32; 16] = [
+            4.0, 6.0, 9.0, 4.0, -2.0, -2.0, 1.0, 4.0, 8.0, 7.0, -2.0, -3.0, 8.0, 1.0, 7.0, 6.0,
+        ];
+        let mut reference = flat.to_vec();
+        let ok_oracle = probe_mask_path_crop_to_roi(&mut reference, 8, 0.0, 7.0, 0.0, 6.0).unwrap();
+        assert_eq!(ok_oracle, 1, "oracle return");
+        for (k, &[x, y]) in [[8.0, 7.0], [0.0, 7.0], [7.0, 7.0]].iter().enumerate() {
+            assert_eq!(
+                reference[2 * (4 + k)],
+                x,
+                "oracle hand readout point {}",
+                4 + k
+            );
+            assert_eq!(
+                reference[2 * (4 + k) + 1],
+                y,
+                "oracle hand readout point {}",
+                4 + k
+            );
+        }
+
+        let mut ours = flat.to_vec();
+        let ok_ours = path_crop_to_roi(&mut ours, 8, 0.0, 7.0, 0.0, 6.0);
+        assert_eq!(ok_ours, ok_oracle != 0, "return");
+        assert_bits_eq(&ours, &reference, "minimal");
+    }
+
+    /// 确定性批量（钉 #1 #4 #5）：3000 例，逐例比返回值 + 全点数组逐位。
+    /// 生成域：点数 3–16；ROI 尺寸 1–12；坐标落在 ROI 内外两侧；约每 7 例
+    /// 注入重复点、约每 11 例全点共线、`count == 1` 的单点外出、
+    /// `point_start == 0` 与 `!= 0` 交替、末点在外（`l` 带进下一遍，#1 机制）。
+    #[test]
+    fn clip_batch_matches_oracle_bitwise() {
+        let mut rng = XorShift32(0x9E37_79B9);
+        for case in 0..3000u32 {
+            let n = 3 + rng.below(14) as usize;
+            let xmin = -4.0 + rng.below(13) as f32;
+            let xmax = xmin + 1.0 + rng.below(12) as f32;
+            let ymin = -4.0 + rng.below(13) as f32;
+            let ymax = ymin + 1.0 + rng.below(12) as f32;
+            // ROI 太窄（宽/高 < 2）时内部无处落点，首点约束直接跳过：
+            // 那一例只比「都返回 false + 数组不动」，同样是有效比较。
+            let can_hold_inside = xmax - 1.0 >= xmin + 1.0 && ymax - 1.0 >= ymin + 1.0;
+            let mut pts = Vec::with_capacity(2 * n);
+            if case % 11 == 0 {
+                // 共线：对角线横穿 ROI 及两侧。
+                let ax = rng.half_in(xmin - 3.0, xmin);
+                let ay = rng.half_in(ymax, ymax + 3.0);
+                let bx = rng.half_in(xmax, xmax + 3.0);
+                let by = rng.half_in(ymin - 3.0, ymin);
+                for k in 0..n {
+                    let t = k as f32 / (n - 1) as f32;
+                    pts.push(ax + (bx - ax) * t);
+                    pts.push(ay + (by - ay) * t);
+                }
+            } else {
+                for _ in 0..n {
+                    pts.push(rng.half_in(xmin - 3.0, xmax + 3.0));
+                    pts.push(rng.half_in(ymin - 3.0, ymax + 3.0));
+                }
+                if can_hold_inside {
+                    if case % 5 == 0 {
+                        // 单点外出：内 → 外 → 内，`count == 1` 走 `delta = 0` 臂。
+                        set_inside(&mut pts, 0, xmin, xmax, ymin, ymax, &mut rng);
+                        set_outside(&mut pts, 1, xmin, xmax, ymin, ymax, &mut rng);
+                        set_inside(&mut pts, 2, xmin, xmax, ymin, ymax, &mut rng);
+                    } else if case % 2 == 0 {
+                        set_inside(&mut pts, 0, xmin, xmax, ymin, ymax, &mut rng);
+                    } else {
+                        set_outside(&mut pts, 0, xmin, xmax, ymin, ymax, &mut rng);
+                        set_inside(&mut pts, 1, xmin, xmax, ymin, ymax, &mut rng);
+                    }
+                }
+                if case % 3 == 0 {
+                    // 末点在外：本遍以离开收尾，`l >= 0` 带进下一遍（#1 机制）。
+                    set_outside(&mut pts, n - 1, xmin, xmax, ymin, ymax, &mut rng);
+                }
+                if case % 7 == 0 && n > 3 {
+                    // 重复点。
+                    let k = 1 + rng.below((n - 1) as u32) as usize;
+                    pts[2 * k] = pts[0];
+                    pts[2 * k + 1] = pts[1];
+                }
+            }
+
+            let mut reference = pts.clone();
+            let ok_oracle =
+                probe_mask_path_crop_to_roi(&mut reference, n as i32, xmin, xmax, ymin, ymax)
+                    .unwrap();
+            let mut ours = pts;
+            let ok_ours = path_crop_to_roi(&mut ours, n as i32, xmin, xmax, ymin, ymax);
+            assert_eq!(ok_ours, ok_oracle != 0, "case {case}: return");
+            assert_bits_eq(&ours, &reference, &format!("case {case}"));
+        }
+    }
+
+    /// 把第 `k` 个点落在 ROI 内部（调用方保证放得下）。
+    fn set_inside(
+        pts: &mut [f32],
+        k: usize,
+        xmin: f32,
+        xmax: f32,
+        ymin: f32,
+        ymax: f32,
+        rng: &mut XorShift32,
+    ) {
+        pts[2 * k] = rng.half_in(xmin + 1.0, xmax - 1.0);
+        pts[2 * k + 1] = rng.half_in(ymin + 1.0, ymax - 1.0);
+    }
+
+    /// 把第 `k` 个点落在 ROI 外（一侧固定偏移，与另一分量无关）。
+    fn set_outside(
+        pts: &mut [f32],
+        k: usize,
+        xmin: f32,
+        xmax: f32,
+        ymin: f32,
+        ymax: f32,
+        rng: &mut XorShift32,
+    ) {
+        match rng.below(4) {
+            0 => {
+                pts[2 * k] = xmin - 1.5;
+                pts[2 * k + 1] = rng.half_in(ymin - 3.0, ymax + 3.0);
+            }
+            1 => {
+                pts[2 * k] = xmax + 1.5;
+                pts[2 * k + 1] = rng.half_in(ymin - 3.0, ymax + 3.0);
+            }
+            2 => {
+                pts[2 * k] = rng.half_in(xmin - 3.0, xmax + 3.0);
+                pts[2 * k + 1] = ymin - 1.5;
+            }
+            _ => {
+                pts[2 * k] = rng.half_in(xmin - 3.0, xmax + 3.0);
+                pts[2 * k + 1] = ymax + 1.5;
+            }
+        }
+    }
+
+    /// 包围盒（钉 #2）：跳转哨兵盖住的区段里放着比保留点更远的坐标，
+    /// 跳与不跳的结果才不同。先对照架 == 手算，再我方 == 对照架。
+    #[test]
+    fn box_skip_zones_match_oracle() {
+        let inv = INVALID_COORDINATE;
+        // `nb_corner = 2` → 头 6 个点；`num_points = 10`，`num_borders = 12`。
+        let points: Vec<f32> = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 3.0, 4.0, 1.0,
+            1.0, 2.0, 2.0,
+        ];
+        let border: Vec<f32> = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, inv, 10.0, 500.0,
+            500.0, -500.0, -500.0, 2.0, 2.0, inv, inv,
+        ];
+        // 跳转 `{INV, 10.0}` 落到下标 10，盖住 8/9 的 ±500；11 终止。
+        // 保留样本：border (1,1),(2,2) + points (0,0),(3,4),(1,1),(2,2)。
+        let expected = [0.0, 3.0, 0.0, 4.0];
+        let got_oracle = probe_mask_path_bounding_box_raw(&points, &border, 2, 10, 12).unwrap();
+        assert_eq!(got_oracle, expected, "oracle vs hand");
+        let got_ours = path_bounding_box_raw(&points, &border, 2, 10, 12);
+        assert_eq!([got_ours.0, got_ours.1, got_ours.2, got_ours.3], expected);
+    }
+
+    /// 包围盒管线：无哨兵的并集 + 终止哨兵（其后的 border 样本不计，
+    /// points 照常全扫）。注：`{INV, INV}` 即使被当成跳转也会因下标越界
+    /// 结束循环，此例只钉管线直通，不钉 #2。
+    #[test]
+    fn box_plain_and_terminated_match_oracle() {
+        let inv = INVALID_COORDINATE;
+        let points: Vec<f32> = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0,
+        ];
+        let border: Vec<f32> = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 3.0, 3.0,
+        ];
+        let expected = [0.0, 3.0, 0.0, 3.0];
+        let got_oracle = probe_mask_path_bounding_box_raw(&points, &border, 2, 8, 8).unwrap();
+        assert_eq!(got_oracle, expected, "oracle vs hand (plain)");
+        let got_ours = path_bounding_box_raw(&points, &border, 2, 8, 8);
+        assert_eq!([got_ours.0, got_ours.1, got_ours.2, got_ours.3], expected);
+
+        let border_term: Vec<f32> = vec![
+            0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 2.0, 2.0, 3.0, 3.0, inv,
+            inv, 500.0, 500.0,
+        ];
+        let got_oracle_term =
+            probe_mask_path_bounding_box_raw(&points, &border_term, 2, 8, 10).unwrap();
+        assert_eq!(got_oracle_term, expected, "oracle vs hand (terminated)");
+        let got_ours_term = path_bounding_box_raw(&points, &border_term, 2, 8, 10);
+        assert_eq!(
+            [
+                got_ours_term.0,
+                got_ours_term.1,
+                got_ours_term.2,
+                got_ours_term.3
+            ],
+            expected
+        );
+    }
+
+    /// 羽化（框内段）：预填 0 与非零（`MAX` 语义，预填保留）各一。
+    #[test]
+    fn falloff_inside_matches_oracle() {
+        let (bw, bh) = (12, 10);
+        for prefill in [0.0f32, 0.25] {
+            let mut reference = vec![prefill; (bw * bh) as usize];
+            probe_mask_path_falloff_roi(&mut reference, [2, 3], [8, 7], bw, bh).unwrap();
+            let mut ours = vec![prefill; (bw * bh) as usize];
+            path_falloff_roi(&mut ours, [2, 3], [8, 7], bw, bh);
+            assert_bits_eq(&ours, &reference, "inside");
+        }
+    }
+
+    /// 羽化（跨界）：起点在界外 + 往左上（`dx = dy = -1`）+ 单点段
+    ///（`p0 == p1`，`l == 1`）；高预填钉 `MAX` 语义。
+    #[test]
+    fn falloff_crossing_matches_oracle() {
+        let (bw, bh) = (12, 10);
+        let cases: [([i32; 2], [i32; 2], f32); 3] = [
+            ([-3, 12], [6, 4], 0.0),
+            ([6, 4], [14, -2], 0.0),
+            ([5, 5], [5, 5], 0.9),
+        ];
+        for (p0, p1, prefill) in cases {
+            let mut reference = vec![prefill; (bw * bh) as usize];
+            probe_mask_path_falloff_roi(&mut reference, p0, p1, bw, bh).unwrap();
+            let mut ours = vec![prefill; (bw * bh) as usize];
+            path_falloff_roi(&mut ours, p0, p1, bw, bh);
+            assert_bits_eq(&ours, &reference, "crossing");
+        }
     }
 }
