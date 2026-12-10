@@ -269,3 +269,61 @@ int oracle_mask_path_pts(const float *nodes,
   dt_free_align(border);
   return fits;
 }
+// B14-1b'-3g: direct probes for the three `_path_get_mask_roi` helpers.
+// Each wrapper only forwards to the verbatim fragment function in this TU;
+// no logic is copied here. `oracle_mask_path_pts` / `oracle_mask_path_roi`
+// above are untouched.
+int oracle_mask_path_crop_to_roi(float *path,
+                                 const int point_count,
+                                 const float xmin,
+                                 const float xmax,
+                                 const float ymin,
+                                 const float ymax)
+{
+  return _path_crop_to_roi(path, point_count, xmin, xmax, ymin, ymax);
+}
+
+void oracle_mask_path_bounding_box_raw(const float *points,
+                                       const float *border,
+                                       const int nb_corner,
+                                       const int num_points,
+                                       const int num_borders,
+                                       float out[4])
+{
+  _path_bounding_box_raw(points, border, nb_corner, num_points, num_borders,
+                         &out[0], &out[1], &out[2], &out[3]);
+}
+
+void oracle_mask_path_falloff_roi(float *buffer, int *p0, int *p1,
+                                  const int bw, const int bh)
+{
+  _path_falloff_roi(buffer, p0, p1, bw, bh);
+}
+
+// Same as `run_path_roi` but with a NULL extent: upstream guards every extent
+// write with `if(extent)`, so this is the contract-external input (prefill
+// kept, no clear) used only to pin the `v > 0.5` comparator. Not routed
+// through `run_path_roi`, whose tail writes `extent_out` unconditionally.
+int oracle_mask_path_roi_no_extent(const float *nodes,
+                                   const int nb,
+                                   const int iwidth,
+                                   const int iheight,
+                                   const int crop_x,
+                                   const int crop_y,
+                                   const int roi_x,
+                                   const int roi_y,
+                                   const int roi_w,
+                                   const int roi_h,
+                                   const float roi_scale,
+                                   float *const buffer)
+{
+  path_world_t w;
+  path_world_init(&w, nodes, nb, iwidth, iheight, crop_x, crop_y);
+
+  const dt_iop_roi_t roi = {roi_x, roi_y, roi_w, roi_h, roi_scale};
+  const int ok = _path_get_mask_roi(&w.module, &w.piece, &w.form, &roi, buffer,
+                                    NULL);
+
+  path_world_clear(&w);
+  return ok;
+}

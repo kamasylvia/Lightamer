@@ -1369,6 +1369,43 @@ unsafe extern "C" {
         buffer: *mut f32,
         extent_out: *mut c_int,
     ) -> c_int;
+    fn oracle_mask_path_crop_to_roi(
+        path: *mut f32,
+        point_count: c_int,
+        xmin: f32,
+        xmax: f32,
+        ymin: f32,
+        ymax: f32,
+    ) -> c_int;
+    fn oracle_mask_path_bounding_box_raw(
+        points: *const f32,
+        border: *const f32,
+        nb_corner: c_int,
+        num_points: c_int,
+        num_borders: c_int,
+        out: *mut f32,
+    );
+    fn oracle_mask_path_falloff_roi(
+        buffer: *mut f32,
+        p0: *mut c_int,
+        p1: *mut c_int,
+        bw: c_int,
+        bh: c_int,
+    );
+    fn oracle_mask_path_roi_no_extent(
+        nodes: *const f32,
+        nb: c_int,
+        iwidth: c_int,
+        iheight: c_int,
+        crop_x: c_int,
+        crop_y: c_int,
+        roi_x: c_int,
+        roi_y: c_int,
+        roi_w: c_int,
+        roi_h: c_int,
+        roi_scale: f32,
+        buffer: *mut f32,
+    ) -> c_int;
 }
 
 /// Buffer scalar type, mirroring `TYPE_FLOAT`/`TYPE_UINT16`.
@@ -8394,6 +8431,166 @@ pub fn probe_mask_path_roi(
         )
     };
     Ok((ok, extent))
+}
+
+/// Verbatim `_path_crop_to_roi` (`src/develop/masks/path.c:5271-5428`):
+/// clips the packed `[x, y]` run to the region, rewriting the outside
+/// segments onto its edges in place. Returns upstream's return value
+/// (`1` when a node sits clearly inside, `0` for a wholly enclosed region).
+///
+/// # Errors
+///
+/// A length error when `point_count` is not positive or `path` is not
+/// exactly `2 * point_count` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_path_crop_to_roi(
+    path: &mut [f32],
+    point_count: c_int,
+    xmin: f32,
+    xmax: f32,
+    ymin: f32,
+    ymax: f32,
+) -> Result<c_int, OracleError> {
+    let count =
+        usize::try_from(point_count).map_err(|_| OracleError::BadInput("mask path clip count"))?;
+    if count == 0 || path.len() != 2 * count {
+        return Err(OracleError::BadInput("mask path clip length"));
+    }
+    let ok = unsafe {
+        // SAFETY: the buffer holds exactly 2*point_count f32; the TU
+        // rewrites at most that window and reads no other memory.
+        oracle_mask_path_crop_to_roi(path.as_mut_ptr(), point_count, xmin, xmax, ymin, ymax)
+    };
+    Ok(ok)
+}
+
+/// Verbatim `_path_bounding_box_raw` (`src/develop/masks/path.c:4881-4926`):
+/// the union box of the border samples (skip zones followed) and the path
+/// points, both from the head on. Returns `[xmin, xmax, ymin, ymax]`, the
+/// same order the Rust transcription returns its tuple in.
+///
+/// # Errors
+///
+/// A length error when `points` is not `2 * num_points` or `border` is not
+/// `2 * num_borders` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_path_bounding_box_raw(
+    points: &[f32],
+    border: &[f32],
+    nb_corner: c_int,
+    num_points: c_int,
+    num_borders: c_int,
+) -> Result<[f32; 4], OracleError> {
+    let npts =
+        usize::try_from(num_points).map_err(|_| OracleError::BadInput("mask path box count"))?;
+    let nbds =
+        usize::try_from(num_borders).map_err(|_| OracleError::BadInput("mask path box count"))?;
+    if points.len() != 2 * npts || border.len() != 2 * nbds {
+        return Err(OracleError::BadInput("mask path box length"));
+    }
+    let mut out = [0.0f32; 4];
+    unsafe {
+        // SAFETY: both inputs hold exactly their declared counts; the TU
+        // reads at most those windows and fills the four output slots.
+        oracle_mask_path_bounding_box_raw(
+            points.as_ptr(),
+            border.as_ptr(),
+            nb_corner,
+            num_points,
+            num_borders,
+            out.as_mut_ptr(),
+        );
+    }
+    Ok(out)
+}
+
+/// Verbatim `_path_falloff_roi` (`src/develop/masks/path.c:5430-5463`): one
+/// falloff segment, clipped to the buffer, with the two one-pixel-offset
+/// writes that close integer-rounding gaps.
+///
+/// # Errors
+///
+/// A length error when `buffer` is not `width * height` long.
+#[expect(unsafe_code)]
+pub fn probe_mask_path_falloff_roi(
+    buffer: &mut [f32],
+    p0: [i32; 2],
+    p1: [i32; 2],
+    bw: c_int,
+    bh: c_int,
+) -> Result<(), OracleError> {
+    let pixels = usize::try_from(bw)
+        .ok()
+        .and_then(|w| usize::try_from(bh).ok().map(|h| w * h))
+        .ok_or(OracleError::BadInput("mask falloff size"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput(
+            "mask falloff buffer is not one value per pixel",
+        ));
+    }
+    let mut a = p0;
+    let mut b = p1;
+    unsafe {
+        // SAFETY: the buffer holds exactly width*height f32; the TU writes
+        // only that window. The endpoint arrays are caller-owned locals the
+        // TU only reads.
+        oracle_mask_path_falloff_roi(buffer.as_mut_ptr(), a.as_mut_ptr(), b.as_mut_ptr(), bw, bh);
+    }
+    Ok(())
+}
+
+/// Verbatim `_path_get_mask_roi` with a NULL extent: the contract-external
+/// input (a kept prefill, no clear) used only to pin the `v > 0.5` fill
+/// comparator. Same contract as [`probe_mask_path_roi`] otherwise; the test
+/// comment at the call site records why the prefill is not zero.
+///
+/// # Errors
+///
+/// The same length errors as [`probe_mask_path_roi`].
+#[expect(unsafe_code)]
+pub fn probe_mask_path_roi_no_extent(
+    nodes: &[f32],
+    region: &MaskRegion,
+    buffer: &mut [f32],
+) -> Result<c_int, OracleError> {
+    if !nodes.len().is_multiple_of(9) {
+        return Err(OracleError::BadInput(
+            "mask path nodes are not nine floats each",
+        ));
+    }
+    if region.image_width < 0 || region.image_height < 0 {
+        return Err(OracleError::BadInput("mask path image size"));
+    }
+    let pixels = usize::try_from(region.width)
+        .ok()
+        .and_then(|w| usize::try_from(region.height).ok().map(|h| w * h))
+        .ok_or(OracleError::BadInput("mask region size"))?;
+    if buffer.len() != pixels {
+        return Err(OracleError::BadInput(
+            "mask buffer is not one value per pixel",
+        ));
+    }
+    let nb = c_int::try_from(nodes.len() / 9)
+        .map_err(|_| OracleError::BadInput("mask path node count"))?;
+    let ok = unsafe {
+        // SAFETY: the buffer holds exactly width*height f32; the TU writes
+        // only that window and touches no extent storage.
+        oracle_mask_path_roi_no_extent(
+            nodes.as_ptr(),
+            nb,
+            region.image_width,
+            region.image_height,
+            region.crop_x,
+            region.crop_y,
+            region.x,
+            region.y,
+            region.width,
+            region.height,
+            region.scale,
+            buffer.as_mut_ptr(),
+        )
+    };
+    Ok(ok)
 }
 
 /// Verbatim `dt_develop_blend_params_t` blob length: `sizeof` in the

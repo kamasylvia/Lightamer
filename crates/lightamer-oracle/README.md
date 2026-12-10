@@ -790,3 +790,25 @@ zero-initialize by construction.
 - `mask_shim.h` already carried `dt_masks_extent_t`, `dt_iop_roi_t`,
   `dt_alloc_align_int` and the no-op OMP macros; no shim change was needed
   (`dt_get_num_threads` appears only as a discarded macro argument).
+
+## B14-1b'-3g additions (direct probes for the ROI helpers)
+
+- `csrc/mask_path_tu.c` gains four non-static wrappers past
+  `oracle_mask_path_pts`, each a pure forward to the verbatim fragment
+  function in the same TU (no logic copied): `oracle_mask_path_crop_to_roi`
+  (returns `_path_crop_to_roi`'s value, path rewritten in place),
+  `oracle_mask_path_bounding_box_raw` (`out = {xmin, xmax, ymin, ymax}`, the
+  fragment's output-pointer order), `oracle_mask_path_falloff_roi` (upstream
+  `int *` endpoint signature kept verbatim), and
+  `oracle_mask_path_roi_no_extent` (calls `_path_get_mask_roi` with a NULL
+  extent directly: routing through `run_path_roi` would dereference its
+  unconditional `extent_out` writes; every upstream extent write is guarded
+  by `if(extent)`, so NULL is safe).
+- `src/lib.rs` gains the four matching probes
+  (`probe_mask_path_crop_to_roi` / `probe_mask_path_bounding_box_raw` /
+  `probe_mask_path_falloff_roi` / `probe_mask_path_roi_no_extent`) with the
+  same length checks and `// SAFETY:` shape as `probe_mask_path_roi`. The
+  no-extent probe is the only contract-external input (a kept 0.5 prefill,
+  no clear); its call site records why. `oracle_mask_path_pts` /
+  `oracle_mask_path_roi` signatures and behavior are unchanged
+  (`check-oracle-symbols`: 466 -> 470, no duplicates).

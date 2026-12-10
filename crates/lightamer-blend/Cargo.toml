@@ -11,3 +11,6 @@ workspace = true
 [dependencies]
 lightamer-iop-traits = { path = "../lightamer-iop-traits" }
 serde = { version = "1", features = ["derive"] }
+
+[dev-dependencies]
+lightamer-oracle = { path = "../lightamer-oracle" }
