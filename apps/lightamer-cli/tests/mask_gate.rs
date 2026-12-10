@@ -1127,3 +1127,355 @@ fn mask_zero_crop_sample_matches_baseline() {
     );
     std::fs::remove_dir_all(&work).ok();
 }
+// ---------------------------------------------------------------------------
+// Path gates: the same nodes feed our rasterizer and the XMP form rows.
+// The small builders below mirror the pipeline oracle's fixtures
+// (`crates/lightamer-pipeline/tests/path_oracle.rs`).
+// ---------------------------------------------------------------------------
+
+/// One sharp node: controls on the corner, no feather, NORMAL state.
+fn path_sharp(corner: [f32; 2]) -> lightamer_blend::path::PathNode {
+    lightamer_blend::path::PathNode {
+        corner,
+        ctrl1: corner,
+        ctrl2: corner,
+        border: [0.0, 0.0],
+        state: 1,
+    }
+}
+
+/// Control points from `_path_catmull_to_bezier`, the same f32 expression order.
+fn path_catmull_to_bezier(
+    p1: [f32; 2],
+    p2: [f32; 2],
+    p3: [f32; 2],
+    p4: [f32; 2],
+) -> ([f32; 2], [f32; 2]) {
+    let b1 = [
+        (-p1[0] + 6.0 * p2[0] + p3[0]) / 6.0,
+        (-p1[1] + 6.0 * p2[1] + p3[1]) / 6.0,
+    ];
+    let b2 = [
+        (p2[0] + 6.0 * p3[0] - p4[0]) / 6.0,
+        (p2[1] + 6.0 * p3[1] - p4[1]) / 6.0,
+    ];
+    (b1, b2)
+}
+
+/// A corner loop smoothed the way `_path_init_ctrl_points` does.
+fn path_smooth_loop(corners: &[[f32; 2]]) -> Vec<lightamer_blend::path::PathNode> {
+    let n = corners.len();
+    let mut nodes: Vec<lightamer_blend::path::PathNode> = corners
+        .iter()
+        .map(|&corner| lightamer_blend::path::PathNode {
+            corner,
+            ctrl1: corner,
+            ctrl2: corner,
+            border: [0.0, 0.0],
+            state: 1,
+        })
+        .collect();
+    for i in 0..n {
+        let p1 = corners[(i + n - 1) % n];
+        let p2 = corners[i];
+        let p3 = corners[(i + 1) % n];
+        let p4 = corners[(i + 2) % n];
+        let (b1, b2) = path_catmull_to_bezier(p1, p2, p3, p4);
+        nodes[i].ctrl2 = b1;
+        nodes[(i + 1) % n].ctrl1 = b2;
+    }
+    nodes
+}
+
+/// Sharp corners in order, no feather.
+fn path_square(corners: &[[f32; 2]]) -> Vec<lightamer_blend::path::PathNode> {
+    corners.iter().map(|&corner| path_sharp(corner)).collect()
+}
+
+/// A ring of corners around the frame center.
+fn path_loop_corners(count: usize, radius: f32) -> Vec<[f32; 2]> {
+    (0..count)
+        .map(|i| {
+            let angle = std::f32::consts::TAU * i as f32 / count as f32;
+            [0.5 + radius * angle.cos(), 0.5 + radius * angle.sin()]
+        })
+        .collect()
+}
+
+/// One feather radius per node, incoming and outgoing alike.
+fn path_with_border(
+    mut nodes: Vec<lightamer_blend::path::PathNode>,
+    border: f32,
+) -> Vec<lightamer_blend::path::PathNode> {
+    for node in &mut nodes {
+        node.border = [border, border];
+    }
+    nodes
+}
+
+/// One path variant: the same nodes feed our rasterizer and the XMP form.
+fn path_variant(name: &'static str, nodes: &[lightamer_blend::path::PathNode]) -> MaskVariant {
+    let spec = lightamer_blend::MaskSpec::new(vec![lightamer_blend::MaskShapeSettings {
+        shape: lightamer_blend::mask::Shape::Path(lightamer_blend::mask::PathShape {
+            nodes: nodes.to_vec(),
+        }),
+        opacity: 1.0,
+        invert: false,
+    }]);
+    let group = xmp::MaskGroup {
+        formid: 1,
+        members: vec![xmp::MaskMember {
+            formid: 2,
+            name: "path",
+            shape: xmp::MaskShape::Path(xmp::PathMask {
+                points: nodes
+                    .iter()
+                    .map(|node| xmp::PathPoint {
+                        corner: node.corner,
+                        ctrl1: node.ctrl1,
+                        ctrl2: node.ctrl2,
+                        border: node.border,
+                        state: node.state,
+                    })
+                    .collect(),
+            }),
+            opacity: 1.0,
+            invert: false,
+        }],
+    };
+    MaskVariant { name, spec, group }
+}
+
+/// A smooth closed blob inside the frame: eight Catmull nodes around the
+/// center, feathered 0.02. Covers the ordinary interior branch.
+fn path_blob_nodes() -> Vec<lightamer_blend::path::PathNode> {
+    path_with_border(path_smooth_loop(&path_loop_corners(8, 0.15)), 0.02)
+}
+
+/// A quad over the right ~40% of the frame, past the right/top/bottom
+/// edges, sharp nodes, feathered 0.02. Covers the clip-to-ROI branch.
+fn path_beyond_nodes() -> Vec<lightamer_blend::path::PathNode> {
+    path_with_border(
+        path_square(&[[0.6, -0.2], [1.2, -0.2], [1.2, 1.2], [0.6, 1.2]]),
+        0.02,
+    )
+}
+
+/// A quad around the whole frame, every node outside, no feather. The ROI
+/// sits fully inside the path, so the mask reads 1 everywhere.
+fn path_encloses_nodes() -> Vec<lightamer_blend::path::PathNode> {
+    path_square(&[[-0.5, -0.5], [1.5, -0.5], [1.5, 1.5], [-0.5, 1.5]])
+}
+
+/// Region controls for a two-sided fixture, read off the baseline render:
+/// `inside` must match the unblended render, `outside` the empty one, and
+/// the crossed reads plus both whole-frame means must stay far away.
+fn path_two_sided_controls(
+    variant: &str,
+    masked: &cmp::Image,
+    noblend: &cmp::Image,
+    empty: &cmp::Image,
+    inside: (u32, u32),
+    outside: (u32, u32),
+) {
+    let hit = pixel_diff(masked, noblend, inside.0, inside.1);
+    let miss = pixel_diff(masked, empty, outside.0, outside.1);
+    let hit_off = pixel_diff(masked, empty, inside.0, inside.1);
+    let miss_on = pixel_diff(masked, noblend, outside.0, outside.1);
+    let vs_noblend = mean_abs_diff(masked, noblend);
+    let vs_empty = mean_abs_diff(masked, empty);
+    eprintln!(
+        "mask-gate: {variant} opaque {hit}/{miss} crossed {hit_off}/{miss_on} mean {vs_noblend:.3}/{vs_empty:.3}"
+    );
+    assert!(
+        hit <= 2 && miss <= 2,
+        "{variant}: region control failed (opaque {hit}, blank {miss})"
+    );
+    assert!(
+        hit_off > 100 && miss_on > 100,
+        "{variant}: the path is not where the blend is (center {hit_off}, blank {miss_on})"
+    );
+    assert!(
+        vs_noblend > 100.0 && vs_empty > 100.0,
+        "{variant}: the masked render equals a reference (blend off or module off)"
+    );
+}
+
+#[test]
+#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + six masked renders)"]
+fn path_matches_baseline() {
+    let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir("path");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+
+    // The two references: no module at all, and exposure +1 without blending.
+    let empty = work.join("empty.png");
+    run_baseline(&binary, &sample, None, &empty, &work, false);
+    let encoder = exposure_entry();
+    let noblend_xmp = work.join("noblend.xmp");
+    std::fs::write(&noblend_xmp, xmp::emit_xmp(DNG22.file, &[&encoder])).expect("write noblend");
+    let noblend = work.join("noblend.png");
+    run_baseline(&binary, &sample, Some(&noblend_xmp), &noblend, &work, false);
+    let empty_img = cmp::read_png(&empty).expect("empty png");
+    let noblend_img = cmp::read_png(&noblend).expect("noblend png");
+
+    // The blob centers on (0.5, 0.5) of the untrimmed 5920x3950 frame and the
+    // loader shift (140, 96) moves it to (2820, 1879) in the output; the
+    // feather (0.02 of the short side) never reaches (100, 100).
+    let blob = path_variant("path-blob", &path_blob_nodes());
+    run_masked_variant(&binary, &DNG22, &blob, &work);
+    let masked = cmp::read_png(&work.join("dt-path-blob.png")).expect("masked png");
+    path_two_sided_controls(
+        blob.name,
+        &masked,
+        &noblend_img,
+        &empty_img,
+        (2820, 1879),
+        (100, 100),
+    );
+
+    // The quad spans untrimmed x 0.6..1.2: x 0.8 lands at output
+    // (4596, 1879), deep inside past the feather, while x 0.19 lands at
+    // (1000, 1879), clear of the left edge at 0.6.
+    let beyond = path_variant("path-beyond", &path_beyond_nodes());
+    run_masked_variant(&binary, &DNG22, &beyond, &work);
+    let masked = cmp::read_png(&work.join("dt-path-beyond.png")).expect("masked png");
+    path_two_sided_controls(
+        beyond.name,
+        &masked,
+        &noblend_img,
+        &empty_img,
+        (4596, 1879),
+        (1000, 1879),
+    );
+
+    // The frame sits fully inside the path at zero feather, so the mask is 1
+    // everywhere: the masked render must match the unblended one and sit far
+    // from the empty one.
+    let enclosed = path_variant("path-encloses", &path_encloses_nodes());
+    run_masked_variant(&binary, &DNG22, &enclosed, &work);
+    let masked = cmp::read_png(&work.join("dt-path-encloses.png")).expect("masked png");
+    let vs_noblend = mean_abs_diff(&masked, &noblend_img);
+    let vs_empty = mean_abs_diff(&masked, &empty_img);
+    eprintln!("mask-gate: path-encloses mean {vs_noblend:.3}/{vs_empty:.3}");
+    assert!(
+        vs_noblend < 2.0,
+        "path-encloses: full-frame mask drifts from the unblended render ({vs_noblend})"
+    );
+    assert!(
+        vs_empty > 100.0,
+        "path-encloses: the masked render equals the empty one"
+    );
+
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// `develop.set` with a path mask through the engine, byte-identical to the
+/// probe PNG (22 MP, path-blob).
+#[test]
+#[ignore = "22 MP engine + probe renders (memory line; no baseline binary)"]
+fn mask_engine_path_export_matches_probe() {
+    use lightamer_cli::raw_input::RawFileSource;
+    use lightamer_engine::{Engine, RenderKind, SharedModuleSource};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir("engine-path");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+    let variant = path_variant("path-blob", &path_blob_nodes());
+    let ours = work.join("ours-engine-path.png");
+    let probed = work.join("probe-engine-path.png");
+
+    let photo = sample.to_string_lossy().into_owned();
+    let mut engine = Engine::open_draft([photo.clone()]);
+    engine.set_input_source(Arc::new(RawFileSource::new()));
+    let source: SharedModuleSource =
+        Arc::new(|id: &str| lightamer_registry::lookup_implemented(id));
+    engine.set_module_source(source);
+    let nodes = match &variant.spec.shapes[0].shape {
+        lightamer_blend::mask::Shape::Path(shape) => {
+            serde_json::to_value(&shape.nodes).expect("nodes serialize")
+        }
+        _ => panic!("path variant carries a path"),
+    };
+    engine
+        .execute(
+            "develop.set",
+            &json!({
+                "ids": [photo.clone()],
+                "module": "exposure",
+                "multi": 0,
+                "patch": develop_probe::exposure_params(1.0),
+                "blend": {"opacity": 100.0},
+                "mask": {"shapes": [{"kind": "path", "nodes": nodes}]}
+            }),
+        )
+        .expect("set exposure with a path mask");
+    let ret = engine
+        .execute("render.request", &json!({"photo": photo, "kind": "export"}))
+        .expect("request");
+    let job = ret
+        .get("job")
+        .and_then(serde_json::Value::as_u64)
+        .expect("job");
+    let start = Instant::now();
+    loop {
+        engine.collect();
+        if engine
+            .job(job)
+            .is_some_and(|info| info.status.is_terminal())
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_mins(30),
+            "render timed out"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let image = engine
+        .rendered_image(&photo, RenderKind::Export)
+        .expect("pixels");
+    let (width, height) = (image.width, image.height);
+    let frame = lightamer_raster::Frame::from_parts(
+        image.to_vec(),
+        lightamer_raster::FrameExtent::new(0, 0, width, height),
+        lightamer_raster::PixelFormat::RgbaF32Premul,
+    )
+    .expect("reframe");
+    develop_probe::write_rgb16_png(&ours, &frame).expect("write png");
+
+    let report =
+        develop_probe::run(&masked_probe_request(&sample, &probed, &variant.spec)).expect("probe");
+    assert_eq!(
+        (width, height),
+        (report.width, report.height),
+        "engine and probe sizes"
+    );
+    assert_eq!(
+        std::fs::read(&ours).expect("read engine png"),
+        std::fs::read(&probed).expect("read probe png"),
+        "engine export and probe are not byte-identical"
+    );
+    eprintln!("mask-gate: engine == probe at {width}x{height} (path-blob)");
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}

@@ -2186,11 +2186,12 @@ mod tests {
         );
         // The same words read back through the float/int converters, so a
         // hand-slip in the literal above cannot hide behind itself.
-        let words: Vec<u32> = bytes
-            .chunks_exact(4)
-            .map(|word| u32::from_le_bytes(word.try_into().expect("4 bytes")))
+        let (chunks, rest) = bytes.as_chunks::<4>();
+        assert!(rest.is_empty(), "36 * n divides by 4");
+        let words: Vec<u32> = chunks
+            .iter()
+            .map(|word| u32::from_le_bytes(*word))
             .collect();
-        assert_eq!(words.len(), 9 * 2);
         for (node, point) in mask.points.iter().enumerate() {
             let base = node * 9;
             let floats = [
