@@ -1485,3 +1485,472 @@ fn mask_engine_path_export_matches_probe() {
     );
     std::fs::remove_dir_all(&work).ok();
 }
+
+// ---------------------------------------------------------------------------
+// Operator gates: two partially overlapping feathered shapes folded with each
+// flexi operator. Maximum, minimum, product and difference fold through the
+// baseline's extent path (`_fold_extent`, `group.c:818-888`), which only
+// touches the drawn rectangle; screen, sum and exclusion take the full-buffer
+// combine. Both must agree with our whole-plane fold bit for bit, and the
+// baseline's masked plane must land in the region each operator predicts.
+// ---------------------------------------------------------------------------
+
+/// One group's fold settings, mirrored into the XMP marker and the spec.
+#[derive(Clone, Copy)]
+struct GroupSettings {
+    operator: lightamer_blend::mask::MaskOperator,
+    invert_output: bool,
+    group_opacity: f32,
+}
+
+/// The fixture's circle: center (0.44, 0.5), hard radius 0.12 of the shorter
+/// input side (474 px of 3950), feathered 0.04 (158 px).
+fn operator_circle() -> CircleMask {
+    CircleMask {
+        center: [0.44, 0.5],
+        radius: 0.12,
+        border: 0.04,
+    }
+}
+
+/// The fixture's ellipse: center (0.56, 0.5), axes 0.12 x 0.08 of the shorter
+/// side (474 x 316 px), rotated 20 degrees, feathered 0.04 in both axes
+/// (equidistant, not proportional). Its center sits inside the circle; the
+/// circle's center sits outside the ellipse, so the two overlap partially.
+fn operator_ellipse() -> EllipseMask {
+    EllipseMask {
+        center: [0.56, 0.5],
+        radius: [0.12, 0.08],
+        rotation: 20.0,
+        border: 0.04,
+        proportional: false,
+    }
+}
+
+/// One operator variant: the same two shapes feed our spec and the XMP rows,
+/// and the group settings ride both models.
+fn operator_variant(name: &'static str, settings: GroupSettings) -> MaskVariant {
+    let circle = operator_circle();
+    let ellipse = operator_ellipse();
+    let mut spec = lightamer_blend::MaskSpec::new(vec![
+        lightamer_blend::MaskShapeSettings {
+            shape: lightamer_blend::mask::Shape::Circle(lightamer_blend::mask::CircleShape {
+                center: circle.center,
+                radius: circle.radius,
+                border: circle.border,
+            }),
+            opacity: 1.0,
+            invert: false,
+        },
+        lightamer_blend::MaskShapeSettings {
+            shape: lightamer_blend::mask::Shape::Ellipse(lightamer_blend::mask::EllipseShape {
+                center: ellipse.center,
+                radius: ellipse.radius,
+                rotation: ellipse.rotation,
+                border: ellipse.border,
+                proportional: ellipse.proportional,
+            }),
+            opacity: 1.0,
+            invert: false,
+        },
+    ]);
+    spec.operator = settings.operator;
+    spec.invert_output = settings.invert_output;
+    spec.group_opacity = settings.group_opacity;
+    let group = MaskGroup {
+        formid: 1,
+        members: vec![
+            MaskMember {
+                formid: 2,
+                name: "circle",
+                shape: MaskShape::Circle(circle),
+                opacity: 1.0,
+                invert: false,
+            },
+            MaskMember {
+                formid: 3,
+                name: "ellipse",
+                shape: MaskShape::Ellipse(ellipse),
+                opacity: 1.0,
+                invert: false,
+            },
+        ],
+        operator: settings.operator,
+        invert_output: settings.invert_output,
+        group_opacity: settings.group_opacity,
+    };
+    MaskVariant { name, spec, group }
+}
+
+/// What the baseline's masked plane must show at one interior point.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Region {
+    /// Matches the unblended render, not the module-less one.
+    Mixed,
+    /// Matches the module-less render, not the unblended one.
+    Clear,
+    /// A partial mask: strictly between the two references, at gain 0.6.
+    Between,
+}
+
+/// The three interior points, output pixels. The circle covers (2265, 1879)
+/// and not (288, 192); both shapes overlap at (2820, 1879). Each site sits
+/// several feather widths inside or outside its shape's edge: the circle's
+/// hard radius is 474 px and its feather 158, the rotated ellipse's hard
+/// axes 474 x 316 with the same feather. Both references also differ by
+/// more than 100 LSB at every site (the circle/gradient probe gate pinned
+/// (288, 192) as a cleared point of the same sample).
+const OPERATOR_POINTS: [(u32, u32); 3] = [(2265, 1879), (2820, 1879), (288, 192)];
+const OPERATOR_POINT_NAMES: [&str; 3] = ["only A", "A+B", "outside"];
+
+/// One region control on the baseline's masked plane:
+/// `Mixed` = the full mask, `Clear` = none, `Between` = a partial mask at
+/// the group's 0.6 gain. The references are the empty and unblended renders;
+/// a `Between` check first proves the two differ enough to judge.
+fn assert_region(
+    label: &str,
+    site: &str,
+    region: Region,
+    masked: &cmp::Image,
+    noblend: &cmp::Image,
+    empty: &cmp::Image,
+    point: (u32, u32),
+) {
+    let (px, py) = point;
+    let at = (py as usize * masked.width as usize + px as usize) * 3;
+    let d_mixed = pixel_diff(masked, noblend, px, py);
+    let d_clear = pixel_diff(masked, empty, px, py);
+    match region {
+        Region::Mixed => {
+            eprintln!(
+                "mask-gate: {label} at {site}: mixed (vs unblended {d_mixed}, vs empty {d_clear})"
+            );
+            assert!(
+                d_mixed <= 2,
+                "{label} at {site}: expected the full mask, differs from the unblended render by {d_mixed}"
+            );
+            assert!(
+                d_clear > 100,
+                "{label} at {site}: the blend does not reach this point (vs empty {d_clear})"
+            );
+        }
+        Region::Clear => {
+            eprintln!(
+                "mask-gate: {label} at {site}: clear (vs empty {d_clear}, vs unblended {d_mixed})"
+            );
+            assert!(
+                d_clear <= 2,
+                "{label} at {site}: expected no mask, differs from the module-less render by {d_clear}"
+            );
+            assert!(
+                d_mixed > 100,
+                "{label} at {site}: the blend reaches this point (vs unblended {d_mixed})"
+            );
+        }
+        Region::Between => {
+            // Judge on the channel where the references differ most: the
+            // other channels can be nearly flat and would only add jitter.
+            let mut widest = 0usize;
+            let mut spread = 0u32;
+            for channel in 0..3 {
+                let diff =
+                    u32::from(noblend.samples[at + channel].abs_diff(empty.samples[at + channel]));
+                if diff > spread {
+                    spread = diff;
+                    widest = channel;
+                }
+            }
+            let full = f64::from(noblend.samples[at + widest]);
+            let bare = f64::from(empty.samples[at + widest]);
+            let partial = f64::from(masked.samples[at + widest]);
+            eprintln!(
+                "mask-gate: {label} at {site}: between (empty {bare}, masked {partial}, unblended {full}, spread {spread})"
+            );
+            // Self-calibrating gate: the pair must be far enough apart for a
+            // partial mask to be distinguishable at all.
+            assert!(
+                spread > 40,
+                "{label} at {site}: the references differ by only {spread} LSB, too little to judge a partial mask"
+            );
+            assert!(
+                (partial - bare).abs() > 2.0 && (partial - full).abs() > 2.0,
+                "{label} at {site}: the masked value equals a reference (empty {bare}, unblended {full}, masked {partial})"
+            );
+            assert!(
+                partial > full.min(bare) && partial < full.max(bare),
+                "{label} at {site}: the masked value is not between the references (empty {bare}, unblended {full}, masked {partial})"
+            );
+            let gain = (partial - bare) / (full - bare);
+            assert!(
+                (0.5..=0.7).contains(&gain),
+                "{label} at {site}: the mask gain is {gain:.3}, not the group's 0.6"
+            );
+            // The channels outside the widest one must not leave the pair
+            // either (no inversion, no clamp beyond the references).
+            for channel in 0..3 {
+                let full = f64::from(noblend.samples[at + channel]);
+                let bare = f64::from(empty.samples[at + channel]);
+                let partial = f64::from(masked.samples[at + channel]);
+                assert!(
+                    partial >= full.min(bare) - 2.0 && partial <= full.max(bare) + 2.0,
+                    "{label} at {site}: channel {channel} leaves the reference pair (empty {bare}, unblended {full}, masked {partial})"
+                );
+            }
+        }
+    }
+}
+
+/// The eight variants and the region each operator predicts at the three
+/// interior points, derived from the folds in `group.c:1001-1199`: fold the
+/// members' values (A, B) in list order, then the marker's invert and opacity
+/// steps. Membership cases only: maximum = max(A, B), screen = A + B - AB and
+/// sum = min(1, A + B) are 1 wherever any member is; minimum = min(A, B) and
+/// product = A * B need both, so only A+B is mixed; difference = A without B
+/// and exclusion cancel the overlap; the output invert turns the union's
+/// outside into the mixed region; the 0.6 group opacity turns the covered
+/// region into a partial mask.
+fn operator_cases() -> [(&'static str, GroupSettings, [Region; 3]); 8] {
+    use lightamer_blend::mask::MaskOperator as Op;
+    let plain = |operator| GroupSettings {
+        operator,
+        invert_output: false,
+        group_opacity: 1.0,
+    };
+    [
+        (
+            "op-minimum",
+            plain(Op::Minimum),
+            [Region::Clear, Region::Mixed, Region::Clear],
+        ),
+        (
+            "op-screen",
+            plain(Op::Screen),
+            [Region::Mixed, Region::Mixed, Region::Clear],
+        ),
+        (
+            "op-product",
+            plain(Op::Product),
+            [Region::Clear, Region::Mixed, Region::Clear],
+        ),
+        (
+            "op-sum",
+            plain(Op::Sum),
+            [Region::Mixed, Region::Mixed, Region::Clear],
+        ),
+        (
+            "op-difference",
+            plain(Op::Difference),
+            [Region::Mixed, Region::Clear, Region::Clear],
+        ),
+        (
+            "op-exclusion",
+            plain(Op::Exclusion),
+            [Region::Mixed, Region::Clear, Region::Clear],
+        ),
+        (
+            "group-invert",
+            GroupSettings {
+                operator: Op::Maximum,
+                invert_output: true,
+                group_opacity: 1.0,
+            },
+            [Region::Clear, Region::Clear, Region::Mixed],
+        ),
+        (
+            "group-opacity",
+            GroupSettings {
+                operator: Op::Maximum,
+                invert_output: false,
+                group_opacity: 0.6,
+            },
+            [Region::Between, Region::Between, Region::Clear],
+        ),
+    ]
+}
+
+#[test]
+#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + sixteen masked renders)"]
+fn operators_match_baseline() {
+    let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir("operators");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+
+    // The two references: no module at all, and exposure +1 without blending.
+    let empty = work.join("empty.png");
+    run_baseline(&binary, &sample, None, &empty, &work, false);
+    let encoder = exposure_entry();
+    let noblend_xmp = work.join("noblend.xmp");
+    std::fs::write(&noblend_xmp, xmp::emit_xmp(DNG22.file, &[&encoder])).expect("write noblend");
+    let noblend = work.join("noblend.png");
+    run_baseline(&binary, &sample, Some(&noblend_xmp), &noblend, &work, false);
+    let empty_img = cmp::read_png(&empty).expect("empty png");
+    let noblend_img = cmp::read_png(&noblend).expect("noblend png");
+
+    // Iteration aid: LIGHTAMER_MASK_OP_ONLY=op-sum narrows the run to one
+    // variant while a failure is being located. Unset (the recorded run)
+    // covers all eight.
+    let only = std::env::var("LIGHTAMER_MASK_OP_ONLY").ok();
+    for (name, settings, regions) in operator_cases() {
+        if only.as_deref().is_some_and(|only| only != name) {
+            eprintln!("mask-gate: {name} skipped (LIGHTAMER_MASK_OP_ONLY)");
+            continue;
+        }
+        let variant = operator_variant(name, settings);
+        run_masked_variant(&binary, &DNG22, &variant, &work);
+        // Region controls read the baseline's masked plane, not our probe: a
+        // cross-implementation 2 LSB residual would make >100 a false pass.
+        let masked = cmp::read_png(&work.join(format!("dt-{name}.png"))).expect("masked png");
+        for ((region, point), site) in regions
+            .iter()
+            .zip(OPERATOR_POINTS)
+            .zip(OPERATOR_POINT_NAMES)
+        {
+            assert_region(
+                name,
+                site,
+                *region,
+                &masked,
+                &noblend_img,
+                &empty_img,
+                point,
+            );
+        }
+        let vs_noblend = mean_abs_diff(&masked, &noblend_img);
+        let vs_empty = mean_abs_diff(&masked, &empty_img);
+        eprintln!("mask-gate: {name} mean {vs_noblend:.3}/{vs_empty:.3}");
+    }
+
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// One operator variant's engine export, byte-compared with its probe. Two
+/// 22 MP renders stay in one process, so each engine gate covers one variant
+/// (the existing engine gates' memory line).
+fn engine_operator_matches_probe(name: &'static str, settings: GroupSettings) {
+    use lightamer_cli::raw_input::RawFileSource;
+    use lightamer_engine::{Engine, RenderKind, SharedModuleSource};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir(&format!("engine-{name}"));
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+    let variant = operator_variant(name, settings);
+    let ours = work.join("ours-engine.png");
+    let probed = work.join("probe-engine.png");
+
+    let photo = sample.to_string_lossy().into_owned();
+    let mut engine = Engine::open_draft([photo.clone()]);
+    engine.set_input_source(Arc::new(RawFileSource::new()));
+    let source: SharedModuleSource =
+        Arc::new(|id: &str| lightamer_registry::lookup_implemented(id));
+    engine.set_module_source(source);
+    // The spec's own JSON: `develop.set` reads a `MaskSpec` verbatim, so the
+    // gate cannot drift from the probe's numbers.
+    let mask = serde_json::to_value(&variant.spec).expect("mask spec serializes");
+    engine
+        .execute(
+            "develop.set",
+            &json!({
+                "ids": [photo.clone()],
+                "module": "exposure",
+                "multi": 0,
+                "patch": develop_probe::exposure_params(1.0),
+                "blend": {"opacity": 100.0},
+                "mask": mask
+            }),
+        )
+        .expect("set exposure with an operator mask");
+    let ret = engine
+        .execute("render.request", &json!({"photo": photo, "kind": "export"}))
+        .expect("request");
+    let job = ret
+        .get("job")
+        .and_then(serde_json::Value::as_u64)
+        .expect("job");
+    let start = Instant::now();
+    loop {
+        engine.collect();
+        if engine
+            .job(job)
+            .is_some_and(|info| info.status.is_terminal())
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_mins(30),
+            "render timed out"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let image = engine
+        .rendered_image(&photo, RenderKind::Export)
+        .expect("pixels");
+    let (width, height) = (image.width, image.height);
+    let frame = lightamer_raster::Frame::from_parts(
+        image.to_vec(),
+        lightamer_raster::FrameExtent::new(0, 0, width, height),
+        lightamer_raster::PixelFormat::RgbaF32Premul,
+    )
+    .expect("reframe");
+    develop_probe::write_rgb16_png(&ours, &frame).expect("write png");
+
+    let report =
+        develop_probe::run(&masked_probe_request(&sample, &probed, &variant.spec)).expect("probe");
+    assert_eq!(
+        (width, height),
+        (report.width, report.height),
+        "engine and probe sizes"
+    );
+    assert_eq!(
+        std::fs::read(&ours).expect("read engine png"),
+        std::fs::read(&probed).expect("read probe png"),
+        "engine export and probe are not byte-identical ({name})"
+    );
+    eprintln!("mask-gate: engine == probe at {width}x{height} ({name})");
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+#[test]
+#[ignore = "22 MP engine + probe renders (memory line; no baseline binary)"]
+fn mask_engine_difference_export_matches_probe() {
+    engine_operator_matches_probe(
+        "op-difference",
+        GroupSettings {
+            operator: lightamer_blend::mask::MaskOperator::Difference,
+            invert_output: false,
+            group_opacity: 1.0,
+        },
+    );
+}
+
+#[test]
+#[ignore = "22 MP engine + probe renders (memory line; no baseline binary)"]
+fn mask_engine_group_invert_export_matches_probe() {
+    engine_operator_matches_probe(
+        "group-invert",
+        GroupSettings {
+            operator: lightamer_blend::mask::MaskOperator::Maximum,
+            invert_output: true,
+            group_opacity: 1.0,
+        },
+    );
+}
