@@ -501,6 +501,20 @@ const UPSTREAM_SOURCES: &[&str] = &[
 ];
 
 fn main() {
+    // Not a `cfg!` test: a build script is compiled for the host, while the C
+    // deps must match the crate's target, so ask cargo for the target OS.
+    let macos = std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos");
+    // glibc hides the POSIX declarations (`pthread_rwlock_t`,
+    // `posix_memalign`) under strict ISO mode; upstream is built by CMake with
+    // its default GNU extensions, so non-Apple targets follow that.
+    let c_std = if macos { "c11" } else { "gnu11" };
+    // Homebrew's lcms2 keg header is macOS-only; elsewhere lcms2 is a system
+    // library whose headers are on the default include path.
+    let mut includes = vec!["upstream", "stubs", "csrc"];
+    if macos {
+        includes.push("/opt/homebrew/opt/lcms2/include");
+    }
+
     // B8-3b: link lines do NOT propagate from the seat (only `-L` arrives:
     // the first lens_oracle link dangled every lf C++ symbol), so this
     // build script re-emits them below. The header dir must resolve (the
@@ -517,9 +531,9 @@ fn main() {
     // lines do not propagate to this crate's targets (only `-L` arrives: the
     // first lens_oracle link dangled every lf C++ symbol), so re-emit them
     // here. The lib dir is the `lib/` sibling of the emitted include dir, a
-    // layout the seat's build script owns; glib follows the hardcoded
-    // Homebrew-prefix precedent of lcms2 below. Harmless if cargo ever
-    // propagates the seat's own lines too (the linker dedupes `-l` flags).
+    // layout the seat's build script owns; glib is a Homebrew keg on macOS and
+    // a system library elsewhere. Harmless if cargo ever propagates the seat's
+    // own lines too (the linker dedupes `-l` flags).
     let lf_lib = std::path::Path::new(&lf_include)
         .parent()
         .expect("DEP_LENSFUN_INCLUDE has a parent dir")
@@ -531,11 +545,14 @@ fn main() {
     );
     println!("cargo:rustc-link-search=native={}", lf_lib.display());
     println!("cargo:rustc-link-lib=static=lensfun");
-    println!("cargo:rustc-link-search=native=/opt/homebrew/opt/glib/lib");
+    if macos {
+        // glib from a Homebrew keg; the system copy is on the default path.
+        println!("cargo:rustc-link-search=native=/opt/homebrew/opt/glib/lib");
+    }
     println!("cargo:rustc-link-lib=dylib=glib-2.0");
     println!("cargo:rerun-if-env-changed=DEP_LENSFUN_INCLUDE");
     cc::Build::new()
-        .std("c11")
+        .std(c_std)
         .opt_level(2)
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
@@ -543,16 +560,11 @@ fn main() {
         // memory reads as zero"), so upstream's uninitialized reads give a
         // deterministic reference instead of stack garbage.
         .flag("-ftrivial-auto-var-init=zero")
-        .includes([
-            "upstream",
-            "stubs",
-            "csrc",
-            "/opt/homebrew/opt/lcms2/include",
-        ])
+        .includes(&includes)
         .files(GLUE_SOURCES)
         .compile("lightamer_oracle_glue");
     cc::Build::new()
-        .std("c11")
+        .std(c_std)
         .opt_level(2)
         .flag("-ffp-contract=off")
         .flag("-fno-fast-math")
@@ -564,14 +576,12 @@ fn main() {
         // diagonal neighborhood) and sails through with the unit ratio, so a
         // debug-assert build would abort where upstream computes.
         .define("NDEBUG", None)
-        .includes([
-            "upstream",
-            "stubs",
-            "csrc",
-            "/opt/homebrew/opt/lcms2/include",
-        ])
+        .includes(&includes)
         .files(VERBATIM_TUS)
         .compile("lightamer_oracle_verbatim");
+    // The lens TU also needs the seat's generated header dir.
+    let mut cpp_includes = includes.clone();
+    cpp_includes.push(lf_include.as_str());
     cc::Build::new()
         .cpp(true)
         .std("c++17")
@@ -581,22 +591,18 @@ fn main() {
         // B8-3b: same zero-init rule as the glue build (see above).
         .flag("-ftrivial-auto-var-init=zero")
         .flag("-w") // verbatim rawspeed bytes (shift_dcraw.inc), same policy
-        .includes([
-            "upstream",
-            "stubs",
-            "csrc",
-            "/opt/homebrew/opt/lcms2/include",
-            &lf_include,
-        ])
+        .includes(&cpp_includes)
         .file("csrc/crop_tu.cpp")
         .file("csrc/boxmean_tu.cpp")
         .file("csrc/lens_tu.cpp")
         .compile("lightamer_oracle_cpp");
     // System lcms2: the temperature spectrum calls `cmsWhitePointFromTemp`
-    // (Homebrew 2.19, same library the `lcms2` Rust crate links dynamically,
-    // so both sides compute it identically). Hardcoded prefix follows the
-    // decode crate's `/opt/homebrew/opt/*` precedent.
-    println!("cargo:rustc-link-search=native=/opt/homebrew/opt/lcms2/lib");
+    // (same library the `lcms2` Rust crate links dynamically, so both sides
+    // compute it identically). macOS takes it from a Homebrew keg; elsewhere
+    // the system copy is on the linker's default path.
+    if macos {
+        println!("cargo:rustc-link-search=native=/opt/homebrew/opt/lcms2/lib");
+    }
     println!("cargo:rustc-link-lib=dylib=lcms2");
     for source in GLUE_SOURCES
         .iter()
