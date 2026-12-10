@@ -247,9 +247,10 @@ impl MaskOperator {
         }
     }
 
-    /// Whether the seed fills 1.0 rather than 0.0, which is also whether the
-    /// first member folds in place (`group.c:1048-1050`: `first_in_place` is
-    /// false for exactly minimum, product, screen, sum and exclusion).
+    /// Whether the seed fills 1.0 rather than 0.0 (`group.c:1048-1050`:
+    /// minimum and product do). In-place folding is decided separately by
+    /// `first_in_place`, which is false for these two
+    /// and for screen, sum and exclusion.
     fn seeds_one(self) -> bool {
         matches!(self, Self::Minimum | Self::Product)
     }
@@ -672,6 +673,10 @@ fn roundup(num: i32, mult: i32) -> i32 {
 /// and minimum/product/seed folds clear or keep the row exactly as the
 /// whole-frame expression does), and the 22 MP gate of B14-1c-b checks the
 /// whole-frame form against the baseline binary, which does take that path.
+/// The empty-group fallback (`group.c:1165-1173` fills the plane with 1.0 and
+/// returns 0) is unreachable here: [`MaskSpec::validate`] refuses an empty
+/// member list, this model has no hidden, disabled or gone members, and
+/// `member_counts` is true for every member this wave carries.
 ///
 /// # Errors
 ///
@@ -706,8 +711,10 @@ pub fn rasterize(
     // fold in place (`group.c:1062-1067`), so a one-member maximum allocates
     // nothing.
     let mut scratch: Option<Vec<f32>> = None;
-    let mut folded = 0usize;
-    for member in &spec.shapes {
+    // `nb_folded` and `nb_members` (`group.c:1056-1057`): every member renders
+    // here, so the two agree until a parametric no-op member exists.
+    let mut counted = 0usize;
+    for (folded, member) in spec.shapes.iter().enumerate() {
         let in_place = first_in_place && folded == 0;
         if in_place {
             rasterize_shape(&member.shape, roi, space, out)?;
@@ -718,10 +725,14 @@ pub fn rasterize(
             rasterize_shape(&member.shape, roi, space, plane)?;
             fold_into(operator, out, plane, member.opacity, member.invert);
         }
-        folded += 1;
+        if member_counts(&member.shape) {
+            counted += 1;
+        }
     }
-    if folded == 0 {
-        // `validate` refuses an empty list; keep the typed path anyway.
+    if counted == 0 {
+        // `group.c:1165-1173` fills 1.0 here; `validate` refuses the empty
+        // list and `member_counts` is true for every member this wave has, so
+        // the typed refusal is the unreachable arm.
         return Err(BlendError::MaskInvalid);
     }
     // `group.c:1187-1188`: the true group invert, on the finished fold.
@@ -765,6 +776,16 @@ fn fold_shape(out: &mut [f32], opacity: f32, invert: bool) {
         let mask = member_mask(*value, opacity, invert);
         *value = max_c(0.0, mask);
     }
+}
+
+/// Whether a folded member counts as a contributor (`nb_members`,
+/// `group.c:1161`): upstream skips a parametric member whose range is neutral
+/// (`dt_masks_parametric_is_noop`, `parametric.c:62-77`), which is false for
+/// every non-parametric form. This wave has no parametric member, so every
+/// member counts; the parametric arm lands with B14-1c-c by replacing this
+/// body.
+fn member_counts(_shape: &Shape) -> bool {
+    true
 }
 
 /// The later-member fold, dispatched once per member like upstream's
@@ -1923,7 +1944,7 @@ mod tests {
     }
 
     #[test]
-    fn inverted_member_mask_zeroes_a_difference() {
+    fn inverted_member_contributes_nothing_to_a_difference() {
         // The second member's raw 1.0 inverts to `0.5 * (1 - 1) = 0`, which
         // difference multiplies the accumulator by without touching it.
         let spec = with_operator(
