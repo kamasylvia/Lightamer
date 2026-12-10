@@ -328,7 +328,7 @@ impl ModuleInstance {
                 mask.validate().map_err(|_| SettingsError::OutOfRange {
                     module: self.module.clone(),
                     param: "mask".to_owned(),
-                    reason: "drawn mask is not renderable",
+                    reason: "mask is not renderable",
                 })?;
             }
         }
@@ -815,6 +815,47 @@ mod tests {
                 matches!(err, SettingsError::OutOfRange { .. }),
                 "mask refuses: {err}"
             );
+        }
+    }
+
+    #[test]
+    fn parametric_mask_reason_names_the_renderer() {
+        use lightamer_blend::BlendSettings;
+        use lightamer_blend::mask::{
+            MaskShapeSettings, ParametricColorspace, ParametricShape, Shape,
+        };
+        let mut parameters = [0.0f32; 64];
+        parameters[0..4].copy_from_slice(&[0.2, 0.4, 0.6, 0.8]);
+        let mut settings = sample_settings();
+        let instance = settings.instances.get("mod_a", 0).unwrap().clone();
+        settings.instances.upsert(ModuleInstance {
+            blend: Some(BlendSettings {
+                opacity: 50.0,
+                mask: Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
+                    shape: Shape::Parametric(ParametricShape {
+                        blendif: 1 << 8,
+                        parameters,
+                        boost: [0.0; 16],
+                        colorspace: ParametricColorspace::Lab,
+                        channel: 0,
+                        in_out: 0,
+                        disabled: 0,
+                    }),
+                    opacity: 1.0,
+                    invert: false,
+                }])),
+            }),
+            ..instance
+        });
+        let err = settings
+            .validate_all(&|_| Some(ParamsDesc::unset()))
+            .unwrap_err();
+        assert!(
+            matches!(&err, SettingsError::OutOfRange { .. }),
+            "expected OutOfRange: {err}"
+        );
+        if let SettingsError::OutOfRange { reason, .. } = err {
+            assert_eq!(reason, "mask is not renderable");
         }
     }
 

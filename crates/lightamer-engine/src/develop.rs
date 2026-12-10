@@ -346,9 +346,9 @@ fn parse_mask(cmd: &str, params: &Map<String, Value>) -> Result<MaskPatch, Comma
         return Ok(MaskPatch::Clear);
     }
     let spec: lightamer_blend::MaskSpec = serde_json::from_value(raw.clone())
-        .map_err(|err| bad(format!("not a drawn mask spec: {err}")))?;
+        .map_err(|err| bad(format!("not a mask spec: {err}")))?;
     spec.validate()
-        .map_err(|_| bad("drawn mask is not renderable".to_owned()))?;
+        .map_err(|_| bad("mask is not renderable".to_owned()))?;
     Ok(MaskPatch::Set(spec))
 }
 
@@ -1528,6 +1528,43 @@ mod tests {
             .expect_err("flagless mask fails");
         assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
         assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
+    }
+
+    fn parametric_mask_json(blendif: u32) -> Value {
+        let mut parameters = vec![0.0f64; 64];
+        parameters[0..4].copy_from_slice(&[0.2, 0.4, 0.6, 0.8]);
+        json!({"shapes": [{
+            "kind": "parametric",
+            "blendif": blendif,
+            "parameters": parameters,
+            "boost": vec![0.0f64; 16],
+            "colorspace": "lab",
+            "channel": 0,
+            "in_out": 0,
+            "disabled": 0,
+        }]})
+    }
+
+    #[test]
+    fn parse_mask_takes_parametric_and_names_the_refusal() {
+        let mut params = serde_json::Map::new();
+        params.insert("mask".to_owned(), parametric_mask_json(1));
+        assert!(matches!(
+            super::parse_mask("develop.set", &params),
+            Ok(super::MaskPatch::Set(_))
+        ));
+        params.insert("mask".to_owned(), parametric_mask_json(1 << 8));
+        let err = super::parse_mask("develop.set", &params).expect_err("C channel refused");
+        assert!(
+            matches!(&err, CommandError::BadParam { reason, .. } if reason.as_str() == "mask is not renderable"),
+            "{err}"
+        );
+        params.insert("mask".to_owned(), json!(7.0));
+        let err = super::parse_mask("develop.set", &params).expect_err("number is not a spec");
+        assert!(
+            matches!(&err, CommandError::BadParam { reason, .. } if reason.starts_with("not a mask spec")),
+            "{err}"
+        );
     }
 
     #[test]

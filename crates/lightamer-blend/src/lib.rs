@@ -91,9 +91,10 @@ pub enum BlendError {
     /// a whole number of four-channel pixels (a mask plane must be one value
     /// per pixel).
     ShapeMismatch,
-    /// A drawn mask that cannot render: no shapes, a non-finite number, a
-    /// negative radius/border, a zero-size circle, or a member opacity
-    /// outside 0..1.
+    /// A mask that cannot render: no shapes, a non-finite number, a negative
+    /// radius/border, a zero-size circle, a member opacity outside 0..1, or a
+    /// parametric member with any channel other than the Lab L input/output
+    /// pair (A/B/C/h), a non-zero `channel`, or a non-zero boost.
     MaskInvalid,
 }
 
@@ -104,7 +105,7 @@ impl std::fmt::Display for BlendError {
             BlendError::ShapeMismatch => {
                 write!(f, "blend planes are not equal four-channel frames")
             }
-            BlendError::MaskInvalid => write!(f, "drawn mask is not renderable"),
+            BlendError::MaskInvalid => write!(f, "mask is not renderable"),
         }
     }
 }
@@ -284,6 +285,14 @@ mod tests {
         BlendError, BlendSettings, blend_masked_lab, blend_masked_rgb, blend_uniform_lab,
         blend_uniform_rgb,
     };
+
+    #[test]
+    fn mask_invalid_reads_as_the_parametric_refusal_too() {
+        assert_eq!(
+            BlendError::MaskInvalid.to_string(),
+            "mask is not renderable"
+        );
+    }
 
     #[test]
     fn checked_accepts_the_closed_range() {
