@@ -27,6 +27,7 @@
 use lightamer_iop_traits::{BLEND_OPACITY_MAX, BLEND_OPACITY_MIN};
 use serde::{Deserialize, Serialize};
 
+mod blendif;
 pub mod mask;
 mod mask_ffi;
 pub mod path;

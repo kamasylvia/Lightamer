@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! Drawn masks: the circle, ellipse, gradient and path shape models and their
-//! rasterizers (B14-1a; ellipse B14-1b; path B14-1b′-4a).
+//! rasterizers (B14-1a; ellipse B14-1b; path B14-1b′-4a; Lab L parametric
+//! member B14-1c-c-1).
 //!
 //! Upstream counterpart: one flexi mask group whose members are the shapes
 //! listed here (`_group_get_mask_roi_flexi`, `src/develop/masks/group.c:1001`)
@@ -40,8 +41,13 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::blendif;
 use crate::path::{PathNode, path_mask_roi, sincos_f32};
 use crate::{BlendError, mask_ffi};
+
+// The blendif Lab transcription is exercised directly by the `mask_oracle`
+// gate; re-exported here because `blendif` is a private module of this crate.
+pub use crate::blendif::{compute_factor, make_mask_lab, process_parameters};
 
 /// One circle form (`dt_masks_point_circle_t`, `masks.h:232-238`).
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -88,7 +94,103 @@ pub struct EllipseShape {
     pub proportional: bool,
 }
 
+/// The colorspace a parametric member's channel bits were made in
+/// (`dt_masks_point_parametric_t.colorspace`, `blend.h:241-254`).
+///
+/// This wave only reaches `DEVELOP_BLEND_CS_LAB = 2`: the pipeline's
+/// parametric transcription is the Lab make-mask, and `ParametricShape::validate`
+/// admits only `channel == 0` (the Lab L row). The enum carries the upstream
+/// numeric code so the hash and a future XMP reader stay wire-faithful; a
+/// second colorspace is a new variant, not a new field.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ParametricColorspace {
+    /// `DEVELOP_BLEND_CS_LAB` (2).
+    #[default]
+    Lab,
+}
+
+impl ParametricColorspace {
+    /// The upstream numeric code, folded by [`MaskSpec::hash64`].
+    fn code(self) -> u32 {
+        match self {
+            Self::Lab => 2,
+        }
+    }
+}
+
+/// Serde for the fixed-size range / boost arrays: serde's built-in impls stop
+/// at 32 elements, so both fields travel as JSON arrays and read back through
+/// an exact-length check. The wire shape is what a plain `[f32; N]` would
+/// produce.
+mod array_serde {
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    pub fn serialize<S, const N: usize>(value: &[f32; N], serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        value.as_slice().serialize(serializer)
+    }
+
+    pub fn deserialize<'de, D, const N: usize>(deserializer: D) -> Result<[f32; N], D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        let values = Vec::<f32>::deserialize(deserializer)?;
+        let len = values.len();
+        let array: [f32; N] = values
+            .try_into()
+            .map_err(|_| serde::de::Error::invalid_length(len, &"an array of the fixed length"))?;
+        Ok(array)
+    }
+}
+
+/// One parametric (blendif) member: `dt_masks_point_parametric_t`
+/// (`blend.h:241-254`, 340 bytes).
+///
+/// A parametric member has no geometry. Its mask is the module's input /
+/// output pixels filtered through the member's own ranges; upstream fills
+/// the member's plane with 1.0 and lets `blendif_lab_make_mask` multiply the
+/// channel responses into it (`_parametric_get_mask_roi`,
+/// `src/develop/masks/parametric.c:166-269`). Both the input and the output
+/// range of the channel refine the mask; `in_out` only picks which slider the
+/// panel shows, so it is stored and never read here (same treatment as
+/// [`PathNode::state`]).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct ParametricShape {
+    /// Active channel bits plus their polarity bits at `16..`
+    /// (`DEVELOP_BLENDIF_L_in = 0`, `_L_out = 4`; polarity
+    /// `1 << (channel + 16)`). Validated to those four bits only.
+    pub blendif: u32,
+    /// Raw ranges, four per channel (`DEVELOP_BLENDIF_SIZE = 16` channels):
+    /// low-start, low-end, high-start, high-end, each 0..1.
+    #[serde(with = "array_serde")]
+    pub parameters: [f32; 64],
+    /// Per-channel range boost (`exp2f` gain). Validated to all zeros this
+    /// wave: a non-zero boost is a libm `exp2f` input that needs its own
+    /// bit gate before it can be admitted.
+    #[serde(with = "array_serde")]
+    pub boost: [f32; 16],
+    /// The colorspace the ranges were made in; Lab only.
+    #[serde(default)]
+    pub colorspace: ParametricColorspace,
+    /// Index into the colorspace's channel table; only 0 (Lab L) is admitted.
+    pub channel: u32,
+    /// GUI-only slider choice upstream (`dt_masks_param_view_t` low bits);
+    /// stored, never read.
+    pub in_out: u32,
+    /// Bit 0: the input range is off; bit 1: the output range is off. Old
+    /// edits still carry these (`blend_gui.c:14466-14469`), so they are
+    /// honored rather than refused: the bits are cleared from `blendif`
+    /// before `make_mask`.
+    pub disabled: u32,
+}
+
 /// A drawn shape, tagged by `"kind"` on the wire.
+// The parametric variant carries the upstream 340-byte point struct; it is a
+// member-level value, not a hot per-pixel enum, so the size spread is fine.
+#[expect(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Shape {
@@ -100,6 +202,8 @@ pub enum Shape {
     Ellipse(EllipseShape),
     /// A free-form Bezier outline with per-node feathering.
     Path(PathShape),
+    /// A pixel-value (blendif) member with no geometry.
+    Parametric(ParametricShape),
 }
 
 /// One path form: the node list of one upstream path shape
@@ -120,6 +224,7 @@ impl Shape {
             Shape::Gradient(_) => 1,
             Shape::Ellipse(_) => 2,
             Shape::Path(_) => 3,
+            Shape::Parametric(_) => 4,
         }
     }
 
@@ -177,6 +282,14 @@ impl Shape {
                     ] {
                         f(value);
                     }
+                }
+            }
+            Shape::Parametric(parametric) => {
+                for value in &parametric.parameters {
+                    f(*value);
+                }
+                for value in &parametric.boost {
+                    f(*value);
                 }
             }
         }
@@ -321,7 +434,8 @@ impl MaskSpec {
     }
 
     /// Rejects a mask that could not render: no shapes, a non-finite number,
-    /// a negative radius/border, an empty path, a member opacity or a group
+    /// a negative radius/border, an empty path, a parametric member with a
+    /// channel or boost this wave cannot render, a member opacity or a group
     /// opacity outside 0..1.
     ///
     /// # Errors
@@ -394,6 +508,27 @@ impl MaskSpec {
                     return Err(BlendError::MaskInvalid);
                 }
             }
+            if let Shape::Parametric(parametric) = &member.shape {
+                // The admitted bits: Lab L input / output and their polarity
+                // bits. Anything else is a channel this wave cannot render
+                // (A/B/C/h), or a bit the upstream field never sets.
+                if parametric.blendif & !0x0011_0011 != 0 {
+                    return Err(BlendError::MaskInvalid);
+                }
+                if parametric.channel != 0 {
+                    return Err(BlendError::MaskInvalid);
+                }
+                // A non-zero boost is refused: `exp2f` is a libm call and
+                // needs its own bit gate first. The numeric test keeps -0.0
+                // admitted, exactly like `exp2f(-0.0) == 1.0` upstream.
+                if parametric.boost.iter().any(|boost| *boost != 0.0) {
+                    return Err(BlendError::MaskInvalid);
+                }
+                // `disabled` is NOT rejected: old edits carry it
+                // (`blend_gui.c:14466-14469`) and upstream still renders,
+                // clearing the bit-selected range from `blendif`.
+                // Non-finite ranges are caught by `has_non_finite` above.
+            }
         }
         Ok(())
     }
@@ -418,14 +553,17 @@ impl MaskSpec {
     /// flags (`linear`, `proportional`). A path member folds two more words
     /// after its floats: the node count (`u64` little-endian, same width as
     /// the member count) and every node's `state` (`u32` little-endian, in
-    /// node order). Earlier members' bytes never move, so pre-path snapshots
-    /// keep their keys bit for bit.
+    /// node order). A parametric member folds five `u32` little-endian words
+    /// after its 64 ranges and 16 boosts, in this fixed order: `blendif`,
+    /// `disabled`, the colorspace code, `channel`, `in_out`. Earlier members'
+    /// bytes never move, so pre-path and pre-parametric snapshots keep their
+    /// keys bit for bit.
     ///
     /// After the members the group settings fold, **only when non-default**,
     /// in this fixed order: the operator tag byte `0x10` then the operator's
     /// own byte, the invert-output tag `0x11`, the group-opacity tag `0x12`
     /// then its bits. The bytes are fixed: none may collide with a shape tag
-    /// (0-3), so every default spec keeps its pre-B14-1c key.
+    /// (0-4), so every default spec keeps its pre-B14-1c key.
     #[must_use]
     pub fn hash64(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -454,6 +592,16 @@ impl MaskSpec {
                 for node in &path.nodes {
                     fold(&node.state.to_le_bytes());
                 }
+            }
+            if let Shape::Parametric(parametric) = &member.shape {
+                // After the floats, in this fixed order: the active/polarity
+                // bits, the disabled bits, the colorspace code, the channel
+                // index and the GUI-only `in_out`.
+                fold(&parametric.blendif.to_le_bytes());
+                fold(&parametric.disabled.to_le_bytes());
+                fold(&parametric.colorspace.code().to_le_bytes());
+                fold(&parametric.channel.to_le_bytes());
+                fold(&parametric.in_out.to_le_bytes());
             }
         }
         if self.operator != MaskOperator::Maximum {
@@ -657,7 +805,30 @@ fn roundup(num: i32, mult: i32) -> i32 {
     if rem == 0 { num } else { num + mult - rem }
 }
 
-/// Rasterizes `spec` over `roi` into `out` (row-major, one value per pixel).
+/// Guide images for a parametric member: the module's input and output
+/// planes in the blend colorspace (Lab this wave), four channels per pixel,
+/// row-major (`piece->blend_refine_guide_in` / `_out`).
+///
+/// The guides cover exactly the region the rasterizer writes: `width ×
+/// height` pixels, `width × height × 4` lanes each. A parametric member has
+/// no geometry, so its values are read by pixel index, unlike the drawn
+/// shapes, which normalize against the image.
+#[derive(Clone, Copy, Debug)]
+pub struct ParametricGuides<'a> {
+    /// Module input pixels.
+    pub input: &'a [f32],
+    /// Module output pixels.
+    pub output: &'a [f32],
+    /// Region width in pixels.
+    pub width: usize,
+    /// Region height in pixels.
+    pub height: usize,
+}
+
+/// Rasterizes `spec` over `roi` into `out` (row-major, one value per pixel),
+/// with no guide images: a parametric member renders as a plane of 1.0
+/// (upstream's "no guide image available, mask = 1",
+/// `parametric.c:184-189`). Drawn shapes are unaffected.
 ///
 /// The loop is `_group_get_mask_roi_flexi` (`src/develop/masks/group.c`
 /// `:1001-1199`) without the extent channel: the seed follows the operator
@@ -673,10 +844,12 @@ fn roundup(num: i32, mult: i32) -> i32 {
 /// and minimum/product/seed folds clear or keep the row exactly as the
 /// whole-frame expression does), and the 22 MP gate of B14-1c-b checks the
 /// whole-frame form against the baseline binary, which does take that path.
-/// The empty-group fallback (`group.c:1165-1173` fills the plane with 1.0 and
-/// returns 0) is unreachable here: [`MaskSpec::validate`] refuses an empty
-/// member list, this model has no hidden, disabled or gone members, and
-/// `member_counts` is true for every member this wave carries.
+///
+/// The empty-group fallback (`group.c:1165-1174` fills the plane with 1.0
+/// and returns 0) is reachable since the parametric member arrived: a spec
+/// whose members are all neutral parametric ranges folds to zero counted
+/// members. It fills 1.0 and returns before the group invert and opacity,
+/// like the upstream early return.
 ///
 /// # Errors
 ///
@@ -688,6 +861,29 @@ pub fn rasterize(
     space: &dyn MaskSpace,
     out: &mut [f32],
 ) -> Result<(), BlendError> {
+    rasterize_with_guides(spec, roi, space, None, out)
+}
+
+/// Rasterizes with the module's input / output planes available to parametric
+/// members.
+///
+/// `guides` is `None` for a chain that has no guide images (the parametric
+/// member's plane stays 1.0); `Some` must match the output region exactly.
+/// Drawn shapes ignore the guides.
+///
+/// # Errors
+///
+/// [`BlendError::MaskInvalid`] for an invalid spec or region, and for a
+/// parametric member whose channels this wave cannot render;
+/// [`BlendError::ShapeMismatch`] when `out` is not `width * height` long or
+/// the guides are not `width × height` four-channel pixels.
+pub fn rasterize_with_guides(
+    spec: &MaskSpec,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    guides: Option<&ParametricGuides<'_>>,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
     spec.validate()?;
     if roi.width < 0 || roi.height < 0 || !roi.scale.is_finite() || roi.scale <= 0.0 {
         return Err(BlendError::MaskInvalid);
@@ -697,6 +893,16 @@ pub fn rasterize(
     let pixels = width.checked_mul(height).ok_or(BlendError::MaskInvalid)?;
     if out.len() != pixels {
         return Err(BlendError::ShapeMismatch);
+    }
+    if let Some(guides) = guides {
+        let lanes = pixels.checked_mul(4).ok_or(BlendError::MaskInvalid)?;
+        if guides.width != width
+            || guides.height != height
+            || guides.input.len() != lanes
+            || guides.output.len() != lanes
+        {
+            return Err(BlendError::ShapeMismatch);
+        }
     }
     if pixels == 0 {
         return Ok(());
@@ -711,29 +917,30 @@ pub fn rasterize(
     // fold in place (`group.c:1062-1067`), so a one-member maximum allocates
     // nothing.
     let mut scratch: Option<Vec<f32>> = None;
-    // `nb_folded` and `nb_members` (`group.c:1056-1057`): every member renders
-    // here, so the two agree until a parametric no-op member exists.
+    // `nb_folded` / `nb_members` (`group.c:1056-1057`): every member renders
+    // (parametric no-ops included), only the count differs.
     let mut counted = 0usize;
     for (folded, member) in spec.shapes.iter().enumerate() {
         let in_place = first_in_place && folded == 0;
         if in_place {
-            rasterize_shape(&member.shape, roi, space, out)?;
+            draw_member(&member.shape, roi, space, guides, out)?;
             fold_shape(out, member.opacity, member.invert);
         } else {
             let plane = scratch.get_or_insert_with(|| vec![0.0f32; pixels]);
             plane.fill(0.0);
-            rasterize_shape(&member.shape, roi, space, plane)?;
+            draw_member(&member.shape, roi, space, guides, plane)?;
             fold_into(operator, out, plane, member.opacity, member.invert);
         }
-        if member_counts(&member.shape) {
+        if member_counts(&member.shape, member.invert) {
             counted += 1;
         }
     }
     if counted == 0 {
-        // `group.c:1165-1173` fills 1.0 here; `validate` refuses the empty
-        // list and `member_counts` is true for every member this wave has, so
-        // the typed refusal is the unreachable arm.
-        return Err(BlendError::MaskInvalid);
+        // `group.c:1165-1174`: "no active mask element" renders as a fully
+        // opaque mask. Upstream returns 0 right here, before the group
+        // invert and the group opacity, and so do we.
+        out.fill(1.0);
+        return Ok(());
     }
     // `group.c:1187-1188`: the true group invert, on the finished fold.
     if spec.invert_output {
@@ -779,12 +986,37 @@ fn fold_shape(out: &mut [f32], opacity: f32, invert: bool) {
 }
 
 /// Whether a folded member counts as a contributor (`nb_members`,
-/// `group.c:1161`): upstream skips a parametric member whose range is neutral
-/// (`dt_masks_parametric_is_noop`, `parametric.c:62-77`), which is false for
-/// every non-parametric form. This wave has no parametric member, so every
-/// member counts; the parametric arm lands with B14-1c-c by replacing this
-/// body.
-fn member_counts(_shape: &Shape) -> bool {
+/// `group.c:1161`): upstream does not count a parametric member at its full
+/// range, because it restricts nothing (`dt_masks_parametric_is_noop`,
+/// `parametric.c:62-77`), while an inverted one selects nothing and does
+/// count. Every drawn form counts. The member is drawn and folded either
+/// way; only the all-neutral fallback depends on this.
+fn member_counts(shape: &Shape, invert: bool) -> bool {
+    let Shape::Parametric(parametric) = shape else {
+        return true;
+    };
+    if invert {
+        return true;
+    }
+    !parametric_is_noop(parametric)
+}
+
+/// `dt_masks_parametric_is_noop` (`parametric.c:62-77`) for the Lab L row:
+/// no polarity bit on either channel-table entry (`param_channels = {0, 4}`)
+/// and both raw ranges exactly `{0, 0, 1, 1}`. `disabled` is not consulted
+/// upstream and not consulted here: a disabled range still counts.
+#[expect(clippy::indexing_slicing, clippy::float_cmp)] // fixed table offsets; exact zero/one is upstream's test
+fn parametric_is_noop(parametric: &ParametricShape) -> bool {
+    for channel in [0usize, 4] {
+        if parametric.blendif & (1 << (channel + 16)) != 0 {
+            return false;
+        }
+        let base = 4 * channel;
+        let range = &parametric.parameters[base..base + 4];
+        if range[0] != 0.0 || range[1] != 0.0 || range[2] != 1.0 || range[3] != 1.0 {
+            return false;
+        }
+    }
     true
 }
 
@@ -865,6 +1097,76 @@ fn combine_exclusion(out: &mut [f32], member: &[f32], opacity: f32, invert: bool
     }
 }
 
+/// Draws one member's raw plane: a drawn shape through its rasterizer, a
+/// parametric member through `blendif_lab_make_mask`.
+///
+/// The caller sizes `out` to the region and has already validated it. A
+/// parametric member with no guides keeps upstream's prefill
+/// (`parametric.c:176-189`: "no guide image available, mask = 1"); the group
+/// fold then applies the member's opacity and inversion like any other.
+fn draw_member(
+    shape: &Shape,
+    roi: &RoiGeometry,
+    space: &dyn MaskSpace,
+    guides: Option<&ParametricGuides<'_>>,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
+    if let Shape::Parametric(parametric) = shape {
+        match guides {
+            None => {
+                out.fill(1.0);
+                Ok(())
+            }
+            Some(guides) => parametric_plane(parametric, guides, out),
+        }
+    } else {
+        rasterize_shape(shape, roi, space, out)
+    }
+}
+
+/// `_parametric_get_mask_roi` (`parametric.c:166-269`) for the Lab colorspace:
+/// prefill 1.0, copy the member's own ranges over the module's empty ones,
+/// clear the ranges its `disabled` bits switch off, force full opacity and
+/// `ENABLED | CONDITIONAL`, keep the module's `mask_combine` (zero in this
+/// model), and call the Lab make-mask.
+///
+/// The zero `mask_combine` is the model's: `_parametric_get_mask_roi` copies
+/// the module's own (`tmp = *saved`, `parametric.c:219`), and this pipeline's
+/// `MaskSpec` has no combine bits yet. A 1c-c-2 XMP load that meets
+/// `DEVELOP_COMBINE_INV` / `_INCL` must carry them into the spec or refuse
+/// the edit typed; dropping them silently would render a different mask than
+/// upstream.
+fn parametric_plane(
+    parametric: &ParametricShape,
+    guides: &ParametricGuides<'_>,
+    out: &mut [f32],
+) -> Result<(), BlendError> {
+    out.fill(1.0);
+    // Lab channel table `param_channels = {L_in = 0, L_out = 4}`; the only
+    // admissible `channel` is 0, so both table entries are the L pair.
+    let mut blendif = parametric.blendif;
+    if parametric.disabled & 1 != 0 {
+        blendif &= !(1 << 0);
+    }
+    if parametric.disabled & 2 != 0 {
+        blendif &= !(1 << 4);
+    }
+    blendif::make_mask_lab(
+        blendif,
+        &parametric.parameters,
+        &parametric.boost,
+        // DEVELOP_MASK_ENABLED | DEVELOP_MASK_CONDITIONAL
+        1 | (1 << 2),
+        0,
+        100.0,
+        guides.input,
+        guides.output,
+        guides.width,
+        guides.height,
+        out,
+    )
+}
+
 /// Rasterizes one shape into `out` (already zeroed; only the shape's drawn
 /// rectangle is written).
 ///
@@ -884,6 +1186,9 @@ fn rasterize_shape(
         Shape::Gradient(gradient) => rasterize_gradient(gradient, roi, space, out),
         Shape::Ellipse(ellipse) => rasterize_ellipse(ellipse, roi, space, out),
         Shape::Path(path) => path_mask_roi(&path.nodes, roi, space, out, None).map(|_| ()),
+        // `draw_member` dispatches parametric members before this point; the
+        // arm exists so the match stays exhaustive.
+        Shape::Parametric(_) => Err(BlendError::MaskInvalid),
     }
 }
 
@@ -2046,5 +2351,375 @@ mod tests {
         pinned.invert_output = true;
         pinned.group_opacity = 0.7;
         assert_eq!(pinned.hash64(), 0xe47b_2e10_0d4a_59b2);
+    }
+}
+
+#[cfg(test)]
+mod parametric_tests {
+    #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
+    use super::{
+        CircleShape, MaskShapeSettings, MaskSpec, ParametricColorspace, ParametricGuides,
+        ParametricShape, RoiGeometry, Shape, rasterize, rasterize_with_guides,
+    };
+    use crate::BlendError;
+
+    fn area() -> RoiGeometry {
+        RoiGeometry {
+            x: 0,
+            y: 0,
+            width: 16,
+            height: 16,
+            scale: 1.0,
+            image_width: 16,
+            image_height: 16,
+        }
+    }
+
+    fn parametric(blendif: u32, input: [f32; 4], output: [f32; 4]) -> ParametricShape {
+        let mut parameters = [0.0f32; 64];
+        parameters[0..4].copy_from_slice(&input);
+        parameters[16..20].copy_from_slice(&output);
+        ParametricShape {
+            blendif,
+            parameters,
+            boost: [0.0; 16],
+            colorspace: ParametricColorspace::Lab,
+            channel: 0,
+            in_out: 0,
+            disabled: 0,
+        }
+    }
+
+    fn member(shape: Shape, opacity: f32, invert: bool) -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape,
+            opacity,
+            invert,
+        }
+    }
+
+    /// 16x16 four-channel guides with the L lane set per pixel.
+    fn guides(l_value: f32) -> (Vec<f32>, Vec<f32>) {
+        let mut input = vec![0.0f32; 16 * 16 * 4];
+        for pixel in input.as_chunks_mut::<4>().0 {
+            pixel[0] = l_value;
+        }
+        (input.clone(), input)
+    }
+
+    fn rasterize_guided(
+        spec: &MaskSpec,
+        input: &[f32],
+        output: &[f32],
+    ) -> Result<Vec<f32>, BlendError> {
+        let roi = area();
+        let mut out = vec![0.0f32; 16 * 16];
+        rasterize_with_guides(
+            spec,
+            &roi,
+            &super::IdentitySpace,
+            Some(&ParametricGuides {
+                input,
+                output,
+                width: 16,
+                height: 16,
+            }),
+            &mut out,
+        )?;
+        Ok(out)
+    }
+
+    #[test]
+    fn parametric_member_applies_its_opacity_and_invert() {
+        // Range [0.2, 0.4, 0.6, 0.8], L = 50: the plateau, a member mask of 1.
+        let shape = Shape::Parametric(parametric(1, [0.2, 0.4, 0.6, 0.8], [0.0; 4]));
+        let (input, output) = guides(50.0);
+        let spec = MaskSpec::new(vec![member(shape.clone(), 0.5, false)]);
+        let plane = rasterize_guided(&spec, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0x3f00_0000));
+        let spec = MaskSpec::new(vec![member(shape, 0.5, true)]);
+        let plane = rasterize_guided(&spec, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0));
+    }
+
+    #[test]
+    fn neutral_parametric_member_is_drawn_but_not_counted() {
+        // Full ranges [0, 0, 1, 1]: a no-op, so the all-neutral fallback
+        // fires and the plane is 1.0 whatever the member opacity is.
+        let neutral =
+            || Shape::Parametric(parametric(1, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]));
+        let (input, output) = guides(90.0);
+        for opacity in [0.5f32, 1.0] {
+            for operator in [super::MaskOperator::Maximum, super::MaskOperator::Minimum] {
+                let mut spec = MaskSpec::new(vec![member(neutral(), opacity, false)]);
+                spec.operator = operator;
+                let plane = rasterize_guided(&spec, &input, &output).unwrap();
+                assert!(
+                    plane.iter().all(|value| value.to_bits() == 0x3f80_0000),
+                    "opacity {opacity}, operator {operator:?}"
+                );
+            }
+        }
+        // The fallback returns before the group invert and opacity
+        // (`group.c:1165-1174`): the settings must not touch the 1.0 plane.
+        let mut settings = MaskSpec::new(vec![member(neutral(), 1.0, false)]);
+        settings.invert_output = true;
+        settings.group_opacity = 0.5;
+        let plane = rasterize_guided(&settings, &input, &output).unwrap();
+        assert!(
+            plane.iter().all(|value| value.to_bits() == 0x3f80_0000),
+            "the early return must skip the group settings"
+        );
+    }
+
+    #[test]
+    fn parametric_member_counts_unless_neutral_and_not_inverted() {
+        let (input, output) = guides(90.0);
+        // Inverted neutral: counts, the member mask becomes 0 everywhere.
+        let inverted = MaskSpec::new(vec![member(
+            Shape::Parametric(parametric(1, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0])),
+            1.0,
+            true,
+        )]);
+        let plane = rasterize_guided(&inverted, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0));
+        // Polarity bit on a neutral range: counts too.
+        let polarized = MaskSpec::new(vec![member(
+            Shape::Parametric(parametric(
+                1 | (1 << 16),
+                [0.0, 0.0, 1.0, 1.0],
+                [0.0, 0.0, 1.0, 1.0],
+            )),
+            1.0,
+            false,
+        )]);
+        let plane = rasterize_guided(&polarized, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0));
+        // A non-neutral range that selects nothing at L = 90: counts and
+        // folds to 0, where the fallback would have said 1.
+        let narrowed = MaskSpec::new(vec![member(
+            Shape::Parametric(parametric(1, [0.0, 0.0, 0.2, 0.4], [0.0; 4])),
+            1.0,
+            false,
+        )]);
+        let plane = rasterize_guided(&narrowed, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0));
+        // `disabled` does not enter the no-op test: still the fallback.
+        let mut disabled = parametric(1, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0]);
+        disabled.disabled = 3;
+        let spec = MaskSpec::new(vec![member(Shape::Parametric(disabled), 1.0, false)]);
+        let plane = rasterize_guided(&spec, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0x3f80_0000));
+    }
+
+    #[test]
+    fn disabled_bits_clear_the_selected_range() {
+        // Input neutral, output selects nothing above L 0.4: with both bits
+        // active the plane is 0; switching the output range off leaves only
+        // the input range, which selects everything.
+        let mut shape = parametric(
+            (1 << 0) | (1 << 4),
+            [0.0, 0.0, 1.0, 1.0],
+            [0.0, 0.0, 0.2, 0.4],
+        );
+        let (input, output) = guides(90.0);
+        let active = MaskSpec::new(vec![member(Shape::Parametric(shape), 1.0, false)]);
+        let plane = rasterize_guided(&active, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0));
+        shape.disabled = 2;
+        let off = MaskSpec::new(vec![member(Shape::Parametric(shape), 1.0, false)]);
+        let plane = rasterize_guided(&off, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0x3f80_0000));
+    }
+
+    #[test]
+    fn both_ranges_disabled_reach_the_upstream_early_paths() {
+        let (input, output) = guides(50.0);
+        // No polarity bits left after the clear: no active channel, the
+        // first upstream path keeps the prefilled plane.
+        let mut plain = parametric(
+            (1 << 0) | (1 << 4),
+            [0.0, 0.0, 1.0, 1.0],
+            [0.0, 0.0, 0.2, 0.4],
+        );
+        plain.disabled = 3;
+        let spec = MaskSpec::new(vec![member(Shape::Parametric(plain), 1.0, false)]);
+        let plane = rasterize_guided(&spec, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0x3f80_0000));
+        // Polarity bits survive the clear, so the channels cancel and the
+        // second path fills one constant (0 with `mask_combine = 0`).
+        let mut polarized = parametric(
+            (1 << 16) | (1 << 20),
+            [0.0, 0.0, 1.0, 1.0],
+            [0.0, 0.0, 0.2, 0.4],
+        );
+        polarized.disabled = 3;
+        let spec = MaskSpec::new(vec![member(Shape::Parametric(polarized), 1.0, false)]);
+        let plane = rasterize_guided(&spec, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0));
+    }
+
+    #[test]
+    fn no_guides_render_a_parametric_member_as_one() {
+        let spec = MaskSpec::new(vec![member(
+            Shape::Parametric(parametric(1, [0.2, 0.4, 0.6, 0.8], [0.0; 4])),
+            1.0,
+            false,
+        )]);
+        let roi = area();
+        let mut out = vec![0.0f32; 16 * 16];
+        rasterize(&spec, &roi, &super::IdentitySpace, &mut out).unwrap();
+        assert!(out.iter().all(|value| value.to_bits() == 0x3f80_0000));
+    }
+
+    #[test]
+    fn guide_region_mismatch_is_typed() {
+        let spec = MaskSpec::new(vec![member(
+            Shape::Parametric(parametric(1, [0.2, 0.4, 0.6, 0.8], [0.0; 4])),
+            1.0,
+            false,
+        )]);
+        let roi = area();
+        let short = vec![0.0f32; 16 * 16 * 4 - 4];
+        let full = vec![0.0f32; 16 * 16 * 4];
+        let mut out = vec![0.0f32; 16 * 16];
+        let wrong_len = rasterize_with_guides(
+            &spec,
+            &roi,
+            &super::IdentitySpace,
+            Some(&ParametricGuides {
+                input: &short,
+                output: &full,
+                width: 16,
+                height: 16,
+            }),
+            &mut out,
+        );
+        assert_eq!(wrong_len, Err(BlendError::ShapeMismatch));
+        let wrong_dims = rasterize_with_guides(
+            &spec,
+            &roi,
+            &super::IdentitySpace,
+            Some(&ParametricGuides {
+                input: &full,
+                output: &full,
+                width: 8,
+                height: 32,
+            }),
+            &mut out,
+        );
+        assert_eq!(wrong_dims, Err(BlendError::ShapeMismatch));
+    }
+
+    #[test]
+    fn parametric_validate_admits_only_the_l_channel() {
+        let base = || {
+            MaskSpec::new(vec![member(
+                Shape::Parametric(parametric(1, [0.0; 4], [0.0; 4])),
+                1.0,
+                false,
+            )])
+        };
+        assert_eq!(base().validate(), Ok(()));
+        let mut allowed = base();
+        if let Shape::Parametric(p) = &mut allowed.shapes[0].shape {
+            p.blendif = 0x0011_0011;
+            p.disabled = 3;
+        }
+        assert_eq!(allowed.validate(), Ok(()));
+        let mut bad_channel = base();
+        if let Shape::Parametric(p) = &mut bad_channel.shapes[0].shape {
+            p.blendif = 1 << 1;
+        }
+        assert_eq!(bad_channel.validate(), Err(BlendError::MaskInvalid));
+        let mut bad_index = base();
+        if let Shape::Parametric(p) = &mut bad_index.shapes[0].shape {
+            p.channel = 1;
+        }
+        assert_eq!(bad_index.validate(), Err(BlendError::MaskInvalid));
+        let mut bad_boost = base();
+        if let Shape::Parametric(p) = &mut bad_boost.shapes[0].shape {
+            p.boost[0] = 1.0;
+        }
+        assert_eq!(bad_boost.validate(), Err(BlendError::MaskInvalid));
+        let mut bad_range = base();
+        if let Shape::Parametric(p) = &mut bad_range.shapes[0].shape {
+            p.parameters[0] = f32::NAN;
+        }
+        assert_eq!(bad_range.validate(), Err(BlendError::MaskInvalid));
+    }
+
+    #[test]
+    fn neutral_member_still_folds_with_drawn_shapes() {
+        let mut spec = MaskSpec::new(vec![
+            member(
+                Shape::Parametric(parametric(1, [0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 1.0, 1.0])),
+                1.0,
+                false,
+            ),
+            member(
+                Shape::Circle(CircleShape {
+                    center: [0.5, 0.5],
+                    radius: 0.25,
+                    border: 0.1,
+                }),
+                1.0,
+                false,
+            ),
+        ]);
+        let roi = area();
+        let (input, output) = guides(90.0);
+        // Maximum: the neutral member's 1.0 wins everywhere.
+        let plane = rasterize_guided(&spec, &input, &output).unwrap();
+        assert!(plane.iter().all(|value| value.to_bits() == 0x3f80_0000));
+        // Minimum: the circle alone decides.
+        spec.operator = super::MaskOperator::Minimum;
+        let plane = rasterize_guided(&spec, &input, &output).unwrap();
+        let circle = MaskSpec::new(vec![spec.shapes[1].clone()]);
+        let mut solo = vec![0.0f32; 16 * 16];
+        rasterize(&circle, &roi, &super::IdentitySpace, &mut solo).unwrap();
+        assert_eq!(plane, solo);
+        assert!(
+            solo.iter().any(|value| value.to_bits() != 0x3f80_0000),
+            "the circle must not cover the whole region"
+        );
+    }
+
+    #[test]
+    fn parametric_hash_pins_the_member() {
+        let spec = MaskSpec::new(vec![member(
+            Shape::Parametric(parametric(
+                1 | (1 << 4),
+                [0.2, 0.4, 0.6, 0.8],
+                [0.0, 0.0, 0.45, 0.6],
+            )),
+            0.5,
+            true,
+        )]);
+        let pinned = spec.hash64();
+        assert_eq!(pinned, 7_747_209_611_076_075_471);
+        let mut changed_bits = spec.clone();
+        if let Shape::Parametric(parametric) = &mut changed_bits.shapes[0].shape {
+            parametric.blendif ^= 1 << 4;
+        }
+        assert_ne!(changed_bits.hash64(), pinned, "a channel bit moved no byte");
+        let mut changed_range = spec.clone();
+        if let Shape::Parametric(parametric) = &mut changed_range.shapes[0].shape {
+            parametric.parameters[16] = 0.5;
+        }
+        assert_ne!(
+            changed_range.hash64(),
+            pinned,
+            "a range value moved no byte"
+        );
+        let mut changed_disabled = spec.clone();
+        if let Shape::Parametric(parametric) = &mut changed_disabled.shapes[0].shape {
+            parametric.disabled = 1;
+        }
+        assert_ne!(
+            changed_disabled.hash64(),
+            pinned,
+            "the disabled bits moved no byte"
+        );
     }
 }

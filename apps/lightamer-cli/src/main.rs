@@ -1739,6 +1739,7 @@ mod tests {
                 Shape::Gradient(_) => "gradient",
                 Shape::Ellipse(_) => "ellipse",
                 Shape::Path(_) => "path",
+                Shape::Parametric(_) => "parametric",
             })
             .collect();
         assert_eq!(
@@ -1871,6 +1872,7 @@ mod tests {
                 Shape::Gradient(_) => "gradient",
                 Shape::Ellipse(_) => "ellipse",
                 Shape::Path(_) => "path",
+                Shape::Parametric(_) => "parametric",
             })
             .collect();
         assert_eq!(
@@ -1923,6 +1925,7 @@ mod tests {
                 Shape::Gradient(_) => "gradient",
                 Shape::Ellipse(_) => "ellipse",
                 Shape::Path(_) => "path",
+                Shape::Parametric(_) => "parametric",
             })
             .collect();
         assert_eq!(kinds, ["path", "circle", "path"], "flag order is kept");
