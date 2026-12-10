@@ -1,0 +1,20 @@
+NO-GO
+8 issue
+1. apps/lightamer-cli/src/main.rs:1737,1869,1921（`kinds` 的 `match &member.shape`）— 三处对 `Shape` 穷举，没有 `Shape::Parametric` 分支（mask.rs 已加变体）；`Scripts/rust-test.sh:17,25` 的 `cargo clippy --workspace --all-targets -D warnings` 与 `cargo test --workspace` 在 `lightamer-cli` 测试目标上必然 `non-exhaustive patterns`。修：三处各加 `Shape::Parametric(_) => "parametric",`，并把 `apps/lightamer-cli/src/main.rs` 写进本 lane 的文件清单（否则 `CI=1 Scripts/rust-test.sh` 必红）。
+2. crates/lightamer-blend/src/mask.rs `fn rasterize_shape` 的 `Shape::Parametric(_) =>` 臂（现 1179，随编辑漂移）— 产线代码里的 `unreachable!("parametric members draw through the guides")`；crate 只 deny 了 `clippy::panic` / `unimplemented`，`unreachable!` 漏网，违反「产线零 panic」底线（ohmyrust floor 3）。修：该臂返回 `Err(BlendError::MaskInvalid)`（保留「draw_member 已先行分派」的注释），或把 parametric 分派下沉到只处理四个绘制变体的内部函数，让此臂根本不存在。
+3. crates/lightamer-blend/src/mask.rs:934（`if counted == 0`）+ crates/lightamer-pipeline/tests/mask_oracle.rs:2739（`all_neutral_parametric_members_fall_back_to_opaque`）— 早返回「跳过组反转与组不透明度」这条契约没有任何断言：两个用例都是 `MaskSpec::new`（`invert_output = false`、`group_opacity = 1.0`），实现即使改成先反转/乘不透明度再早退也不会红。修：in-crate 与 oracle 驱动各加一条同形 spec（唯一成员为全中性 parametric，`invert_output = true`、`group_opacity = 0.5`），断言整幅 `1.0f32`（`group.c:1165-1174` 的 `return 0` 在组细化/反转/不透明度之前）。
+4. crates/lightamer-blend/src/mask.rs `fn parametric_plane`（现 1128；`mask_combine` 实参 `0` 现 1152）— 硬编码 0，而上游 `tmp = *saved` 拷模块的 `mask_combine`（`parametric.c:219`）；载入的编辑若带 `DEVELOP_COMBINE_INV` / `INCL`，我方渲染的蒙版与上游不同且无任何提示。修：本 lane 在 `parametric_plane` 文档明确「假定 0，不是模块值」；1c-c-2 的 XMP 读入必须把这两位带进 `MaskSpec`（或对置位编辑做类型化拒绝），不得静默丢弃。
+5. crates/lightamer-blend/src/blendif.rs:245（`let global_opacity = f32::min(f32::max(…)`）— 对 `-0.0` 的胜负未定义（Rust 文档：两值相等时返回任一），上游 `fminf(fmaxf(...))` 保证 `+0.0`；`opacity = -0.0` 时蒙版可能落 `-0.0`，与探针的 `+0.0` 逐位不等。修：用严格比较（`if x > 0.0 { x } else { 0.0 }`，再 `if y < 1.0 { y } else { 1.0 }`）或把 `mask.rs:596-608` 的 `min_c` / `max_c` 提为 `pub(crate)` 复用；可达路径（`opacity = 100`）两边都是 `1.0`，属潜伏项。
+6. crates/lightamer-blend/src/mask.rs:561（`hash64` 文档）— 仍写组标签字节「不得与图形 tag (0-3) 相撞」，`Shape::Parametric` 的 tag 是 4。修：改成 `(0-4)`。
+7. crates/lightamer-pipeline/tests/mask_oracle.rs:2450（`neutral_range`）— 驱动侧用 `to_bits()` 判中性，上游 `dt_masks_parametric_is_noop` 用浮点 `!=`：`-0.0` 在上游算中性、在驱动算非中性，`nb_members` 就此分叉（现夹具无 `-0.0`，故未红）。修：改成浮点比较 `range[0] == 0.0 && range[1] == 0.0 && range[2] == 1.0 && range[3] == 1.0`（测试文件已有 `#![allow(clippy::float_cmp)]` 级别豁免时按文件现状处理）。
+8. crates/lightamer-blend/src/mask.rs:520（`validate` 的 boost 位比较）— 用 `to_bits() != 0` 连 `-0.0` 一起拒绝；上游 `exp2f(-0.0) == 1.0`，渲染与 `+0.0` 完全一致，手写/迁移档里的 `-0.0` 会被整条蒙版拒绝渲染（用户可见的拒绝面）。修：改成数值比较 `*boost != 0.0`（仍挡住一切非零），或保留位比较但在文档里写明这是有意的拒绝面。
+
+---
+Q1 复用 `MaskInvalid` 可以：没有更贴切的现成变体，`lib.rs` 不增内容；理由已写在 `blendif.rs` 模块头与 `make_mask_lab` 的 `# Errors`，不必再动 `lib.rs` 的 `BlendError` 文档。
+Q2 边界由被调方守（已在案）：`make_mask_lab` 是读取原始切片的入口，长度/溢出返回 `ShapeMismatch`/`MaskInvalid`；`rasterize_with_guides` 的前置检查保留，作为更靠近区域来源的错误点。
+Q3 对：整幅填 1.0 后立即返回，跳过 `invert_output` 与 `group_opacity`，这正是 `group.c:1165-1174`（`return 0` 在组细化/反转/不透明度之前）。我方是扁平组模型，没有「父组把返回 0 的成员跳过」那一层，所以 `Ok(())` 正确；缺的只是断言（issue 3）。
+Q4 不必特判零：`exp2(±0.0)` 在任何符合规范的 libm 上精确为 `1.0`，乘 `1.0` 也精确；能到 `process_parameters` 的 boost 已被 `validate` 限为 0。放开非零 boost 前必须先建位门。
+Q5 可达域无差（`opacity = 100` → 1.0），`-0.0` 与 NaN 边界有差；用严格比较（issue 5）。
+Q6 单变体枚举正确：Lab 是结构性限定，`code() = 2` 单源，未知码不可表示；1c-c-2 写 XMP 时把 `code()` 提为 `pub(crate)`/`pub`，不要出现第二份映射。
+Q7 恒等 ROI 下输入行与输出行起点都是 `y*width*4`、步长都是 `width`，`xoffs`/`yoffs`/`iwidth` 无值可错；残余风险只在测试形状，现已用 96×64 随 x 变化的引导图（`mask_oracle.rs:2304`），转置/错行会被抓到。建议在 `ParametricGuides` 文档点明「无原点/步长字段 = 恒等 ROI 契约」。
+Q8 安全：`mask_shim.h` 只被 4 个 TU 包含（mask_tu / mask_path_tu / mask_group_tu / blendif_lab_tu），其它 TU 用 `stubs/dt_shim.h` 自己的定义；追加字段不跨 TU、无 `sizeof`/`memcpy`/ABI 使用，形状 TU 零初始化且不读 `colors`，唯一读者是新的 blendif TU（自置 4）。既有门不变，只需确认没有 TU 同时包含两份 shim。

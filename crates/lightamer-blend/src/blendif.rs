@@ -244,7 +244,7 @@ pub fn make_mask_lab(
     let blendif = blendif ^ if mask_inclusive { 0x3377 << 16 } else { 0 };
     let canceling_channel = (blendif >> 16) & !blendif & 0x3377;
     // `clamp_simd(opacity / 100)`: `fminf(fmaxf(x, 0), 1)` keeps +0.0 for a
-    // -0.0 input and 1.0 for NaN, which `f32::clamp` does not; the strict
+    // -0.0 input and 0.0 for NaN, which `f32::clamp` does not; the strict
     // comparisons reproduce the libm pair.
     let scaled = opacity / 100.0;
     let nonneg = if scaled > 0.0 { scaled } else { 0.0 };

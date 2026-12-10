@@ -43,7 +43,7 @@ typedef int gboolean;
 #define DT_OMP_FOR(...)
 #define DT_OMP_FOR_CAP_THREADS(...)
 #define DT_OMP_FOR_SIMD(...)
-// Generic pragma (`src/common/darktable.h:125`): empty without OpenMP, like
+// Generic pragma (`src/common/darktable.h:126`): empty without OpenMP, like
 // the loop macros above. Only `blendif_lab_make_mask`'s row loops use it.
 #define DT_OMP_PRAGMA(...)
 

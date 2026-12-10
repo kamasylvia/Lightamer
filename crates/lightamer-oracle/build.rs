@@ -609,6 +609,7 @@ fn main() {
                 "csrc/lens_tu.cpp",
                 "csrc/curves_decls.h",
                 "csrc/oracle_abi.h",
+                "csrc/mask_shim.h",
                 "stubs/dt_shim.h",
             ]
             .iter(),

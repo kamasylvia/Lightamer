@@ -43,9 +43,9 @@
 
 // `blendif_lab.c:36-37` (not extracted: above the function ranges).
 #define DT_BLENDIF_LAB_CH 4
-// Upstream `src/common/darktable.h`; only `_blendif_lch` reads it.
+// Upstream `src/common/math.h:58`; only `_blendif_lch` reads it.
 #define M_SQRT2_F 1.41421356237309504880f
-// Alignment hint (`src/common/darktable.h`); dropped like the shim's others.
+// Upstream `src/common/dttypes.h:56`; dropped like the shim's other hints.
 #define DT_ALIGNED_ARRAY
 
 // arm64 leg of `src/develop/imageop.h:690-710`: the flush-zero request and
