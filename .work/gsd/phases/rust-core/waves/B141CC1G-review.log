@@ -1,0 +1,89 @@
+PASS 0 error + 2 minor
+
+# B14-1c-c-1g 独立自审日志（只读代码 + 定向门 + 改坏法）
+
+- 审对象：HEAD 三个提交，基线 `b9b1e216`
+  - `5220548d` test(rust-core): gate the parametric mask edges
+  - `5b504a46` refactor(rust-core): take fixed-width blocks in compute_factor
+  - `71cbeadf` fix(rust-core): drop "drawn" from the mask refusal wording
+- 本日志是唯一写入的文件；产品代码零改动（改坏法已在还原后确认 `git diff HEAD -- crates` 为空）。
+- 结论：**0 error + 2 minor**（条目数 = 下节「Findings」2 条）。必跑门全绿，4 个改坏法全部被抓红、还原后逐项回绿。
+
+## 一、逐项判定
+
+|项|判定|证据|
+|---|---|---|
+|2.1① parameters(64)/boost(16) 错长度 63/65、15/17 必须 `invalid length`|通过|`crates/lightamer-pipeline/tests/mask_oracle.rs:2793` `parametric_fixed_arrays_refuse_wrong_lengths`：用 `serde_json::to_value` 生成合法 spec，逐字段 pop/push 后再解码，断言 `expect_err` 且错误文本含 `invalid length`；解码器 `crates/lightamer-blend/src/mask.rs:126-147` 的 `array_serde` 逐值 `try_into` + `invalid_length`，测试实跑绿|
+|2.1② boost `-0.5` 拒、`-0.0` 放行|通过（落在既有测试的追加用例）|`crates/lightamer-blend/src/mask.rs:2645-2656`（`parametric_validate_admits_only_the_l_channel` 内）：`-0.5` → `Err(MaskInvalid)`、`-0.0` → `Ok(())`；与 `mask.rs:520-524` 的 `*boost != 0.0` 数值比较（`-0.0 == 0.0`）语义一致，注释点明 `exp2f(-0.0) == 1.0`|
+|2.1③ 0.5 偏移补通道 2/5/6：单元位金标 + 规格级 oracle|通过|单元：`crates/lightamer-blend/src/blendif.rs:463-481` 在 `process_parameters_ab_shift_by_half` 内循环 `[2,5,6]`，逐槽位 `to_bits()` 金标（`0xbe99_999a…0x40a0_0001`）；规格级：`mask_oracle.rs:2826` `blendif_process_parameters_shifts_the_a_and_b_blocks` 对 `1<<5` 与 `1<<2\|1<<5\|1<<6` 与 oracle 逐位比对。上游口径核对（钉版 `0217b5f1d5:src/develop/blend.c`）：`offset = 0.5f` 的通道集 = `A_in|A_out|B_in|B_out`（1/5/2/6），与实现一致|
+|2.1④ C/h 拒绝直接打 `make_mask_lab`|通过|`blendif.rs:659` `make_mask_lab_refuses_c_and_h_channels`：输入行 `1<<8`、`1<<9`、`1<<0\|1<<8`，输出行 `1<<12`（`blendif >> 4` 落在 C 位）全部 `Err(MaskInvalid)`；`1<<0` 正对照 `Ok(())`。与上游 `blendif_lab.c:191-324` 的输出行 `blendif >> DEVELOP_BLENDIF_L_out`（=4）一致|
+|2.1⑤ A/B 行乘子规格门（不经 MaskSpec/rasterize，a/b 引导图扫斜面）|通过|`mask_oracle.rs:2844/2863`：`ab_guides` 让输入 a∈[-128,128]、b∈[100,-100]、输出 a∈[120,-120]、b∈[-100,100]，除以 256 后覆盖 -0.5..0.5，落在通道 1/2/5/6 的四个斜坡上；`(1<<1)\|(1<<2)`（输入行）与 `(1<<5)\|(1<<6)`（输出行，参数基址 `+24`）逐位对 oracle。直接调 `make_mask_lab`，未经 `MaskSpec`/`rasterize`|
+|2.2 `compute_factor` 换 `&[f32; 6]`，pub 面短切片不可表示|通过|`blendif.rs:43`。唯一转换点 `blendif.rs:136-143` `channel_block`（`try_into` + `expect`，文案「process_parameters yields sixteen six-wide channel blocks」说明为何不可能失败）；`combine_channels` 三个通道分别传 `channel_block(parameters, 0/1/2)`，取值区间与改前 `&parameters[0..]/[6..]/[12..]` 等价（无行为变化）|
+|2.2 函数体一个字符都不许变|通过|基线与 HEAD 的 `compute_factor` 函数体（signature 之后的 13 行）md5 同为 `f1daf2728d24a29deebe2c39227d713a`|
+|2.2 不新增 panic 路径（expect 允许）|通过（附 ohmyrust 参考提示，见五节）|新增的 `expect` 只在 `channel_block` 内，调用侧恒为 `process_parameters` 产出的 96/72 长切片；`-D clippy::expect_used` 由 `#[expect(...)] // the block width is fixed by process_parameters` 承接|
+|2.2 `#[expect]` 不再触发就删|通过|`compute_factor` 与 `combine_channels` 上的 `#[expect(clippy::indexing_slicing)]` 已删；`CARGO_INCREMENTAL=0 cargo clippy … -D warnings -D clippy::indexing_slicing …` 三种 crate 定向轮全绿（无 `unfulfilled_lint_expectations`）|
+|2.3 `MaskInvalid` 文档加 parametric 三类拒绝|通过（措辞不足见 Findings 1）|`crates/lightamer-blend/src/lib.rs:94-97`|
+|2.3 Display 改 `mask is not renderable`|通过|`lib.rs:108`；钉子 `lib.rs:290` `mask_invalid_reads_as_the_parametric_refusal_too`|
+|2.3 engine `develop.rs` 两处 reason 去 drawn + 一条测试|通过（同路径另有残留见 Findings 2）|`develop.rs:349`（`not a mask spec: {err}`）、`:351`（`mask is not renderable`）；测试 `develop.rs:1549` `parse_mask_takes_parametric_and_names_the_refusal`（正例 parametric + `1<<8` 拒 + 数字当 spec 拒，三断言）|
+|2.3 history `settings.rs` 一处 reason + 一条测试|通过|`settings.rs:331`；测试 `settings.rs:822` `parametric_mask_reason_names_the_renderer`，断言 `OutOfRange { reason == "mask is not renderable" }`|
+|范围|通过|`git diff --stat b9b1e216..HEAD` 恰 6 个文件：`lightamer-blend/src/{blendif,lib,mask}.rs`、`lightamer-engine/src/develop.rs`、`lightamer-history/src/settings.rs`、`lightamer-pipeline/tests/mask_oracle.rs`。`pipeline/src`、`apps`、`oracle`、`Cargo.*` 零改动|
+
+## 二、机械检查
+
+- 删除的 `fn` 行（`git diff b9b1e216..HEAD -- '*.rs' | grep -E '^-[^-].*fn '`）只有一条：
+  `-pub fn compute_factor(value: f32, invert: bool, parameters: &[f32]) -> f32 {` —— 即 2.2 放行的签名行，无其它函数被删/改签名。
+- 新增 `#[test]`：`grep -c '^+.*#\[test\]'` = **7**，与需求对账：①=1（fixed arrays）、③=1（规格级 oracle）、④=1（C/h）、⑤=1（A/B 行）、2.3=3（blend Display / engine parse_mask / history validate）。②与③的单元金标落在既有测试内追加用例（符合本仓「不跟一个测试一个断言」口径，不计入新函数数）。
+- 旧文案残留：`rg "drawn mask is not renderable|not a drawn mask spec" crates apps Scripts` **0 命中**（全仓仅有本波任务书 `.work/…/B141CC1G-prompt.md` 提到旧串，非断言）；新串 `mask is not renderable` 的 6 处消费点全部一致。
+
+## 三、实跑的门（2026-12-11，本机）
+
+资源线：起跑时 `load 3.14`，可用内存 ≈ 7 GiB（free 124981 + inactive 229219 + speculative 82870 页 × 16 KiB）。全程一次只跑一个重活。
+
+|门|结果|
+|---|---|
+|`CI=1 cargo fmt --all --check`|rc=0|
+|`CI=1 cargo test -p lightamer-blend --lib --locked`|56 passed / 0 failed|
+|`CI=1 cargo test -p lightamer-engine --lib --locked`|117 passed / 0 failed|
+|`CI=1 cargo test -p lightamer-history --lib --locked`|49 passed / 0 failed|
+|`CI=1 cargo test -p lightamer-pipeline --test mask_oracle --locked`|35 passed / 0 failed|
+|clippy（`Scripts/rust-test.sh:17` 同套 flag，按改动 crate 定向）|`-p lightamer-blend --all-targets` OK；`-p lightamer-engine -p lightamer-history --all-targets` OK；`-p lightamer-pipeline --test mask_oracle` OK|
+
+- 未跑：**全套**（任务明令不跑；且起跑时本机资源线关）；**workspace 全量 clippy**（同上，用三个 crate 定向轮覆盖本轮改动的全部文件，flag 与第 17 行逐项相同）。
+- 五次实跑（含改坏法轮）均通过，最后一批复跑在还原之后：blend 56 / engine 117 / history 49 / mask_oracle 35 全绿。
+
+## 四、改坏法（4 个，全部被抓；每个都已还原并复跑回绿）
+
+|#|改坏|跑的门|结果|
+|---|---|---|---|
+|M1|`blendif.rs:75` 偏移通道集 `1\|2\|5\|6` → `1\|5`（丢 B_in/B_out 的 0.5 偏移）|`process_parameters_ab_shift_by_half`|FAILED（`channel 2 slot 0: 0.2 vs 0xbe99999a`）；还原后 PASS|
+|M2|`mask.rs:524` `*boost != 0.0` → `*boost > 0.0`（放进 `-0.5`）|`parametric_validate_admits_only_the_l_channel`|FAILED；还原后 PASS|
+|M3|`blendif.rs:297` 输出行 `blendif >> 4` → `blendif`（输出行不再失配成 C 位）|`make_mask_lab_refuses_c_and_h_channels`|FAILED（`1<<12` 不再被拒）；还原后 PASS|
+|M4|`blendif.rs:297` 输出行参数基址 `&parameters[24..]` → `&parameters[..]`|`blendif_make_mask_covers_the_a_and_b_rows`（pipeline oracle）|FAILED；还原后 PASS|
+
+结论：2.1③（单元）、2.1②、2.1④、2.1⑤ 四道门都在「真坏」时会红，不是装饰性断言。2.1① 的钉子靠 `array_serde` 的 `invalid_length` 文本断言（若解码放宽到 `Vec`，`expect_err` 立即红）。
+
+## 五、ohmyrust `audit`（只读参考，不作门）
+
+经分发器 `node ~/.agents/skills/ohmyrust/scripts/ohmyrust.mjs audit --cwd <crate> --json`：
+
+| crate | status | score | findings | 与本轮改动相关的命中 |
+|---|---|---|---|---|
+| lightamer-blend | fail | 5 | 17 | `src/blendif.rs:141 PROD_UNWRAP`（新 `channel_block` 的 `.expect()`）；其余 16 条 `RAW_BOOL_PARAM` 为整仓既有形态 |
+| lightamer-engine | fail | 0 | 51 | 新增行区间（`develop.rs:330-360`、`1525-1575`）**零命中**；51 条全部为既有（`SILENT_ERROR_DROP` 26 / `ALLOW_WITHOUT_REASON` 16 / `CLONE_DENSITY` 4 / `BOX_DYN_ERROR_API` 3 / `UNDOCUMENTED_UNSAFE` 2） |
+| lightamer-history | pass | 100 | 0 | — |
+| lightamer-pipeline | fail | 0 | 16 | `mask_oracle.rs` 新增行**零命中**；16 条为既有 |
+
+- `PROD_UNWRAP` 不改的理由：本轮任务书 2.2 明确允许 `try_into + expect`，且要求文案说明为何不可能失败；本仓 clippy 门 `-D clippy::expect_used` 由 `#[expect(clippy::expect_used)]` + 理由承接（audit 只认紧邻 `// SAFETY:`/reason 形态，属口径差异）。
+- `RAW_BOOL_PARAM`（含新签名的 `invert: bool`）不改的理由：`invert` 是上游 `_blendif_compute_factor(value, invert_mask, parameters)` 的逐字参数，改成两态枚举会改掉与上游一一对应的读法；本仓既有 11 处同形，属约定不匹配。
+- `doctor` / `clean` / `init` / `gate` 一律未跑（任务禁止）。
+
+## 六、Findings（2 条：0 error + 2 minor）
+
+1. **minor — `MaskInvalid` 的 parametric 拒绝清单漏了 A/B**（`crates/lightamer-blend/src/lib.rs:94-97`）。文档写「an active C/h channel, a non-zero `channel`, or a non-zero boost」，但实现 `crates/lightamer-blend/src/mask.rs:515`（`parametric.blendif & !0x0011_0011 != 0`）把 A_in/A_out/B_in/B_out（`1<<1|1<<2|1<<5|1<<6`）一并拒掉——`mask.rs:2615` 的测试就用 `p.blendif = 1 << 1` 断言 `Err`。读文档的人会以为 A/B 已可渲染（本波确实转写了 A/B 行乘子），实际在 spec 层被拒。建议改成「a channel other than Lab L (A/B/C/h)」一类措辞；本轮只是文档措辞，不影响行为，故记 minor。
+2. **minor — 同一条 `develop.set` 路径仍有 `drawn` 文案残留**（`crates/lightamer-engine/src/develop.rs:534`）。`reason: "a cleared blend cannot carry a drawn mask"` 是用户可见字符串，`MaskPatch` 现在也承载 parametric mask；同文件 `:322`、`:329`、`:479` 的注释也仍说 drawn mask。提交 `71cbeadf` 正文的「no "drawn" left on this path」只在 `parse_mask` 内部成立。任务 2.3 只点名两处，按范围不算错，记 minor（下一轮顺手清或明确保留均可）。
+
+## 七、未验项与风险
+
+- 全套 `CI=1 Scripts/rust-test.sh` 未跑（任务明令；本机资源线起跑时关）。风险：`Display` 文案的其它断言点——已用 `rg` 全仓核对旧串 0 命中、新串 6 处一致，且 `crates/apps/Scripts` 之外无消费；若存在非 Rust 侧（Swift）硬编码该文案，本轮未扫 Swift 资源文件（`rg` 已覆盖 `apps/` 下 Swift 源，0 命中）。
+- workspace 全量 clippy 未跑，用三个改动 crate + pipeline 测试目标的定向 clippy 替代（flag 与 `Scripts/rust-test.sh:17` 逐项相同）；未覆盖「本波未改动 crate 因公共签名变化而红」的情形——`compute_factor` 的调用点已全仓 `grep`（仅 blend 内部 3 处 + `mask_oracle.rs` 1 处，均已适配），无其它调用者。
+- 未做真实照片/GUI 走查（本波为纯 Rust 算法层，无可视面）。
