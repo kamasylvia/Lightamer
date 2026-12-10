@@ -2323,5 +2323,71 @@
 - **下一步**：LTO / PGO 实验（已放行）→ RV-2 → B14-1b′-3g（门加固；直接门那一半等用户放行）→ ′-4 → B14-1c → B14-2 → B14-3a / 3b → 波后停。
 - **仍欠 / 待裁**：在上一节的基础上新增：`serde` 一家三口的 yanked 要不要升；`target/` 预算门 20 GiB 要不要调；PGO 若需要装 `llvm-tools` 组件是否同意（rustup 没装，机器上只有 Xcode 的 `llvm-profdata`，Apple LLVM 21 对 rustc 的 LLVM 23.1.5）。
 
+## 用户 2026-12-10 上午裁决（07:30 前后答复；07:33 → 07:49 落地；塔台亲做）
+
+- **五项答复**：yanked 两条「升」——答的是 00:10 那个问题，已于 `961e35b2` 做完；B14-1b′-3g 给 `lightamer-blend` 挂对照架开发依赖「放行」（只这一处，`Cargo.lock` 多一条边）；22 MP 内存线 40% → 50%「认可」；PGO 需要 `llvm-tools` 组件「同意」；`target/` 预算门 20 GiB「调」。
+- **「之前几项不变……不变」**：去马赛克门数字、`rgblevels` 演示取值、`lightamer-blend` 的并行写法、#39 方案、swap 半条线去留、RA1 路线。塔台读作「维持现状、都不动」（用户要塔台照建议做时写的是「按推荐」，如 12-09 的「其它按推荐」）。这个读法已报用户，并请其若是「按推荐」之意回一句；到写账时没有回复。按这个读法：RA1 提的「在现有 `*_oracle.rs` 里加确定性 PRNG 差分 + 同进程计时」不建；22 MP 门的 swap 半条线（已用 < 8.5 GB）照旧。
+- **`serde` 一家三口**（1.0.229 → 1.0.230）：「升」不覆盖它（那是旧两条的问题），没动，仍等用户裁。`cargo deny check` 仍是 ok（yanked 是警告）。
+- **`target/` 预算门改两级**（提交 `c7ba50c0`，只动 `Scripts/rust-budget.sh`）：`TARGET_WARN_KB` = 24 GiB（提示「下一个空档回收」）、`TARGET_FAIL_KB` = 32 GiB（判失败）；原来的单门 20 GiB 删掉。依据：回收只能删过期单元，活跃集本身约 19.4 GiB（三轮回收后的读数 19513 / 19677 / 19815 MB），离 20 GiB 只剩 0.5–1.4 GiB，每条 lane 的新单元都可能把门顶红；两级之后活跃集之上有约 4.6 GiB 的提示带，到 32 GiB 才拦。门逻辑单测六个边界值（恰好等于门不触发、多 1 KB 触发，两档各三个）；整份脚本没重跑——它会构建 gpui，属重活，排到 ′-3g 收割的静态门那一轮（十项里含它）。
+- **`llvm-tools` 装进工具链**（07:49，用户同意后）：`rustup component add llvm-tools --toolchain 1.100.0-aarch64-apple-darwin`，装的是官方组件 `llvm-tools-preview`（14 个二进制 + `libLLVM.dylib`；`llvm-profdata` 版本串 `LLVM version 23.1.5-rust-1.100.0-stable`，能读 rustc 的 raw profile 第 11 版——Xcode 的 `llvm-profdata` 只认第 10 版）。装前装后对照（临时 crate，release，带与不带 `--target` 各一次）：二进制都是 357248 字节，零警告——组件不改构建产物。`rust-toolchain.toml` 没动（组件不在它的清单里）。此前在仓库外临时解过一份（sha256 核过），现在工具链里有了，临时那份随实验目录一起清。
+- **教训**（实验侧三条）：① 写脚本前先用仓库二进制把 CLI 参数试通——掩膜变体的参数写错两处（`--blend` 的模块必须在链上、`--mask-circle` 取归一化值），训练和比对各白跑一轮；② 出表先看有没有行——统计表空了两次才去查键，第三次是列拼错（按轮次而不是按构建分组）；③ Mimosa 会把只读命令读成写（`sed -n` 读源码、路径带变量）→ 同一段改用 Read 工具；`bash <脚本>` 被拒两次（装后对照）→ 没换写法绕，同样的 cargo / ls 步骤改成内联跑，记「脚本未跑、步骤已内联跑」。
+- **下一步**：LTO / PGO 实验（A 段在跑）→ 账本 → 推双远端 → #32 评论 → B14-1b′-3g（全范围，开发依赖已放行）→ ′-4 → B14-1c → B14-2 → B14-3a / 3b → 波后停。
+
+## RV-2：转写面的「改坏会红吗」与分配 / 借用审阅（lane 07:35 → 07:48；提交 `8331b7ab`；只读，零 cargo）
+
+- **范围**：用户 12-09 的新规要几个 Rust 技能参与「审阅并优化」转写部分。RA1 的结论是 rust-anything 接对照架每个探针都要手工造桥、不划算，所以 RV-2 不用它，按技能里的清单人工读：对照架探针族的保护面（A1）、高风险函数的分支（A3）、不动一个浮点运算的分配与借用（B1）、惯用法（B2）。任务书 `waves/RV2-prompt.md`（塔台件，不入库）。
+- **产物**：`RV2-REPORT.md`（176 行）、`RV2-coverage.tsv`（23 行数据）、`RV2-candidates.tsv`（14 行）、`RV2-review.log`（14 行，首行 `FAIL / 3 error + 8 minor`）。评审日志三项核对过（首行与 error 数一致、条数、UTF-8）；十一条都在交付前改进了报告。报告「自审」一节有一处用户照片库的路径，入库前改成「路径见任务书，不入库」。
+- **A1 保护面**：23 个对照架探针族 = 有门保护 19 / 缺口 4 / 空转 0。四个缺口：`path_pts` 7 处 + `path_roi` 8 处（B14-1b′-3 已登记，→ ′-3g）；椭圆单轴趋零时 `total` 的行为（没有门碰到，`MaskSpec::validate` 也不拦；期望行为要用户裁）；`probe_colorin` 没有调用点，colorin 也没有 X-Trans 用例。
+- **A3 分支表**：20 个函数。四项评语是「要真的改坏跑一遍才算数」：demosaic 显式拒绝 Markesteijn 的那条腿（塔台核了：`demosaic_oracle.rs` 只跑 RCD 和两条直通，`:53`、`:689-694`、`:785`）、lens 没测到的标志组合、interpolation 的放大 / 缩小两组 kernel、colorout 的回落腿。
+- **B1 优化候选**：14 条，全是 N0（只动分配与借用）。前三：C01 `crates/lightamer-color/src/transform.rs:210 / :255 / :473`——每行 `to_vec()`，而 `MutexGuard`（`:201` / `:244` / `:462`）横跨整个 `par_chunks_mut` 循环；C02 `crates/lightamer-iop-color/src/modules/colorin/mod.rs:898 / :923 / :941 / :969`——`lcms_row` / `matrix_row` 里每行一个 `vec![[0.0f32; 4]; width]`；C03 `crates/lightamer-raster/src/interpolation.rs:476`——每行一个 `vec![0.0f32; vtaps * 4]`。
+- **B2 惯用法**：11 条。要留意的两条：`compare_planes`（`crates/lightamer-testkit/src/compare.rs:14-62`）对空的对子返回 `in_tolerance = 1.0`——文档注释写了，但调用它的门会静默通过；`MaskSpec::validate` 的拒绝腿没有测试。
+- **塔台抽查**：A3 六行、B1 八行对源码。行号与评语成立，一处行号漂移（lens `mod.rs` 的 `:699` 现为 `:705`）。报告把 gaussian 的 One / Two 两个阶列为「未确认」，塔台核了 `gaussian_oracle.rs:14-55` 的 `ORDERS` 表（`:98` / `:119` / `:189` 迭代），两阶都在跑。
+- **去向**：缺口 (1)(2) 并入 ′-3g；其余（椭圆、colorin X-Trans、A3 四项、B1 十四条、B2 十一条）留到 B14 波之后——按用户「不变」的答复，现在不排。
+- **用时**：lane 13.5 分钟（盒 90 分钟）；塔台的核对、脱敏与提交同实验 A 段交错进行，07:53 入库。
+
+## LTO / PGO 实验（独立 profile，仓库零改动；2026-12-10 07:15 → 08:15；塔台亲做）
+
+- **范围与设计**：用户 12-09 深夜放行（「独立 profile 的 LTO / PGO 实验放行」，排在 spike 与 ′-3 之后）。五个构建，各自独立的 `CARGO_TARGET_DIR`（仓库外的 `Lightamer-ltopgo-20261210/target-b{0..4}/`），都带 `--target aarch64-apple-darwin`、`--locked`、`CI=1`；profile 只经环境变量覆盖，仓库文件一个没动。b0 = 仓库 release profile（`opt-level 3` + thin LTO + strip）；b1 = fat LTO + `codegen-units = 1`；b2 = 插桩的训练构建（`-Cprofile-generate`）；b3 = thin + PGO（`-Cprofile-use`）；b4 = fat + `codegen-units = 1` + PGO。参照 `repo` = 仓库自己的 `target/release/lightamer-cli`（同一份代码，不带 `--target`）。
+- **构建**：五个构建零警告；b0 3 分 13 秒、b1 3 分 15 秒、b2 3 分 03 秒、b3 2 分 35 秒、b4 2 分 32 秒；cargo 及子进程峰值 RSS 1.8–2.1 GB（fat LTO 不吃内存）。二进制：b0 6.9 MB、b1 6.0 MB、b3 6.8 MB、b4 6.0 MB（插桩的 b2 是 12.4 MB）——fat LTO + 单 codegen unit 小 13%。
+- **工具**：rustc 的 raw profile 是第 11 版，只有 rustc 自带的 `llvm-profdata` 能读（Xcode 的是 Apple LLVM 21，只认第 10 版）→ 用户同意后 `llvm-tools` 装进工具链（上一节）。
+- **训练**：`develop-probe` 六跑（22 MP 默认链两次、gamma、exposure + flip + crop、61 MP 默认链、一次参数写错而失败的蒙版变体）→ 6 个 profraw（16576 KB）→ 合并后 525848 字节、1528 个函数。最热的块在 `miniz_oxide` / `deflate`、`png`、`crc32fast`、`develop_probe::write_rgb16_png`：`total` 由 PNG 编码写盘主导（22 MP：节点合计约 308 ms，`total` 约 3300 ms）。所以实验只看**节点时间**，`total` 与 real 只作旁证。训练里的那次 61 MP 把 swap 已用从 7001 顶到 8847 MB（07:31 → 07:37），此后一直没回到线下。
+- **输出一致**：四个变体（默认链、gamma、flip / crop、exposure + blend + 圆形蒙版）的 PNG 在 `repo` / b0 / b1 / b3 / b4 之间**逐字节相同**；b0 连跑两次相同。
+- **计时**（22 MP 两个负载，每构建 1 轮热身 + 15 轮，轮内轮换构建次序，取中位数；w1 = 默认链，w3 = exposure + blend + 圆形蒙版）：
+
+  | 行 | b0 | repo | b1 fat | b3 thin+PGO | b4 fat+PGO |
+  |---|---|---|---|---|---|
+  | w1 节点合计 ms | 308.4（285.7..339.0） | +1.8% | −2.2% | −4.6% | +0.5% |
+  | w3 节点合计 ms | 351.6（347.1..362.2） | −0.4% | −2.6% | −5.4% | −1.8% |
+  | w1 CPU user+sys s | 5.2 | +1.2% | −2.1% | −4.2% | −0.6% |
+  | w3 CPU user+sys s | 5.3 | −0.2% | −2.6% | −4.7% | −1.3% |
+  | w1 real s（含 PNG） | 3.39 | −1.2% | −5.3% | −6.5% | −2.4% |
+  | w3 real s（含 PNG） | 3.18 | −0.3% | −1.6% | −3.8% | −1.3% |
+  | w1 峰值 RSS MB | 2074 | 2075 | 2073 | 2074 | 2073 |
+  | w3 峰值 RSS MB | 2504 | 2504 | 2503 | 2504 | 2505 |
+
+  配对检验（同一轮里比 b0 快的轮数，两个负载共 30 轮）：b1 23 / 30、b3 29 / 30、b4 22 / 30；`repo`（同 profile）15 / 30，是噪声的标尺。
+
+  单节点（b0 中位数 ms；其余是相对 b0 的中位差）：
+
+  | 节点 | w1 b0 | b1 | b3 | b4 | w3 b0 | b1 | b3 | b4 |
+  |---|---|---|---|---|---|---|---|---|
+  | colorin | 27.2 | −13.6% | −40.1% | −15.4% | 24.3 | −13.2% | −39.1% | −13.2% |
+  | colorout | 108.1 | −0.7% | −15.6% | +3.6% | 100.9 | −1.2% | −17.8% | +1.1% |
+  | demosaic | 88.2 | −9.8% | **+7.4%** | −6.1% | 80.6 | −10.9% | **+6.0%** | −9.1% |
+  | highlights | 71.5 | **+8.0%** | **+7.4%** | **+8.5%** | 67.3 | +4.0% | +6.2% | +6.5% |
+  | exposure | — | — | — | — | 65.4 | +2.0% | −0.9% | −2.9% |
+  | rawprepare | 7.2 | −1.4% | −1.4% | −5.6% | 6.5 | −1.5% | −3.1% | −1.5% |
+  | temperature | 6.7 | −1.5% | +0.0% | +1.5% | 6.0 | +1.7% | +1.7% | +3.3% |
+
+- **61 MP 计时：没跑成**。第 0 轮（热身，五个构建各一次）08:07 跑完，swap 已用从 8342 涨到 9008 MB——61 MP 的跑动本身把 swap 顶过线，半条线（已用 < 8500 MB）关了；等了 5 分钟只降了不到 100 MB（约 24 MB / 分钟），08:11 停掉。热身轮的读数不作数。
+- **B 段（在实验构建上跑 22 MP 门）：没跑，也不打算跑**。PNG 逐字节相同已经说明四个变体的输出不随构建变；增益（见下）不值得采纳，门也就没有必要跑。
+- **PGO 管不到的**：rawspeed（C++，build script 里另行编译）与对照架没插桩；`std` / `core` / `alloc` 是预编译的；蒙版那条路（w3）不在训练集里。
+- **判断（塔台建议，等用户裁）**：**不进仓库 profile**。thin + PGO 的节点合计快 4.6–5.4%（22 MP 上约 14–19 ms），fat LTO 约 2%，fat + PGO 在噪声内；代价是单节点回退（highlights 三个变体都慢 4–8.5%，demosaic 在 thin + PGO 下慢 6–7.4%）和一套训练步骤（profile 会过期，换负载要重训）。fat LTO 单独的可见好处只有二进制小 13%。
+- **顺带的线索（没查证）**：colorin 是对代码生成最敏感的节点（thin + PGO 下 27.2 → 16.3 ms），RV-2 的 C02 指的正是它的每行 `vec!`。两者是不是同一回事没有查；按用户「不变」的答复，现在也不排。
+- **留着的**：五个实验构建（仓库外，每个约 1 GB；盘上还有 7.4 TB）留到 B14 波之后——线开着的时候补量 61 MP（约 10 分钟），补不上就删。脚本与读数在 `/tmp/tower-ltopgo-20261210/`（`ltopgo.sh`、`stats2.sh` / `stats2.awk`、`run.log`、`time-table.txt`、`time/`）。
+- **用时**：约 60 分钟（07:15 → 08:15），其中五个构建 15 分钟、两轮计时共约 25 分钟、取 profdata 与装组件约 15 分钟。
+- **下一步**：账本提交 → 推双远端（带 `c7ba50c0`、`8331b7ab`）→ #32 评论 → B14-1b′-3g（全范围，开发依赖已放行）→ ′-4 → B14-1c → B14-2 → B14-3a / 3b → 波后停。
+- **仍欠 / 待裁**：在上一节的基础上新增：fat LTO / PGO 进不进仓库 profile（塔台建议不进）；椭圆单轴趋零时 `total` 的期望行为（RV-2）。
+
 
 
