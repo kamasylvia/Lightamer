@@ -845,6 +845,8 @@ pub fn emit_xmp_with_blends(derived_from: &str, entries: &[BlendEntry]) -> Strin
 pub mod mask_type {
     /// `DT_MASKS_CIRCLE` (`masks.h:39`).
     pub const CIRCLE: u32 = 1;
+    /// `DT_MASKS_PATH` (`masks.h:40`).
+    pub const PATH: u32 = 1 << 1;
     /// `DT_MASKS_GROUP` (`masks.h:41`).
     pub const GROUP: u32 = 1 << 2;
     /// `DT_MASKS_GRADIENT` (`masks.h:44`).
@@ -918,7 +920,7 @@ impl GradientMask {
 }
 
 /// One drawn shape of a mask group.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum MaskShape {
     /// A `DT_MASKS_CIRCLE` form.
     Circle(CircleMask),
@@ -926,6 +928,8 @@ pub enum MaskShape {
     Gradient(GradientMask),
     /// A `DT_MASKS_ELLIPSE` form.
     Ellipse(EllipseMask),
+    /// A `DT_MASKS_PATH` form: one point struct per node, in form order.
+    Path(PathMask),
 }
 
 /// `dt_masks_point_ellipse_t` (`masks.h:240-247`): the center is normalized
@@ -967,6 +971,69 @@ impl EllipseMask {
     }
 }
 
+/// `dt_masks_point_path_t` (`masks.h:266-274`): the node position and its
+/// incoming/outgoing Bezier controls are fractions of the image
+/// width/height, the feather radii fractions of the smaller side.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PathPoint {
+    /// Node position `[x, y]`.
+    pub corner: [f32; 2],
+    /// Incoming Bezier control point.
+    pub ctrl1: [f32; 2],
+    /// Outgoing Bezier control point.
+    pub ctrl2: [f32; 2],
+    /// Feather radii `[incoming, outgoing]`.
+    pub border: [f32; 2],
+    /// Point state: upstream stores `dt_masks_points_states_t` as `int`,
+    /// the same 4 little-endian bytes as this `u32`; the renderer never
+    /// reads it, so no conversion exists here.
+    pub state: u32,
+}
+
+impl PathPoint {
+    /// 36 little-endian bytes mirroring the verbatim point struct, field
+    /// order as stored upstream, `state` at offset 32.
+    #[must_use]
+    pub fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(36);
+        for value in [
+            self.corner[0],
+            self.corner[1],
+            self.ctrl1[0],
+            self.ctrl1[1],
+            self.ctrl2[0],
+            self.ctrl2[1],
+            self.border[0],
+            self.border[1],
+        ] {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        out.extend_from_slice(&self.state.to_le_bytes());
+        out
+    }
+}
+
+/// One path form's point list: one point struct per node, in form order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PathMask {
+    /// Outline nodes in form order.
+    pub points: Vec<PathPoint>,
+}
+
+impl PathMask {
+    /// `36 * n` little-endian bytes, one verbatim point struct per node.
+    /// Callers pass a non-empty list: an empty form has no upstream meaning.
+    #[must_use]
+    pub fn encode_le(&self) -> Vec<u8> {
+        debug_assert!(!self.points.is_empty(), "a path form needs nodes");
+        let mut out = Vec::with_capacity(36 * self.points.len());
+        for point in &self.points {
+            out.extend_from_slice(&point.encode_le());
+        }
+        out
+    }
+}
+
 impl MaskShape {
     /// The form's `dt_masks_type_t` bits.
     #[must_use]
@@ -975,28 +1042,31 @@ impl MaskShape {
             MaskShape::Circle(_) => mask_type::CIRCLE,
             MaskShape::Gradient(_) => mask_type::GRADIENT,
             MaskShape::Ellipse(_) => mask_type::ELLIPSE,
+            MaskShape::Path(_) => mask_type::PATH,
         }
     }
 
-    /// The form's point blob: one point, at masks version 7.
+    /// The form's point blob: one point at masks version 7, or one point
+    /// struct per path node.
     #[must_use]
     pub fn points_le(&self) -> Vec<u8> {
         match self {
             MaskShape::Circle(circle) => circle.encode_le(),
             MaskShape::Gradient(gradient) => gradient.encode_le(),
             MaskShape::Ellipse(ellipse) => ellipse.encode_le(),
+            MaskShape::Path(path) => path.encode_le(),
         }
     }
 }
 
 /// One member of a drawn-mask group: the shape plus its fold settings.
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct MaskMember {
     /// The shape's own form id (must be > 0, distinct from the group's).
     pub formid: i32,
     /// The stored form name.
     pub name: &'static str,
-    /// Circle or gradient.
+    /// One drawn shape.
     pub shape: MaskShape,
     /// Fold opacity, 0..1 (the member's `opacity` field).
     pub opacity: f32,
@@ -1115,13 +1185,19 @@ pub fn emit_xmp_with_masks(
         1 + group.members.len(),
     );
     for member in &group.members {
+        // A path member stores one point struct per node, so its row
+        // carries the node count; every other shape stores one point.
+        let nb_points = match &member.shape {
+            MaskShape::Path(path) => path.points.len(),
+            _ => 1,
+        };
         emit_mask_row(
             &mut rows,
             member.formid,
             member.shape.type_bits(),
             member.name,
             &member.shape.points_le(),
-            1,
+            nb_points,
         );
     }
     let empty = "   <darktable:masks_history>\n    <rdf:Seq/>\n   </darktable:masks_history>\n";
@@ -2059,5 +2135,122 @@ mod tests {
             }],
         );
         assert_eq!(doc, fixture("expected-g11-exposure-blend50.xmp"));
+    }
+
+    /// Two nodes of a path form, field by field: the blob is two verbatim
+    /// `dt_masks_point_path_t` structs back to back, `state` at offset 32.
+    fn path_fixture() -> PathMask {
+        PathMask {
+            points: vec![
+                PathPoint {
+                    corner: [0.5, 0.5],
+                    ctrl1: [0.25, 0.25],
+                    ctrl2: [0.75, 0.75],
+                    border: [0.0, 0.0],
+                    state: 1,
+                },
+                PathPoint {
+                    corner: [1.0, 0.0],
+                    ctrl1: [0.0, 1.0],
+                    ctrl2: [0.5, 0.25],
+                    border: [0.125, 0.0625],
+                    state: 2,
+                },
+            ],
+        }
+    }
+
+    #[test]
+    fn path_encodes_two_nodes_at_36_bytes_each() {
+        let mask = path_fixture();
+        let shape = MaskShape::Path(mask.clone());
+        assert_eq!(shape.type_bits(), 2, "DT_MASKS_PATH");
+        let bytes = shape.points_le();
+        assert_eq!(bytes.len(), 36 * 2);
+        // Hand-written gold: every word below is one f32/u32 in
+        // little-endian order, no encoder involved.
+        assert_eq!(
+            hex_lower(&bytes),
+            concat!(
+                "0000003f0000003f", // corner [0.5, 0.5]
+                "0000803e0000803e", // ctrl1 [0.25, 0.25]
+                "0000403f0000403f", // ctrl2 [0.75, 0.75]
+                "0000000000000000", // border [0, 0]
+                "01000000",         // NORMAL at offset 32
+                "0000803f00000000", // corner [1.0, 0.0]
+                "000000000000803f", // ctrl1 [0.0, 1.0]
+                "0000003f0000803e", // ctrl2 [0.5, 0.25]
+                "0000003e0000803d", // border [0.125, 0.0625]
+                "02000000",         // USER at offset 68
+            )
+        );
+        // The same words read back through the float/int converters, so a
+        // hand-slip in the literal above cannot hide behind itself.
+        let words: Vec<u32> = bytes
+            .chunks_exact(4)
+            .map(|word| u32::from_le_bytes(word.try_into().expect("4 bytes")))
+            .collect();
+        assert_eq!(words.len(), 9 * 2);
+        for (node, point) in mask.points.iter().enumerate() {
+            let base = node * 9;
+            let floats = [
+                point.corner[0],
+                point.corner[1],
+                point.ctrl1[0],
+                point.ctrl1[1],
+                point.ctrl2[0],
+                point.ctrl2[1],
+                point.border[0],
+                point.border[1],
+            ];
+            for (offset, value) in floats.iter().enumerate() {
+                assert_eq!(
+                    words[base + offset],
+                    value.to_bits(),
+                    "node {node} float word {offset}"
+                );
+            }
+            assert_eq!(words[base + 8], point.state, "node {node} state word");
+        }
+    }
+
+    #[test]
+    fn path_member_row_carries_the_node_count() {
+        let exposure = ExposureParams::manual_plus_1ev();
+        let doc = emit_xmp_with_masks(
+            GOLDEN_NAME,
+            &[BlendEntry {
+                encoder: &exposure,
+                blend: Some(BlendParams::shaped(BlendColorspace::RgbDisplay, 100.0, 1)),
+            }],
+            &MaskGroup {
+                formid: 1,
+                members: vec![MaskMember {
+                    formid: 2,
+                    name: "path",
+                    shape: MaskShape::Path(path_fixture()),
+                    opacity: 1.0,
+                    invert: false,
+                }],
+            },
+        );
+        assert!(
+            doc.contains("darktable:mask_version=\"7\""),
+            "masks version"
+        );
+        // The member row sits past its own id: the group row (id 1) carries
+        // the same count here (1 member), so slice at the member id first.
+        let member = doc
+            .split("darktable:mask_id=\"2\"")
+            .nth(1)
+            .expect("member row");
+        assert!(
+            member.contains("darktable:mask_type=\"2\""),
+            "path type bits, got: {member}"
+        );
+        assert!(
+            member.contains("darktable:mask_nb=\"2\""),
+            "node count, got: {member}"
+        );
     }
 }
