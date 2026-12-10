@@ -1099,3 +1099,86 @@ fn ellipse_degenerate_axis_matches_oracle_bitwise() {
         "degenerate-zero-prop: the oracle plane must be all zero"
     );
 }
+
+// ---------------------------------------------------------------------------
+// Path wiring (B141BP4A nail): the pre-path wire spelling.
+// ---------------------------------------------------------------------------
+
+/// The same five members the blend crate pins by hash (`mask.rs`
+/// `five_member_snapshot_hash_is_pinned`): circle, linear gradient,
+/// sigmoidal gradient, equidistant ellipse, proportional ellipse, with two
+/// non-default opacity/invert pairs.
+fn five_member_spec() -> MaskSpec {
+    MaskSpec::new(vec![
+        MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius: 0.2,
+                border: 0.05,
+            }),
+            opacity: 1.0,
+            invert: false,
+        },
+        MaskShapeSettings {
+            shape: Shape::Gradient(GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: 0.0,
+                compression: 0.1,
+                steepness: 1.0,
+                curvature: 0.0,
+                linear: true,
+            }),
+            opacity: 0.5,
+            invert: false,
+        },
+        MaskShapeSettings {
+            shape: Shape::Gradient(GradientShape {
+                anchor: [0.4, 0.6],
+                rotation: 10.0,
+                compression: 0.2,
+                steepness: 1.0,
+                curvature: 0.1,
+                linear: false,
+            }),
+            opacity: 1.0,
+            invert: true,
+        },
+        MaskShapeSettings {
+            shape: Shape::Ellipse(EllipseShape {
+                center: [0.5, 0.5],
+                radius: [0.3, 0.2],
+                rotation: 30.0,
+                border: 0.05,
+                proportional: false,
+            }),
+            opacity: 1.0,
+            invert: false,
+        },
+        MaskShapeSettings {
+            shape: Shape::Ellipse(EllipseShape {
+                center: [0.5, 0.5],
+                radius: [0.18, 0.3],
+                rotation: -20.0,
+                border: 0.05,
+                proportional: true,
+            }),
+            opacity: 0.75,
+            invert: true,
+        },
+    ])
+}
+
+/// The pre-path JSON spelling, pinned before `Shape::Path` lands: the full
+/// string must read back to the same spec, so a later shape addition can
+/// only extend it.
+#[test]
+fn five_member_json_spelling_is_pinned() {
+    let spec = five_member_spec();
+    let json = serde_json::to_string(&spec).expect("mask serializes");
+    assert_eq!(
+        json,
+        "{\"shapes\":[{\"kind\":\"circle\",\"center\":[0.5,0.5],\"radius\":0.2,\"border\":0.05,\"opacity\":1.0,\"invert\":false},{\"kind\":\"gradient\",\"anchor\":[0.5,0.5],\"rotation\":0.0,\"compression\":0.1,\"steepness\":1.0,\"curvature\":0.0,\"linear\":true,\"opacity\":0.5,\"invert\":false},{\"kind\":\"gradient\",\"anchor\":[0.4,0.6],\"rotation\":10.0,\"compression\":0.2,\"steepness\":1.0,\"curvature\":0.1,\"linear\":false,\"opacity\":1.0,\"invert\":true},{\"kind\":\"ellipse\",\"center\":[0.5,0.5],\"radius\":[0.3,0.2],\"rotation\":30.0,\"border\":0.05,\"proportional\":false,\"opacity\":1.0,\"invert\":false},{\"kind\":\"ellipse\",\"center\":[0.5,0.5],\"radius\":[0.18,0.3],\"rotation\":-20.0,\"border\":0.05,\"proportional\":true,\"opacity\":0.75,\"invert\":true}]}"
+    );
+    let back: MaskSpec = serde_json::from_str(&json).expect("mask round-trips");
+    assert_eq!(back, spec, "the pinned spelling must read back");
+}

@@ -1285,4 +1285,77 @@ mod tests {
             Err(BlendError::ShapeMismatch)
         );
     }
+
+    fn gradient_linear() -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Gradient(GradientShape {
+                anchor: [0.5, 0.5],
+                rotation: 0.0,
+                compression: 0.1,
+                steepness: 1.0,
+                curvature: 0.0,
+                linear: true,
+            }),
+            opacity: 0.5,
+            invert: false,
+        }
+    }
+
+    fn gradient_sigmoid() -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Gradient(GradientShape {
+                anchor: [0.4, 0.6],
+                rotation: 10.0,
+                compression: 0.2,
+                steepness: 1.0,
+                curvature: 0.1,
+                linear: false,
+            }),
+            opacity: 1.0,
+            invert: true,
+        }
+    }
+
+    fn ellipse_proportional() -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Ellipse(EllipseShape {
+                center: [0.5, 0.5],
+                radius: [0.18, 0.3],
+                rotation: -20.0,
+                border: 0.05,
+                proportional: true,
+            }),
+            opacity: 0.75,
+            invert: true,
+        }
+    }
+
+    /// Five-member pre-path snapshot (B141BP4A nail): the full-spec hash plus
+    /// each member alone. The path wave must not move any of these bytes; a
+    /// deliberate migration would re-pin them, drift may not.
+    #[test]
+    fn five_member_snapshot_hash_is_pinned() {
+        let spec = MaskSpec::new(vec![
+            circle(0.2),
+            gradient_linear(),
+            gradient_sigmoid(),
+            ellipse_member(),
+            ellipse_proportional(),
+        ]);
+        assert_eq!(spec.hash64(), 0xafff_9d54_06d1_bfa8);
+        let singles = [
+            0xa3bc_09d7_b097_7e4a,
+            0x2f47_228d_fc12_6e3c,
+            0x0305_b2f7_7f5b_ade0,
+            0x8bc6_93f1_c6e9_30df,
+            0x52c1_7f07_0260_c907,
+        ];
+        for (member, pinned) in spec.shapes.iter().zip(singles) {
+            assert_eq!(
+                MaskSpec::new(vec![*member]).hash64(),
+                pinned,
+                "single-member hash moved"
+            );
+        }
+    }
 }
