@@ -3,7 +3,7 @@
 //! full A7R5 frame (61 MP) at default params, multi-threaded and
 //! single-threaded, so the report can read wall time against the 250 ms
 //! reference line (10 threads, whole run; 2026-12-10 user ruling, A-30
-//! follow-up note 2; reference only, never a gate) and `/usr/bin/time -l`
+//! follow-up note 3; reference only, never a gate) and `/usr/bin/time -l`
 //! can read peak RSS against the declared tiling factor.
 //!
 //! Run alone and serially on a quiet machine:
