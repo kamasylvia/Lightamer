@@ -1185,6 +1185,37 @@ mod tests {
     }
 
     #[test]
+    fn ellipse_validate_single_axis_degenerate() {
+        // Both axes empty under a wide proportional feather: each `total`
+        // is `0 * 1.5`, so the outline still has zero points.
+        let mut member = ellipse_member();
+        if let Shape::Ellipse(value) = &mut member.shape {
+            value.radius = [0.0, 0.0];
+            value.border = 0.5;
+            value.proportional = true;
+        }
+        assert_eq!(
+            MaskSpec::new(vec![member]).validate(),
+            Err(BlendError::MaskInvalid)
+        );
+        // One dead axis is a drawable segment, not an empty outline: the
+        // totals are {0.25, 0}, so exactly one axis stays positive.
+        let mut member = ellipse_member();
+        if let Shape::Ellipse(value) = &mut member.shape {
+            value.radius = [0.25, 0.0];
+            value.border = 0.0;
+        }
+        assert_eq!(MaskSpec::new(vec![member]).validate(), Ok(()));
+        // Near-zero axis with a feather: both totals stay positive.
+        let mut member = ellipse_member();
+        if let Shape::Ellipse(value) = &mut member.shape {
+            value.radius = [0.25, 1e-6];
+            value.border = 0.05;
+        }
+        assert_eq!(MaskSpec::new(vec![member]).validate(), Ok(()));
+    }
+
+    #[test]
     fn ellipse_hash_tracks_every_rendered_field() {
         let base = MaskSpec::new(vec![ellipse_member()]);
         let mut seen = std::collections::HashSet::new();
