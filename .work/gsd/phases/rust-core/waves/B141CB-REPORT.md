@@ -45,7 +45,7 @@ I1–I10 逐条处置（细节表见 §4.1）：
   | `36cdd207` | feat(cli): expose the mask group settings on develop-probe |
   | `498952e3` | test(cli): correct the operator fixture notes and harden the variant filter（自审 minor 处置） |
 
-- 全套 `CI=1 Scripts/rust-test.sh`：见 §0.1（本报告最后一批读数）。
+- 全套 `CI=1 Scripts/rust-test.sh`：1585 通过 / 0 失败 / 66 忽略（§0.1）。
 - 重门 `operators_match_baseline`：两次跑满（§0.9 的上限），第二次绿。
   - 起止：第一次 22:47:53–22:49:50（失败，我的区域期望表算错，见 §3.1）；第二次 22:51:43–22:54:15（测试体 110.26 s，含 release 构建墙钟 152 s）。
   - 峰值 RSS（`/usr/bin/time -l`）：`3308470272` 字节 = 3.08 GiB（整个测试进程，含 16 次 22 MP 探针 + 18 次基线渲染中的最大值）。
