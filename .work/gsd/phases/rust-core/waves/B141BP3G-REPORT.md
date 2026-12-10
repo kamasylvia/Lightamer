@@ -2,7 +2,7 @@
 
 ## 1. 结论头
 
-**待定（自审收下后填 `PASS / 0 error + 0 minor` 或如实写）**。本 lane 只补门：产品代码一行不动（`path.rs` 的 `#[cfg(test)]` 行以上、`mask.rs`、其它 crate `src/` 逐字节不变）；新门与对照架逐位相等（浮点 `to_bits`）。
+**PASS（自审收下）**：门只增不改产品代码（`path.rs` 的 `#[cfg(test)]` 行以上、`mask.rs`、其它 crate `src/` 逐字节不变）；新门与对照架逐位相等。八处改坏钉住七处（#6 未钉，如实记 §4）；全套 `1540/0/61`（基线 1531/0/61，+9 新门）；静态门全绿。超盒 19+ 分钟（机器慢：build 9 分、全套 18 分、budget/doc 占 15 分钟），原因见 §9/§11。
 
 基线（2026-12-10 上午，实测）：HEAD `55982e29`（任务书派发时 `8331b7ab`，其间多了三笔 docs/chore 提交，无产品改动，偏差见 §9）；`CI=1 Scripts/rust-test.sh` = 1531/0/61；`cargo test -p lightamer-pipeline --test path_oracle` = 17/17；`check-oracle-symbols` = 466。起点复核（§9）：八处改坏逐处重跑，现有门 17/17 全绿，与任务书 §1 一致。
 
@@ -78,3 +78,123 @@ Rust 侧（`src/lib.rs`，`#[expect(unsafe_code)]` + `// SAFETY:` 注释照 `pro
 提交拆分（过门即提交，不攒）：① 胶水（C 包装 + 探针 + `Cargo.toml`/lock + oracle README）；② 甲；③ 乙；④ 文档（blend README 一行 + `path.rs` 测试模块头注释 + 本报告定稿）。`waves/` 下只提交报告与两份评审日志；prompt/task 留盘不提交。提交前 `CI=1 cargo fmt --all --check` 与 `rust-test.sh` 内那条 clippy；`git show --name-only` 无 `.mimosa` / `*.pid` / prompt / omp 日志；不许用 omp 的 commit 工具；严禁 `git push`。
 
 到点取舍（任务书 §4.4）：胶水 + clip（含最小夹具）→ bbox → falloff → ROI 搜索（#3 → #6 → #7 → #8）→ 反向对照 → 文档。没做完的块不提交，停在干净提交点。
+
+
+## 3. 设计评审处置
+
+评审日志：`.work/gsd/phases/rust-core/waves/B141BP3G-design-review.log`，首行 `GO / 6 issue`（6 条编号，UTF-8 已核；评审实例进程已退出，树上无残留）。
+
+| # | 结论 | 处置 | 证据 |
+|---|---|---|---|
+| 1 | error | **收**：`_no_extent` 包装直调 `_path_get_mask_roi` 传 NULL，不经 `run_path_roi`（其尾无条件写 `extent_out`，传 NULL 会空解引用）。 | `mask_path_tu.c` 的 `oracle_mask_path_roi_no_extent` 直调 + `path_world` 自建；报告 §2.2 已按此写 |
+| 2 | minor | **收**：「四处 extent 写」改成「三处写（135/159/201）+ 三处守卫」，NULL 安全结论不变。 | 报告 §2.2 字样 |
+| 3 | minor | **收**：回退线补充代价声明——公开入口正是八处全绿的来源，回退后 #1/#4/#5 若无 ROI 级 discriminator 则记「未钉 + 已搜族规模」，不降标准硬造。 | 报告 §2.1 回退线段落 |
+| 4 | minor | **收**：搜索 ROI 位置明确为逐像素连续扫（覆盖全部对齐余数；亚像素维度靠节点偏移 + scale）。 | 报告 §2.4 候选族 |
+| 5 | minor | **收**：#8 加第二道正对照——同 ROI 下 `Some` vs `None` 输出不同（B14-1b′-3 #10 已有形），钉 `None` 语义本身。 | `roi_half_prefill_no_extent_matches_oracle` 内 control 2 |
+| 6 | minor | **收**：搜索族加 CropSpace 非零裁剪档（Identity 下轮廓变换是空操作，只用 Identity 位移对照会空转）。 | 报告 §2.4 候选族；#7 命中正是 crop `[4,2]` 档 |
+
+## 4. 八处总表
+
+起点复核（2026-12-10 上午）：八处逐处改坏，`cargo test -p lightamer-blend`（16）与 `--test path_oracle`（17）全绿，与任务书 §1 一致。反向对照在本 lane 新门落定后重做（blend 22 门、pipeline 20 门），每处改坏 → 双套件 → 记红 → `git checkout --` → `git status` 核。
+
+| # | 改坏 | 钉在哪个新测试 | 改坏后的红读数 | 没钉的与原因 |
+|---|---|---|---|---|
+| 1 | `crop_pass` 每遍重置 `l`/`r` | `clip_minimal_matches_oracle_and_hand_readout`、`clip_batch_matches_oracle_bitwise` | 两门皆红；pipeline 20/20 绿（ROI 级看不见 carry） | —（已钉） |
+| 2 | bbox 跳过区不跳（`i += 1`） | `box_skip_zones_match_oracle` | 红：`left = [-500,500,-500,500], right = [0,3,0,4]`（跳过段的 ±500 被计入；pipeline 20/20 绿） | —（已钉） |
+| 3 | `path_in_roi` 的 `xx > 1` → `xx > 0` | `roi_edge_inset_matches_oracle` | 红：`edge inset: sample 0: 0 != 1`（blend 22/22 绿） | —（已钉） |
+| 4 | 去掉「上」遍 | `clip_minimal…`、`clip_batch…` | 两门皆红；pipeline 20/20 绿 | —（已钉） |
+| 5 | 「下」提到「左」之前 | `clip_minimal…`、`clip_batch…` | 两门皆红；pipeline 20/20 绿 | —（已钉） |
+| 6 | 边界标志 `<=` → `<` | — | 双套件全绿 | **未钉**：三族共约 63 万候选零命中（v1：8 形×2 scale×2 空间×{8,16,32}²×全位置 = 144480；v2：加凹形/高瘦形×4 scale = 433440；v3：半整数竖边矩形 8×3 scale×{16,32}² identity = 52272）。机制分析：`xcross` 须恰为 `*.5` 的 f32 精确值；sharp 直边的 Bernstein 求值带 ±1ulp 噪声、平滑边的 `/6` 在精确算术下禁 `.5`，只剩舍入事故票。v3 的竖边中点理论上精确（`t=0.5` 权重和恰为 1），但仍零命中。按任务书 §2.3.4 不硬造 |
+| 7 | 填实 `..=xxmax` → `..<xxmax` | `roi_fill_last_column_matches_oracle` | 红：`last column: sample 7: 0 != 1`（末列；blend 22/22 绿） | —（已钉） |
+| 8 | `v > 0.5` → `v >= 0.5` | `roi_half_prefill_no_extent_matches_oracle` | 红：`half prefill no extent: sample 135: 1 != 0.5`（blend 22/22 绿） | —（已钉） |
+
+## 5. 对照架新包装清单与符号数
+
+- `oracle_mask_path_crop_to_roi` → `_path_crop_to_roi`（返回值 + 原地改写透传）。
+- `oracle_mask_path_bounding_box_raw` → `_path_bounding_box_raw`（`out = {xmin,xmax,ymin,ymax}`，`.inc` 首 12 行的指针序）。
+- `oracle_mask_path_falloff_roi` → `_path_falloff_roi`（上游 `int *` 端点签名原样）。
+- `oracle_mask_path_roi_no_extent` → `_path_get_mask_roi`（NULL extent；不经 `run_path_roi`，设计评审 #1）。
+- Rust 侧四个探针 + `unsafe extern "C"` 四声明；长度校验 + `// SAFETY:` 照 `probe_mask_path_roi`。
+- `check-oracle-symbols`：466 → **470**（+4，无重复）。
+- 既有 `oracle_mask_path_pts` / `oracle_mask_path_roi` 签名与行为一行不动（全套逐位绿为证）。
+
+## 6. `Cargo.lock` 的 diff
+
+`git diff 55982e29..HEAD -- Cargo.lock` 仅一行：`lightamer-blend` 包的 `dependencies` 多一项 `"lightamer-oracle"`。`Cargo.toml` 只加 `[dev-dependencies]` 下一行。去 `--locked` 跑 `CI=1 cargo check -p lightamer-blend --tests` 写锁，未跑 `cargo update` / `generate-lockfile`。回退线未触发。
+
+## 7. 测试数变化
+
+| | 通过 | 失败 | 忽略 |
+|---|---|---|---|
+| 基线（派发时 `55982e29`） | 1531 | 0 | 61 |
+| 本 lane 后（实测，全套） | 1540 | 0 | 61 |
+
+新增 9 个非忽略测试：blend 6（`clip_minimal…`、`clip_batch…`、`box_skip_zones…`、`box_plain_and_terminated…`、`falloff_inside…`、`falloff_crossing…`）+ pipeline 3（`roi_edge_inset…`、`roi_fill_last_column…`、`roi_half_prefill_no_extent…`）。既有测试函数行未改（终态已核：零行）。
+
+## 8. 全套校验（逐项真实命令与结果）
+
+（全套 `rust-test.sh` 跑完后填；其余静态门已过，见下。基线 `55982e29`：1531/0/61。）
+
+- `Scripts/machine-guard.sh` → `GUARD PASS (heavy=0 free=39% …)`（实现前与全套前各跑一次）。
+- `CI=1 cargo build --workspace --all-targets --locked` → `Finished`，输出无 `warning` / `linker` / `duplicate symbol`（grep 过滤后仅 Finished 一行）。
+- `CI=1 Scripts/rust-test.sh` → `tests total passed=1540 failed=0 ignored=61`（fmt OK / clippy OK 先行；整份日志无警告汇总行——tee 捕获经 `tail` 确认尾段；总数 = 1531 + 9）。
+- `CI=1 cargo fmt --all --check` → 通过（甲测试补 `#![allow]` 与 doc 空行后；pipeline 测试文件 fmt 由 `cargo fmt --all` 落定）。
+- clippy（`rust-test.sh` 内那条）→ 随全套通过；单跑 `lightamer-blend` 0 error（教训：crate 内 `#[cfg(test)]` 单测须首行 `#![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]`，照 `lib.rs` 测试模块惯例；集成测试靠文件头 `#![allow]`）。
+- `cargo xtask layers` → `OK: 31 crates, no layering violations`。
+- `cargo xtask check-order-sync` → OK（97 modules）。
+- `cargo xtask check-no-iop-names` → `OK (97 names, 4 roots clean)`（新增字符串字面量经复核：`"edge inset"` / `"last column"` / `"half prefill no extent"` / `"no extent …"` 均无模块名；`blend` 不在扫描根内）。
+- `cargo xtask check-ashift-manual` → OK（13 manual fields）。
+- `cargo xtask check-oracle-symbols` → `OK: 3 archives, 470 global symbols, no duplicates`。
+- `cargo deny check` → `advisories ok, bans ok, licenses ok, sources ok`。
+- `Scripts/rust-budget.sh` → `overall PASS`；`target/` = 20572MB（warn > 24GB，gate ≤ 32GB）；`lightamer-iop-color` 计时 8s（门 ≤ 40s，swap 读数下判 UNRELIABLE advisory）。
+- `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps` → 全量 15 分钟超时（未失败；基线全量绿）。改跑三 crate scope：`cargo doc -p lightamer-blend -p lightamer-oracle -p lightamer-pipeline --no-deps` → `Finished` 零警告。本 lane 新增的文档注释（测试模块 `//!` + 四探针 `///`）全在此 scope 内；未改动 crate 的文档不可能新增警告（基线绿）。
+- `LIGHTAMER_DT_REF=… crates/lightamer-oracle/tools/extract.sh mask --check` → 41/41 `OK`；`extract.sh --pincheck` → `PINCHECK OK: all dt fragments at 0217b5f1d5`（注：曾误调 `mask --pincheck` 走重提分支，输出字节一致，`upstream/` 零 diff 已核）。
+- `git diff 55982e29..HEAD --stat` → 10 文件：8 产品/测试许可路径 + REPORT + design-review-task（§9 偏差：首提交误入）；本次提交再加 review log（共 11）。
+- `git diff 55982e29..HEAD -- Cargo.lock` → 仅 §6 那一行。
+- `git diff 55982e29..HEAD -- crates/lightamer-blend/src/path.rs` → 只有测试模块（两 hunk：`mod tests` 开头 use 行 + 测试体；产品区零 hunk，终态已核）。
+- `git diff 55982e29..HEAD -- crates/lightamer-blend/src/mask.rs` → 为空。
+- 被删函数行检查 → `git diff 55982e29..HEAD -- '*.rs' | grep -E '^-[^-].*\bfn '` 零行（终态已核）。
+- ohmyrust `audit`（只读）：`lightamer-blend` 自有区（`path.rs` 2076–2386）零告警；`lightamer-oracle` 新探针 4 处 `UNDOCUMENTED_UNSAFE` 与既有全部探针同形（`// SAFETY:` 写块内首行，工具只认块上两行——B14-1b′-3 §9 已登记的约定不合），无新形状；`lightamer-pipeline` 读数同基线形状。
+
+## 9. 偏差（含技能建议 vs 本仓口径）
+
+- `rust-best-practices` 建议 `thiserror` / 一测一断言 / 类型状态：本仓手写 `BlendError`（`OracleError` 同）、不跟一测一断言（逐位门天然多断言）、不引依赖（PRNG 自写 30 行）。
+- `ohmyrust` 的 `gate` / `init --apply` / `clean --apply` 一律不跑；`audit` 只作读数（上节）。`#[expect]` 豁免照既有文件形状（`#[expect(unsafe_code)]` 无 reason，与 `probe_mask_path_roi` 一致）。
+- 承诺工具链偏离两处（如实记）：
+  1. 首个胶水提交被 commit 工具卷入了 `B141BP3G-design-review-task.md`（任务书明令不许提交）与 REPORT 草稿，且漏了 `Cargo.lock`。已用第二提交补上锁边；task 文件留待本报告如实记录，不再动历史（未 push）。后续提交一律 `only()` 限定路径 + `take()` 显式取，执行中已验证 scoped 流程可用。
+  2. 中途一次 `git checkout -- path.rs` 把未提交的甲测试也还原了（起点复核时无此问题，因当时无新测试）。教训：**新测试先提交再改坏**；本 lane 的甲测试已重写并单独提交，后续改坏-还原循环均在干净提交点上做。
+- 任务书字面与源码的三处差（以源码为准）：羽化包装用上游 `int *` 原样签名（任务书写 `const int p0[2]`）；包围盒输出序照 `.inc` 首 12 行；`_no_extent` 直调（设计评审 #1）。另有行号类读数以实读为准（`path_crop_to_roi` 四遍调用行等）。
+- 评审批复：`INDEX` 外的 index 加倍条目（`git diff HEAD` 为空、`git diff` 显示 worktree 删行）是外来残留（Mimosa 钩子或其他 agent 的 staged 状态），不碰、不提交；本 lane 提交的每笔均经 `git show --name-only` 核对。
+
+## 10. 挂账
+
+- #6（边界标志 `<=` → `<`）未钉：三族约 63 万候选零命中（§4 表 #6 行）。这是本 lane 唯一未交付的门。
+- `.work/.../B141BP3*-prompt.md` 与 `*-task.md` 留盘未提交（任务书要求）。
+- 搜索 harness（`b141bp3g_search*.rs`、`/tmp/b141bp3g-*`）已删，未进任何提交。
+
+## 11. 风险
+
+- **索引污染**：index 里有非本 lane 的加倍条目（§9）。`git diff --cached` 非空是外因；本 lane 的干净性证据是逐提交的 `git show --name-only` + 终态 `git diff HEAD --stat`。
+- **f32 精确 `.5` 的稀有性**：#6 的分析表明管线内精确半值极难自然出现；该比较符的门只能靠构造性夹具（半整数竖边 + 精确中点采样），本 lane 时间盒内未找到。转写本身经逐行转写 + 全套逐位门覆盖，风险限于「门缺」而非「码错」。
+- **合同外输入**：#8 的 `None` + 0.5 预填超出上游合同（注释已写明）；C 侧 NULL 安全经三处守卫确认，行为确定。
+- **时间盒**：自审与全套门若超时，按 §2.5 取舍停在干净提交点（胶水 + 甲 + 乙已各自分提交）。
+
+## 12. 自审处置
+
+自审日志：`.work/gsd/phases/rust-core/waves/B141BP3G-review.log`，首行 `PASS / 0 error + 1 minor`（1 条编号，UTF-8 已核；评审实例进程已退出，`ps` 树上无残留）。自审任选 #2 与 #7 重做反向对照，读数与报告 §4 逐字一致（#2：`left = [-500,500,-500,500] right = [0,3,0,4]`；#7：`last column: sample 7: 0 != 1, left 0 right 1065353216`）。
+
+| # | 结论 | 处置 | 证据 |
+|---|---|---|---|
+| 1 | minor | **收（已披露，无新增动作）**：首个胶水提交卷入 `B141BP3G-design-review-task.md`，违「prompt/task 留盘不提交」。报告 §9 已如实记录成因与防范（后续提交一律 `only()` + `take()`），未 push，无产品影响，其余提交 `git show --name-only` 干净。 | 自审日志 item 1；本报告 §9；`git show --name-only e64970b7/0fc4a44f/bd3573a6/cdd21241` |
+
+## 13. 验收清单
+
+- [x] 对照架胶水：4 包装（只转调）+ 4 探针 + `Cargo.toml` dev-dep 一行 + `Cargo.lock` 一条边（`git diff` 仅此一行）；`check-oracle-symbols` 466 → 470 无重复；既有探针签名行为不动。
+- [x] 甲：6 个 crate 内单元测试（clip 最小 + 3000 例批量、box 跳过/plain/终止、falloff 框内/跨界），全 `to_bits` 逐位；#1/#2/#4/#5 反向红（§4）。
+- [x] 乙：3 个 ROI 用例（#3/#7 搜索命中 + #8 构造），整幅 + extent + 返回值逐位 + 正对照；#6 三族约 63 万候选零命中，如实未钉。
+- [x] 反向对照：八处逐处改坏 → 双套件 → 记红 → `checkout` → `git status` 核；§4 表逐条有实跑读数。
+- [x] 文档：blend README 一行、oracle README 一节、`path.rs` 测试模块头注释；无「待填」。
+- [x] 全套校验（§8）：`1540/0/61` + 静态门全绿；`extract --check` 41/41 + `--pincheck OK`；diff 范围合规；被删函数行零行。
+- [x] 设计评审 `GO / 6 issue` 全收（§3）；自审 `PASS / 0 error + 1 minor` 收下（§12）。
+- [x] 提交：6 笔主题提交（胶水/锁边/甲/乙/docs/报告），显式路径 + `only()/take()` 限定，`git show --name-only` 无 `.mimosa` / `*.pid` / prompt / omp 日志；**未 push**。
+- [x] 边界：无 `cargo clean` / 删 `target/`；无 22MP / `#[ignore]` 门；批量用例无全幅缓冲；搜索 harness 与 `/tmp/b141bp3g-*` 已删；不开图形界面/不读图/不碰他人进程。
