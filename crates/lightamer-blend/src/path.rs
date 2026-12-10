@@ -2075,15 +2075,18 @@ fn clamp_c(x: f32, low: f32, high: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     //! 直接门：`path_get_mask_roi` 的三个私有辅助函数。
     //!
     //! 这三个函数是私有的，集成测试够不到，所以门写成 crate 内单元测试，
     //! 对照架走 `[dev-dependencies]` 的 `lightamer-oracle`（`Cargo.lock`
     //! 只多一条边；`cargo xtask layers` 把 `lightamer-oracle` 登记为
     //! testkit，开发依赖合法）。钉住的改坏（任务书 §1）：
+    //!
     //! - `clip_*`：#1（四遍共享 `l`/`r`）、#4（「上」遍缺失）、#5（遍序）；
     //! - `box_*`：#2（跳过区不跳）；
     //! - `falloff_*`：羽化段逐位（ROI 级 #6/#7/#8 由 `path_oracle.rs` 钉）。
+    //!
     //! 比较一律 `to_bits` 逐位，无容差；红读数见反向对照（报告 §6）。
     use super::{
         INVALID_COORDINATE, border_index_order, border_index_wrap_around, path_bounding_box_raw,
