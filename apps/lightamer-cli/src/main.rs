@@ -79,6 +79,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
                     [--exposure EV] [--blend MOD:OPACITY ...]
                     [--mask-circle CX,CY,R,B ...] [--mask-gradient AX,AY,ROT,COMP,CURV,LINEAR ...]
                     [--mask-ellipse CX,CY,RX,RY,ROT,B,PROP ...]
+                    [--mask-path NODES ...] (NODES = X,Y[;...] or X,Y,C1X,C1Y,C2X,C2Y,B0,B1[;...])
                      export chain -> 16-bit RGB PNG (dev tool)
      ca-demo --input RAW --out DIR [--crop X,Y,W,H] [--size N]
                                                    B7 CA before/after evidence (dev tool)
@@ -799,6 +800,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--mask-circle",
         "--mask-gradient",
         "--mask-ellipse",
+        "--mask-path",
     ])?;
     if !args.positionals.is_empty() {
         return Err(Failure::Usage(
@@ -1145,13 +1147,17 @@ fn parse_tonecurve(text: &str) -> Result<xmp::ToneCurveParams, Failure> {
 /// mask flag the request carries `None`.
 fn mask_opt(args: &Args) -> Result<Option<lightamer_blend::MaskSpec>, Failure> {
     let mut shapes = Vec::new();
-    for (flag, text) in
-        args.values_in_order(&["--mask-circle", "--mask-gradient", "--mask-ellipse"])?
-    {
+    for (flag, text) in args.values_in_order(&[
+        "--mask-circle",
+        "--mask-gradient",
+        "--mask-ellipse",
+        "--mask-path",
+    ])? {
         shapes.push(match flag.as_str() {
             "--mask-circle" => parse_mask_circle(&text)?,
             "--mask-gradient" => parse_mask_gradient(&text)?,
-            _ => parse_mask_ellipse(&text)?,
+            "--mask-ellipse" => parse_mask_ellipse(&text)?,
+            _ => parse_mask_path(&text)?,
         });
     }
     if shapes.is_empty() {
@@ -1238,6 +1244,44 @@ fn parse_mask_ellipse(text: &str) -> Result<lightamer_blend::MaskShapeSettings, 
             border: value(5)?,
             proportional,
         },
+    )))
+}
+
+/// Parses `--mask-path NODES`: `;`-separated nodes, each `X,Y` (a sharp node
+/// with zero feather) or `X,Y,C1X,C1Y,C2X,C2Y,B0,B1` (explicit incoming and
+/// outgoing controls plus per-side feathers). Every node takes state
+/// `NORMAL` (1); the renderer never reads it.
+fn parse_mask_path(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Failure> {
+    let usage = || {
+        Failure::Usage("--mask-path wants X,Y[;...] or X,Y,C1X,C1Y,C2X,C2Y,B0,B1[;...]".to_owned())
+    };
+    let mut nodes = Vec::new();
+    for part in text.split(';') {
+        let fields: Vec<&str> = part.split(',').collect();
+        let mut values = Vec::with_capacity(fields.len());
+        for field in fields {
+            values.push(field.parse::<f32>().map_err(|_| usage())?);
+        }
+        nodes.push(match values.len() {
+            2 => lightamer_blend::path::PathNode {
+                corner: [values[0], values[1]],
+                ctrl1: [values[0], values[1]],
+                ctrl2: [values[0], values[1]],
+                border: [0.0, 0.0],
+                state: 1,
+            },
+            8 => lightamer_blend::path::PathNode {
+                corner: [values[0], values[1]],
+                ctrl1: [values[2], values[3]],
+                ctrl2: [values[4], values[5]],
+                border: [values[6], values[7]],
+                state: 1,
+            },
+            _ => return Err(usage()),
+        });
+    }
+    Ok(mask_member(lightamer_blend::mask::Shape::Path(
+        lightamer_blend::mask::PathShape { nodes },
     )))
 }
 
@@ -1678,6 +1722,68 @@ mod tests {
             "a,b,c,d,e,f,0",
         ] {
             assert_usage(parse_mask_ellipse(text));
+        }
+    }
+
+    #[test]
+    fn path_mask_parses_nodes_and_keeps_flag_order() {
+        use super::parse_mask_path;
+        use lightamer_blend::mask::Shape;
+        let flags = args(&[
+            ("--mask-path", Some("0.2,0.2;0.8,0.2;0.8,0.8;0.2,0.8")),
+            ("--mask-circle", Some("0.5,0.5,0.2,0.05")),
+            (
+                "--mask-path",
+                Some("0.5,0.15,0.5,0.15,0.6,0.2,0.01,0.02;0.85,0.75,0.8,0.7,0.85,0.75,0.02,0.01"),
+            ),
+        ]);
+        let spec = ok(mask_opt(&flags)).expect("mask parses");
+        let kinds: Vec<&str> = spec
+            .shapes
+            .iter()
+            .map(|member| match &member.shape {
+                Shape::Circle(_) => "circle",
+                Shape::Gradient(_) => "gradient",
+                Shape::Ellipse(_) => "ellipse",
+                Shape::Path(_) => "path",
+            })
+            .collect();
+        assert_eq!(kinds, ["path", "circle", "path"], "flag order is kept");
+        match &spec.shapes[0].shape {
+            Shape::Path(path) => {
+                assert_eq!(path.nodes.len(), 4);
+                assert_eq!(path.nodes[0].corner, [0.2, 0.2]);
+                assert_eq!(path.nodes[0].ctrl1, [0.2, 0.2]);
+                assert_eq!(path.nodes[0].ctrl2, [0.2, 0.2]);
+                assert_eq!(path.nodes[0].border, [0.0, 0.0]);
+                assert_eq!(path.nodes[0].state, 1);
+            }
+            _ => panic!("first shape must be the path"),
+        }
+        match &spec.shapes[2].shape {
+            Shape::Path(path) => {
+                assert_eq!(path.nodes.len(), 2);
+                assert_eq!(path.nodes[0].corner, [0.5, 0.15]);
+                assert_eq!(path.nodes[0].ctrl1, [0.5, 0.15]);
+                assert_eq!(path.nodes[0].ctrl2, [0.6, 0.2]);
+                assert_eq!(path.nodes[0].border, [0.01, 0.02]);
+                assert_eq!(path.nodes[1].border, [0.02, 0.01]);
+                assert_eq!(path.nodes[1].state, 1);
+            }
+            _ => panic!("third shape must be the path"),
+        }
+        for text in [
+            "0.5,0.5,0.2",
+            "0.5,0.5,0.2,0.1,0.3",
+            "0.2,0.2,0.1,0.2,0.3,0.4,0.01",
+            "a,b",
+            "0.5,x",
+            "",
+            "0.2,0.2;",
+            ";",
+            "0.2,0.2;;0.3,0.3",
+        ] {
+            assert_usage(parse_mask_path(text));
         }
     }
 
