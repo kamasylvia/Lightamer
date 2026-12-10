@@ -1,0 +1,35 @@
+PASS / 0 error + 4 minor
+
+[minor] crates/lightamer-blend/src/mask.rs:250-252 — `seeds_one` 的文档与自己的语义相反：现行文「Whether the seed fills 1.0 rather than 0.0, which is also whether the first member folds in place」，但 `seeds_one` = minimum|product，而 `first_in_place` 恰对这两者为 false（`:257-262`），两者是互斥的否定关系，照着文档改代码会把种子与首成员就地折叠颠倒 — 证据：同文件 `:704`（`out.fill(if operator.seeds_one() …)`）与 `:711`（`first_in_place && folded == 0`）的用法，以及括号内与实现一致的原文「first_in_place is false for exactly minimum, product, screen, sum and exclusion」 — 建议：删掉「which is also whether the first member folds in place」半句，只留「种子填 1.0 而非 0.0；就地折叠由 `first_in_place` 另判」。
+
+[minor] crates/lightamer-blend/src/mask.rs:1926 — 测试名 `inverted_member_mask_zeroes_a_difference` 与断言语义相反：被测结果是 0.8 保持不变（被反转的成员 `mask = 0.5*(1-1) = 0`，difference 乘 `1 - 0 = 1`，累加器不动），没有把 difference 清零 — 证据：函数体 `assert_all_bits(..., 0.8, "difference with inverted second")` — 建议：改名为 `inverted_member_contributes_nothing_to_a_difference` 之类。
+
+[minor] crates/lightamer-blend/README.md:6 — 现状行逐波列举 mask 面（B14-1a/1b、B14-1b′-1/2、B14-1b′-3），缺本波 B14-1c 的七算子 / 组反转 / 组不透明度；本批只改了下一行的测试说明。同行「产品接入（pipeline 调 `path_mask_roi`）尚未做」与现状不符：生产路径已走 `mask::rasterize`（`crates/lightamer-pipeline/src/render.rs:1182`），后半句属既存陈述、非本波引入 — 建议：现状行补一句 B14-1c，顺手修掉过时的产品接入表述（仓规 §3.2 文档同批）。
+
+[minor] crates/lightamer-blend/src/mask.rs:678（**工作树未提交编辑，不在三个评审提交内**）— 新增文档句 `member_counts is true for every member this wave carries.` 未加反引号，`cargo clippy … -D warnings` 报 `clippy::doc_markdown` 而失败（本项目唯一的 clippy 门 `Scripts/rust-test.sh` 正是 `-D warnings`）；HEAD 无此行，故三个评审提交自身 clippy 干净 — 证据：`git blame` 该行显示 `Not Committed Yet`；加 `-A clippy::doc-markdown` 重跑 0 诊断 — 建议：提交前写成 `` `member_counts` ``（属另一 lane 的 WIP，仅提示，不是对评审提交的指控）。
+
+## 设计评审 I1-I10 核对（逐条结论）
+
+- I1 落实：`mask.rs:711` 为 `first_in_place && folded == 0` 动态谓词；difference 首成员走 `fold_shape`（`:763`，即 `_fold_first_maximum`）而非 `combine_difference`（`group.c:1137-1138` 同形）。
+- I2 落实：`mask.rs:655-661` 的不转写段落引 `:818-888`（实读 `_fold_extent` 818-888），等价性论证成立（maximum 下 dest ≥ 0，difference 正方形外的「乘 1.0」是恒等；clear 臂与整幅表达式同值）。
+- I3 落实：三个谓词（`:294-307`，属性在 `:279-287`）与 hash 折入条件（`:458-462`）同构；标签 0x10/0x11/0x12 不撞 shape tag 0-3；折入点在成员循环之后且顺序写死文档注释。
+- I4 落实：`validate`（`:333`）与 `has_non_finite` 均纳入 `group_opacity`，测试 `validate_and_non_finite_cover_group_opacity` 覆盖 NaN/∞/越界。
+- I5 落实：七个 per-op 探针（`lightamer-oracle/src/lib.rs` 新段）+ fold_first/both_positive/fill/invert/mul_const，无枚举分发；无 Cargo.toml/Cargo.lock 改动（零新增依赖）。
+- I6 落实：双成员七算子手算 + 单成员七算子（种子同一性）+ 规格矩阵 7×{2,3}×{无设置, 反转+0.7}，三成员在位。
+- I7 无需断言：未加「difference 首成员就地 vs scratch+maximum」等价断言，判为冗余（手算 difference 期望从 MAX(0,a) 起步已隐式钉死就地语义），符合裁定。
+- I8 落实：`min_c`/`max_c` 严格比较（相等取第二参数），无 `f32::min/max`，screen/difference/exclusion 无 `mul_add`，`both_positive` 返回 0.0/1.0；C 侧 `-ffp-contract=off`（`crates/lightamer-oracle/build.rs:528/545`）与之匹配。
+- I9 落实：`mask --check` 52/52 OK、`--pincheck` OK（总数守卫实测 441）、11 个新 `.inc` 尾行全为 `}`（`mask_group_point.inc` 尾行为 typedef，本波未动）。
+- I10 落实：空组 1.0 回填只在文档（`:673-677`，`group.c:1165-1173`）与类型化错误（`:723`）出现，没有凭空实现回填。
+
+## 实际跑过的检查（命令 + 结果）
+
+- `git log/diff 1de51aa4..HEAD`：3 提交、20 文件、+1769/−45；`mask_oracle.rs` 纯新增 447 行（零删除行，既有断言零改动）。
+- `cargo test -p lightamer-blend`：35 passed / 0 failed（含本波 8 个新测试）。
+- `cargo test -p lightamer-pipeline --test mask_oracle`：25 passed / 0 failed（含本波 5 个新测试，含 `group_operators_match_the_oracle_loop`）。
+- `cargo check --workspace --all-targets --locked`：Finished，无 warning 行（依赖方 engine/history/mcp 等全编译）。
+- `cargo fmt --all --check`：exit 0。
+- `cargo xtask layers`：OK，31 crates 无分层违规。
+- `cargo xtask check-oracle-symbols`：491 global symbols，no duplicates。
+- `LIGHTAMER_DT_REF=…/refs/dt-master extract.sh mask --check`：52 行全 `OK`；`--pins` mask=52；`--pincheck` → `PINCHECK OK: all dt fragments at 0217b5f1d5`（守卫 441 实测通过）。
+- `CARGO_INCREMENTAL=0 cargo clippy -p lightamer-blend -p lightamer-oracle --all-targets --locked -- -D warnings -D clippy::perf -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented`：1 个 error，唯一位于工作树未提交行 `mask.rs:678`（doc_markdown，见上）；同命令加 `-A clippy::doc-markdown` 重跑 0 诊断 ⇒ HEAD 内容 clippy 干净。
+- 人工对钉版：`group.c` 643-785 / 905-991 / 1001-1199（种子 1048-1050、就地 1061、scratch 1095-1096、首折 1137-1138、算子链 1139-1153、组反转 1187-1188、组不透明度 1195-1196、空组 1165-1173）、`imagebuf.c` 273-313 / 399-425 / 427-453、`masks.h` 状态位（1<<9/12/15/19/20/21、OP_INVERT 1<<16）与 `dt_masks_point_group_t:325-342` 全部与代码引用一致。
