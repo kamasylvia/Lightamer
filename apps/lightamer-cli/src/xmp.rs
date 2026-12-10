@@ -1478,6 +1478,29 @@ mod tests {
         );
     }
 
+    /// The default group marker, 240 bytes: formid 1, parentid 0,
+    /// `DT_MASKS_STATE_GROUP_MARKER` (`1 << 18`), marker opacity 1, zeroed
+    /// 28-byte refinement, empty 128-byte name, group opacity 1 at offset
+    /// 172, zeroed 64-byte preset note. Spelled out by hand: the default
+    /// bytes are the pre-B14-1c group and must not drift.
+    const DEFAULT_MARKER_HEX: &str = concat!(
+        "0100000000000000000004000000803f0000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000803f00000000",
+        "000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000",
+    );
+
+    #[test]
+    fn default_group_marker_is_pinned_byte_for_byte() {
+        let group = MaskGroup {
+            formid: 1,
+            members: vec![],
+        };
+        let marker = group.group_points_le();
+        assert_eq!(marker.len(), 240, "default group has only its marker");
+        assert_eq!(hex_lower(&marker), DEFAULT_MARKER_HEX, "default marker");
+    }
+
     #[test]
     fn output_has_no_xml_comments() {
         let exposure = ExposureParams::manual_plus_1ev();
