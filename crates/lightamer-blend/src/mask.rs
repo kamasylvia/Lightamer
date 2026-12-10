@@ -4,7 +4,8 @@
 //!
 //! Upstream counterpart: one flexi mask group whose members are the shapes
 //! listed here (`_group_get_mask_roi_flexi`, `src/develop/masks/group.c:1001`)
-//! folded with the default maximum operator, plus the four shape rasterizers
+//! folded with one of the seven operators (maximum by default), plus the
+//! group's output invert and opacity and the four shape rasterizers
 //! (`_circle_get_mask_roi`, `src/develop/masks/circle.c:1151`;
 //! `_ellipse_get_mask_roi`, `src/develop/masks/ellipse.c:1790` with
 //! `_fill_mask`, `:1472`; `_gradient_get_mask_roi`,
@@ -200,32 +201,136 @@ fn unit_opacity() -> f32 {
     1.0
 }
 
-/// A drawn mask: its members in fold order.
+/// How a mask's members fold together: the flexi group's operator.
 ///
-/// The fold is the flexi group's default maximum (union) this wave; the other
-/// operators arrive with B14-1c as an additive `#[serde(default)]` field.
+/// Each variant is one `DT_MASKS_STATE_FLEXI_*` bit of the group marker
+/// (`group.c:1031-1036`); none set is [`Maximum`](Self::Maximum), the default.
+/// The variant names the verbatim `dt_masks_combine_*` the members fold
+/// through (`src/develop/masks/group.c`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MaskOperator {
+    /// `dt_masks_combine_maximum` (`:643-667`), union: no state bit.
+    #[default]
+    Maximum,
+    /// `DT_MASKS_STATE_FLEXI_SCREEN` (`1 << 9`):
+    /// `dt_masks_combine_screen` (`:935-964`), the soft union `a + b - a*b`.
+    Screen,
+    /// `DT_MASKS_STATE_FLEXI_MINIMUM` (`1 << 12`):
+    /// `dt_masks_combine_minimum` (`:669-693`).
+    Minimum,
+    /// `DT_MASKS_STATE_FLEXI_PRODUCT` (`1 << 15`):
+    /// `dt_masks_combine_product` (`:905-932`).
+    Product,
+    /// `DT_MASKS_STATE_FLEXI_SUM` (`1 << 19`): `dt_masks_combine_sum`
+    /// (`:728-752`), `min(1, a + b)`.
+    Sum,
+    /// `DT_MASKS_STATE_FLEXI_DIFFERENCE` (`1 << 20`): the first member less
+    /// the others, `dt_masks_combine_difference` (`:702-726`).
+    Difference,
+    /// `DT_MASKS_STATE_FLEXI_EXCLUSION` (`1 << 21`):
+    /// `dt_masks_combine_exclusion` (`:754-785`).
+    Exclusion,
+}
+
+impl MaskOperator {
+    /// The byte [`MaskSpec::hash64`] folds for this operator.
+    fn tag(self) -> u8 {
+        match self {
+            Self::Maximum => 0,
+            Self::Screen => 1,
+            Self::Minimum => 2,
+            Self::Product => 3,
+            Self::Sum => 4,
+            Self::Difference => 5,
+            Self::Exclusion => 6,
+        }
+    }
+
+    /// Whether the seed fills 1.0 rather than 0.0, which is also whether the
+    /// first member folds in place (`group.c:1048-1050`: `first_in_place` is
+    /// false for exactly minimum, product, screen, sum and exclusion).
+    fn seeds_one(self) -> bool {
+        matches!(self, Self::Minimum | Self::Product)
+    }
+
+    fn first_in_place(self) -> bool {
+        !matches!(
+            self,
+            Self::Minimum | Self::Product | Self::Screen | Self::Sum | Self::Exclusion
+        )
+    }
+}
+
+/// A drawn mask: its members in fold order, the fold operator, and the
+/// group's two finishing settings.
+///
+/// Mirrors the flexi group's marker (`dt_masks_point_group_t`,
+/// `masks.h:325-342`): `operator` is its `DT_MASKS_STATE_FLEXI_*` bits,
+/// `invert_output` its `DT_MASKS_STATE_OP_INVERT` bit and `group_opacity` its
+/// `group_opacity` field. All three default to the pre-B14-1c spelling and
+/// are skipped when default, so an old spec's JSON and [`MaskSpec::hash64`]
+/// stay byte-identical.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct MaskSpec {
     /// Member shapes, folded in this order.
     pub shapes: Vec<MaskShapeSettings>,
+    /// How the members fold together; `maximum` (union) when absent.
+    #[serde(default, skip_serializing_if = "is_default_operator")]
+    pub operator: MaskOperator,
+    /// `DT_MASKS_STATE_OP_INVERT`: invert the folded mask
+    /// (`group.c:1187-1188`), before the group opacity.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub invert_output: bool,
+    /// Multiplicative gain on the finished mask (`group.c:1195-1196`),
+    /// applied after `invert_output`; 1 when absent.
+    #[serde(default = "unit_opacity", skip_serializing_if = "is_unit_opacity")]
+    pub group_opacity: f32,
+}
+
+// serde's `skip_serializing_if` predicates take a reference even for a
+// one-byte field (the signature is serde's, not ours).
+#[expect(clippy::trivially_copy_pass_by_ref)]
+fn is_default_operator(operator: &MaskOperator) -> bool {
+    *operator == MaskOperator::Maximum
+}
+
+#[expect(clippy::trivially_copy_pass_by_ref)]
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
+// The comparison is exact on purpose: the default must round-trip bit for bit.
+#[expect(clippy::trivially_copy_pass_by_ref, clippy::float_cmp)]
+fn is_unit_opacity(value: &f32) -> bool {
+    *value == 1.0
 }
 
 impl MaskSpec {
-    /// Builds a mask from its members.
+    /// Builds a mask from its members, with the default operator, no output
+    /// inversion and unit group opacity.
     #[must_use]
     pub fn new(shapes: Vec<MaskShapeSettings>) -> Self {
-        Self { shapes }
+        Self {
+            shapes,
+            operator: MaskOperator::Maximum,
+            invert_output: false,
+            group_opacity: 1.0,
+        }
     }
 
     /// Rejects a mask that could not render: no shapes, a non-finite number,
-    /// a negative radius/border, an empty path, or a member opacity
-    /// outside 0..1.
+    /// a negative radius/border, an empty path, a member opacity or a group
+    /// opacity outside 0..1.
     ///
     /// # Errors
     ///
     /// [`BlendError::MaskInvalid`] for any of the above.
     pub fn validate(&self) -> Result<(), BlendError> {
         if self.shapes.is_empty() {
+            return Err(BlendError::MaskInvalid);
+        }
+        if !self.group_opacity.is_finite() || self.group_opacity < 0.0 || self.group_opacity > 1.0 {
             return Err(BlendError::MaskInvalid);
         }
         for member in &self.shapes {
@@ -296,9 +401,11 @@ impl MaskSpec {
     /// refuses these (a JSON `null` would never read back the same mask).
     #[must_use]
     pub fn has_non_finite(&self) -> bool {
-        self.shapes
-            .iter()
-            .any(|member| !member.opacity.is_finite() || member.shape.has_non_finite())
+        !self.group_opacity.is_finite()
+            || self
+                .shapes
+                .iter()
+                .any(|member| !member.opacity.is_finite() || member.shape.has_non_finite())
     }
 
     /// Stable 64-bit identity of the mask (FNV-1a over every field, floats by
@@ -312,6 +419,12 @@ impl MaskSpec {
     /// the member count) and every node's `state` (`u32` little-endian, in
     /// node order). Earlier members' bytes never move, so pre-path snapshots
     /// keep their keys bit for bit.
+    ///
+    /// After the members the group settings fold, **only when non-default**,
+    /// in this fixed order: the operator tag byte `0x10` then the operator's
+    /// own byte, the invert-output tag `0x11`, the group-opacity tag `0x12`
+    /// then its bits. The bytes are fixed: none may collide with a shape tag
+    /// (0-3), so every default spec keeps its pre-B14-1c key.
     #[must_use]
     pub fn hash64(&self) -> u64 {
         let mut hash = 0xcbf2_9ce4_8422_2325u64;
@@ -341,6 +454,16 @@ impl MaskSpec {
                     fold(&node.state.to_le_bytes());
                 }
             }
+        }
+        if self.operator != MaskOperator::Maximum {
+            fold(&[0x10, self.operator.tag()]);
+        }
+        if self.invert_output {
+            fold(&[0x11]);
+        }
+        if self.group_opacity.to_bits() != 1.0f32.to_bits() {
+            fold(&[0x12]);
+            fold(&self.group_opacity.to_bits().to_le_bytes());
         }
         hash
     }
@@ -535,10 +658,20 @@ fn roundup(num: i32, mult: i32) -> i32 {
 
 /// Rasterizes `spec` over `roi` into `out` (row-major, one value per pixel).
 ///
-/// Shapes fold in list order with the default maximum operator, exactly like
-/// the flexi group's first-member fold: the first shape lands in place, later
-/// ones through a scratch plane, each scaled by its opacity and optionally
-/// inverted.
+/// The loop is `_group_get_mask_roi_flexi` (`src/develop/masks/group.c`
+/// `:1001-1199`) without the extent channel: the seed follows the operator
+/// (`:1048-1050`), the first member folds in place only for maximum and
+/// difference (`:1061`, `:1137-1138`, `_fold_first_maximum`), every other
+/// member draws into a cleared scratch plane and folds through its operator's
+/// `dt_masks_combine_*` (`:1139-1153`), then the output inverts (`:1187-1188`)
+/// and the group opacity scales it (`:1195-1196`).
+///
+/// The extent channel (`_fold_extent`, `:818-888`) is deliberately not
+/// transcribed: upstream's comment and every arm give bit-for-bit the same
+/// plane as the whole-frame fold (outside the drawn rectangle a member is 0,
+/// and minimum/product/seed folds clear or keep the row exactly as the
+/// whole-frame expression does), and the 22 MP gate of B14-1c-b checks the
+/// whole-frame form against the baseline binary, which does take that path.
 ///
 /// # Errors
 ///
@@ -563,46 +696,151 @@ pub fn rasterize(
     if pixels == 0 {
         return Ok(());
     }
-    out.fill(0.0);
-    let mut members = spec.shapes.iter();
-    let Some(first) = members.next() else {
+    // `group.c:1048-1050`: minimum and product seed 1.0 (everything), the
+    // rest 0.0 (nothing); maximum and difference then copy their first member
+    // onto that zero seed.
+    let operator = spec.operator;
+    let first_in_place = operator.first_in_place();
+    out.fill(if operator.seeds_one() { 1.0 } else { 0.0 });
+    // Upstream allocates the scratch plane on the first member that cannot
+    // fold in place (`group.c:1062-1067`), so a one-member maximum allocates
+    // nothing.
+    let mut scratch: Option<Vec<f32>> = None;
+    let mut folded = 0usize;
+    for member in &spec.shapes {
+        let in_place = first_in_place && folded == 0;
+        if in_place {
+            rasterize_shape(&member.shape, roi, space, out)?;
+            fold_shape(out, member.opacity, member.invert);
+        } else {
+            let plane = scratch.get_or_insert_with(|| vec![0.0f32; pixels]);
+            plane.fill(0.0);
+            rasterize_shape(&member.shape, roi, space, plane)?;
+            fold_into(operator, out, plane, member.opacity, member.invert);
+        }
+        folded += 1;
+    }
+    if folded == 0 {
         // `validate` refuses an empty list; keep the typed path anyway.
         return Err(BlendError::MaskInvalid);
-    };
-    rasterize_shape(&first.shape, roi, space, out)?;
-    fold_shape(out, first.opacity, first.invert);
-    if members.len() > 0 {
-        let mut scratch = vec![0.0f32; pixels];
-        for member in members {
-            scratch.fill(0.0);
-            rasterize_shape(&member.shape, roi, space, &mut scratch)?;
-            fold_into(out, &scratch, member.opacity, member.invert);
+    }
+    // `group.c:1187-1188`: the true group invert, on the finished fold.
+    if spec.invert_output {
+        for value in out.iter_mut() {
+            *value = 1.0f32 - *value;
+        }
+    }
+    // `group.c:1195-1196`: group opacity, after the invert. Upstream compares
+    // `!= 1.0f` exactly; the bits are the same test for every value `validate`
+    // lets through, and the hash folds the same bits.
+    if spec.group_opacity.to_bits() != 1.0f32.to_bits() {
+        for value in out.iter_mut() {
+            *value *= spec.group_opacity;
         }
     }
     Ok(())
 }
 
-/// First member fold (`_fold_first_maximum`, `group.c:905`): in place.
+/// The member mask at one pixel: upstream's `opacity * (inverted ? 1 - new :
+/// new)`, computed inside every `dt_masks_combine_*`.
+#[inline]
+fn member_mask(raw: f32, opacity: f32, invert: bool) -> f32 {
+    if invert {
+        opacity * (1.0f32 - raw)
+    } else {
+        opacity * raw
+    }
+}
+
+/// `both_positive` (`group.c:695-700`): upstream returns an `int` that the
+/// folds multiply as 0.0 / 1.0.
+#[inline]
+fn both_positive(a: f32, b: f32) -> f32 {
+    if a > 0.0 && b > 0.0 { 1.0 } else { 0.0 }
+}
+
+/// First member fold (`_fold_first_maximum`, `group.c:967-991`): in place.
 fn fold_shape(out: &mut [f32], opacity: f32, invert: bool) {
     for value in out.iter_mut() {
-        let mask = if invert {
-            opacity * (1.0f32 - *value)
-        } else {
-            opacity * *value
-        };
+        let mask = member_mask(*value, opacity, invert);
         *value = max_c(0.0, mask);
     }
 }
 
-/// Later member fold (`dt_masks_combine_maximum`, `group.c:643`).
-fn fold_into(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+/// The later-member fold, dispatched once per member like upstream's
+/// `else if` chain (`group.c:1139-1153`).
+fn fold_into(operator: MaskOperator, out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    match operator {
+        MaskOperator::Maximum => combine_maximum(out, member, opacity, invert),
+        MaskOperator::Minimum => combine_minimum(out, member, opacity, invert),
+        MaskOperator::Screen => combine_screen(out, member, opacity, invert),
+        MaskOperator::Product => combine_product(out, member, opacity, invert),
+        MaskOperator::Sum => combine_sum(out, member, opacity, invert),
+        MaskOperator::Difference => combine_difference(out, member, opacity, invert),
+        MaskOperator::Exclusion => combine_exclusion(out, member, opacity, invert),
+    }
+}
+
+/// `dt_masks_combine_maximum` (`group.c:643-667`): `dest = MAX(dest, mask)`.
+fn combine_maximum(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
     for (value, raw) in out.iter_mut().zip(member) {
-        let mask = if invert {
-            opacity * (1.0f32 - *raw)
-        } else {
-            opacity * *raw
-        };
-        *value = max_c(*value, mask);
+        *value = max_c(*value, member_mask(*raw, opacity, invert));
+    }
+}
+
+/// `dt_masks_combine_minimum` (`group.c:669-693`):
+/// `dest = MIN(MAX(dest, 0), MAX(mask, 0))`.
+fn combine_minimum(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    for (value, raw) in out.iter_mut().zip(member) {
+        let mask = member_mask(*raw, opacity, invert);
+        *value = min_c(max_c(*value, 0.0), max_c(mask, 0.0));
+    }
+}
+
+/// `dt_masks_combine_screen` (`group.c:935-964`): `dest = d + mask - d * mask`.
+fn combine_screen(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    for (value, raw) in out.iter_mut().zip(member) {
+        let mask = member_mask(*raw, opacity, invert);
+        let d = *value;
+        *value = d + mask - d * mask;
+    }
+}
+
+/// `dt_masks_combine_product` (`group.c:905-932`): `dest *= mask`.
+fn combine_product(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    for (value, raw) in out.iter_mut().zip(member) {
+        *value *= member_mask(*raw, opacity, invert);
+    }
+}
+
+/// `dt_masks_combine_sum` (`group.c:728-752`): `dest = MIN(1, dest + mask)`.
+fn combine_sum(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    for (value, raw) in out.iter_mut().zip(member) {
+        let mask = member_mask(*raw, opacity, invert);
+        *value = min_c(1.0, *value + mask);
+    }
+}
+
+/// `dt_masks_combine_difference` (`group.c:702-726`):
+/// `dest *= 1 - mask * both_positive(dest, mask)`.
+fn combine_difference(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    for (value, raw) in out.iter_mut().zip(member) {
+        let mask = member_mask(*raw, opacity, invert);
+        *value *= 1.0f32 - mask * both_positive(*value, mask);
+    }
+}
+
+/// `dt_masks_combine_exclusion` (`group.c:754-785`): with
+/// `pos = both_positive(dest, mask)` and `neg = 1 - pos`,
+/// `dest = pos * MAX((1 - dest) * mask, dest * (1 - mask)) + neg * MAX(dest,
+/// mask)`.
+fn combine_exclusion(out: &mut [f32], member: &[f32], opacity: f32, invert: bool) {
+    for (value, raw) in out.iter_mut().zip(member) {
+        let mask = member_mask(*raw, opacity, invert);
+        let pos = both_positive(*value, mask);
+        let neg = 1.0f32 - pos;
+        let b1 = *value;
+        *value = pos * max_c((1.0 - b1) * mask, b1 * (1.0 - mask)) + neg * max_c(b1, mask);
     }
 }
 
@@ -1059,8 +1297,8 @@ fn rasterize_ellipse(
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
-        CircleShape, EllipseShape, GradientShape, IdentitySpace, MaskShapeSettings, MaskSpec,
-        PathShape, RoiGeometry, Shape, rasterize,
+        CircleShape, EllipseShape, GradientShape, IdentitySpace, MaskOperator, MaskShapeSettings,
+        MaskSpec, PathShape, RoiGeometry, Shape, max_c, min_c, rasterize,
     };
     use crate::BlendError;
     use crate::path::PathNode;
@@ -1552,5 +1790,240 @@ mod tests {
             MaskSpec::new(vec![over]).validate(),
             Err(BlendError::MaskInvalid)
         );
+    }
+
+    // -----------------------------------------------------------------------
+    // Flexi group operators, output invert and group opacity (B14-1c-a).
+    // -----------------------------------------------------------------------
+
+    /// A circle far larger than the probe region, with no feather: every pixel
+    /// of the region is inside the hard radius, so the raw member value is
+    /// exactly 1.0 and the folded value is exactly `opacity`.
+    fn full_cover(opacity: f32, invert: bool) -> MaskShapeSettings {
+        MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius: 1.0,
+                border: 0.0,
+            }),
+            opacity,
+            invert,
+        }
+    }
+
+    fn small_roi() -> RoiGeometry {
+        RoiGeometry {
+            x: 2876,
+            y: 1917,
+            width: 8,
+            height: 6,
+            scale: 1.0,
+            image_width: 5760,
+            image_height: 3840,
+        }
+    }
+
+    fn with_operator(operator: MaskOperator, shapes: Vec<MaskShapeSettings>) -> MaskSpec {
+        let mut spec = MaskSpec::new(shapes);
+        spec.operator = operator;
+        spec
+    }
+
+    fn render(spec: &MaskSpec) -> Vec<f32> {
+        let roi = small_roi();
+        let mut out = vec![0.0f32; (roi.width * roi.height) as usize];
+        rasterize(spec, &roi, &IdentitySpace, &mut out).unwrap();
+        out
+    }
+
+    fn assert_all_bits(plane: &[f32], expected: f32, label: &str) {
+        for (index, value) in plane.iter().enumerate() {
+            assert_eq!(
+                value.to_bits(),
+                expected.to_bits(),
+                "{label}: pixel {index} is {value}, want {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn full_cover_members_are_exactly_one() {
+        // Every hand-computed expectation below assumes the members' raw
+        // value is 1.0 everywhere in the probe region; prove it first.
+        assert_all_bits(
+            &render(&MaskSpec::new(vec![full_cover(1.0, false)])),
+            1.0,
+            "cover",
+        );
+        assert_all_bits(
+            &render(&MaskSpec::new(vec![full_cover(1.0, true)])),
+            0.0,
+            "cover inverted",
+        );
+    }
+
+    #[test]
+    fn operators_fold_two_full_members_by_hand() {
+        let a = 0.8f32;
+        let b = 0.5f32;
+        // Hand-computed upstream expressions (`group.c:643-964`), in the same
+        // f32 order the C uses, independent of the implementation's helpers.
+        let maximum = max_c(max_c(0.0, a), b);
+        let minimum = min_c(min_c(max_c(1.0, 0.0), max_c(a, 0.0)), max_c(b, 0.0));
+        let product = 1.0f32 * a * b;
+        let screen_before_b = 0.0f32 + a - 0.0f32 * a;
+        let screen = screen_before_b + b - screen_before_b * b;
+        let sum = min_c(1.0, min_c(1.0, 0.0f32 + a) + b);
+        let difference = max_c(0.0, a) * (1.0f32 - b * 1.0f32);
+        let exclude_pos = if a > 0.0 && b > 0.0 { 1.0f32 } else { 0.0 };
+        let exclusion = exclude_pos * max_c((1.0f32 - a) * b, a * (1.0f32 - b))
+            + (1.0f32 - exclude_pos) * max_c(a, b);
+        assert_eq!(
+            [
+                maximum, minimum, product, screen, sum, difference, exclusion
+            ],
+            [0.8, 0.5, 0.4, 0.9, 1.0, 0.4, 0.4],
+            "the hand computation itself drifted"
+        );
+        for (operator, expected) in [
+            (MaskOperator::Maximum, maximum),
+            (MaskOperator::Minimum, minimum),
+            (MaskOperator::Product, product),
+            (MaskOperator::Screen, screen),
+            (MaskOperator::Sum, sum),
+            (MaskOperator::Difference, difference),
+            (MaskOperator::Exclusion, exclusion),
+        ] {
+            let spec = with_operator(operator, vec![full_cover(a, false), full_cover(b, false)]);
+            assert_all_bits(&render(&spec), expected, "two-member operator");
+        }
+    }
+
+    #[test]
+    fn sum_only_differs_from_union_below_full_opacity() {
+        let pair = |opacity_b: f32| {
+            with_operator(
+                MaskOperator::Sum,
+                vec![full_cover(0.8, false), full_cover(opacity_b, false)],
+            )
+        };
+        let union = |opacity_b: f32| {
+            with_operator(
+                MaskOperator::Maximum,
+                vec![full_cover(0.8, false), full_cover(opacity_b, false)],
+            )
+        };
+        // Feathered/partial members: sum clamps at 1, union stops at 0.8.
+        assert_all_bits(&render(&pair(0.5)), 1.0, "sum of two");
+        assert_all_bits(&render(&union(0.5)), 0.8, "union of two");
+        // Full-opacity members: both reach 1, the difference needs the
+        // partials above.
+        assert_all_bits(&render(&pair(1.0)), 1.0, "sum full");
+        assert_all_bits(&render(&union(1.0)), 1.0, "union full");
+    }
+
+    #[test]
+    fn inverted_member_mask_zeroes_a_difference() {
+        // The second member's raw 1.0 inverts to `0.5 * (1 - 1) = 0`, which
+        // difference multiplies the accumulator by without touching it.
+        let spec = with_operator(
+            MaskOperator::Difference,
+            vec![full_cover(0.8, false), full_cover(0.5, true)],
+        );
+        assert_all_bits(&render(&spec), 0.8, "difference with inverted second");
+    }
+
+    #[test]
+    fn output_invert_precedes_group_opacity() {
+        // Product of 0.8 and 0.5 is exactly 0.4 in f32.
+        let base = || vec![full_cover(0.8, false), full_cover(0.5, false)];
+        let mut both = with_operator(MaskOperator::Product, base());
+        both.invert_output = true;
+        both.group_opacity = 0.7;
+        assert_all_bits(
+            &render(&both),
+            0.7f32 * (1.0f32 - 0.4f32),
+            "invert then scale",
+        );
+        let mut invert_only = with_operator(MaskOperator::Product, base());
+        invert_only.invert_output = true;
+        assert_all_bits(&render(&invert_only), 1.0f32 - 0.4f32, "invert only");
+        let mut opacity_only = with_operator(MaskOperator::Product, base());
+        opacity_only.group_opacity = 0.7;
+        assert_all_bits(&render(&opacity_only), 0.4f32 * 0.7f32, "opacity only");
+        // The reversed order would give 1 - 0.7 * 0.4 = 0.72.
+        assert_ne!(
+            (0.7f32 * (1.0f32 - 0.4f32)).to_bits(),
+            (1.0f32 - 0.7f32 * 0.4f32).to_bits(),
+            "the two orders must be distinguishable"
+        );
+    }
+
+    #[test]
+    fn single_member_seeds_reproduce_the_member_mask() {
+        // A single member with mask 0.8 must land on 0.8 for every operator:
+        // minimum/product seed 1.0 and the rest seed 0.0, and each combine
+        // copies its first member onto that seed.
+        for operator in [
+            MaskOperator::Maximum,
+            MaskOperator::Screen,
+            MaskOperator::Minimum,
+            MaskOperator::Product,
+            MaskOperator::Sum,
+            MaskOperator::Difference,
+            MaskOperator::Exclusion,
+        ] {
+            let spec = with_operator(operator, vec![full_cover(0.8, false)]);
+            assert_all_bits(&render(&spec), 0.8, "single member");
+        }
+    }
+
+    #[test]
+    fn validate_and_non_finite_cover_group_opacity() {
+        for value in [1.5, -0.1, f32::NAN, f32::INFINITY] {
+            let mut spec = MaskSpec::new(vec![circle(0.2)]);
+            spec.group_opacity = value;
+            assert_eq!(spec.validate(), Err(BlendError::MaskInvalid));
+            assert_eq!(
+                spec.has_non_finite(),
+                !value.is_finite(),
+                "the writer gate sees {value}"
+            );
+        }
+        let mut ok = MaskSpec::new(vec![circle(0.2)]);
+        ok.group_opacity = 0.0;
+        assert_eq!(ok.validate(), Ok(()));
+    }
+
+    #[test]
+    fn group_settings_move_the_hash() {
+        let base = MaskSpec::new(vec![circle(0.2)]);
+        let mut seen = std::collections::HashSet::new();
+        assert!(seen.insert(base.hash64()));
+        for operator in [
+            MaskOperator::Screen,
+            MaskOperator::Minimum,
+            MaskOperator::Product,
+            MaskOperator::Sum,
+            MaskOperator::Difference,
+            MaskOperator::Exclusion,
+        ] {
+            let mut variant = base.clone();
+            variant.operator = operator;
+            assert!(seen.insert(variant.hash64()), "operator moved no byte");
+        }
+        let mut inverted = base.clone();
+        inverted.invert_output = true;
+        assert!(seen.insert(inverted.hash64()), "invert moved no byte");
+        let mut scaled = base.clone();
+        scaled.group_opacity = 0.5;
+        assert!(seen.insert(scaled.hash64()), "group opacity moved no byte");
+        // Non-default triple, pinned by value: the fold order and bytes are
+        // part of the cache identity, not just their presence.
+        let mut pinned = base;
+        pinned.operator = MaskOperator::Screen;
+        pinned.invert_output = true;
+        pinned.group_opacity = 0.7;
+        assert_eq!(pinned.hash64(), 0xe47b_2e10_0d4a_59b2);
     }
 }
