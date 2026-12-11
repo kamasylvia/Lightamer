@@ -1,0 +1,114 @@
+PASS / 0 error + 1 minor
+
+复核对象：`d1d8350d`（HEAD，`fix(rust-core): build the native deps on Linux too`）相对 `9809b213`，改动面 = `crates/lightamer-decode/build.rs`、`crates/lightamer-lensfun/build.rs`、`crates/lightamer-oracle/build.rs` 三个文件。
+结论：macOS 侧行为零漂移（静态逐项一致 + 独立重跑零 diff，唯一一行 cmake install 状态差异经三条证据判定为「安装目标自身状态翻转」，非本改动引起）；§2 非 Apple 表逐项落位正确；1 条 minor 只涉注释。
+
+## findings
+
+### minor-1 三处注释把 `cfg!(target_os` 写成字面反例，且因果链写反了一半
+
+- 位置：`crates/lightamer-decode/build.rs:36-37`、`crates/lightamer-lensfun/build.rs:34-35`、`crates/lightamer-oracle/build.rs:504-505`
+- 现象：三处注释逐字写出 `not \`cfg!(target_os = ...)\``。本轮 §3 的验收口径是「三个脚本里不许出现 `cfg!(target_os`」，按 grep 读法这三行命中；平台判别代码本身零命中（`grep -n 'cfg!'` 三个文件只回这三行注释）。
+- 为什么算问题：
+  1. 若后续把这条例做成机检门，三行注释即误报。当前**没有**这道门——`grep -rn 'cfg!(target_os' Scripts/ .github/ xtask/` 零命中，所以今天无功能影响，只是字面卫生。
+  2. 注释的因果讲反一半：build script **以宿主编译**，`cfg!` 读的是脚本自己的编译目标（交叉编译时等于 host），而 C 依赖必须与 **crate 的 target** 一致——正确性来自「要读 target，不要读脚本自身 target」，不是「脚本跑在 host 上」。照字面读者会以为二者等价，交叉编译时照样选错。
+- 怎么改（三份同改，示例为 decode 侧）：
+  ```rust
+  /// Not a `cfg!` test: a build script is compiled for the host, while the C
+  /// deps must match the crate's target, so ask cargo for the target OS.
+  fn is_macos() -> bool {
+      env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("macos")
+  }
+  ```
+  oracle 侧同一段文字照抄到 `main` 顶部注释。改完 `grep -rn 'cfg!(target_os' crates/*/build.rs` 应为零。
+
+## 复核项与读数
+
+| # | 复核项 | 判定 | 读数 / 证据 |
+|---|---|---|---|
+| 1 | macOS 分支逐项一致（cmake define 键值序、cc/c++ 实参、`cargo:` 行内容与序） | PASS | 静态逐项对照一致（下表「macOS 逐项表」）；经验证据：重跑滤出后 decode 102/102、oracle 686/686 **零 diff**——这 102/686 行里含 cmake 的完整命令行（11 个 `-D…` 顺序可见）、shim 的 `running: "c++" … -std=c++20 … -I …libomp/include` 全实参、全部 `cargo:rustc-link-*` 行 |
+| 2 | 非 Apple 分支（§2 表） | PASS | decode：`CMAKE_OSX_*`／`CMAKE_PREFIX_PATH`／`OpenMP_ROOT`／libomp cxxflag 全不发；链接侧 `-L` 三条不发、`-lpugixml -ljpeg` 保留、`omp→gomp`、`c++→stdc++`；`-lz` 与 rawspeed 的 search+static 两边一致。lensfun：`CMAKE_OSX_*`／`CMAKE_PREFIX_PATH`／`PKG_CONFIG_PATH`／glib `-L` 全不发、`stdc++`。oracle：两条 `/opt/homebrew` search 与 lcms2 头目录不发、C 标准 `c11→gnu11`、`c++17` 与 `dylib=glib-2.0`／`dylib=lcms2`／`static=lensfun` 两边一致 |
+| 3 | 禁 `cfg!(target_os`，只许读 `CARGO_CFG_TARGET_OS` | PASS（代码）／见 minor-1（注释） | 三个文件的平台判别全部 `env::var("CARGO_CFG_TARGET_OS")`；`cfg!` 仅出现在 3 行注释里。旁证：macOS 上重跑走的是 macOS 臂（`mac-after.log` 内 `gomp`／`gnu11` 命中数 0），说明该 env 在本机确实被 cargo 设成 `macos` |
+| 4 | 独立重跑「滤出 + diff」 | PASS | decode 102 → 102 行，diff 0；lensfun 111 → 111 行，diff 1 行（`Up-to-date:` → `Installing:`，`out/lib/liblensfun.a`）；oracle 686 → 686 行，diff 0。见下「证据链」 |
+| 5 | `rs-oracle` 的 c++ 实参序列（脚本自起子进程、日志不可见） | PASS | 21 项实参逐位一致（下表）；`CXX` 回落 `"c++"`、无 `current_dir`、`-o <OUT_DIR>/rs-oracle` 均未变 |
+| 6 | 越界检查 | PASS | `git show --name-only --format= d1d8350d` = 恰好三个 build.rs；`git status --porcelain --untracked-files=no` 空；`Cargo.toml`／`Cargo.lock`／`.cargo/config.toml`／`csrc/`／`stubs/`／`upstream/`／`tools/src` 零触达 |
+
+### macOS 逐项表（9809b213 写死值 vs d1d8350d 的 `is_macos()` 为真路径）
+
+| crate | 项 | 9809b213 | d1d8350d macOS | 结果 |
+|---|---|---|---|---|
+| decode | cmake define 序 | `CMAKE_BUILD_TYPE`/`CMAKE_OSX_ARCHITECTURES=arm64`/`CMAKE_OSX_DEPLOYMENT_TARGET=27.0`/`BUILD_TESTING`/`BUILD_TOOLS`/`BUILD_BENCHMARKING`/`BUILD_FUZZERS`/`BUILD_DOCS`/`WITH_OPENMP`/`CMAKE_PREFIX_PATH=/opt/homebrew`/`OpenMP_ROOT=/opt/homebrew/opt/libomp` | 同序同值（前 1 项与 `BUILD_*`＋`WITH_OPENMP` 移出条件块，条件块插在第 1 项之后、`BUILD_TESTING` 之前） | 一致 |
+| decode | cmake 其他 | `.cxxflag("-I/opt/homebrew/opt/libomp/include")`、`build_arg("-j6")` | 同 | 一致 |
+| decode | shim cc | `.cpp(true).std("c++20")`、include 序 librawspeed→external→`<rs_build>/src`→`/opt/homebrew/opt/libomp/include`、`RS_CAMERAS_XML_DEFAULT` define、`csrc/rawspeed_shim.cpp`、`compile("lightamer_rawspeed_shim")` | 同序（libomp 头仍在第三 include 之后、define 之前） | 一致 |
+| decode | `cargo:` 行序 | rs_build search → `static=rawspeed` → pugixml search → `dylib=pugixml` → jpeg search → `dylib=jpeg` → libomp search → `dylib=omp` → `z` → `c++` | 同序（`omp` 与 `c++` 由 `if macos` 产出） | 一致 |
+| lensfun | cmake define 序 | `CMAKE_BUILD_TYPE`/`CMAKE_OSX_ARCHITECTURES`/`CMAKE_OSX_DEPLOYMENT_TARGET`/`CMAKE_PREFIX_PATH`/`BUILD_STATIC`/`BUILD_TESTS`/`BUILD_LENSTOOL`/`BUILD_DOC`/`INSTALL_HELPER_SCRIPTS`/`PYTHON=""` | 同序（`CMAKE_PREFIX_PATH` 仍在第 4 位） | 一致 |
+| lensfun | env | `CMAKE_POLICY_VERSION_MINIMUM=3.5`、`PKG_CONFIG_PATH=/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/glib/lib/pkgconfig`、`build_arg("-j6")` | 同 | 一致 |
+| lensfun | `cargo:` 行序 | dst search → `static=lensfun` → glib search → `dylib=glib-2.0` → `c++` | 同 | 一致 |
+| oracle | C 标准 | `c11`（glue 与 verbatim 两处） | `c11`（`c_std` 变量） | 一致 |
+| oracle | includes 序 | `upstream`/`stubs`/`csrc`/`/opt/homebrew/opt/lcms2/include`（C++ 那份再追加 `lf_include`） | 同序（lcms2 在 `if macos` 里 push 到第 4 位，C++ 追加 `lf_include` 到第 5 位） | 一致 |
+| oracle | 其余 cc 旗标 | `opt_level(2)`/`-ffp-contract=off`/`-fno-fast-math`/`-ftrivial-auto-var-init=zero`/`-w`(verbatim、cpp)/`NDEBUG`(verbatim)/`c++17`(cpp) | 全同 | 一致 |
+| oracle | `cargo:` 行序 | lf_lib search → `static=lensfun` → glib search → `dylib=glib-2.0` → `rerun-if-env-changed=DEP_LENSFUN_INCLUDE` → lcms2 search → `dylib=lcms2` → 座位行转发 | 同序 | 一致 |
+
+### `rs-oracle` 实参序（第 5 项）
+
+| # | 9809b213 | d1d8350d macOS |
+|---|---|---|
+| 1-2 | `-std=c++20`、`-O2` | 同 |
+| 3-4 | `-I`、`<rs_src>/src/librawspeed` | 同 |
+| 5-6 | `-I`、`<rs_src>/src/external` | 同 |
+| 7-8 | `-I`、`<rs_build>/src` | 同 |
+| 9-10 | `-I`、`/opt/homebrew/opt/libomp/include` | 同（`if is_macos()` 臂） |
+| 11 | `tools/rs-oracle.cpp` | 同 |
+| 12 | `<rs_lib>`（librawspeed.a） | 同 |
+| 13-14 | `-L/opt/homebrew/opt/pugixml/lib`、`-lpugixml` | 同 |
+| 15-16 | `-L/opt/homebrew/opt/libjpeg-turbo/lib`、`-ljpeg` | 同 |
+| 17-18 | `-L/opt/homebrew/opt/libomp/lib`、`-lomp` | 同 |
+| 19-21 | `-lz`、`-o`、`<OUT_DIR>/rs-oracle` | 同（非 Apple 臂 13-18 折成 `-lpugixml -ljpeg -lgomp`） |
+
+## 证据链（第 4 项的唯一一行差异为何不算 macOS 行为改变）
+
+1. **没有重编**：`target/debug/build/lightamer-lensfun/e97789a3f7caca15/out/build/libs/lensfun/CMakeFiles/lensfun.dir/*.o` 全部仍是 `2026-12-07 07:54:4x`；`out/build/libs/lensfun/liblensfun.a` 163768 字节、mtime `2026-12-07 07:54:51`。Dec 11 的两次重跑没有产生任何新 `.o`。
+2. **装出来的库内容未变**：`out/lib/liblensfun.a`（`2026-12-11 07:19:43`，163768 字节）按 `ar p` 逐成员比对 14/14 字节一致（整档 md5 不同只因 ar 头部的 mtime/uid 字段被重写，非内容变化）。
+3. **同码复现**：07:19 的对照实验里，`lensfun/build.rs` 临时换回 `9809b213` 版重跑（`lensfun-old-rerun.log`）与 HEAD 版重跑（`lensfun-new-rerun.log`）**都打印** `Installing: …/out/lib/liblensfun.a`，且两份按同口径滤出后 105 行逐行相同。`/tmp/tower-rgp1-20261211/lensfun-new.rs` 与 HEAD 文件 `diff -q` 相同，确认对照是这一版。
+   结论：`Up-to-date` → `Installing` 是 cmake 安装目标对「安装副本 vs 构建副本」自身时间戳状态的输出翻转（先跑的 before 轮之后到 after 轮之间磁盘状态变了），与 build.rs 的改动无因果；且装配进来的静态库内容逐成员不变。判 **非 macOS 侧行为改变**。
+
+## 我的滤出口径（与参考脚本不完全相同）
+
+- 主口径 = `/tmp/tower-rgp1-20261211/filter2.sh <crate> <log>` 原样使用：按 crate 前缀剥壳、只保留 `cargo:`／`-- `／`running: ` 行、剔掉 `detect_compiler_family`／`"-?"`／`"--version"`／`"xcrun"` 探测行、抹掉 cmake 计时 `(0.7s)`。
+- 交叉校验口径（更宽，防「滤太狠吞差异」）：只剔 `Compiling/Fresh/Finished/Dirty/Running/Blocking` 状态行、抹计时、把 `target/…/{随机}/xxx.o` 这类临时目标名归一，其余全保留后 diff。读数：decode 278/278 行、diff 38 = 20 行 `[ NN%] Built target` 进度序 + 18 行 cc 探测临时文件名；lensfun 181/181、diff 14 = 12 行探测 + 2 行（就是那条 install 状态行）；oracle 966/966、diff 18 = 18 行探测。
+  两种口径下 **没有任何一条 diff 落在 `cargo:` 行、cmake `-D…` define、或编译命令（`-std=`／include／`-o`）上**。
+- 第二轮取数：`mac-after2.log` 上 lensfun（111 行）与 oracle（686 行）滤出结果与 `mac-after.log` 逐行相同；decode 在该轮为 0 行（build script 未重跑，Fresh），符合预期，不作为差异。
+
+## note
+
+- **Linux 侧未验**（题面声明由塔台代跑）：`gomp`／`gnu11`／去 `-L` 的实际可编可链、以及 `-ftrivial-auto-var-init=zero` 在容器 GCC 上的支持，本轮只做了静态对照，未在本机跑任何 Linux 目标，故不计 finding。
+- 两份日志文件本身没有命令行头（只有 `Fresh …` 起头），「是题面那条命令的原样输出」这一点按题面采信，无法从文件内容反证。
+- `ohmyrust audit`（只读、作读数不作门）：decode 15 error/3 warning、lensfun 34/8、oracle 115/55，全部是既有的 `PROD_UNWRAP`（`expect`，三个文件顶部已有 `#![allow(clippy::expect_used, clippy::panic)]`，属本仓已知的口径不匹配），**没有一条落在本次新增的分支代码上**。
+- 三个 build.rs 各自复制了一份 3 行 `is_macos()`（oracle 是内联 let）。build script 是独立 crate，无法共享模块；不为此新建 crate 符合本仓「不加没人要的抽象」。此项不作 finding。
+- 本轮只写本文件，未改任何仓库文件、未提交。
+
+## 终审（aea609e1）
+
+PASS / 0 error + 0 minor
+
+范围：只核 `d1d8350d..aea609e1` 的增量（minor-1 是否已修 + 有无夹带），不重审 `d1d8350d` 本体；前一轮日志内容未动。`d1d8350d` 经 amend 已不在 HEAD 历史中，`git diff d1d8350d..HEAD` 为树级比较，正是本项所需。
+
+### findings
+
+无。minor-1 已按处方修好。
+
+### 复核项与读数
+
+| # | 复核项 | 判定 | 命令与读数 |
+|---|---|---|---|
+| 1 | 增量只含注释行 | PASS | `git diff --stat d1d8350d..HEAD` = 3 文件、6 插入 / 6 删除；逐行抽出 `^[+-][^+-]` 共 12 行，全部为 `///` 或 `    //`（3 文件 × 旧 2 行 → 新 2 行）；把这些行过滤掉注释后 `wc -l` = **0** |
+| 2 | `cfg!(target_os` 零命中，判别仍读 `CARGO_CFG_TARGET_OS` | PASS | `grep -rn 'cfg!(target_os' --include=build.rs crates/` → rc=1（零命中）；`grep -rn 'CARGO_CFG_TARGET_OS' crates/*/build.rs` → decode:39、lensfun:37、oracle:506，三处形态未变（两个 `is_macos()` + oracle 的 `let macos`） |
+| 3 | 新注释的说法正确 | PASS | 现场读三处原文：「Not a `cfg!` test: a build script is compiled for the host, while the C deps must match the crate's target, so ask cargo for the target OS.」三段因果均成立——① build script 恒以宿主编译，脚本内 `cfg!(target_os)` 读到的是 host（交叉编译即错源）；② C 依赖（cmake/cc 产物）必须与 crate 的 target 同平台，否则链不上；③ `CARGO_CFG_TARGET_OS` 即「被构建包的 target OS」，是正确取源。上一轮「因果讲反一半」已消除 |
+| 4 | 提交面与工作区 | PASS | `git show --name-only --format= aea609e1` = 恰好三个 build.rs；`git status --porcelain --untracked-files=no` = 空；`git log --oneline -3` = aea609e1 → 9809b213 → b5d7f5b1（同一主题单提交） |
+| 5 | macOS 侧非注释内容零动 | PASS | 对 `git diff d1d8350d..HEAD -- crates/*/build.rs` 跑 `^[+-].*(if ｜println!｜.define(｜.arg(｜.include(｜.std(｜.includes()` → rc=1（零命中）；加强读法：`git diff 9809b213..d1d8350d` 与 `git diff 9809b213..HEAD` 各自剔注释后的代码行 **md5 同为 `030366328e2c91dfb5b6330ac999cb10`**、行数同为 237——相对基线代码面逐字节相同，amend 未夹带任何代码变化 |
+
+### note
+
+- 三处注释仍有裸 `cfg!` 字样（原文 "Not a `cfg!` test"），这是上一轮处方的原文；本项验收口径 `cfg!(target_os` 已零命中。若将来机检改成裸 `cfg!` 会误报这 3 行，届时再换词，今天不计 finding。
+- 纪律面：未跑 cargo build / 未跑测试、未读执行方中间态、未改任何仓库文件（本文件仅追加：追加前 md5 `2a4dbba64dbc99fe582d1662372c7d48`/`11231` 字节，追加后校验前缀一致）。
+- Linux 侧未验（塔台代跑），按题面不计 finding。

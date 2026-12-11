@@ -2616,5 +2616,29 @@
 - **遗留**：`lab_a` / `lab_b` 的行乘子到 C-6（A / B 通道）才有可达路径，门在 1c-c-1g 先补；注释里三处上游行号差一两行（`mask.rs:831`、`:1105`、`:1134`），不影响结论，留给后续顺路。
 - **下一步**：1c-c-1g（补门小批）→ 1c-c-2（管线接线、XMP 340 字节点行、22 MP 整链门）→ 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
 
+## RGP1：三个原生构建脚本的 Linux 分支（2026-12-11 07:11 → 07:36；lane 24 分钟〔盒 45〕，exit 0，无孤儿；提交 `aea609e1`；塔台收割 07:36 → 07:46，Linux 实编同批）
+
+B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这三个脚本，远程门什么都编不了——剩下的 crate 几乎都依赖 `lightamer-decode`。
+
+- **起因**：远程门第一次 Linux 构建（06:55:45 起跑，`cargo check --workspace --exclude lightamer-gpui --exclude lightamer-apple --locked`）278 秒后死在两个构建脚本上，重跑 9 秒同样死。AGENTS.md「Where the gate runs」节里「写死的 `/opt/homebrew` 也许只是无害的查找提示」不成立：
+  - `lightamer-oracle`：`stubs/dt_shim.h:441` 的 `pthread_rwlock_t`、`stubs/stubs.c:673` 的 `posix_memalign` 在 glibc 的 `-std=c11` 严格模式下不可见（`cacorrect_glue.c`、`cacorrectrgb_glue.c`、`stubs.c` 三个 TU）。
+  - `lightamer-decode`：rawspeed 的 CMake 配置与编译都过了，链接 `rs-oracle` 时 `ld.bfd: cannot find -lomp`，`build.rs:89-91` panic——脚本写死 Homebrew 的 libomp、pugixml、libjpeg-turbo 路径，容器里只有 GCC 的 libgomp。
+  - `lightamer-lensfun` 的 Homebrew 路径无害（pkg-config 的默认路径仍搜得到 glib），但它发的 `-lc++` 到真链接那一步会死（容器没有 libc++）；`cargo check` 不链接，所以当时没露头。
+  - 停下之前已有 13 个本仓 crate 在 Linux 上 check 干净，日志里没有任何 Rust 编译错误。
+- **改动**（只动三个 `build.rs`，+155 / −86）：各加一条 `CARGO_CFG_TARGET_OS` 判别（构建脚本为宿主编译，`cfg!(target_os)` 读的是错的平台）。macOS 分支 = 旧值原样、同序；非 Apple 分支 = 不发 Homebrew 路径与 `CMAKE_OSX_*`、OpenMP 运行库 `omp`→`gomp`、C++ 运行库 `c++`→`stdc++`、对照架的 C 标准 `c11`→`gnu11`（上游 CMake 默认的扩展模式）。不加环境变量开关：Intel Mac、自定前缀、Linux 上的 clang 都不在范围。
+- **塔台收割**：边界 = 三个 `build.rs`，没有 Cargo 文件、没有 `csrc/**`。macOS 等价的两路证据：①读 diff——三个文件的 macOS 臂与 `9809b213` 写死的值逐项相同，`rs-oracle` 那条 `c++` 命令（脚本直接起的子进程，没有日志）对着旧实参表逐项核，21 项；②lane 的改前改后两份抓取（`CI=1 CC_ENABLE_DEBUG_OUTPUT=1 cargo check -p lightamer-decode -p lightamer-lensfun -p lightamer-oracle -vv`；改前靠 `touch` 强跑：07:12:52 触摸、07:14:00 抓完，首次编辑 07:16:00），塔台自己重比——编译命令行与 `cargo:` 行按 crate 分组的 md5 改前改后相同（decode 19 条命令 / 71 行、lensfun 10 / 29、oracle 72 / 623），剩下的差异只有 cmake 的计时行、ninja 进度行的次序、cc 探测用的随机临时文件名，以及 lensfun 的一条安装状态行（`Up-to-date` → `Installing`；lane 做了对照：旧脚本重跑同样打印 `Installing`，装出来的 `liblensfun.a` 逐成员 14 / 14 字节一致）。评审 `PASS / 0 error + 1 minor`（注释字面写了 `cfg!(target_os`，以 amend 并入）→ 终审 `PASS / 0 error + 0 minor`。
+- **Linux 实编**（容器里，源码 `aea609e1`）：`lightamer-lensfun` 与 `lightamer-decode` 两个构建脚本走通——`librawspeed.a` 13.3 MB、`rs-oracle` 18.2 MB 都链成了（`-lgomp`、`-lpugixml`、`-ljpeg`、`-lz` 都解析到）；`cargo check` 往前走到对照架的 x86_64 问题上（见 RGP2）。这一步的耗时没记到，原因见下一条。
+- **塔台的两处操作失误**（教训，已改做法）：①轮询脚本自加了「线连关 3 分钟就停」，被我们自己的构建抬高的宿主负载（3.4 → 8.04）触发；`pkill -f <脚本名>` 又把发命令的那条 shell 一起杀掉——构建脚本死了、cargo 自己跑完，rc 没落盘。停建判据从此不看负载，只看宿主可用内存连着三次低于 8 GiB。②07:52 把「采三次样」和「起活」串在同一条命令里，采样读到 11 GiB（线关）仍然起了活；想停时 `kill -TERM -- -<组号>` 在 runner 的 exec shell 里回 2，没停成，07:53 三次读到 12 GiB 才让它继续跑完。之后起活一律过带守卫的脚本（采样不过就不起）；停活用 `pkill -TERM -g <组号>`（`$$` 不是组号，runner 的 `sh -c` 包装才是组长；组号由脚本落盘）。
+- **同批的文档改动**：AGENTS.md 该节回填（假设的结论、续建耗时、起活与停活三条）；两个容器助手脚本入库为 `Scripts/ci-build.sh`、`Scripts/ci-test.sh`。
+- **遗留**：Homebrew 前缀仍写死在 macOS 分支；Linux 上 GCC 对 glue 报两条 enum / integer 不匹配告警（`csrc/chain.c:15x` 对 `stubs/dt_shim.h:1168`、`:1170` 的 `colorin_input_colorspace` / `colorin_output_colorspace` 声明），本机 clang 不报，没修；冷构建耗时未量。
+
+## RGP2：对照架的 shim 头在 x86_64 上的两处兼容（2026-12-11 07:57 → 08:05；lane 8 分钟〔盒 30〕，exit 0，无孤儿；提交 `85a25058`；塔台收割 08:05 → 08:12）
+
+- **起因**（RGP1 之后的 Linux 实编）：`upstream/vector_ops.inc:6:6: error: '__m128' undeclared` 等 50 行报错，5 个 TU（`colorin` / `colorout` / `colorspaces` / `iop_profile` / `overexposed`）同一个根因。这个片段是钉版 `src/common/math.h:506-536` 的逐字抄录，里面的 `#ifdef __SSE__` 在 x86_64 上为真；上游是从 `math.h:24` 包进 `common/sse.h`，后者在 `:19-21` 包 `<xmmintrin.h>`。我们的 shim 头顶替了这些头，没带这一句；arm64 上 `__SSE__` 没定义，所以本机从没遇到。塔台往容器里那份源码的**副本**打补丁做探针：只加这一句后，下一处是 `csrc/boxmean_tu.cpp:8` 起的 `stubs/dt_shim.h` 四处 `'_Thread_local' does not name a type`（C++23 之前它不是 C++ 关键字，Apple clang 当扩展接受，GCC 不接受；三个 C++ TU 都包这个头）；两处都加上后 `cargo check -p lightamer-oracle --locked` rc=0（33 秒）。
+- **改动**（只动 `crates/lightamer-oracle/stubs/dt_shim.h` 的 include 块，+12）：`#ifdef __SSE__` 下包 `<xmmintrin.h>`；C++23 以下把 `_Thread_local` 定义成 `thread_local`（带 `!defined(_Thread_local)` 防重定义）。arm64 macOS 上第一段预处理后是空的；C++ TU 只是把 `_Thread_local` 换成同义的 `thread_local`；头里四行 `_Thread_local` 声明与 `stubs.c` 的定义都没动，逐字片段没动（`--pincheck` 照过）。
+- **塔台收割**：边界 = 一个文件。评审 `PASS / 0 error + 2 minor`，两条都是报告的取证口径（一个耗时数字抄错、rc 取自包裹命令而非日志），不是行为问题。本机 clang 对 `#define _Thread_local` 没有报告警，任务书留的自定义宏替代写法没用上。lane 抓的改前改后两份日志 `cargo:warning` 都是 0 行（塔台重数过）。lane 的定向读数：`cargo test -p lightamer-oracle` 46 通过 / 0 失败 / 1 忽略，`iop-geom` 的 `crop_oracle` + `lens_oracle` 29 / 0 / 0，clippy / rustdoc / fmt / `--pincheck` 都过；塔台在 `85a25058` 上重跑 oracle 自己的测试 = 29 + 1 + 16 通过、1 忽略。
+- **Linux 实编**（跑的是塔台的临时补丁，内容 = 本提交）：整个工作区连全部测试二进制都编过——`check` 19 秒、无操作 `check` 1 秒、`--all-targets` check 29 秒、`cargo test --workspace --no-run` 284 秒（3 核，07:52:26 → 07:57:59，接着半成品续建；冷构建未量）。提交版同步进容器之后的复验、以及远程全套能过多少，等远程线开。
+- **遗留**：容器里 GCC 的两条 enum / integer 告警同 RGP1，没修；远程全套的通过数未量。本机的全套与十项静态门这一批还没跑（本机线关；构建脚本与 shim 头都变了，横竖全量重编，跟 1c-c-1g 的四个提交同一次跑，读数记在 1c-c-1g 段）。
+
 
 

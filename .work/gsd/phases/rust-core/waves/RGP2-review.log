@@ -1,0 +1,70 @@
+PASS / 0 error + 2 minor
+
+RGP2 独立只读自审（omp 实例）。基线 `aea609e1`，被审 HEAD `85a25058`。全程只读；唯一写入 = 本文件。
+时间盒：首次 `date` 读数 `Fri Dec 11 08:02:47 CST 2026`，终止稿 `08:04:25 CST 2026`（未单独记录派发起点，只用首条 `date` 与日志 mtime 之后的时间窗）。
+
+## 1. 提交范围：符合
+
+- `git rev-parse --short=8 HEAD` → `85a25058`（与任务书一致）。
+- `git show --name-only --format= HEAD` → 单行 `crates/lightamer-oracle/stubs/dt_shim.h`；无 `.mimosa` / `*.pid` / `*-prompt.md` / `*-task.md` / `*.log`。
+- `git diff aea609e1..HEAD --stat` → `1 file changed, 12 insertions(+)`；`git show --format= --numstat HEAD` → `12  0  crates/lightamer-oracle/stubs/dt_shim.h`。
+- 提交信息：subject `fix(oracle): compile the shim header on x86_64 gcc too`（Conventional Commits）；body 说明两处在 x86_64 的死法与 macOS 不变的理由；`git log -1 --format=%B | tail -4` 末行恰为 `refs #32`，其后只有格式尾部空行，无其它尾注（无 Co-Authored-By 之类）。
+- `git diff aea609e1..HEAD --check` rc=0（无空白错误）；`git status --porcelain --untracked-files=no` 输出为空（工作树无未提交改动）。
+
+## 2. 禁改面零 diff：符合
+
+- `git diff aea609e1..HEAD -- crates/lightamer-oracle/upstream crates/lightamer-oracle/csrc crates/lightamer-oracle/stubs/stubs.c crates/lightamer-oracle/build.rs crates/lightamer-oracle/tools crates/lightamer-oracle/Cargo.toml crates/lightamer-oracle/Cargo.lock crates/lightamer-oracle/src crates/lightamer-oracle/tests` → 输出为空。
+- `git diff aea609e1..HEAD --name-only` 只有上述一个文件 → 全仓无其它 `*.rs` / `Cargo.toml` / `Cargo.lock` 改动。
+
+## 3. 位置与形状：符合
+
+- 单 hunk（`git diff … | grep -c '^@@'` → 1）；新增行位于 `dt_shim.h:20-31`：`#include <stdarg.h>`（:19）之后、`// --- glib vocabulary`（:32）之前，全在 include 块内。
+- 新增共 12 行 = 10 行代码与注释（含 2 行 `#endif`）+ 2 处空行（:20、:31）；除此外 patch 为空（单 hunk 即全部）。
+- 恰好两段 `#if…#endif`（:23-25、:28-30），无第三段；文件其余 `#include`（:8-19、:24 新加、:304、:310）与宏块位置关系正常。
+
+## 4. 语义：符合
+
+- 第一段：`#ifdef __SSE__` 包 `#include <xmmintrin.h>`（:23-25）。`upstream/vector_ops.inc:5-6,17-18` 的 SSE 臂用 `__m128` / `_mm_min_ps` / `_mm_max_ps`，由本段提供；该 `.inc` 只被 5 个 **C** TU 引用（`colorin_tu.c:30`、`colorout_tu.c:20`、`colorspaces_tu.c:19`、`iop_profile_tu.c:15`、`overexposed_tu.c:23`）。
+- arm64 侧：`printf '' | xcrun clang -dM -E -x c -` 的宏表里 `__SSE__` 零命中、`__aarch64__` 定义 → 第一段预处理为空，本机行为不变（就地实测，非构建）。
+- 第二段：`#if defined(__cplusplus) && __cplusplus < 202302L && !defined(_Thread_local)` → `#define _Thread_local thread_local`（:28-30）。预处理实测（stdin 三行片段，`clang++ -E`）：`-std=c++17` 展开为 `extern thread_local int x;`；`-std=c++23` 保持 `extern _Thread_local int x;`。C 无 `__cplusplus`（`stubs/stubs.c` 是 C，定义处 `:17、:445-447` 仍用真关键字），不展开。
+- 含本头的 C++ TU 恰三个：`csrc/boxmean_tu.cpp:8`（`extern "C" {` 内）、`csrc/crop_tu.cpp`、`csrc/lens_tu.cpp:8-10`（后两者同样 `extern "C"` 包裹）——`extern thread_local` 在 C 语言链接下合法，且本机 `test-oracle.log` / `test-geom.log` 编译这三个 TU 全绿即旁证。
+- `_Thread_local` 全仓只出现在 `stubs/dt_shim.h`（7 次 = 4 行声明 + 宏块 3 行）与 `stubs/stubs.c`（4 处定义）；`upstream/**` 零命中 → 宏不会展开到任何逐字片段里。
+
+## 5. 四行声明原样：符合
+
+- `git diff aea609e1..HEAD -- dt_shim.h` 单 hunk 只插入，无删改 → hunk 外字节逐字相同。
+- 基线 `:829/:846/:847/:848` ↔ 现行 `:841/:858/:859/:860`，四行文本逐字节一致（仅行号 +12）：`oracle_active_image` / `oracle_raw_buffer` / `oracle_scene_referred` / `oracle_first_instance`，全部 `extern _Thread_local …`。
+
+## 6. pincheck 自跑：通过
+
+- `crates/lightamer-oracle/tools/extract.sh --pincheck` → `PINCHECK OK: all dt fragments at 0217b5f1d5`，rc=0（与报告 §③ 逐字一致）。
+
+## 7. 告警自数：通过
+
+- `grep -c 'cargo:warning=' before.log` = 0；`after.log` = 0（相等，均 0）。
+- `grep -c '^warning'` 两份均 0；`_Thread_local`、`keyword-macro` 在两份日志中均 0 命中；`error:` 两份均 0 命中。
+- 两份日志均以 `Finished \`dev\` profile …` 收尾（before `25.13s`、after `17.70s`），无 error → check rc=0（见 minor-2 的取证口径说明）。
+
+## 8. 报告数字对账：除 minor-1 外一致
+
+- 定向测试（`test-oracle.log`）：`unittests` 29 passed、`alloc_oracle` 1 passed、`lens_oracle` 16 passed + 1 ignored（`user_snapshot_differs … ignored`）、doc-tests 0 → 合计 **46 passed / 0 failed / 1 ignored**，与报告 §③ 一致。
+- `test-geom.log`：`crop_oracle` 7 passed、`lens_oracle` 22 passed → **29 / 0 / 0**，与报告一致。
+- `clippy.log`：仅编译 + `Finished … in 25.02s`，零告警 → rc=0，与报告（25.02s）一致。
+- `doc.log`：`Finished … in 10.28s` + `Generated …/lightamer_oracle/index.html` → rc=0，与报告一致。
+- `fmt.log`：0 字节（`cargo fmt --check` 成功时无输出）→ 与报告 rc=0 相容。
+- 「Linux 未验（塔台代跑）」在报告 §④ 明写，存在。
+- 报告 §⑤ 的观察（GCC 两条 `colorin_*_colorspace` enum 告警、clang 不复现）：两份 `-vv` 日志中 `colorin_input_colorspace` / `colorin_output_colorspace` 均 0 命中 → 与报告一致。
+- 报告 §① 资源线读数算术自洽：(12126+364816+1213)×16384/2³⁰ = 5.77 GiB、(15939+372240+1072)×16384/2³⁰ = 5.94 GiB（瞬时值不可复测，仅核算术）。
+
+## 问题清单（2 minor / 0 error）
+
+- minor-1：报告 §③ 表首行写 `before.log`「rc=0，26.03s」，但 `before.log:793` 的 cargo 自报耗时是 **25.13s**，两份日志里 `26.03` 零命中（`grep -n '26.03' before.log after.log` rc=1）。门相关数字不受影响（告警 0=0、零 error、测试读数全对）；若 26.03s 是整条命令的墙钟，表里应标注口径，否则按日志应为 25.13s。→ 建议改报告该格。
+- minor-2：`check` 的 rc 未落日志（`before.log`/`after.log` 只有 cargo 输出，无 `rc=` 行），报告表里的 rc=0 只能由「`Finished` + 零 `error:`」推断；`clippy.log` 同样不含命令与 lint 清单，无法从日志复核「六条 `-D` 与 `-j6`」原文。属取证可追溯性缺口，不属行为错误（本地日志内容与结论不矛盾）。
+
+## 技能与纪律
+
+- 三份技能已读并照做（ohmyrust 只取知识：`audit` 无 Rust 对象故未跑，`init`/`clean`/`doctor`/`gate` 未跑，未装工具、未引依赖、未建 `.ohmyrust/`、未改 lint/fmt 配置；rust-best-practices 的借用/错误处理条款本批无 Rust 改动可落；ponytail 最小改动原则与 lane 的单文件 12 行一致）。
+- 未跑任何构建/测试/clippy/doc；仅做只读 `git` 查询、`grep`、`sed`、`cat` 与三次预处理器 `clang -E/-dM` 调用（stdin 片段与空文件，无产物落盘，非构建）。无 Mimosa 拦截。
+- 未读执行 lane 的会话/中间态；未碰任何未跟踪文件（`git clean` 未执行）。
+
+结束时间：Fri Dec 11 08:04 CST 2026

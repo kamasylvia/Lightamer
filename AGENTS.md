@@ -46,9 +46,9 @@
 **远程**（QNAP 上的容器 `lightamer-ci`，2026-12-11 建；和别的项目的容器互不相干）
 
 - 容器：镜像 `docker.m.daocloud.io/library/ubuntu:26.04`，3 核 / 32 GiB，`sleep infinity`，不自动重启。Docker volume `lightamer-ci` 挂在 `/mnt/lightamer`，工具链（`rs/`）、源码（`src/`）、`target/` 都在上面；容器重建只丢 apt 包，跑一遍 `Scripts/ci-setup.sh` 就回来（实测约 21 分钟，瓶颈是 apt 官方源约 1.2 MB/s）。
-- 线：宿主 5 分钟负载 < 8，且宿主可用内存 ≥ 12 GiB。负载是宿主级的，别的项目在构建时线会一直关着。
-- 耗时：冷构建、增量构建都**未量**（建好当天宿主负载 25–31，线没开过）。已量的只有装环境约 21 分钟、上传约 3.2 MB/s。
-- 远程只接不依赖对照架和 `darktable-cli` 的部分。全套 1647 个测试函数里约 1292 个是这种；它们在 Linux 上能不能编过、能过多少，**未验**。
+- 线：宿主 5 分钟负载 < 8，且宿主可用内存 ≥ 12 GiB。负载是宿主级的，别的项目在构建时线会一直关着。起活前连采三次（间隔 10 秒）都过才算开：这条线整夜在 11–12 GiB 一带来回摆，单采样会误判。
+- 耗时（2026-12-11 实测，3 核；都是接着半成品续建的数，**冷构建未量**）：`cargo check --workspace` 19 秒，紧接着再跑一次 1 秒，`--all-targets` check 29 秒，`cargo test --workspace --no-run` 4 分 44 秒。另有装环境约 21 分钟、上传 9 MB 用 0.9–1.4 秒。
+- 远程只接不依赖对照架和 `darktable-cli` 的部分。全套 1647 个测试函数里约 1292 个是这种；在 Linux 上**全部测试二进制编得过**（同日实测），能过多少**未量**。
 
 **调用**：`Scripts/gate-runner.py`（只用标准库）。它要两个环境变量：`PORTAINER_URL_QNAP`（Portainer 地址）和 `PORTAINER_ACCESS_TOKEN_QNAP`（API key）。塔台用一个私有的加载器在进程内从凭据库取；加载器不入这个公开仓。密钥不进命令行、不进文件、不打印。
 
@@ -56,12 +56,19 @@
 - `python3 Scripts/gate-runner.py exec [--tail N] '<一条 shell 命令>'`：跑完才回，退出码透传；输出留在内存里，回显最后 N 字节。它不写本地文件。
 - `python3 Scripts/gate-runner.py start '<命令>'`：后台起（`setsid` 加 `nohup`），立刻回；命令自己写日志和 rc 文件。
 - `python3 Scripts/gate-runner.py put <tar 名> <容器内 /tmp 或 /mnt/lightamer 下的目录>`：上传 `<本机临时目录>/lightamer-gate/<tar 名>.tar`。上传用 curl，urllib 到 29 MB 会 broken pipe。
+- 容器里的两个助手（在 `Scripts/`，`put` 到 `/mnt/lightamer/setup/` 之后 `start`）：`ci-build.sh <tag>` = check → 无操作 check → all-targets check → 测试构建，哪步失败就停；`ci-test.sh <tag>` = 全套 `--no-fail-fast`，落总数和失败名单。日志、`<tag>.rc`、`<tag>.pgid` 都在 `/mnt/lightamer/setup/`。
 
 **同步源码**：`git archive --format=tar <sha> -- Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates apps xtask` 只带工作区（8.5 MB；整仓 730 MB，不传）。两个子模块 `git archive` 不带，容器也连不上 GitHub，从本机检出打包上传：`COPYFILE_DISABLE=1 tar --no-xattrs -C external/rawspeed -cf rawspeed.tar .`（lensfun 同理）。**macOS 打 tar 必须带这两个选项**，否则扩展属性让 Docker 解包报 500。
 
 **两轮之间别改编译 flag，改了等于全量重编。** 远程固定用 `CARGO_TARGET_DIR=/mnt/lightamer/target`、`CARGO_BUILD_JOBS=3`、`CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0`，不加 `RUSTFLAGS`。
 
-**本仓现状（2026-12-11）**：远程一次门都没跑过。三个构建脚本（`lightamer-decode`、`lightamer-lensfun`、`lightamer-oracle`）写死 `/opt/homebrew`，在 Linux 上是不是只是无害的查找提示还没验；验完再定要不要改成读环境变量。
+**起活与停活**
+
+- 三次采样和起活写在同一个带守卫的步骤里，采样不过就不起。别把采样和起活串在一条命令里靠眼睛看：2026-12-11 这样在关着的线上起过一次。
+- 我们自己的构建会把宿主 5 分钟负载从 3 抬到 8 以上，所以跑着跑着「线关了」不能看负载；只在宿主可用内存连着三次（隔一分钟）低于 8 GiB 时停。
+- 停 = `pkill -TERM -g <组号>`，组号由助手脚本落盘。`kill -TERM -- -<组号>` 在 runner 的 exec shell 里回 2；`pkill -f <脚本名>` 会把发命令的那条 shell 一起杀掉；`$$` 不是组号（runner 的 `sh -c` 包装才是组长）。
+
+**本仓现状（2026-12-11）**：工作区在 Linux 上编得过，全部测试二进制也编得出。三个构建脚本（`lightamer-decode`、`lightamer-lensfun`、`lightamer-oracle`）按 `CARGO_CFG_TARGET_OS` 分支：macOS 用 Homebrew 的 libomp / pugixml / libjpeg-turbo / lcms2 / glib 和 libc++，别的平台用系统库、GCC 的 libgomp、libstdc++，对照架的 C 按 `gnu11` 编；没有环境变量开关（Intel Mac、Linux 上的 clang 不在范围）。对照架的 shim 头另有两处只为 x86_64 存在的东西（`<xmmintrin.h>`、C++17 的 `_Thread_local`）。第一次构建证明「写死的 `/opt/homebrew` 只是无害提示」不成立，两个脚本直接死。远程一次门都还没跑过。
 
 ## 暂停机制（2026-09-24 用户指令，Phase 7 起强制）
 
