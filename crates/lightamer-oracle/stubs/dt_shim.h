@@ -17,6 +17,18 @@
 #include <lcms2.h>
 
 #include <stdarg.h>
+
+// x86_64 takes the SSE arm of upstream/vector_ops.inc (math.h:506-536); the
+// pinned darktable gets the intrinsics from common/sse.h:19-21.
+#ifdef __SSE__
+#include <xmmintrin.h>
+#endif
+// C++ before C++23 has no `_Thread_local` keyword (clang accepts it as an
+// extension, GCC does not); the three C++ TUs include this header.
+#if defined(__cplusplus) && __cplusplus < 202302L && !defined(_Thread_local)
+#define _Thread_local thread_local
+#endif
+
 // --- glib vocabulary (values match glib; only these are used) ---
 typedef int gboolean;
 #define TRUE 1
