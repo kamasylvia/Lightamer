@@ -2616,6 +2616,30 @@
 - **遗留**：`lab_a` / `lab_b` 的行乘子到 C-6（A / B 通道）才有可达路径，门在 1c-c-1g 先补；注释里三处上游行号差一两行（`mask.rs:831`、`:1105`、`:1134`），不影响结论，留给后续顺路。
 - **下一步**：1c-c-1g（补门小批）→ 1c-c-2（管线接线、XMP 340 字节点行、22 MP 整链门）→ 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
 
+## B14-1c-c-1g：Lab L parametric 的补门小批（2026-12-11 05:11 → 05:53；lane 42 分钟〔盒 75〕，exit 0，无孤儿；提交 `5220548d`〔门〕`5b504a46`〔定宽签名〕`b5d7f5b1`〔文案，评审 minor 1 以 amend 并入，原 `71cbeadf`〕`9809b213`〔报告 + 评审日志〕；塔台收割 05:53 → 06:06，全套等本机线到 18:44 才起跑）
+
+- **交付**：
+  1. 六处门缺口补齐（`5220548d`，只加测试与金标）：`parametric_fixed_arrays_refuse_wrong_lengths`（`mask_oracle.rs`，`parameters` 63 / 65、`boost` 15 / 17 都被拒，文案带 `invalid length`）；`parametric_validate_admits_only_the_l_channel`（`mask.rs`，`-0.5` 被拒、`-0.0` 放行）；`process_parameters_ab_shift_by_half`（通道 2 / 5 / 6 的金标）与 `blendif_process_parameters_shifts_the_a_and_b_blocks`（`1 << 5` 与 `(1 << 2) | (1 << 5) | (1 << 6)` 对对照架逐位）；`make_mask_lab_refuses_c_and_h_channels`（`1 << 8`、`1 << 9`、`(1 << 0) | (1 << 8)` 在输入行被拒，`1 << 12` 在输出行被拒，`1 << 0` 正对照 `Ok(())`）；`blendif_make_mask_covers_the_a_and_b_rows`（直接调 `make_mask_lab` 对 `probe_blendif_lab_make_mask`，活动位 `(1 << 1) | (1 << 2)` 与 `(1 << 5) | (1 << 6)`，a / b 引导图扫 `[-128, 128]`，掩膜预填 1.0）。
+  2. `compute_factor` 定宽签名（`5b504a46`）：`&[f32; 6]`；新增私有 `channel_block`（`try_into` + `expect`，带理由）；`lab_l` / `lab_a` / `lab_b` 同步；函数体没有 hunk（塔台核过 diff）；旧的两行 `#[expect(clippy::indexing_slicing)]` 因不再触发而删掉。
+  3. 文案（`b5d7f5b1`）：`BlendError::MaskInvalid` 的变体文档列全三类 parametric 拒绝、Display 改 `mask is not renderable`；`lightamer-engine/src/develop.rs:349` / `:351`、`lightamer-history/src/settings.rs:331` 同批改。三条新测试：blend 的 `mask_invalid_reads_as_the_parametric_refusal_too`、engine 的 `parse_mask_takes_parametric_and_names_the_refusal`（收得进合法规格、拒得掉 C 通道、数字报 `not a mask spec`）、history 的 `parametric_mask_reason_names_the_renderer`——engine 与 history 两个 crate 头一回有 parametric 测试。
+  4. 新增 `#[test]` = 7（塔台自己数过 `grep -c '^+.*#\[test\]'`）。
+- **lane 的偏差（报告 §1）**：第 5 项的第一版门是盲的——掩膜预填 0 时排他组合的乘法把它吞掉，改坏除数仍绿；lane 的自查抓到，改预填 1.0 后才红，提交的是修正版（源头在塔台任务书：只写了「直接调」，没写预填）。工具口径：用了一次裸 `python3` 做文本替换（没走 uv），产物没受影响。评审 minor 1（变体文档只写 C / h，实现连 A / B 一起拒）以 amend 并入文案提交，评审日志里引的是 amend 前的号。ohmyrust `audit`（只读、经分发器）：blend 1 条 `PROD_UNWRAP`（就是 `channel_block` 的 `expect`，任务书允许的形态，不改），engine 28、pipeline 10 条都是整 crate 的既有形态，本批新增行零命中。
+- **塔台收割**：
+  - 边界：四个提交 8 个文件（+489 / −18）——`blendif.rs`、`mask.rs`、`mask_oracle.rs`、blend 的 `lib.rs`、engine 的 `develop.rs`、history 的 `settings.rs`、报告、评审日志；文案提交的非测试 hunk 恰是任务书点名的五行。没有 Cargo 文件、`crates/lightamer-pipeline/src/**`、`apps/**`、对照架。隐私扫描 0 命中。
+  - 评审日志：首行 `PASS 0 error + 2 minor`、2 条，UTF-8 过。minor 2（`develop.rs:534` 的 `a cleared blend cannot carry a drawn mask`，超出本批允许面）留下，归下一条动 engine 的 lane 顺路。
+  - **反向对照 10 处，全红**（06:02 → 06:06，在 `9809b213` 上，读数落盘在塔台的临时日志里）：上一轮不红与半红的七处——偏移集合去掉 5 / 2 / 6（单元 + 规格都红）、`lab_a` 除数（规格红）、`lab_b` 除数（规格红）、`array_serde` 补零 / 截断（规格红）、`validate` 放负 boost（单元红）；塔台自挑的三处——`channel_block` 读到下一个通道的块（单元 4 红 + 规格 3 红）、engine 的 `parse_mask` 不再调 `validate`（新测试红，且只有它红——说明补上的正是缺口）、history 的 `validate` 不再校验蒙版（2 红，含既有的 `validate_rejects_unrenderable_mask`）。
+- **验证链**（`/tmp/tower-b141cc1g-harvest-20261211/`；跑在 `54545288` 上——它比 `9809b213` 多 RGP1、RGP2 与三个只动文档的提交，`git diff 9809b213 54545288 -- crates apps xtask` 只有 RGP1 的三个 `build.rs` 与 RGP2 的 `stubs/dt_shim.h`）：
+  - 等线：本机线从 08:48 关到 18:44（下午的读数多在 3.4–4.1 GiB，线是 6 GiB），四个两小时上限的守卫依次试满退出，第五个放宽上限后才等到；18:44:29 两轮各三个采样都过（6.75–6.86 GiB）起跑。
+  - 全套（18:44:31 → 19:04:54）：**1618 通过 / 0 失败 / 66 忽略**（= 1611 + 7；183 个结果组 = 153 个测试二进制 + 30 组 doctest，日志里另一行 `Running` 是 `cargo xtask`；blend 单元 56、engine 117、history 49、mask_oracle 35、cli 的 lib 109 + main 14）；fmt、clippy、oracle-symbols（3 个归档、496 个全局符号、无重复）都过；日志里没有警告行；链前后树干净。
+  - 静态门十项全过。19:04:55 → 19:16:32 跑了八项：rustdoc 门 exit 0（202 秒）、`layers` 31、`check-no-iop-names` 97 / 4、`check-ashift-manual` 13、oracle-symbols 496 / 3 archives（65 秒）、`cargo deny check` 四项 ok（59 秒）、`Scripts/rust-budget.sh` PASS（`target/` 20564 MB；356 秒）、`--pincheck` OK。另两项当晚跑不成：`check-order-sync` 退出码 1（读不到钉版文件），`extract.sh mask --check` 被跳过——**钉版参考克隆 `Lightamer-rust-spike/refs/dt-master` 在 18:28:18 被删了**（不是用户删的，用户当晚确认不知情；塔台当天只对它做过 `git show`）。这两道门的输入自 04:49 那次跑绿以来没变（`git diff b9b1e216..HEAD -- crates/lightamer-registry xtask crates/lightamer-oracle/upstream` 为空），塔台没有据此当它绿：20:19 在原路径重建克隆之后重跑——`check-order-sync` 97 modules、`extract.sh mask --check` 63 / 63、`--pincheck` OK（读数在 `order-sync-rerun.log`、`fragments-rerun.log`）。
+  - 远程（容器 `lightamer-ci`，同一棵源码树，17:02 → 17:07）：fmt、clippy（261 秒）、rustdoc、`layers`、`check-no-iop-names`、`check-ashift-manual`、oracle-symbols 七步全过；全套此前在 `87a24b66` 上量过 1592 通过 / 9 失败 / 66 忽略。
+  - `org.darktable` 偏好域链前链后逐字节相同（sha 前缀 `f6e5d8859900317f`，与 05:xx 的快照也相同）。swap 链前用 6.46 / 7 GiB，链后 6.70 / 8 GiB。
+- **同批的文档提交**：`87a24b66`（RGP1 / RGP2 段与远程门的事实）、`4962e7f4` 与 `54545288`（AGENTS.md「Where the gate runs」节的第二、三次回填：两轮远程全套的读数与剩下的 9 个环境性失败；冷构建耗时）。
+- **挂账已立 issue**：#41（两条流式测试写死了 macOS 的内存假设，在大于 16 GiB 的 Mac 上也会红）、#42（远程门助手三处：`ci-build.sh` 失败时退出码仍是 0、`ci-test.sh` 的 `failed=` 会多算、`ci-setup.sh` 补样张软链）、#43（对照架 glue 的两条 GCC 告警 `chain.c:154` / `:156` 对 `dt_shim.h:1177` / `:1179`；`mask.rs` 五处文档注释的钉版行号——`:991` / `:1004` 的 `:62-77` 应为 `:62-78`，`:1134` 的 `:219` 应为 `:216`，`:831` / `:1105` 的范围只大致框住）。
+- **塔台的两处操作教训**：①远程守望脚本没带 `--log`，一直拿不到输出却照常空转——17:07 就跑完的 lint 轮到 19:20 才被读到；守望脚本拿不到任何结果行时必须报错退出，已改。②1c-c-2 的任务书二次对钉版重核时又改了七处行号（上一轮「修好」的两处各差一行）——行号只从带行号的打印里抄。
+- **遗留**：`develop.rs:534` 的 `drawn` 文案；`channel_block` 的 `expect` 是产线唯一的 panic 形态（参数平面改成 `[[f32; 6]; 16]` 时可一并消掉）；重建的参考克隆是独立克隆（不再挂靠 darktamer 仓库，HEAD 检出在钉版提交；先用匿名 HTTPS 经现有代理只取钉版提交，历史与标签当晚分窗口补拉），`dt-master-latest` 没有重建，删除的原因没查清。
+- **下一步**：推送本地的九个提交与账本 → #32 评论 → 派 1c-c-2（管线接线、XMP 340 字节点行、22 MP 整链门；本机线关着，等线）→ 1c-d → B14-2a / 2b / 2c → B14-3a / 3b → 波后停下汇报。
+
 ## RGP1：三个原生构建脚本的 Linux 分支（2026-12-11 07:11 → 07:36；lane 24 分钟〔盒 45〕，exit 0，无孤儿；提交 `aea609e1`；塔台收割 07:36 → 07:46，Linux 实编同批）
 
 B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这三个脚本，远程门什么都编不了——剩下的 crate 几乎都依赖 `lightamer-decode`。
@@ -2630,7 +2654,7 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **Linux 实编**（容器里，源码 `aea609e1`）：`lightamer-lensfun` 与 `lightamer-decode` 两个构建脚本走通——`librawspeed.a` 13.3 MB、`rs-oracle` 18.2 MB 都链成了（`-lgomp`、`-lpugixml`、`-ljpeg`、`-lz` 都解析到）；`cargo check` 往前走到对照架的 x86_64 问题上（见 RGP2）。这一步的耗时没记到，原因见下一条。
 - **塔台的两处操作失误**（教训，已改做法）：①轮询脚本自加了「线连关 3 分钟就停」，被我们自己的构建抬高的宿主负载（3.4 → 8.04）触发；`pkill -f <脚本名>` 又把发命令的那条 shell 一起杀掉——构建脚本死了、cargo 自己跑完，rc 没落盘。停建判据从此不看负载，只看宿主可用内存连着三次低于 8 GiB。②07:52 把「采三次样」和「起活」串在同一条命令里，采样读到 11 GiB（线关）仍然起了活；想停时 `kill -TERM -- -<组号>` 在 runner 的 exec shell 里回 2，没停成，07:53 三次读到 12 GiB 才让它继续跑完。之后起活一律过带守卫的脚本（采样不过就不起）；停活用 `pkill -TERM -g <组号>`（`$$` 不是组号，runner 的 `sh -c` 包装才是组长；组号由脚本落盘）。
 - **同批的文档改动**：AGENTS.md 该节回填（假设的结论、续建耗时、起活与停活三条）；两个容器助手脚本入库为 `Scripts/ci-build.sh`、`Scripts/ci-test.sh`。
-- **遗留**：Homebrew 前缀仍写死在 macOS 分支；Linux 上 GCC 对 glue 报两条 enum / integer 不匹配告警（`csrc/chain.c:15x` 对 `stubs/dt_shim.h:1168`、`:1170` 的 `colorin_input_colorspace` / `colorin_output_colorspace` 声明），本机 clang 不报，没修；冷构建耗时未量。
+- **遗留**：Homebrew 前缀仍写死在 macOS 分支；Linux 上 GCC 对 glue 报两条 enum / integer 不匹配告警（`csrc/chain.c:15x` 对 `stubs/dt_shim.h:1168`、`:1170` 的 `colorin_input_colorspace` / `colorin_output_colorspace` 声明），本机 clang 不报，没修；冷构建耗时未量。〔2026-12-11 晚补：这两条告警已立 #43（行号随 RGP2 的改动移到 `stubs/dt_shim.h:1177` / `:1179`），仍未修；冷构建已量——同一个容器里从空的 `target/` 起步，四步合计 9 分 47 秒，建完 1.7 GB（AGENTS.md 该节的耗时一条）；本机的全套与十项静态门已在 `54545288` 上跑过，读数在 1c-c-1g 段。〕
 
 ## RGP2：对照架的 shim 头在 x86_64 上的两处兼容（2026-12-11 07:57 → 08:05；lane 8 分钟〔盒 30〕，exit 0，无孤儿；提交 `85a25058`；塔台收割 08:05 → 08:12）
 
@@ -2638,7 +2662,7 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **改动**（只动 `crates/lightamer-oracle/stubs/dt_shim.h` 的 include 块，+12）：`#ifdef __SSE__` 下包 `<xmmintrin.h>`；C++23 以下把 `_Thread_local` 定义成 `thread_local`（带 `!defined(_Thread_local)` 防重定义）。arm64 macOS 上第一段预处理后是空的；C++ TU 只是把 `_Thread_local` 换成同义的 `thread_local`；头里四行 `_Thread_local` 声明与 `stubs.c` 的定义都没动，逐字片段没动（`--pincheck` 照过）。
 - **塔台收割**：边界 = 一个文件。评审 `PASS / 0 error + 2 minor`，两条都是报告的取证口径（一个耗时数字抄错、rc 取自包裹命令而非日志），不是行为问题。本机 clang 对 `#define _Thread_local` 没有报告警，任务书留的自定义宏替代写法没用上。lane 抓的改前改后两份日志 `cargo:warning` 都是 0 行（塔台重数过）。lane 的定向读数：`cargo test -p lightamer-oracle` 46 通过 / 0 失败 / 1 忽略，`iop-geom` 的 `crop_oracle` + `lens_oracle` 29 / 0 / 0，clippy / rustdoc / fmt / `--pincheck` 都过；塔台在 `85a25058` 上重跑 oracle 自己的测试 = 29 + 1 + 16 通过、1 忽略。
 - **Linux 实编**（跑的是塔台的临时补丁，内容 = 本提交）：整个工作区连全部测试二进制都编过——`check` 19 秒、无操作 `check` 1 秒、`--all-targets` check 29 秒、`cargo test --workspace --no-run` 284 秒（3 核，07:52:26 → 07:57:59，接着半成品续建；冷构建未量）。提交版同步进容器之后的复验、以及远程全套能过多少，等远程线开。
-- **遗留**：容器里 GCC 的两条 enum / integer 告警同 RGP1，没修；远程全套的通过数未量。本机的全套与十项静态门这一批还没跑（本机线关；构建脚本与 shim 头都变了，横竖全量重编，跟 1c-c-1g 的四个提交同一次跑，读数记在 1c-c-1g 段）。
+- **遗留**：容器里 GCC 的两条 enum / integer 告警同 RGP1，没修；远程全套的通过数未量。本机的全套与十项静态门这一批还没跑（本机线关；构建脚本与 shim 头都变了，横竖全量重编，跟 1c-c-1g 的四个提交同一次跑，读数记在 1c-c-1g 段）。〔2026-12-11 晚补：远程全套已量——提交版在 `87a24b66` 上 1592 通过 / 9 失败 / 66 忽略（20 分 54 秒；提交版的四步构建 21 / 0 / 8 / 115 秒，冷构建 9 分 47 秒）；本机全套与十项静态门已跑，读数在 1c-c-1g 段；GCC 的两条告警已立 #43。〕
 
 
 
