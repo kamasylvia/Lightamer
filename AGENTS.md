@@ -45,20 +45,25 @@
 
 **远程**（QNAP 上的容器 `lightamer-ci`，2026-12-11 建；和别的项目的容器互不相干）
 
-- 容器：镜像 `docker.m.daocloud.io/library/ubuntu:26.04`，3 核 / 32 GiB，`sleep infinity`，不自动重启。Docker volume `lightamer-ci` 挂在 `/mnt/lightamer`，工具链（`rs/`）、源码（`src/`）、`target/` 都在上面；容器重建只丢 apt 包，跑一遍 `Scripts/ci-setup.sh` 就回来（实测约 21 分钟，瓶颈是 apt 官方源约 1.2 MB/s）。
-- 线：宿主 5 分钟负载 < 8，且宿主可用内存 ≥ 12 GiB。负载是宿主级的，别的项目在构建时线会一直关着。起活前连采三次（间隔 10 秒）都过才算开：这条线整夜在 11–12 GiB 一带来回摆，单采样会误判。
-- 耗时（2026-12-11 实测，3 核；都是接着半成品续建的数，**冷构建未量**）：`cargo check --workspace` 19 秒，紧接着再跑一次 1 秒，`--all-targets` check 29 秒，`cargo test --workspace --no-run` 4 分 44 秒。另有装环境约 21 分钟、上传 9 MB 用 0.9–1.4 秒。
-- 远程只接不依赖对照架和 `darktable-cli` 的部分。全套 1647 个测试函数里约 1292 个是这种；在 Linux 上**全部测试二进制编得过**（同日实测），能过多少**未量**。
+- 容器：镜像 `docker.m.daocloud.io/library/ubuntu:26.04`，3 核 / 32 GiB，`sleep infinity`，不自动重启。Docker volume `lightamer-ci` 挂在 `/mnt/lightamer`，工具链（`rs/`）、源码（`src/`）、`target/`、样张（`samples/`）、助手脚本与日志（`setup/`）都在上面；容器重建只丢 apt 包和软链，跑一遍 `Scripts/ci-setup.sh` 就回来（实测约 21 分钟，瓶颈是 apt 官方源约 1.2 MB/s）。
+- 线：宿主 5 分钟负载 < 8，且宿主可用内存 ≥ 12 GiB。负载是宿主级的，别的项目在构建时线会一直关着。起活前连采三次（间隔 10 秒）都过才算开：这条线整夜在 11–12 GiB 一带来回摆，单采样会误判。等线要按小时算（2026-12-11 上午 08:00–09:14、10:14–10:50 两段都关着），守卫循环的上限别设得太短。
+- 耗时（2026-12-11 实测，3 核；都是增量构建的数，**冷构建未量**）：`ci-build.sh` 四步在提交版 `87a24b66` 上是 check 21 秒、无操作 check 0 秒、`--all-targets` check 8 秒、测试构建 115 秒（更早一次从半成品续建是 19 / 1 / 29 秒和 4 分 44 秒）。全套 `ci-test.sh` 跑过两轮：16 分 23 秒（容器里还没有样张）、20 分 54 秒（有样张）。另有装环境约 21 分钟；上传 9.1 MB 用 0.83 秒、606 MB 用 52 秒。
+- 远程只接不依赖对照架和 `darktable-cli` 的部分。全套 1647 个测试函数里静态估计约 1292 个是这种，实测能过的更多（引用了对照架但不比逐位的测试在 Linux 上照样过）。2026-12-11 在 `87a24b66` 上量到：178 个测试二进制、1667 个测试，**1592 通过 / 9 失败 / 66 忽略**。9 个失败都是环境性的：
+  - 6 个对照架逐位门，比的是 Apple clang 与 libm 的字节（`homography_matches_oracle_bitwise`、`lens_oracle` 的 5 个）；
+  - 1 个 `submodule_pin_matches`，要跑 `git ls-tree`，容器里没有 `.git`；
+  - 2 个测试里写死了 macOS 假设，在内存大于 16 GiB 的 Mac 上也会红（`full_auto_streams_an_over_limit_frame_end_to_end` 自己调 `sysctl -n hw.memsize`；`stream_demo::tests::demo_runs_small_and_prints` 按 16 GiB 机器取帧）。
 
 **调用**：`Scripts/gate-runner.py`（只用标准库）。它要两个环境变量：`PORTAINER_URL_QNAP`（Portainer 地址）和 `PORTAINER_ACCESS_TOKEN_QNAP`（API key）。塔台用一个私有的加载器在进程内从凭据库取；加载器不入这个公开仓。密钥不进命令行、不进文件、不打印。
 
 - `python3 Scripts/gate-runner.py state`：看容器状态。
 - `python3 Scripts/gate-runner.py exec [--tail N] '<一条 shell 命令>'`：跑完才回，退出码透传；输出留在内存里，回显最后 N 字节。它不写本地文件。
 - `python3 Scripts/gate-runner.py start '<命令>'`：后台起（`setsid` 加 `nohup`），立刻回；命令自己写日志和 rc 文件。
-- `python3 Scripts/gate-runner.py put <tar 名> <容器内 /tmp 或 /mnt/lightamer 下的目录>`：上传 `<本机临时目录>/lightamer-gate/<tar 名>.tar`。上传用 curl，urllib 到 29 MB 会 broken pipe。
-- 容器里的两个助手（在 `Scripts/`，`put` 到 `/mnt/lightamer/setup/` 之后 `start`）：`ci-build.sh <tag>` = check → 无操作 check → all-targets check → 测试构建，哪步失败就停；`ci-test.sh <tag>` = 全套 `--no-fail-fast`，落总数和失败名单。日志、`<tag>.rc`、`<tag>.pgid` 都在 `/mnt/lightamer/setup/`。
+- `python3 Scripts/gate-runner.py put <tar 名> <容器内 /tmp 或 /mnt/lightamer 下的目录>`：把 `<本机临时目录>/lightamer-gate/<tar 名>.tar` 上传并**直接解包进目标目录**（Docker 的 archive 接口），目标目录里不会留下 tar 文件。上传用 curl，urllib 到 29 MB 会 broken pipe。
+- 容器里的两个助手（在 `Scripts/`，`put` 到 `/mnt/lightamer/setup/` 之后 `start`）：`ci-build.sh <tag>` = check → 无操作 check → all-targets check → 测试构建，哪步失败就停（失败时在 `<tag>.rc` 里写 `STOP`，**退出码仍是 0**，要接着跑别的步骤就看 `.rc` 里有没有 `DONE`）；`ci-test.sh <tag>` = 全套 `--no-fail-fast`，落总数和失败名单（汇总行的 `failed=` 会被测试输出里的「N failed」多算，准确数按日志里 `test result:` 行求和）。日志、`<tag>.rc`、`<tag>.pgid` 都在 `/mnt/lightamer/setup/`。
 
-**同步源码**：`git archive --format=tar <sha> -- Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates apps xtask` 只带工作区（8.5 MB；整仓 730 MB，不传）。两个子模块 `git archive` 不带，容器也连不上 GitHub，从本机检出打包上传：`COPYFILE_DISABLE=1 tar --no-xattrs -C external/rawspeed -cf rawspeed.tar .`（lensfun 同理）。**macOS 打 tar 必须带这两个选项**，否则扩展属性让 Docker 解包报 500。
+**同步源码**：`git archive --format=tar -o <文件> <sha> -- Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates apps xtask fixtures` 只带工作区和 `fixtures/`（9.1 MB；整仓 730 MB，不传）。`fixtures/` 里是 XMP golden 和图库迁移用的旧库，不带的话有 15 个测试找不到文件。**别把源码包直接 `put` 到 `src/`**：`git archive` 给每个文件盖提交时间，cargo 按 mtime 判断，等于全量重编。先解到别的目录，逐文件 `cmp`，只把新增或内容变了的文件 `cp -p` 进 `src/`（2026-12-11 从 `9809b213` 到 `87a24b66`：975 个文件里变了 1 个、新增 18 个）。两个子模块 `git archive` 不带，容器也连不上 GitHub，从本机检出打包上传：`COPYFILE_DISABLE=1 tar --no-xattrs -C external/rawspeed -cf rawspeed.tar .`（lensfun 同理）。**macOS 打 tar 必须带这两个选项**，否则扩展属性让 Docker 解包报 500。
+
+**样张**：解码类测试写死找 `~/Library/Application Support/Lightamer/TestRAW`（44 个测试），没有环境变量开关。CC0 样张（10 个文件，578 MB）放在 volume 的 `/mnt/lightamer/samples/TestRAW`，容器里把 `/root/Library/Application Support/Lightamer/TestRAW` 软链过去；容器重建后这个软链要重建。
 
 **两轮之间别改编译 flag，改了等于全量重编。** 远程固定用 `CARGO_TARGET_DIR=/mnt/lightamer/target`、`CARGO_BUILD_JOBS=3`、`CARGO_PROFILE_TEST_DEBUG=0 CARGO_PROFILE_DEV_DEBUG=0`，不加 `RUSTFLAGS`。
 
@@ -68,7 +73,7 @@
 - 我们自己的构建会把宿主 5 分钟负载从 3 抬到 8 以上，所以跑着跑着「线关了」不能看负载；只在宿主可用内存连着三次（隔一分钟）低于 8 GiB 时停。
 - 停 = `pkill -TERM -g <组号>`，组号由助手脚本落盘。`kill -TERM -- -<组号>` 在 runner 的 exec shell 里回 2；`pkill -f <脚本名>` 会把发命令的那条 shell 一起杀掉；`$$` 不是组号（runner 的 `sh -c` 包装才是组长）。
 
-**本仓现状（2026-12-11）**：工作区在 Linux 上编得过，全部测试二进制也编得出。三个构建脚本（`lightamer-decode`、`lightamer-lensfun`、`lightamer-oracle`）按 `CARGO_CFG_TARGET_OS` 分支：macOS 用 Homebrew 的 libomp / pugixml / libjpeg-turbo / lcms2 / glib 和 libc++，别的平台用系统库、GCC 的 libgomp、libstdc++，对照架的 C 按 `gnu11` 编；没有环境变量开关（Intel Mac、Linux 上的 clang 不在范围）。对照架的 shim 头另有两处只为 x86_64 存在的东西（`<xmmintrin.h>`、C++17 的 `_Thread_local`）。第一次构建证明「写死的 `/opt/homebrew` 只是无害提示」不成立，两个脚本直接死。远程一次门都还没跑过。
+**本仓现状（2026-12-11）**：工作区在 Linux 上编得过，全部测试二进制也编得出。三个构建脚本（`lightamer-decode`、`lightamer-lensfun`、`lightamer-oracle`）按 `CARGO_CFG_TARGET_OS` 分支：macOS 用 Homebrew 的 libomp / pugixml / libjpeg-turbo / lcms2 / glib 和 libc++，别的平台用系统库、GCC 的 libgomp、libstdc++，对照架的 C 按 `gnu11` 编；没有环境变量开关（Intel Mac、Linux 上的 clang 不在范围）。对照架的 shim 头另有两处只为 x86_64 存在的东西（`<xmmintrin.h>`、C++17 的 `_Thread_local`）。第一次构建证明「写死的 `/opt/homebrew` 只是无害提示」不成立，两个脚本直接死。远程门在 `87a24b66` 上跑过两轮全套，读数和剩下的 9 个环境性失败见上文。
 
 ## 暂停机制（2026-09-24 用户指令，Phase 7 起强制）
 
