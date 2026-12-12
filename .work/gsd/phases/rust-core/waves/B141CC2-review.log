@@ -1,0 +1,107 @@
+PASS / 0 error + 6 minor
+
+# B14-1c-c-2 自审记录（评审实例）
+
+## 审查对象与方法
+
+- 基线 `bb56fe72`，审查四个已提交提交：`ecd59dfe`（xmp + oracle）、`2e38c284`（pipeline）、`6dedf25e`（cli）、`8321c7d1`（门）。
+- 只读审查：`git show <sha>`、`git diff bb56fe72 8321c7d1 -- <file>`（逐条核对删除行）、直接读文件；钉版上游一律 `git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>`。
+- 只读机检：`extract.sh blend-params --check`、`extract.sh --pincheck`、`cargo xtask check-no-iop-names`、`cargo fmt --all -- --check`、ohmyrust `audit`（经分发器；见 g 节说明）、以及允许的便宜测试/ clippy（读数见文末）。
+- 未读 `waves/B141CC2-design-review.log` 与 `B141CC2-REPORT.md`；未碰 darktable / darktamer；未改任何仓库文件（本日志除外）。
+
+## findings
+
+1. minor — `crates/lightamer-pipeline/src/render.rs:1140-1155`（`full_frame` 门）：本批让「只含 parametric 成员」的规格也会撞上这条既有拒绝，文案是 “has a drawn mask on a geometry or scaled region”；但 parametric 光栅器根本不读 `roi`（`crates/lightamer-blend/src/mask.rs:1139-1168` 的 `parametric_plane` 只用 guides 与像素索引，`draw_member` 在 `mask.rs:1107-1136` 分流），上游在裁剪/缩放链上照常渲染。CLI 可达：`develop-probe --crop ... --blend tonecurve:100 --mask-parametric in:...` 会返回该 typed 错误。建议把该门限定为「存在画形成员」（`spec.shapes.iter().any(|m| !matches!(m.shape, Shape::Parametric(_)))`），画形的 B14-3a 语义不变；退一步至少把文案改成不声称 drawn。
+
+2. minor — `crates/lightamer-pipeline/tests/parametric_render.rs:271-272`：测试把 alpha 当蒙版直读，注释只说 “The blend row overwrites alpha with the mask value”。这是上游逐字行为（`src/develop/blends/blendif_lab.c:392` 的 `out[j + DT_BLENDIF_LAB_BCH] = local_opacity;`；本仓对应 `crates/lightamer-blend/src/lib.rs:216-230` 的 `mix_lab_pixel`），可接受；建议在注释里补上游行号，避免将来 blend 重构时该断言静默失去意义。
+
+3. minor — `apps/lightamer-cli/src/main.rs:2037-2102`：规格点「同侧 last-wins」只有跨侧覆盖用例（`out:…;in:…`），没有同侧重复（例如 `in:0.9,1,1,1;in:0.4,0.6,1,1`）。实现确实 last-wins（`main.rs:1406-1413` 在解析完所有分段后才按最终量程算位），但缺测。建议补一条断言：前四 float 等于第二段，且 `blendif` 置位。
+
+4. minor — 文档漂移：`apps/lightamer-cli/src/develop_probe.rs:68-69`（“Drawn mask attached to the single `--blend` module”）与 `apps/lightamer-cli/src/main.rs:1153-1155`（“…into one drawn mask”）在本批之后也承载 parametric 成员。建议改为 “mask (drawn and/or parametric)”。
+
+5. minor — 提交信息 `2e38c284`：拒绝「非 Lab 混合空间」的理由引 `parametric.c:210-214`，那是 form colorspace 与 module colorspace 不一致的日志；真实理由是未转录的 make-mask 分支 `parametric.c:251-266`（代码注释 `render.rs:1124-1128` 引对了）。无代码影响；若重写提交信息再对齐。
+
+6. minor — `apps/lightamer-cli/tests/mask_gate.rs:2391,2407,2434`：门限与 22 MP 实测余量偏薄——near-noblend / near-empty 实测 7.15% vs 5%（+2.15pp），圆外 near-empty 99.63% vs 99%（+0.63pp）；样张或曲线微漂即可误红。建议把这组实测值写进该测试的文档注释（记成期望带），沿用「记录读数」的既有惯例。
+
+## 逐项结论
+
+### a. XMP 点结构与对照架 — PASS
+
+- 新片段 `crates/lightamer-oracle/upstream/blend_parametric_point.inc` 与钉版 `src/develop/blend.h:241-254` 逐字节相同（`diff` 无输出）。
+- `extract.sh blend-params --check` 六件全 `OK`（含 `blend_parametric_point.inc`），不是 `SKIP`：`LIGHTAMER_DT_REF` 指向钉版树后真跑；`--pincheck` 亦 `OK`（453 条总守卫同步改对）。
+- TU 依赖序正确：`blend_version.inc` / `blend_mask_id_type.inc` / `blend_operation_type.inc` → `blend_blendif_channels.inc`（提供 `DEVELOP_BLENDIF_SIZE`）→ `blend_params_struct.inc` → `blend_parametric_point.inc`（`csrc/blend_params_tu.c:19-24`）；`_Static_assert` 钉 `sizeof == 340` 与七个字段偏移（`:105-119`），layout 探针返回 `[340, 0, 4, 260, 324, 328, 332, 336]`（`:130-141`），与 writer 字段序（blendif / 64 参数 / 16 boost / colorspace / channel / in_out / disabled）一致。
+- writer：`apps/lightamer-cli/src/xmp.rs:1007-1025` 的 `encode_le` 逐字段 LE 写出，容量 340、长度 `debug_assert`；`MaskShape::Parametric` 的 `type_bits` = 512（`masks.h:50` 的 `DT_MASKS_PARAMETRIC`，已对钉版确认），成员行 `mask_nb` 走 `_ => 1`（`xmp.rs:1289-1292`），`mask_version="7"`（`DEVELOP_MASKS_VERSION`）；上游 `_point_size_at_version` 对 parametric 恒返回当前 340（`masks.c:2363-2384`），`dt_masks_create` 把 512 映射到 parametric functions（`masks.c:2262-2263`），所以 v7 行按 1×340 读取成立。
+- golden 为手写常量（`xmp.rs:2470-2493`）：`0.4/0.6/1/1` 的 LE 字节 `cdcccc3e9a99193f0000803f0000803f`，其余 15 通道 `{0,0,1,1}`，boost 全零，尾 `2/0/0/0`；layout 测试用 TU 探针而非手数（`xmp.rs:2535-2543`）。`cargo test -p lightamer-cli --lib xmp::` 41 passed。
+
+### b. 管线 — PASS，findings 1
+
+- `apply_blend` 先算 `has_parametric`（`render.rs:1129-1132`），非 Lab 立即 `RenderError::Frame`（`:1133-1139`），文案含节点 id、`parametric`、`Lab`；随后才做既有 `full_frame` 检查，不会误伤画形或非蒙版节点（`has_parametric && !lab` 才触发）。
+- 借用顺序正确：`guides` 对 `input` / `out` 的不可变借用止于 `rasterize_with_guides` 调用（NLL），之后 `out.as_mut_slice()` 可变借用无别名；`input.extent() == out.extent()` 已在 `:1099-1106` 拒绝不等情形，`Frame` 的 `stride = width × channels`、缓冲恰为 `area × channels`，所以 `guides` 的 `width × height × 4` 长度断言（`mask.rs:897-906`）必然成立。
+- 引导图只在 `lab && has_parametric` 时给出（`has_parametric.then(...)`，无堆分配）；画形成员忽略 guides（`draw_member` 分流），无蒙版 / 纯画形链走 `guides=None`，与旧 `rasterize` 等价（后者就是 `rasterize_with_guides(..., None, ...)`，`mask.rs:858-863`），逐字节不变；正对照测试（同链画形圆）通过。
+- 溢出处理从 `ok()/and_then/saturating_mul` 改成显式 `try_from` + `checked_mul`，只把「区域溢出」拆成宽/高三条文案，行为更严不更松；无既有测试断言这三条旧文案（`git diff` 已核删除行）。
+
+### c. 小测试 2 的判别力 — PASS，finding 2
+
+- 引导图没接上时 `draw_member` 走 `None` 分支 `out.fill(1.0)`（`mask.rs:1114-1119`），alpha 恒 1.0：x≤5 的 `mask.to_bits() == 0.0`（`parametric_render.rs:273-279`）必红，且低段「等于模块输入」的颜色断言也会红——回归必被抓。
+- 额外核了「引导图对调」：x≥10 列的输出 L 经测试曲线落到 0.4 以下，掩模变 0 而非 1，同样必红；因此测试不只覆盖「没接上」，也覆盖「接反」。
+- alpha 直读蒙版依赖 `mix_lab_pixel` 的 `out[3] = m`，但那是上游 `_blend_normal_unbounded` 的逐字语义（`blendif_lab.c:392`），不是本仓私有细节；可接受，建议补引用（finding 2）。
+- 0.01 L 容差覆盖 Lab 1/100 scale 往返的 f32 误差；`unblended` 在采样四列上移动 >1 L 的前置断言保证等值检查有判别力。
+
+### d. 22 MP 门 — PASS，finding 6
+
+- 三变体齐备：highlight `[0.4,0.6,1,1]`、shadow `[0,0,0.4,0.6]`、circle ∩ highlight（`spec.operator = Minimum`，组圆 radius 0.25 / border 0.05，与既有 `center_circle()` 同形）。
+- 分类互斥：`proximity_classes` 用 `(d_n ≤ 2, d_e ≤ 2)` 四象限，`both`/`neither` 不计入两类（`mask_gate.rs:2184-2231`）；圆内同样用 `d_n ≤ 2 && d_e > 2` / `d_e ≤ 2 && d_n > 2` 互斥（`mask_gate.rs:2235-2287`）。
+- 与执行变实测读数自洽：highlight near-noblend 0.0715 / near-empty 0.6713（≥5%），luma 差 149.28−60.43 = 88.85 ≥ 10；shadow 两类 0.6714 / 0.0715，方向反向，149.16−47.53 = 101.63 ≥ 10；circle 圆内 2,895,185 px（≈ π·960²，与 3840 短边的 0.25 半径一致）两类 0.1488 / 0.4627，圆外 17,949,375 px（≈ 22,118,400 − 2,895,185 − 羽化环 1,273,9xx）near-empty 0.9963 ≥ 0.99。几何与计数彼此自洽，不是贴出来的数字。
+- 四道硬门在 best offset 上执行；`mean 0.004/0.0044/0.0030`、`in_tol 1.0`、最大 4/24/3 LSB 与既有门同一量级。类比例读的是基线帧（`theirs`），它证明基线真的按掩模分带；ours↔theirs 的四门再证明本仓复现——若本仓恒 1.0 掩模，四门会因大块像素等于 noblend 而爆，故不存在「双方都忽略掩模也能过」的空洞。
+- `run_baseline` 新断言（`mask_gate.rs:176-179`）匹配的是上游真实文案：`masks.c:2436-2438` 的 `"has %zu bytes" " of points, expected …"` 跨字面量拼接，运行期含 `bytes of points`；既有 mask 夹具都写 `nb_points × point_size` 精确长度（单元测试钉死），不会误伤；parametric 行被基线丢弃时该断言先响，比逐像素比较更直接。
+- 仅余余量薄的风险（finding 6）。
+
+### e. CLI — PASS，finding 3
+
+- `parse_mask_parametric`（`main.rs:1373-1425`）实现规格：`in:` / `out:` 至少一个、四数有限（`NaN`/`inf` 拒绝）、同侧 last-wins、未给的一侧留默认；参数落 L 输入 0..4、L 输出 16..20，其余通道 `{0,0,1,1}`；`boost` 全零、`colorspace = Lab`、`channel = 0`、`in_out = 0`、`disabled = 0`。
+- 活动位与上游面板逐字同规则（`blend_gui.c:14642-14645`：只看 `parameters[1] == 0 && parameters[2] == 1`），位号 `1 << 0` / `1 << 4` 与 `DEVELOP_BLENDIF_L_in/_L_out` 一致。
+- argv 序：`check_only`（`main.rs:803-811`）与 `values_in_order`（`main.rs:1156-1173`）两处都登记，成员顺序 = 旗标出现顺序（测试断言 `["parametric","circle","parametric"]`）。
+- usage 覆盖 8 例（空串、缺值、3/5 个数、未知侧、NaN、inf、缺冒号）；帮助（`main.rs:83`）与 README 各一行；无 `unwrap`/`expect` 增量，clippy `-D warnings` 干净。
+
+### f. 提交切分 / 范围 / 文档 — PASS，findings 4、5
+
+- 四提交各成一段（夹具与对照架 / 管线 / CLI / 门），每段自洽；尾注只有 `refs #32`；`crates/lightamer-blend/**` 与 `Cargo.toml`/`Cargo.lock` 全批零改动（`--stat` 已核）。
+- `mask_gate.rs` 只追加：唯一删除行是 import 行替换，唯一既有函数改动是 `run_baseline` 一条 stderr 断言（`176-179`）。
+- `crates/lightamer-pipeline` 无模块名字面量：`cargo xtask check-no-iop-names` → `OK (97 names, 4 roots clean)`；测试经 `lightamer_iop_display::MODULES` 按 order priority 取 id。
+- 无 dead code：新增 helper 与枚举全部被使用（clippy all-targets 通过）；生产路径无新增可省分配（guides 为栈上 Option，`format!` 只在错误分支；`encode_le` 每次发射一次 Vec）。
+- `#[expect(clippy::large_enum_variant)]` 带理由注释（`xmp.rs:927-929`），与 blend 侧同款。
+- `cargo fmt --all -- --check` 无输出。
+- 文档漂移 4、提交信息引行 5 见 findings。
+
+### g. ohmyrust audit 读数（只读，参考不作门）
+
+- 经软链路径调分发器会静默无输出（仓内已登记的陷阱：`path.resolve(argv[1])` 与 realpath 失配），换 realpath 后取得 JSON：全仓 390 文件、247 error / 304 warning（排除 `external,fixtures,.work,.mimosa`），与 AGENTS 记录的基线同量级。
+- 本批涉及的源文件（`apps/lightamer-cli/src/xmp.rs`、`crates/lightamer-pipeline/src/render.rs`、`apps/lightamer-cli/src/main.rs`、`crates/lightamer-oracle/src/lib.rs`、`crates/lightamer-oracle/build.rs`、两个测试文件）的命中全部落在**本批未触碰的既存行**，本批新增行零命中：
+  - `main.rs:562,624,712,734,755,784` — `SILENT_ERROR_DROP`：均为既有 `let _ = std::io::Write::flush(...)` / `writeln!` 到 `String`，后者结构上不可失败；按仓内惯例不改。
+  - `render.rs:79,1520,1529,1564,1682` — `RAW_BOOL_PARAM`：既有内部 helper（`hit: bool`、`tight: bool`）签名，非本批引入；按 2026-11-27 裁决不动。
+  - `render.rs:3541,3545` — `UNDOCUMENTED_UNSAFE`：测试段 `getrusage` 的 `unsafe` 带多行 `// SAFETY:`（`3538-3539`），规则只认紧邻两行，属已知误报。
+  - `crates/lightamer-oracle/src/lib.rs` — 新增段 `9108-9126` 零命中（两个 `unsafe` 块各带紧邻的 `// SAFETY:`）；命中都在 `9143` 之后与更早的既存 `#[expect]` 行（`ALLOW_WITHOUT_REASON` 不识别仓内 `#[expect]//理由` 形态；`UNDOCUMENTED_UNSAFE` 同已知误报）。`build.rs:523,540` 的 `PROD_UNWRAP` 也在既存代码。
+- 处置：以上不改，理由如上；本批不新增豁免文件（不建 `.ohmyrust/`）。
+
+## 机检读数（本实例实跑）
+
+- `cargo test -p lightamer-pipeline --test parametric_render` → 2 passed, 0 failed。
+- `cargo test -p lightamer-pipeline --lib apply_blend`（额外便宜过滤，非 ignore）→ 3 passed（含 `apply_blend_refuses_a_mask_off_the_identity_geometry`）。
+- `cargo test -p lightamer-cli --lib xmp::` → 41 passed, 0 failed。
+- `cargo test -p lightamer-cli --bin lightamer-cli` → 15 passed, 0 failed。
+- `cargo test -p lightamer-cli --test mask_gate`（不带 `--ignored`）→ 2 passed, 13 ignored。
+- `cargo clippy -p lightamer-pipeline -p lightamer-cli --all-targets --locked -- -D warnings` → 完成，无诊断。
+- `cargo fmt --all -- --check` → 干净；`cargo xtask check-no-iop-names` → OK。
+- `extract.sh blend-params --check` → 六件 OK；`extract.sh --pincheck` → `PINCHECK OK: all dt fragments at 0217b5f1d5`。
+
+## 未跑 / 限制
+
+- 未跑任何 `#[ignore]` 门（22 MP 基线门、引擎门）：读数由执行 lane 提供，本记录只核对自洽性与判别结构，未复跑。
+- 未跑 `Scripts/rust-test.sh`、未跑 release、未跑 `--ignored`；未读设计评审日志与执行报告。
+- 未做反向对照（改代码验证），按隔离规则只提出方案。
+
+## 建议的反向对照（未执行）
+
+1. 临时让 `apply_blend` 传 `guides = None`，确认 `parametric_member_blends_through_the_lab_guides` 在 x≤5 的 `mask.to_bits() == 0.0` 处失败（预判：红）。
+2. 给基线喂一条 `mask_nb=1` 但 336 字节的 parametric blob，确认 `run_baseline` 的新断言先响、`parametric_matches_baseline` 中止（预判：红，且文案含 `bytes of points`）。
+3. 把 guides 的 input/output 对调，确认 x≥10 的「full」断言失败（预判：红）。
