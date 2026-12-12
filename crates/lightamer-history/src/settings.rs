@@ -290,7 +290,8 @@ pub struct ModuleInstance {
     /// Uniform blend settings; `None` (and a missing key on load) means no
     /// blending — the instance renders as if blending did not exist. Not a
     /// module parameter: the module's `commit` never reads it, the pipe does.
-    /// B14-1 adds the shaped-mask field here; old snapshots keep parsing.
+    /// B14-1 added the shaped-mask field and B14-2a the blend mode; old
+    /// snapshots keep parsing (both default when absent).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub blend: Option<BlendSettings>,
 }
@@ -683,6 +684,7 @@ mod tests {
             settings.instances.upsert(ModuleInstance {
                 blend: Some(BlendSettings {
                     opacity: bad,
+                    mode: lightamer_blend::BlendMode::Normal2,
                     mask: None,
                 }),
                 ..instance
@@ -703,6 +705,7 @@ mod tests {
         settings.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: f32::NAN,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: None,
             }),
             ..instance
@@ -736,6 +739,7 @@ mod tests {
         blended.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: None,
             }),
             ..instance
@@ -750,6 +754,7 @@ mod tests {
         masked.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: Some(sample_mask(0.25)),
             }),
             ..instance
@@ -766,6 +771,7 @@ mod tests {
         other.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: Some(sample_mask(0.3)),
             }),
             ..instance
@@ -783,6 +789,7 @@ mod tests {
         masked.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: Some(sample_mask(0.25)),
             }),
             ..instance
@@ -806,6 +813,7 @@ mod tests {
             settings.instances.upsert(ModuleInstance {
                 blend: Some(BlendSettings {
                     opacity: 50.0,
+                    mode: lightamer_blend::BlendMode::Normal2,
                     mask: Some(mask),
                 }),
                 ..instance
@@ -831,6 +839,7 @@ mod tests {
         settings.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
                     shape: Shape::Parametric(ParametricShape {
                         blendif: 1 << 8,
@@ -868,6 +877,7 @@ mod tests {
         settings.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
                     shape: Shape::Circle(CircleShape {
                         center: [f32::NAN, 0.5],
@@ -899,6 +909,7 @@ mod tests {
         settings.instances.upsert(ModuleInstance {
             blend: Some(BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: Some(lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
                     shape: Shape::Ellipse(EllipseShape {
                         center: [0.5, 0.5],
@@ -1295,5 +1306,60 @@ mod tests {
         );
         assert!(!text.contains("mode"), "{text}");
         assert_eq!(PhotoSettings::from_json(&text).unwrap(), settings);
+    }
+
+    /// B14-2a: every mode's wire spelling round-trips through the snapshot
+    /// format; `softlight` is the upstream GUI name, `normal2` writes no key,
+    /// and an unknown (or null) name is a parse error, never a silent
+    /// default.
+    #[test]
+    fn blend_mode_wire_names_round_trip() {
+        use lightamer_blend::{BlendMode, BlendSettings};
+        let names = [
+            "normal2",
+            "average",
+            "difference2",
+            "bounded",
+            "lighten",
+            "darken",
+            "screen",
+            "multiply",
+            "add",
+            "subtract",
+            "overlay",
+            "softlight",
+        ];
+        for (mode, name) in BlendMode::ALL.into_iter().zip(names) {
+            let mut settings = PhotoSettings::default();
+            settings.instances.upsert(ModuleInstance {
+                module: "mod_a".to_owned(),
+                multi: 0,
+                name: None,
+                enabled: true,
+                params: std::collections::BTreeMap::new(),
+                blend: Some(BlendSettings::with_mode(50.0, mode).unwrap()),
+            });
+            let text = settings.canonical_json().unwrap();
+            if mode == BlendMode::Normal2 {
+                assert!(!text.contains("\"mode\""), "{text}");
+            } else {
+                assert!(
+                    text.contains(&format!("\"mode\":\"{name}\"")),
+                    "{mode:?}: {text}"
+                );
+            }
+            assert_eq!(PhotoSettings::from_json(&text).unwrap(), settings);
+        }
+        let unknown =
+            r#"{"instances":[{"module":"m","blend":{"opacity":50.0,"mode":"hardlight"}}]}"#;
+        assert!(
+            PhotoSettings::from_json(unknown).is_err(),
+            "an unknown mode refuses"
+        );
+        let null = r#"{"instances":[{"module":"m","blend":{"opacity":50.0,"mode":null}}]}"#;
+        assert!(
+            PhotoSettings::from_json(null).is_err(),
+            "a null mode refuses"
+        );
     }
 }

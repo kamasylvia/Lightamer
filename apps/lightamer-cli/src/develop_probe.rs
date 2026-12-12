@@ -909,6 +909,7 @@ mod tests {
             exposure.blend,
             Some(lightamer_blend::BlendSettings {
                 opacity: 75.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: None
             })
         );
@@ -920,6 +921,7 @@ mod tests {
             tonecurve.blend,
             Some(lightamer_blend::BlendSettings {
                 opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: None
             })
         );

@@ -1107,16 +1107,18 @@ fn apply_blend(
     let result = match &blend.mask {
         None => {
             if rgb {
-                lightamer_blend::blend_uniform_rgb(
+                lightamer_blend::blend_uniform_rgb_mode(
                     input.as_slice(),
                     out.as_mut_slice(),
                     blend.opacity,
+                    blend.mode,
                 )
             } else {
-                lightamer_blend::blend_uniform_lab(
+                lightamer_blend::blend_uniform_lab_mode(
                     input.as_slice(),
                     out.as_mut_slice(),
                     blend.opacity,
+                    blend.mode,
                 )
             }
         }
@@ -1219,18 +1221,20 @@ fn apply_blend(
             )
             .map_err(|err| fail(format!("node '{}' mask failed: {err}", node.id)))?;
             if rgb {
-                lightamer_blend::blend_masked_rgb(
+                lightamer_blend::blend_masked_rgb_mode(
                     input.as_slice(),
                     out.as_mut_slice(),
                     blend.opacity,
                     &mask_plane,
+                    blend.mode,
                 )
             } else {
-                lightamer_blend::blend_masked_lab(
+                lightamer_blend::blend_masked_lab_mode(
                     input.as_slice(),
                     out.as_mut_slice(),
                     blend.opacity,
                     &mask_plane,
+                    blend.mode,
                 )
             }
         }
@@ -2416,6 +2420,7 @@ mod tests {
             data: Arc::new(crate::fakes::FakeCommit),
             blend: Some(lightamer_blend::BlendSettings {
                 opacity: 100.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: Some(mask),
             }),
         };

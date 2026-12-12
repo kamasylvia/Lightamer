@@ -23,6 +23,7 @@ use serde_json::{Map, Value};
 use super::budgeted::SharedFrame;
 use super::chain::{NodeGeometry, PipeNode};
 use super::kinds::PipeKind;
+use lightamer_blend::BlendMode;
 use lightamer_iop_traits::{
     CfaColor, CfaPattern, ColorSpace, ExifFacts, ImageInfo, PipeState, PixelFormat as WireFormat,
     RawFacts,
@@ -183,6 +184,10 @@ pub fn chain_keys_with_image(
         if let Some(blend) = &node.blend {
             key = mix(key, b"blend");
             key = mix(key, &blend.opacity.to_bits().to_le_bytes());
+            if blend.mode != BlendMode::Normal2 {
+                key = mix(key, b"mode");
+                key = mix(key, &[mode_tag(blend.mode)]);
+            }
             if let Some(mask) = &blend.mask {
                 key = mix(key, b"mask");
                 key = mix(key, &mask.hash64().to_le_bytes());
@@ -226,6 +231,25 @@ fn space_tag(space: ColorSpace) -> u8 {
         ColorSpace::Lch => 5,
         ColorSpace::Hsl => 6,
         ColorSpace::Jzczhz => 7,
+    }
+}
+
+/// One byte per blend mode, fixed here like [`space_tag`]; only the
+/// non-default modes are ever folded (`normal2` folds nothing).
+fn mode_tag(mode: BlendMode) -> u8 {
+    match mode {
+        BlendMode::Normal2 => 0,
+        BlendMode::Average => 1,
+        BlendMode::Difference2 => 2,
+        BlendMode::Bounded => 3,
+        BlendMode::Lighten => 4,
+        BlendMode::Darken => 5,
+        BlendMode::Screen => 6,
+        BlendMode::Multiply => 7,
+        BlendMode::Add => 8,
+        BlendMode::Subtract => 9,
+        BlendMode::Overlay => 10,
+        BlendMode::SoftLight => 11,
     }
 }
 
@@ -510,6 +534,7 @@ mod tests {
     use crate::chain::NodeGeometry;
     use crate::fakes::no_params;
     use crate::kinds::PipeKind;
+    use lightamer_blend::BlendMode;
     use lightamer_blend::mask::{EllipseShape, Shape};
 
     fn node(id: &str) -> PipeNode {
@@ -1089,10 +1114,50 @@ mod tests {
         assert_eq!(
             keys,
             [
-                11172879007033934165,
-                232273417262754009,
-                11921633161269611910,
+                11_172_879_007_033_934_165,
+                232_273_417_262_754_009,
+                11_921_633_161_269_611_910,
             ]
         );
+    }
+
+    /// Changing only the mode rekeys that node and everything downstream,
+    /// never upstream; the default mode folds nothing (its key equals the
+    /// mode-less pin).
+    #[test]
+    fn blend_mode_rekeys_only_its_node_and_downstream() {
+        let geos = vec![geo_pair(8), geo_pair(8), geo_pair(8)];
+        let plain = vec![node("mod_a"), blend_node("mod_b", 50.0), node("mod_c")];
+        let plain_keys = chain_keys(PipeKind::Full, 7, 1, &plain, &geos);
+        let mut blended = blend_node("mod_b", 50.0);
+        blended.blend.as_mut().unwrap().mode = BlendMode::Screen;
+        let screen = chain_keys(
+            PipeKind::Full,
+            7,
+            1,
+            &[node("mod_a"), blended.clone(), node("mod_c")],
+            &geos,
+        );
+        assert_eq!(screen[0], plain_keys[0], "upstream keeps its key");
+        assert_ne!(screen[1], plain_keys[1], "the blended node rekeys");
+        assert_ne!(screen[2], plain_keys[2], "downstream rekeys");
+        blended.blend.as_mut().unwrap().mode = BlendMode::Multiply;
+        let multiply = chain_keys(
+            PipeKind::Full,
+            7,
+            1,
+            &[node("mod_a"), blended.clone(), node("mod_c")],
+            &geos,
+        );
+        assert_ne!(multiply[1], screen[1], "a different mode rekeys again");
+        blended.blend.as_mut().unwrap().mode = BlendMode::Normal2;
+        let back = chain_keys(
+            PipeKind::Full,
+            7,
+            1,
+            &[node("mod_a"), blended, node("mod_c")],
+            &geos,
+        );
+        assert_eq!(back, plain_keys, "normal2 folds nothing");
     }
 }

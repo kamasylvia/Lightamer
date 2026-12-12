@@ -218,6 +218,7 @@ fn parametric_member_refuses_a_non_lab_blend() {
         Map::new(),
         Some(lightamer_blend::BlendSettings {
             opacity: 100.0,
+            mode: lightamer_blend::BlendMode::Normal2,
             mask: Some(spec),
         }),
     );
@@ -239,6 +240,7 @@ fn parametric_member_refuses_a_non_lab_blend() {
         Map::new(),
         Some(lightamer_blend::BlendSettings {
             opacity: 100.0,
+            mode: lightamer_blend::BlendMode::Normal2,
             mask: Some(spec),
         }),
     );
@@ -259,6 +261,7 @@ fn parametric_member_blends_through_the_lab_guides() {
         params.clone(),
         Some(lightamer_blend::BlendSettings {
             opacity: 100.0,
+            mode: lightamer_blend::BlendMode::Normal2,
             mask: Some(spec),
         }),
     );
@@ -337,6 +340,7 @@ fn mixed_group_refuses_a_non_lab_blend() {
         Map::new(),
         Some(lightamer_blend::BlendSettings {
             opacity: 100.0,
+            mode: lightamer_blend::BlendMode::Normal2,
             mask: Some(spec),
         }),
     );
@@ -358,6 +362,7 @@ fn mixed_group_refuses_a_non_lab_blend() {
         Map::new(),
         Some(lightamer_blend::BlendSettings {
             opacity: 100.0,
+            mode: lightamer_blend::BlendMode::Normal2,
             mask: Some(spec),
         }),
     );
@@ -387,6 +392,7 @@ fn mixed_group_blends_through_the_lab_guides() {
     let blend = |spec: lightamer_blend::MaskSpec| {
         Some(lightamer_blend::BlendSettings {
             opacity: 100.0,
+            mode: lightamer_blend::BlendMode::Normal2,
             mask: Some(spec),
         })
     };

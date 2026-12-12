@@ -417,6 +417,7 @@ fn checked_instance(
         MaskPatch::Set(spec) => {
             let settings = blend_settings.get_or_insert(lightamer_blend::BlendSettings {
                 opacity: 100.0,
+                mode: lightamer_blend::BlendMode::Normal2,
                 mask: None,
             });
             settings.mask = Some(spec.clone());
@@ -496,6 +497,7 @@ pub(crate) fn merged_settings(
                 .blend
                 .get_or_insert(lightamer_blend::BlendSettings {
                     opacity: 100.0,
+                    mode: lightamer_blend::BlendMode::Normal2,
                     mask: None,
                 });
             settings.mask = Some(spec.clone());
