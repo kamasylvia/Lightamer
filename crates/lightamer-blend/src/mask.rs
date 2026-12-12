@@ -18,9 +18,9 @@
 //!
 //! Shapes normalize against the uncropped pipe input, like upstream
 //! (`pipe->iwidth/iheight` is the whole raw buffer). The pipeline models the
-//! loader crop with [`CropSpace`]; any other transform (flip/crop/ashift/lens
-//! ahead) lands with B14-3a, and the pipeline refuses those chains rather
-//! than rendering wrong coordinates.
+//! loader crop with [`CropSpace`]; every other module transform (flip/crop/
+//! ashift/lens ahead) reaches the rasterizers through [`MaskSpace`]'s batch
+//! methods, which the pipeline implements over its committed chain.
 //!
 //! Rasterization is not pixel-exact algebra: upstream evaluates the shapes on
 //! a sparse grid and bilinearly interpolates, so every expression below keeps
@@ -682,6 +682,34 @@ pub trait MaskSpace {
     fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2];
     /// Input-image pixel → module input pixel (`transform_plus`).
     fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2];
+
+    /// Batch [`MaskSpace::roi_to_input`] over flat xy pairs
+    /// (upstream `dt_dev_distort_backtransform_plus`,
+    /// `src/develop/develop.c:4115-4127`).
+    ///
+    /// The rasterizers hand every point array over once, like the C call
+    /// sites (`src/develop/masks/circle.c:1305-1307`): a chain walks each
+    /// module with the whole array, so a corrected `lens` builds its
+    /// modifier once instead of once per point. The default runs
+    /// [`MaskSpace::roi_to_input`] point by point; a trailing odd value
+    /// stays untouched.
+    fn roi_to_input_points(&self, points: &mut [f32]) {
+        for pair in points.as_chunks_mut::<2>().0 {
+            *pair = self.roi_to_input(*pair);
+        }
+    }
+
+    /// Batch [`MaskSpace::input_to_roi`] over flat xy pairs
+    /// (upstream `dt_dev_distort_transform_plus`, `develop.c:4100-4112`).
+    ///
+    /// Same contract as [`MaskSpace::roi_to_input_points`]: one call per
+    /// point array, the default point by point, a trailing odd value stays
+    /// untouched.
+    fn input_to_roi_points(&self, points: &mut [f32]) {
+        for pair in points.as_chunks_mut::<2>().0 {
+            *pair = self.input_to_roi(*pair);
+        }
+    }
 }
 
 /// The identity space: no geometry module before the blended module.
@@ -1234,23 +1262,26 @@ fn rasterize_circle(
         let phi = (std::f32::consts::TAU * n as f32) / circpts as f32;
         let x = total * phi.cos();
         let y = total * phi.sin();
-        let cx = centerx;
-        let cy = centery;
         let ix = 2 * n * 8;
-        let mut put = |index: usize, point: [f32; 2]| {
-            let mapped = space.input_to_roi(point);
-            circ[index] = mapped[0];
-            circ[index + 1] = mapped[1];
-        };
-        put(ix, [cx + x, cy + y]);
-        put(ix + 2, [cx + x, cy - y]);
-        put(ix + 4, [cx - x, cy + y]);
-        put(ix + 6, [cx - x, cy - y]);
-        put(ix + 8, [cx + y, cy + x]);
-        put(ix + 10, [cx + y, cy - x]);
-        put(ix + 12, [cx - y, cy + x]);
-        put(ix + 14, [cx - y, cy - x]);
+        circ[ix] = centerx + x;
+        circ[ix + 1] = centery + y;
+        circ[ix + 2] = centerx + x;
+        circ[ix + 3] = centery - y;
+        circ[ix + 4] = centerx - x;
+        circ[ix + 5] = centery + y;
+        circ[ix + 6] = centerx - x;
+        circ[ix + 7] = centery - y;
+        circ[ix + 8] = centerx + y;
+        circ[ix + 9] = centery + x;
+        circ[ix + 10] = centerx + y;
+        circ[ix + 11] = centery - x;
+        circ[ix + 12] = centerx - y;
+        circ[ix + 13] = centery + x;
+        circ[ix + 14] = centerx - y;
+        circ[ix + 15] = centery - x;
     }
+    // One batch per point array, like `circle.c:1305-1307`.
+    space.input_to_roi_points(&mut circ);
 
     let mut xmin = f32::MAX;
     let mut ymin = f32::MAX;
@@ -1298,14 +1329,12 @@ fn rasterize_circle(
     for j in bbym..=bb_ymax {
         for i in bbxm..=bb_xmax {
             let index = ((j - bbym) * bbw + i - bbxm) as usize;
-            let mapped = space.roi_to_input([
-                (grid * i + px) as f32 * iscale,
-                (grid * j + py) as f32 * iscale,
-            ]);
-            points[index * 2] = mapped[0];
-            points[index * 2 + 1] = mapped[1];
+            points[index * 2] = (grid * i + px) as f32 * iscale;
+            points[index * 2 + 1] = (grid * j + py) as f32 * iscale;
         }
     }
+    // One batch per point array, like `circle.c:1294-1311`.
+    space.roi_to_input_points(&mut points);
 
     for j in 0..bbh {
         for i in 0..bbw {
@@ -1362,14 +1391,12 @@ fn rasterize_gradient(
     for j in 0..gh {
         for i in 0..gw {
             let index = (j * gw + i) as usize;
-            let mapped = space.roi_to_input([
-                (grid * i + px) as f32 * iscale,
-                (grid * j + py) as f32 * iscale,
-            ]);
-            points[index * 2] = mapped[0];
-            points[index * 2 + 1] = mapped[1];
+            points[index * 2] = (grid * i + px) as f32 * iscale;
+            points[index * 2 + 1] = (grid * j + py) as f32 * iscale;
         }
     }
+    // One batch per point array, like `gradient.c:1279-1282`.
+    space.roi_to_input_points(&mut points);
 
     let wd = roi.image_width as f32;
     let ht = roi.image_height as f32;
@@ -1509,13 +1536,11 @@ fn rasterize_ellipse(
         let phi = (std::f32::consts::TAU * n as f32) / ellpts as f32;
         let cosp = phi.cos();
         let sinp = phi.sin();
-        let point = space.input_to_roi([
-            centerx + total_x * cosa * cosp - total_y * sina * sinp,
-            centery + total_x * sina * cosp + total_y * cosa * sinp,
-        ]);
-        ell[2 * n as usize] = point[0];
-        ell[2 * n as usize + 1] = point[1];
+        ell[2 * n as usize] = centerx + total_x * cosa * cosp - total_y * sina * sinp;
+        ell[2 * n as usize + 1] = centery + total_x * sina * cosp + total_y * cosa * sinp;
     }
+    // One batch per point array, like `ellipse.c:1864-1866`.
+    space.input_to_roi_points(&mut ell);
 
     let mut xmin = f32::MAX;
     let mut ymin = f32::MAX;
@@ -1563,14 +1588,12 @@ fn rasterize_ellipse(
     for j in bbym..=bb_ymax {
         for i in bbxm..=bb_xmax {
             let index = ((j - bbym) * bbw + i - bbxm) as usize;
-            let mapped = space.roi_to_input([
-                (grid * i + px) as f32 * iscale,
-                (grid * j + py) as f32 * iscale,
-            ]);
-            points[index * 2] = mapped[0];
-            points[index * 2 + 1] = mapped[1];
+            points[index * 2] = (grid * i + px) as f32 * iscale;
+            points[index * 2 + 1] = (grid * j + py) as f32 * iscale;
         }
     }
+    // One batch per point array, like `ellipse.c:1941-1943`.
+    space.roi_to_input_points(&mut points);
 
     // `_fill_mask` with `out_scale == 1`: results overwrite the points in
     // place, and `CLIP` (not `CLAMP`) sends the rim's `0/0` to zero.
@@ -1624,7 +1647,7 @@ mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{
         CircleShape, EllipseShape, GradientShape, IdentitySpace, MaskOperator, MaskShapeSettings,
-        MaskSpec, PathShape, RoiGeometry, Shape, max_c, min_c, rasterize,
+        MaskSpace, MaskSpec, PathShape, RoiGeometry, Shape, max_c, min_c, rasterize,
     };
     use crate::BlendError;
     use crate::path::PathNode;
@@ -1929,6 +1952,124 @@ mod tests {
             ),
             Err(BlendError::ShapeMismatch)
         );
+    }
+
+    #[test]
+    fn batch_matches_pointwise_bitwise() {
+        use super::CropSpace;
+        let space = CropSpace::new(-37, 91);
+        let origin = [
+            -5.5f32,
+            2.25,
+            0.0,
+            -0.75,
+            65_536.5,
+            70_000.25,
+            1.0 / 3.0,
+            -1.0 / 7.0,
+        ];
+        let mut batch = origin;
+        space.roi_to_input_points(&mut batch);
+        let mut pointwise = origin;
+        for pair in pointwise.as_chunks_mut::<2>().0 {
+            *pair = space.roi_to_input(*pair);
+        }
+        assert!(
+            batch
+                .iter()
+                .zip(pointwise.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "backtransform batch differs from pointwise"
+        );
+        let mut batch = origin;
+        space.input_to_roi_points(&mut batch);
+        let mut pointwise = origin;
+        for pair in pointwise.as_chunks_mut::<2>().0 {
+            *pair = space.input_to_roi(*pair);
+        }
+        assert!(
+            batch
+                .iter()
+                .zip(pointwise.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "forward batch differs from pointwise"
+        );
+    }
+
+    #[test]
+    fn batch_leaves_a_trailing_odd_value_alone() {
+        use super::CropSpace;
+        let space = CropSpace::new(7, -3);
+        let mut points = [1.0f32, 2.0, 3.0];
+        space.roi_to_input_points(&mut points);
+        assert_eq!(points[0].to_bits(), 8.0f32.to_bits());
+        assert_eq!(points[1].to_bits(), (-1.0f32).to_bits());
+        assert_eq!(points[2].to_bits(), 3.0f32.to_bits());
+        let mut points = [1.0f32, 2.0, 3.0];
+        space.input_to_roi_points(&mut points);
+        assert_eq!(points[0].to_bits(), (-6.0f32).to_bits());
+        assert_eq!(points[1].to_bits(), 5.0f32.to_bits());
+        assert_eq!(points[2].to_bits(), 3.0f32.to_bits());
+    }
+
+    /// A space whose batch methods are the only permitted entry points: the
+    /// point-by-point methods count as failures, the batch calls tally.
+    #[derive(Default)]
+    struct BatchCountingSpace {
+        batch_calls: std::cell::Cell<usize>,
+        point_calls: std::cell::Cell<usize>,
+    }
+
+    impl super::MaskSpace for BatchCountingSpace {
+        fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2] {
+            self.point_calls.set(self.point_calls.get() + 1);
+            point
+        }
+
+        fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2] {
+            self.point_calls.set(self.point_calls.get() + 1);
+            point
+        }
+
+        fn roi_to_input_points(&self, _points: &mut [f32]) {
+            self.batch_calls.set(self.batch_calls.get() + 1);
+        }
+
+        fn input_to_roi_points(&self, _points: &mut [f32]) {
+            self.batch_calls.set(self.batch_calls.get() + 1);
+        }
+    }
+
+    /// Every rasterizer hands each point array over once: circle outline +
+    /// grid, gradient grid, ellipse outline + grid, path points + border.
+    #[test]
+    fn every_shape_batches_its_point_arrays_once() {
+        let roi = RoiGeometry {
+            x: 0,
+            y: 0,
+            width: 32,
+            height: 32,
+            scale: 1.0,
+            image_width: 64,
+            image_height: 64,
+        };
+        let cases: [(MaskShapeSettings, usize, &str); 4] = [
+            (circle(0.4), 2, "circle"),
+            (gradient(), 1, "gradient"),
+            (ellipse_member(), 2, "ellipse"),
+            (path_member(), 2, "path"),
+        ];
+        for (member, expected, label) in cases {
+            let space = BatchCountingSpace::default();
+            let mut out = vec![0.0f32; 32 * 32];
+            rasterize(&MaskSpec::new(vec![member]), &roi, &space, &mut out).unwrap();
+            assert_eq!(
+                space.point_calls.get(),
+                0,
+                "{label}: a rasterizer went point by point"
+            );
+            assert_eq!(space.batch_calls.get(), expected, "{label}: batch calls");
+        }
     }
 
     fn gradient_linear() -> MaskShapeSettings {

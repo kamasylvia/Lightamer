@@ -46,8 +46,7 @@
     clippy::too_many_arguments,
     clippy::too_many_lines,
     clippy::manual_clamp,
-    clippy::manual_midpoint,
-    clippy::chunks_exact_to_as_chunks
+    clippy::manual_midpoint
 )]
 
 use serde::{Deserialize, Serialize};
@@ -1420,18 +1419,11 @@ pub fn path_points(
         }
     }
 
-    // Apply the distortion modules before the blended one (the loader crop).
-    for point in points.chunks_exact_mut(2) {
-        let mapped = space.input_to_roi([point[0], point[1]]);
-        point[0] = mapped[0];
-        point[1] = mapped[1];
-    }
+    // Apply the distortion modules before the blended one, one batch per
+    // point array, like `path.c:1867-1872`.
+    space.input_to_roi_points(&mut points);
     if with_border {
-        for point in border.chunks_exact_mut(2) {
-            let mapped = space.input_to_roi([point[0], point[1]]);
-            point[0] = mapped[0];
-            point[1] = mapped[1];
-        }
+        space.input_to_roi_points(&mut border);
 
         // The falloff bookkeeping is not a coordinate: restore it after the
         // transform.
