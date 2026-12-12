@@ -760,10 +760,11 @@ the bounded/remaining mode row functions (B14-2), the mask builders and
 | `blend_version.inc` | `src/develop/blend.h` | `f96a17de` | 31-31 (`DEVELOP_BLEND_VERSION`) |
 | `blend_blendif_channels.inc` | `src/develop/blend.h` | `f96a17de` | 131-183 (blendif channel enum, carries `DEVELOP_BLENDIF_SIZE = 16`) |
 | `blend_params_struct.inc` | `src/develop/blend.h` | `f96a17de` | 187-236 (`dt_develop_blend_params_t`, v15) |
+| `blend_parametric_point.inc` | `src/develop/blend.h` | `f96a17de` | 241-254 (`dt_masks_point_parametric_t`, 340 bytes) |
 | `blend_mask_id_type.inc` | `src/common/darktable.h` | `ddd30bdde` | 202-202 (`dt_mask_id_t`) |
 | `blend_operation_type.inc` | `src/control/settings.h` | `374cea26` | 40-40 (`dt_dev_operation_t`) |
 
-Not extracted: the parametric point struct (B14-1), the legacy converters
+Not extracted: the legacy converters
 (`blend.c:2431-3016`, behavior covered by the end-to-end gate), the blob tail
 codec (`masks/blend_blob.c`, bare structs only this wave).
 

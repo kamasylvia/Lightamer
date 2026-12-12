@@ -855,6 +855,8 @@ pub mod mask_type {
     pub const GRADIENT: u32 = 1 << 4;
     /// `DT_MASKS_ELLIPSE` (`masks.h:44`).
     pub const ELLIPSE: u32 = 1 << 5;
+    /// `DT_MASKS_PARAMETRIC` (`masks.h:50`): a blendif member of a group.
+    pub const PARAMETRIC: u32 = 1 << 9;
 }
 
 /// `dt_masks_point_circle_t` (`masks.h:232-238`): the center is normalized
@@ -922,6 +924,9 @@ impl GradientMask {
 }
 
 /// One drawn shape of a mask group.
+// One variant carries the 340-byte parametric point; this is a member-level
+// value, not a hot per-pixel enum, so the size spread is fine.
+#[expect(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq)]
 pub enum MaskShape {
     /// A `DT_MASKS_CIRCLE` form.
@@ -932,6 +937,8 @@ pub enum MaskShape {
     Ellipse(EllipseMask),
     /// A `DT_MASKS_PATH` form: one point struct per node, in form order.
     Path(PathMask),
+    /// A `DT_MASKS_PARAMETRIC` form: a blendif member with no geometry.
+    Parametric(ParametricMask),
 }
 
 /// `dt_masks_point_ellipse_t` (`masks.h:240-247`): the center is normalized
@@ -969,6 +976,51 @@ impl EllipseMask {
         // DT_MASKS_ELLIPSE_EQUIDISTANT = 0, _PROPORTIONAL = 1 (`masks.h:200-204`).
         let flags: i32 = i32::from(self.proportional);
         out.extend_from_slice(&flags.to_le_bytes());
+        out
+    }
+}
+
+/// `dt_masks_point_parametric_t` (`blend.h:241-254`): a parametric
+/// (blendif) member of a group, 340 bytes. It has no geometry; its mask is
+/// the module's input / output pixels filtered through its own ranges, so
+/// the point carries the ranges and nothing else.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ParametricMask {
+    /// Active channel bits plus their polarity bits at `16..` (Lab L input
+    /// is `1 << 0`, L output `1 << 4`).
+    pub blendif: u32,
+    /// Raw ranges, four per channel, 0..1 (L is a fraction of `L / 100`).
+    pub parameters: [f32; 64],
+    /// Per-channel `exp2` range boost; all zero for a Lab fixture.
+    pub boost: [f32; 16],
+    /// `dt_develop_blend_colorspace_t` the form was made in: 2 = Lab.
+    pub colorspace: u32,
+    /// Index into that colorspace's channel table; 0 = Lab L.
+    pub channel: u32,
+    /// GUI-only slider choice upstream (`dt_masks_param_view_t`); stored,
+    /// never read by the renderer, so the fixtures keep 0.
+    pub in_out: u32,
+    /// Bit 0: the input range is off; bit 1: the output range is off.
+    pub disabled: u32,
+}
+
+impl ParametricMask {
+    /// 340 little-endian bytes mirroring the verbatim point struct: the
+    /// active bits, 64 range floats, 16 boost floats, then the four words.
+    #[must_use]
+    pub fn encode_le(&self) -> Vec<u8> {
+        let mut out = Vec::with_capacity(340);
+        out.extend_from_slice(&self.blendif.to_le_bytes());
+        for value in &self.parameters {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for value in &self.boost {
+            out.extend_from_slice(&value.to_le_bytes());
+        }
+        for word in [self.colorspace, self.channel, self.in_out, self.disabled] {
+            out.extend_from_slice(&word.to_le_bytes());
+        }
+        debug_assert_eq!(out.len(), 340);
         out
     }
 }
@@ -1045,6 +1097,7 @@ impl MaskShape {
             MaskShape::Gradient(_) => mask_type::GRADIENT,
             MaskShape::Ellipse(_) => mask_type::ELLIPSE,
             MaskShape::Path(_) => mask_type::PATH,
+            MaskShape::Parametric(_) => mask_type::PARAMETRIC,
         }
     }
 
@@ -1057,6 +1110,7 @@ impl MaskShape {
             MaskShape::Gradient(gradient) => gradient.encode_le(),
             MaskShape::Ellipse(ellipse) => ellipse.encode_le(),
             MaskShape::Path(path) => path.encode_le(),
+            MaskShape::Parametric(parametric) => parametric.encode_le(),
         }
     }
 }
@@ -2390,6 +2444,101 @@ mod tests {
         assert!(
             member.contains("darktable:mask_nb=\"2\""),
             "node count, got: {member}"
+        );
+    }
+
+    /// A Lab L input member with the fixture range `[0.4, 0.6, 1.0, 1.0]`:
+    /// every other channel keeps the module default `{0, 0, 1, 1}`.
+    fn parametric_fixture() -> ParametricMask {
+        let mut parameters = [0.0f32; 64];
+        for channel in parameters.as_chunks_mut::<4>().0 {
+            *channel = [0.0, 0.0, 1.0, 1.0];
+        }
+        parameters[0..4].copy_from_slice(&[0.4, 0.6, 1.0, 1.0]);
+        ParametricMask {
+            blendif: 1,
+            parameters,
+            boost: [0.0; 16],
+            colorspace: 2,
+            channel: 0,
+            in_out: 0,
+            disabled: 0,
+        }
+    }
+
+    #[test]
+    fn parametric_point_encodes_the_l_input_range_golden() {
+        let shape = MaskShape::Parametric(parametric_fixture());
+        assert_eq!(shape.type_bits(), 512, "DT_MASKS_PARAMETRIC");
+        let bytes = shape.points_le();
+        assert_eq!(bytes.len(), 340);
+        // Hand-written gold: one LE word per float, no encoder involved. The
+        // L input range is 0.4 / 0.6 / 1 / 1; the other 15 channels keep
+        // {0, 0, 1, 1}, boost is all zero, and the tail is colorspace 2
+        // followed by three zero words.
+        let mut expected = String::new();
+        expected.push_str("01000000"); // blendif: L input active
+        expected.push_str("cdcccc3e9a99193f0000803f0000803f"); // L input
+        for _ in 0..15 {
+            expected.push_str("00000000000000000000803f0000803f"); // {0,0,1,1}
+        }
+        for _ in 0..16 {
+            expected.push_str("00000000"); // boost
+        }
+        expected.push_str("02000000"); // colorspace Lab
+        expected.push_str("00000000"); // channel
+        expected.push_str("00000000"); // in_out
+        expected.push_str("00000000"); // disabled
+        assert_eq!(hex_lower(&bytes), expected);
+    }
+
+    #[test]
+    fn parametric_member_row_carries_type_512_and_one_point() {
+        let exposure = ExposureParams::manual_plus_1ev();
+        let doc = emit_xmp_with_masks(
+            GOLDEN_NAME,
+            &[BlendEntry {
+                encoder: &exposure,
+                blend: Some(BlendParams::shaped(BlendColorspace::Lab, 100.0, 1)),
+            }],
+            &MaskGroup {
+                formid: 1,
+                members: vec![MaskMember {
+                    formid: 2,
+                    name: "parametric",
+                    shape: MaskShape::Parametric(parametric_fixture()),
+                    opacity: 1.0,
+                    invert: false,
+                }],
+                ..MaskGroup::default()
+            },
+        );
+        let member = doc
+            .split("darktable:mask_id=\"2\"")
+            .nth(1)
+            .expect("member row");
+        assert!(
+            member.contains("darktable:mask_type=\"512\""),
+            "parametric type bits, got: {member}"
+        );
+        assert!(
+            member.contains("darktable:mask_nb=\"1\""),
+            "one point, got: {member}"
+        );
+        assert!(
+            member.contains(&hex_lower(&parametric_fixture().encode_le())),
+            "point bytes, got: {member}"
+        );
+    }
+
+    #[test]
+    fn parametric_point_layout_matches_the_verbatim_tu() {
+        // The authoritative geometry is the transcribed TU's `sizeof` plus
+        // its seven field offsets; the writer mirrors them word for word.
+        assert_eq!(lightamer_oracle::parametric_point_size(), 340);
+        assert_eq!(
+            lightamer_oracle::parametric_point_layout(),
+            [340, 0, 4, 260, 324, 328, 332, 336]
         );
     }
 }

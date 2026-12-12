@@ -597,6 +597,7 @@ EOF
 dt|0217b5f1d5|src/develop/blend.h|f96a17de1f3e34da782ddb50ab6c82aaff969233|31-31|blend_version.inc
 dt|0217b5f1d5|src/develop/blend.h|f96a17de1f3e34da782ddb50ab6c82aaff969233|131-183|blend_blendif_channels.inc
 dt|0217b5f1d5|src/develop/blend.h|f96a17de1f3e34da782ddb50ab6c82aaff969233|187-236|blend_params_struct.inc
+dt|0217b5f1d5|src/develop/blend.h|f96a17de1f3e34da782ddb50ab6c82aaff969233|241-254|blend_parametric_point.inc
 dt|0217b5f1d5|src/common/darktable.h|ddd30bdde39b8993f53ed8432d01d79e9dcb0d0a|202-202|blend_mask_id_type.inc
 dt|0217b5f1d5|src/control/settings.h|374cea26e41ae7c5b1c8668d61fe89affbd35d8b|40-40|blend_operation_type.inc
 EOF
@@ -621,7 +622,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "452" ]; then echo "extract.sh: manifest has $n lines, want 452" >&2; exit 1; fi
+  if [ "$n" != "453" ]; then echo "extract.sh: manifest has $n lines, want 453" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

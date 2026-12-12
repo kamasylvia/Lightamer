@@ -1,13 +1,16 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Glue: the verbatim `dt_develop_blend_params_t` (v15) plus the types its
-// fields name, with compile-time size/offset pins and a layout probe the
-// XMP writer's `BlendParams::encode_le` mirrors byte for byte.
+// Glue: the verbatim `dt_develop_blend_params_t` (v15) and
+// `dt_masks_point_parametric_t` (a group member's 340-byte point), with
+// compile-time size/offset pins and layout probes the XMP writer's
+// `BlendParams::encode_le` / `ParametricMask::encode_le` mirror byte for
+// byte.
 //
-// The five fragments arrive in dependency order: the blend version line,
+// The six fragments arrive in dependency order: the blend version line,
 // the blendif channel enum (carries DEVELOP_BLENDIF_SIZE), the two scalar
-// typedefs, then the struct. `gboolean` is the shim's `typedef int gboolean`
-// (glib's width, pinned below); `uint32_t`/`int32_t` come from <stdint.h>.
-// No blend math lives here: uniform blending is probed from blend_tu.c.
+// typedefs, then the two structs. `gboolean` is the shim's `typedef int
+// gboolean` (glib's width, pinned below); `uint32_t`/`int32_t` come from
+// <stdint.h>. No blend math lives here: uniform blending is probed from
+// blend_tu.c.
 #include "dt_shim.h"
 
 #include <stddef.h>
@@ -18,6 +21,7 @@
 #include "blend_operation_type.inc"
 #include "blend_blendif_channels.inc"
 #include "blend_params_struct.inc"
+#include "blend_parametric_point.inc"
 
 // The XMP writer's 420-byte blob: hand count 68 + 256 + 64 + 20 + 12,
 // no padding (all members 4-byte aligned, LP64 clang).
@@ -94,4 +98,43 @@ void oracle_blend_params_layout(size_t *out)
   out[21] = offsetof(dt_develop_blend_params_t, raster_mask_instance);
   out[22] = offsetof(dt_develop_blend_params_t, raster_mask_id);
   out[23] = offsetof(dt_develop_blend_params_t, raster_mask_invert);
+}
+
+// The parametric member's point struct (`blend.h:241-254`): the XMP
+// writer's member row mirrors 340 bytes, one point per form.
+_Static_assert(sizeof(dt_masks_point_parametric_t) == 340,
+               "parametric point size drift");
+_Static_assert(offsetof(dt_masks_point_parametric_t, blendif) == 0, "parametric blendif offset");
+_Static_assert(offsetof(dt_masks_point_parametric_t, blendif_parameters) == 4,
+               "parametric blendif_parameters offset");
+_Static_assert(offsetof(dt_masks_point_parametric_t, blendif_boost_factors) == 260,
+               "parametric blendif_boost_factors offset");
+_Static_assert(offsetof(dt_masks_point_parametric_t, colorspace) == 324,
+               "parametric colorspace offset");
+_Static_assert(offsetof(dt_masks_point_parametric_t, channel) == 328,
+               "parametric channel offset");
+_Static_assert(offsetof(dt_masks_point_parametric_t, in_out) == 332,
+               "parametric in_out offset");
+_Static_assert(offsetof(dt_masks_point_parametric_t, disabled) == 336,
+               "parametric disabled offset");
+
+// Size of the verbatim point struct the XMP member row mirrors.
+size_t oracle_parametric_point_size(void)
+{
+  return sizeof(dt_masks_point_parametric_t);
+}
+
+// Verbatim layout for the Rust mirror: slot 0 is the size, then the seven
+// field offsets in struct order (blendif .. disabled). The caller provides
+// 8 slots.
+void oracle_parametric_point_layout(size_t *out)
+{
+  out[0] = sizeof(dt_masks_point_parametric_t);
+  out[1] = offsetof(dt_masks_point_parametric_t, blendif);
+  out[2] = offsetof(dt_masks_point_parametric_t, blendif_parameters);
+  out[3] = offsetof(dt_masks_point_parametric_t, blendif_boost_factors);
+  out[4] = offsetof(dt_masks_point_parametric_t, colorspace);
+  out[5] = offsetof(dt_masks_point_parametric_t, channel);
+  out[6] = offsetof(dt_masks_point_parametric_t, in_out);
+  out[7] = offsetof(dt_masks_point_parametric_t, disabled);
 }

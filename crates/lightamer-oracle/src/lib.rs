@@ -1287,6 +1287,8 @@ unsafe extern "C" {
     );
     fn oracle_blend_params_size() -> usize;
     fn oracle_blend_params_layout(out: *mut usize);
+    fn oracle_parametric_point_size() -> usize;
+    fn oracle_parametric_point_layout(out: *mut usize);
     fn oracle_mask_circle_roi(
         center: *const f32,
         radius: f32,
@@ -9100,6 +9102,26 @@ pub fn blend_params_layout() -> [usize; 24] {
     let mut out = [0usize; 24];
     // SAFETY: the TU helper writes exactly 24 slots into our live array.
     unsafe { oracle_blend_params_layout(out.as_mut_ptr()) };
+    out
+}
+
+/// Verbatim `dt_masks_point_parametric_t` size (`sizeof` in the transcribed
+/// TU): the XMP writer's 340-byte member row mirrors it (B14-1c-c-2).
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+pub fn parametric_point_size() -> usize {
+    // SAFETY: the TU helper reads no memory, it returns a constant.
+    unsafe { oracle_parametric_point_size() }
+}
+
+/// Verbatim `dt_masks_point_parametric_t` layout: slot 0 is the struct size,
+/// then the seven field offsets in struct order (blendif .. disabled).
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+pub fn parametric_point_layout() -> [usize; 8] {
+    let mut out = [0usize; 8];
+    // SAFETY: the TU helper writes exactly 8 slots into our live array.
+    unsafe { oracle_parametric_point_layout(out.as_mut_ptr()) };
     out
 }
 

@@ -437,6 +437,7 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/blend_version.inc",
     "upstream/blend_blendif_channels.inc",
     "upstream/blend_params_struct.inc",
+    "upstream/blend_parametric_point.inc",
     "upstream/blend_mask_id_type.inc",
     "upstream/blend_operation_type.inc",
     "upstream/mask_rawprepare_transform.inc",
