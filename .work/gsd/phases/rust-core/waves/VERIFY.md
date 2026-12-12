@@ -2790,3 +2790,48 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **没验的**：全套没跑（本机资源线关着，18:16 读数可用 5.11 GiB，线是 6；按惯例排在波后的本机链上）。远程 Linux 容器上树 `74bbf05a` 的构建 + lint + 全套挂在等线守卫上（`b-chain.sh`，18:17 起，上限 6 小时），跑完另记。
 - **遗留**：无。
 
+## 远程早期信号：树 `74bbf05a`（2026-12-12 19:02:18 → 19:29:48，链 27.5 分钟；同步 → 构建 → lint → 全套）
+
+- **来由**：本机线整天关着，B14-2a / 2ag 落地后本地没有全套与静态门的读数；远程线在 19:01 开了一次。通用链脚本 `b-chain.sh`（容器内：同步 → `ci-build.sh` → `lint.sh` → `ci-test.sh`）第一次整条跑通。
+- **起跑**：等线守卫从 18:20 起每 5 分钟一查，远程可用一直在 11 GiB（线是 12 GiB）；19:01:34 预检开 → 上传 → 三拍 3.54 / 3.58 / 3.54（负载）对可用 12 GiB → 守卫起跑 19:02:18。
+- **同步**：1003 个文件，改 20、增 26、删 0（`1248dfd3` → `74bbf05a` 的差；逐文件 `cmp` 后只拷新增与变了的）。
+- **构建**（`ci-build.sh`，增量）：check 36 秒、无操作 check 0 秒、全目标 check 47 秒、测试构建 233 秒，合计 5 分 16 秒，四步 rc 都是 0。
+- **lint 七项**：fmt、clippy、doc、layers、ashift-manual、oracle-symbols 六项过；**`check-no-iop-names` 红**——1 处禁用字面量：`crates/lightamer-history/src/settings.rs:1329` 的 `"overlay"`。来由 = B14-2a 的测试 `blend_mode_wire_names_round_trip`（`03ded7227`）手抄了十二个混合模式名，`overlay` 与基线的同名模块撞车。**塔台的漏**：2a 收割时本机线关着，只跑了 fmt / rustdoc / clippy，没有安排静态门（本机或远程）；2a / 2b 两份任务书的提交前清单里也没有这一项。B14-3a-1 / 3b / 2ah 的任务书已补上 `CI=1 cargo xtask check-no-iop-names`（这个子命令不带 `--locked`，带了只打印用法并以退出码 2 结束）；修绿 = B14-2ah。
+- **全套**（`ci-test.sh --no-fail-fast`，1236 秒 = 20 分 36 秒）：179 个段首（`Running` + `Doc-tests`）对 179 条 `test result:` 行；**1621 通过 / 11 失败 / 68 忽略**。
+  - 原有 9 个环境性失败不变：对照架逐位门 6 个（`homography_matches_oracle_bitwise`、`lens_oracle` 的 5 个）、`submodule_pin_matches`（容器里没有 `.git`）、2 个写死 macOS 假设的（`full_auto_streams_an_over_limit_frame_end_to_end`、`stream_demo::tests::demo_runs_small_and_prints`）。
+  - **新 2 个**：`every_rgb_mode_matches_oracle_bitwise`、`every_lab_mode_matches_oracle_bitwise`（B14-2a 的规格级逐位门，`crates/lightamer-pipeline/tests/blend_oracle.rs`）。两处都是**符号零之差**——`rgb Average uniform opacity 0: pixel 16 lane 0: 0e0 vs -0e0`、`lab Multiply uniform opacity 100: pixel 25 lane 0: 0e0 vs -0e0`（左 = 我方 `+0.0`，右 = 对照架 `-0.0`）。**原因**：上游两个混合 TU 自带 `#pragma GCC optimize(… "finite-math-only", "fp-contract=fast", "fast-math", "no-math-errno")`（`src/develop/blends/blendif_rgb_hsl.c:20`、`blendif_lab.c:20`，在 `#if defined(__GNUC__)` 下）。GCC 照办——压过对照架构建脚本命令行上的 `-fno-fast-math`，而 fast-math 含「不保符号零」与可结合；clang 不理这个 pragma，所以 macOS 上的对照架是 IEEE 精确的、我方逐位对得上。Linux 上这两道门比的是 fast-math 语义，不是转写错。**归入环境性失败；远程全套的预期从 1621 起 = 1621 / 11 / 68**（树里含 B14-2a 时）。
+  - 没量：这两道门在 GCC 下除了符号零之外还有没有别的差（测试在第一处不等于就停了）。低优先，等远程空档用一次性的测试文件量，不进仓库。
+
+## B14-2b：十二个混合模式的编解码与接线（2026-12-12 18:36:16 → 19:50:37，lane 74.4 分钟〔盒 150〕，exit 0，无孤儿；提交 `f477a7b9` `a07584de` `5a0b2cf8` `0fb7261a` `ceb094eb` `8a4e3fad` `f222d0c0`；塔台收割 19:51 → 20:05）
+
+- **来由**：B14-2a 把十二个模式的运算本体接进了管线；本批把模式接到引擎命令、探针旗标、XMP 夹具写口与面板描述。
+- **做了什么**（报告 `B142B-REPORT.md`）：
+  - 引擎：`develop.set` / `develop.updateInteraction` 的 `blend` 对象多了可选的 `mode`（`BlendMode` 的 serde 名）。`BlendPatch::Set` 带 `mode_given`：补丁不带 `mode` = 保留实例已存的模式，显式 `"normal2"` = 复位，`blend: null` 模式与蒙版一起清，`mask: null` 只清蒙版。合法名字由 `BlendMode::ALL` 经 serde 现算（`blend_mode_names()`），引擎里没有第二张名字表；拒绝理由列出十二个名字。非 BLEND 模块带 `mode` 照旧拒。
+  - 探针：`--blend MOD:OPACITY[:MODE]`，可重复、末胜（模式也取最后一次）；MODE 缺席 = `normal2`（与引擎的「缺席 = 保留」是两个语义，文档分开写）。`ProbeRequest.blends` 的元素类型改成三元组，没有另加平行字段；三道 22 MP 门与两个演示脚本只补第三元素，渲染逻辑零改动。
+  - XMP：`BlendParams.mode` + builder `with_blend_mode`；`uniform` / `shaped` 仍写 `0x18`，既有夹具字节不变。blob 偏移 8 写 `blend_mode`（十二个码，穷举 match），偏移 12 的 `blend_parameter` 恒 `0.0`。塔台对钉版核过：码值 = `src/develop/blend.h:54-76`，字段次序 = `src/develop/blend.h:187-207`。
+  - 面板：`BLEND_CONTROLS` = 节 → 模式下拉框（`BLEND_MODE_KEY`，十二个上游 GUI 标签，default 0）→ 不透明度滑杆；其余二十五个模式与 reverse 是「没有」不是禁用。
+  - 文档：`docs/PIPELINE.md`、`docs/ORACLE-BASELINE.md`、三个 README。
+- **lane 的读数**：`lightamer-engine --lib` 117 → 126；`lightamer-iop-traits --lib` 49 → 50；`lightamer-cli --lib` 120 → 122、`--bins` 15 → 17；fmt、clippy（三个动过的 crate）、rustdoc 全绿；`check-oracle-symbols` 未变。设计评审 GO（21 条，处置见报告 §4）；自审第一轮 **FAIL / 1 error + 3 minor** → 第二轮 **PASS / 0 error + 1 minor**。
+- **塔台核过的**（`f222d0c0`）：
+  - 范围：七个提交 = 14 个产品 / 文档文件（`apps/lightamer-cli` 的 `README.md`、`src/{blend_demo,develop_probe,main,mask_demo,xmp}.rs`、`tests/{blend_gate,mask_gate}.rs`；`crates/lightamer-engine` 的 `README.md`、`src/develop.rs`；`crates/lightamer-iop-traits` 的 `README.md`、`src/lib.rs`；`docs/ORACLE-BASELINE.md`、`docs/PIPELINE.md`）+ 四个流水线文件（报告、设计评审日志、两轮自审日志），全在任务书清单内；`Cargo.toml` / `Cargo.lock`、`lightamer-pipeline`、`lightamer-oracle`、`lightamer-history`、`lightamer-blend` 零 diff；跟踪面干净、暂存区空、无 `omp -p` 残留、`/tmp/b142b-*` 已清。
+  - 自跑：`lightamer-blend` 61 / 0 / 0；`lightamer-pipeline --lib` 185 / 0 / 4；`lightamer-iop-traits --lib` 50 / 0 / 0；`lightamer-history --lib` 51 / 0 / 0；`lightamer-engine --lib` 126 / 0 / 0；`lightamer-cli --lib` 122 / 0 / 0、`--bins` 17 / 0 / 0；`cargo fmt --all --check`、`check-oracle-symbols`、`extract.sh --pins` 都 rc 0。与 lane 报告逐项相同。
+  - 反向对照（就地改坏 → 只跑一个目标 → Edit 还原 → `git hash-object` 对 HEAD 的 blob；八处全红，还原后五个文件的 blob 都与 HEAD 相同）：
+    1. 引擎「保留模式」的条件取反（`!mode_given` → `*mode_given`）→ 5 红（`mask_null_keeps_a_non_default_mode`、`non_default_modes_write_the_mode_key_in_the_canonical_json`、`opacity_only_patches_keep_the_mode_and_normal2_resets_it`、`set_stores_every_blend_mode_name`、`update_interaction_keeps_and_changes_the_mode`）。
+    2. 引擎解析后不存模式 → 同 5 条红。
+    3. 探针挂混合时不带模式 → `apply_blends_hangs_opacity_and_last_wins` 红（`develop_probe.rs:923`，`Normal2` 对 `Screen`）。
+    4. XMP 写口把 `Average` / `Multiply` 的码对调 → `blend_mode_codes_match_the_oracle_probe`（`xmp.rs:2351`，4 对 5）与 `blend_modes_ride_offset_eight_and_round_trip`（`:2378`）红。
+    5. XMP 写口把模式写到偏移 12 → 6 红（偏移测试、往返、`blend_uniform_encodes_defaults_with_three_live_fields`，以及 g11 / g12 / g13 三张金标）。
+    6. XMP 测试解码器改成 `code & 0xFF` → `blend_params_round_trip` 红（`:2422`，`0x8000_0018` 被掩成 `Normal2`）。
+    7. CLI 解析器无视第三段 → `--bins` 3 红（`parse_blend_rejects_bad_forms`、`blend_flag_keeps_every_occurrence_in_order`、`parse_blend_takes_an_optional_mode`）。
+    8. 面板下拉框删掉一个标签 → `blend_controls_put_the_mode_combo_before_the_opacity_slider` 红（`lib.rs:436`）。
+  - 文档：四个流水线文件与十四个改动文件 UTF-8 全有效（18 个）；隐私扫描零命中。
+- **自审抓到并修掉的一处**：第一轮的 error = 引擎新测试里 `json!({"opacity": 50.0, "mode": "overlay"})` 撞 `check-no-iop-names`（`overlay` 是基线模块名）。lane 换成 `"screen"`（`8a4e3fad`），没有走评审日志里同时提到的另一条路（用 helper 在运行时把名字拼出来）——那条是绕门，不采用。同一次自审的 minor「带蒙版 + 非缺省模式 + 只改 opacity」没有直接测试，lane 补了一腿断言。
+- **评审触发的改动对打印**：`8a4e3fad` 三处——`"overlay"` → `"screen"`（`crates/lightamer-engine/src/develop.rs:1842`）、新增的只改 opacity 断言（`:1879-1891`）、末尾多一条 opacity 断言（`:1902`）；与 diff 的行号一致。**勘误**：自审第二轮日志把 `mask_null_keeps_a_non_default_mode` 写成 `:1868-1908`，带行号一打是 `:1859-1903`（评审原话不改写）。
+- **静态门读数**：`CI=1 cargo xtask check-no-iop-names` 在 `f222d0c0` 上 rc=1，**恰 1 处**（`crates/lightamer-history/src/settings.rs:1329`，B14-2a 带进来的）→ B14-2ah 修。其余静态门：fmt、oracle-symbols 本机绿；clippy 全量、rustdoc、layers、ashift-manual 四项本机没跑（线关），排在 2ah 落地后的远程 lint 链上，与 2ah 一起取读数（2ah 只动测试与一句注释）。
+- **没验的**：全套、22 MP 门、演示都没跑（本机线关着，19:37 读数可用 5.45 GiB，线是 6）；远程全套要等 2ah 落地后跑新 HEAD。三道 22 MP 整链门（`blend_mode_gate.rs`）与 multiply / screen 演示归 B14-2c。
+- **挂账**：
+  - 面板下拉框的标签是上游 GUI 拼写，与线上名有四个不同（`normal` / `normal2`、`difference` / `difference2`、`normal bounded` / `bounded`、`addition` / `add`）。`Control::Combo` 只有标签没有取值，界面波次发 `blend.mode` 时**必须按下标取 `BlendMode::ALL[i]` 的 serde 名，不能把标签当值发**——否则引擎会拒（`mode must be one of: …`）。现在只有一条跨 crate 测试钉住「选项数 == `ALL.len()`、下标 0 = normal」。
+  - 引擎与 CLI 各有一份十行的 `blend_mode_names()` helper（都从 `ALL` 现算；收敛要给引擎加 `pub` API，评审与 lane 都判不值得）。
+  - `lightamer-blend` 的 `BlendMode::ALL` 文档里那句「面板稍后到达」已过时 → 并进 B14-2ah。
+  - lane 自报一处过程偏差：一次对 `develop_probe.rs` 测试块的机械替换经 bash 的 `python3` 完成（违反「编辑走编辑工具」）；产物经评审与塔台反向对照核过，无残留。
+
