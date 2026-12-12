@@ -590,6 +590,31 @@ EOF
 dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|387-403|blend_rgb_normal_unbounded.inc
 dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|371-394|blend_lab_normal_unbounded.inc
 dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|327-341|blend_lab_scale.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|369-384|blend_rgb_normal_bounded.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|405-420|blend_rgb_lighten.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|423-438|blend_rgb_darken.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|441-456|blend_rgb_multiply.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|459-474|blend_rgb_average.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|477-492|blend_rgb_add.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|495-510|blend_rgb_subtract.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|513-528|blend_rgb_difference.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|531-548|blend_rgb_screen.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|551-573|blend_rgb_overlay.inc
+dt|0217b5f1d5|src/develop/blends/blendif_rgb_hsl.c|1c534b62091018e17292c892cbf40ae4d0a3b3f4|576-598|blend_rgb_softlight.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|345-368|blend_lab_normal_bounded.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|397-423|blend_lab_lighten.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|426-452|blend_lab_darken.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|455-480|blend_lab_multiply.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|483-506|blend_lab_average.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|509-532|blend_lab_add.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|535-559|blend_lab_subtract.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|593-620|blend_lab_difference2.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|623-656|blend_lab_screen.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|659-696|blend_lab_overlay.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|699-735|blend_lab_softlight.inc
+dt|0217b5f1d5|src/develop/blends/blendif_lab.c|72e387ad01208cc56b7fb0b7f89ce8de55f48306|48-52|blendif_lab_clamp.inc
+dt|0217b5f1d5|src/common/dttypes.h|c1d907c4e7e6dec72ec7532b8144139030634953|261-264|blend_max3f.inc
+dt|0217b5f1d5|src/develop/blend.h|f96a17de1f3e34da782ddb50ab6c82aaff969233|50-97|blend_mode_enum.inc
 EOF
       ;;
     blend-params)
@@ -622,7 +647,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "453" ]; then echo "extract.sh: manifest has $n lines, want 453" >&2; exit 1; fi
+  if [ "$n" != "478" ]; then echo "extract.sh: manifest has $n lines, want 478" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'

@@ -1285,6 +1285,162 @@ unsafe extern "C" {
         min: *const f32,
         max: *const f32,
     );
+    fn oracle_blend_rgb_bounded(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_lighten(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_darken(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_multiply(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_average(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_add(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_subtract(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_difference(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_screen(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_overlay(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_rgb_softlight(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_bounded(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_lighten(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_darken(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_multiply(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_average(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_add(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_subtract(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_difference2(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_screen(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_overlay(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_lab_softlight(
+        a: *const f32,
+        b: *const f32,
+        out: *mut f32,
+        mask: *const f32,
+        stride: usize,
+    );
+    fn oracle_blend_max3f(array: *const f32) -> f32;
+    fn oracle_blend_mode_codes(out: *mut u32);
     fn oracle_blend_params_size() -> usize;
     fn oracle_blend_params_layout(out: *mut usize);
     fn oracle_parametric_point_size() -> usize;
@@ -8171,6 +8327,440 @@ pub fn probe_blend_lab_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32
             unused.as_ptr(),
         );
     }
+}
+
+/// Verbatim `_blend_normal_bounded` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:369-384`): same face contract as
+/// [`probe_blend_rgb_normal`], clamped to [0, 1].
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_bounded(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: both faces are four lanes per pixel and `mask` one per
+        // pixel over `stride` pixels; the row function reads and writes
+        // exactly that window.
+        oracle_blend_rgb_bounded(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_lighten` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:405-420`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_lighten(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_lighten(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_darken` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:423-438`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_darken(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_darken(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_multiply` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:441-456`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_multiply(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_multiply(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_average` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:459-474`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_average(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_average(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_add` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:477-492`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_add(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_add(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_subtract` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:495-510`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_subtract(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_subtract(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_difference` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:513-528`) — the row
+/// `_choose_blend_func` maps both `DIFFERENCE` and `DIFFERENCE2` to.
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_difference(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_difference(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_screen` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:531-548`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_screen(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_screen(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_overlay` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:551-573`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_overlay(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_overlay(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_softlight` over display RGB
+/// (`src/develop/blends/blendif_rgb_hsl.c:576-598`).
+#[expect(unsafe_code)]
+pub fn probe_blend_rgb_softlight(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_rgb_bounded`].
+        oracle_blend_rgb_softlight(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_normal_bounded` over Lab
+/// (`src/develop/blends/blendif_lab.c:345-368`) with the entry's fixed
+/// bounds (`:1481-1482`), applied by the C door.
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_bounded(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same face sizing as [`probe_blend_rgb_bounded`]; the
+        // bounds live in the C door and outlive the call.
+        oracle_blend_lab_bounded(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_lighten` over Lab
+/// (`src/develop/blends/blendif_lab.c:397-423`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_lighten(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_lighten(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_darken` over Lab
+/// (`src/develop/blends/blendif_lab.c:426-452`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_darken(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_darken(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_multiply` over Lab
+/// (`src/develop/blends/blendif_lab.c:455-480`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_multiply(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_multiply(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_average` over Lab
+/// (`src/develop/blends/blendif_lab.c:483-506`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_average(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_average(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_add` over Lab
+/// (`src/develop/blends/blendif_lab.c:509-532`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_add(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_add(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_subtract` over Lab
+/// (`src/develop/blends/blendif_lab.c:535-559`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_subtract(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_subtract(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_difference2` over Lab
+/// (`src/develop/blends/blendif_lab.c:593-620`): `max3f` of the scaled
+/// channel differences into L, a/b zeroed.
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_difference2(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_difference2(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_screen` over Lab
+/// (`src/develop/blends/blendif_lab.c:623-656`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_screen(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_screen(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_overlay` over Lab
+/// (`src/develop/blends/blendif_lab.c:659-696`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_overlay(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_overlay(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `_blend_softlight` over Lab
+/// (`src/develop/blends/blendif_lab.c:699-735`).
+#[expect(unsafe_code)]
+pub fn probe_blend_lab_softlight(
+    a: &[f32],
+    b: &[f32],
+    out: &mut [f32],
+    mask: &[f32],
+    stride: usize,
+) {
+    unsafe {
+        // SAFETY: same sizing contract as [`probe_blend_lab_bounded`].
+        oracle_blend_lab_softlight(
+            a.as_ptr(),
+            b.as_ptr(),
+            out.as_mut_ptr(),
+            mask.as_ptr(),
+            stride,
+        );
+    }
+}
+
+/// Verbatim `max3f` (`src/common/dttypes.h:261-264`): the largest of three
+/// lanes, the reducer Lab's `difference2` row calls.
+#[expect(unsafe_code)]
+#[must_use]
+pub fn probe_blend_max3f(values: [f32; 3]) -> f32 {
+    unsafe {
+        // SAFETY: the probe reads exactly three lanes.
+        oracle_blend_max3f(values.as_ptr())
+    }
+}
+
+/// The twelve upstream mode codes this wave ships
+/// (`src/develop/blend.h:50-97`), in the fixed order of the GUI mode table
+/// (`src/develop/blend_gui.c:59-145`) filtered to them: normal2, average,
+/// difference2, bounded, lighten, darken, screen, multiply, add, subtract,
+/// overlay, softlight.
+#[expect(unsafe_code)]
+#[must_use]
+pub fn blend_mode_codes() -> [u32; 12] {
+    let mut out = [0u32; 12];
+    // SAFETY: the probe writes exactly twelve lanes into `out`.
+    unsafe {
+        oracle_blend_mode_codes(out.as_mut_ptr());
+    }
+    out
 }
 
 /// One drawn-mask region for the mask probes: `(x, y, width, height,

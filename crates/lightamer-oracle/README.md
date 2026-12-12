@@ -873,3 +873,40 @@ zero-initialize by construction.
   guides four channels per pixel, the caller's mask plane in and out). The
   arm64 `dt_mm_enable_flush_zero()` leg is a no-op upstream and is stubbed,
   not transcribed.
+
+## B14-2a additions (the eleven remaining mode rows per space)
+
+- `csrc/blend_tu.c` grows from the two uniform-normal rows to every row the
+  twelve `lightamer-blend` modes need: the eleven remaining RGB rows
+  (`blend_rgb_{normal_bounded,lighten,darken,multiply,average,add,subtract,
+  difference,screen,overlay,softlight}.inc`) and the eleven Lab rows
+  (`blend_lab_{...,difference2,...}.inc`), plus three `static inline`
+  helpers the rows call: `clamp_simd` (`blendif_clamp_simd.inc`, already in
+  the build list; the TU now includes it), `_CLAMP`
+  (`blendif_lab_clamp.inc`) and `max3f` (`blend_max3f.inc`). Every row is
+  macro-renamed to `blend_{rgb,lab}_<mode>_row` inside the two
+  `_BLEND_FUNC` blocks, so all 24 rows live in one TU. `extract.sh`'s
+  `blend` entry gains 25 fragments (3 -> 28 lines, manifest 453 -> 478; the
+  `--pins` total-guard moves with it).
+- The mode codes come from a verbatim enum fragment
+  (`blend_mode_enum.inc`, `blend.h:50-97`): `oracle_blend_mode_codes`
+  writes the twelve enumerators in the fixed GUI order (normal2, average,
+  difference2, bounded, lighten, darken, screen, multiply, add, subtract,
+  overlay, softlight), so no number is hand-copied. `oracle_blend_max3f`
+  is the non-static door to the `static inline` reducer.
+- Twenty-two non-static doors (`oracle_blend_{rgb,lab}_<mode>`) call the
+  renamed rows directly; the Lab doors pass the entry's fixed bounds
+  (`blendif_lab.c:1481-1482`, `min = {0,-1,-1,0}`, `max = {1,1,1,1}`) the
+  way `dt_develop_blendif_lab_blend` does. `src/lib.rs` gains the
+  twenty-two `probe_blend_*_<mode>` callers (four faces: input, module
+  output, output starting as a copy of the module output, per-pixel mask),
+  `probe_blend_max3f`, and `blend_mode_codes`.
+- `for_each_channel` stays the TU-local four-lane loop; the Lab rows that
+  loop all four channels write channel 3 before `_blend_Lab_rescale`, but
+  the row's final `out[j+3] = local_opacity` overwrites it on every mode,
+  so the Rust transcription computes three colour lanes and stamps the
+  mask — the oracle gate proves the bits.
+- Not probed: RGB `difference2` has no row of its own — `_choose_blend_func`
+  (`blendif_rgb_hsl.c:1013-1017`) maps both `DIFFERENCE` and `DIFFERENCE2`
+  to `_blend_difference`, which is what `blend_rgb_difference.inc` carries.
+  Lab's deprecated `_blend_difference` (`:562-590`) is not extracted.

@@ -739,19 +739,45 @@ caller's stack profile (the rgbcurve `pipe.work_profile_info` injection
 precedent), so upstream-leg equality is pinned by the 22 MP end-to-end gate
 against the real baseline binary, not by the oracle.
 
-## blend (verbatim uniform-normal row functions, direct probes only)
+## blend (verbatim row functions of both blend spaces, direct probes only)
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
 | `blend_rgb_normal_unbounded.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 387-403 (`_blend_normal_unbounded`, display RGB) |
 | `blend_lab_normal_unbounded.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 371-394 (`_blend_normal_unbounded`, Lab) |
 | `blend_lab_scale.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 327-341 (`_blend_Lab_scale` / `_blend_Lab_rescale`) |
+| `blend_rgb_normal_bounded.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 369-384 (`_blend_normal_bounded`, display RGB) |
+| `blend_rgb_lighten.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 405-420 (`_blend_lighten`) |
+| `blend_rgb_darken.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 423-438 (`_blend_darken`) |
+| `blend_rgb_multiply.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 441-456 (`_blend_multiply`) |
+| `blend_rgb_average.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 459-474 (`_blend_average`) |
+| `blend_rgb_add.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 477-492 (`_blend_add`) |
+| `blend_rgb_subtract.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 495-510 (`_blend_subtract`) |
+| `blend_rgb_difference.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 513-528 (`_blend_difference`; `DIFFERENCE2` maps here in display RGB) |
+| `blend_rgb_screen.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 531-548 (`_blend_screen`) |
+| `blend_rgb_overlay.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 551-573 (`_blend_overlay`) |
+| `blend_rgb_softlight.inc` | `src/develop/blends/blendif_rgb_hsl.c` | `1c534b62` | 576-598 (`_blend_softlight`) |
+| `blend_lab_normal_bounded.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 345-368 (`_blend_normal_bounded`, Lab) |
+| `blend_lab_lighten.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 397-423 (`_blend_lighten`, Lab) |
+| `blend_lab_darken.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 426-452 (`_blend_darken`, Lab) |
+| `blend_lab_multiply.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 455-480 (`_blend_multiply`, Lab) |
+| `blend_lab_average.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 483-506 (`_blend_average`, Lab) |
+| `blend_lab_add.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 509-532 (`_blend_add`, Lab) |
+| `blend_lab_subtract.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 535-559 (`_blend_subtract`, Lab) |
+| `blend_lab_difference2.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 593-620 (`_blend_difference2`, Lab) |
+| `blend_lab_screen.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 623-656 (`_blend_screen`, Lab) |
+| `blend_lab_overlay.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 659-696 (`_blend_overlay`, Lab) |
+| `blend_lab_softlight.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 699-735 (`_blend_softlight`, Lab) |
+| `blendif_lab_clamp.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 48-52 (`_CLAMP`, the Lab row clamp) |
+| `blend_max3f.inc` | `src/common/dttypes.h` | `c1d907c4` | 261-264 (`max3f`, Lab difference2's reducer) |
+| `blend_mode_enum.inc` | `src/develop/blend.h` | `f96a17de` | 50-97 (`dt_develop_blend_mode_t`, the mode-code table) |
 
 Not extracted: the per-file `_blend_row_func` typedefs and `_BLEND_FUNC`
 macros (RGB takes five parameters, Lab seven; the TU carries them as glue),
-the bounded/remaining mode row functions (B14-2), the mask builders and
-`dt_develop_blend_process` (B14-1), both files' `#pragma GCC optimize` heads
-(outside the extracted ranges; the verbatim build is strict IEEE already).
+the remaining modes' row functions (they are not in `BlendMode`), the mask
+builders and `dt_develop_blend_process` (B14-1), both files' `#pragma GCC
+optimize` heads (outside the extracted ranges; the verbatim build is strict
+IEEE already).
 
 ## blend-params (verbatim blend params struct + layout pins, B14-0b)
 
