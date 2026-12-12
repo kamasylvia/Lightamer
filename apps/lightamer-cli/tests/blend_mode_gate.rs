@@ -47,7 +47,7 @@
 //!
 //! `LIGHTAMER_BLEND_MODE_GATE_VARIANT=<name>` runs one pixel variant (the
 //! reverse-control hook); without it every variant and the discriminant
-//! matrix run. Names: `rgbcurve-<mode>`, `rgbcurve-masked-<mode>`,
+//! matrix run. Names: `rgbcurve-<mode>`, `exposure-masked-<mode>`,
 //! `tonecurve-<mode>`, `tonecurve-masked-<mode>` (serde names), and the
 //! engine pairs `engine-exposure-multiply` / `engine-tonecurve-softlight`.
 //!
