@@ -418,6 +418,9 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `blendop_version="10"` + 压缩默认 blob（`blend.h` 缺省 = DISABLED，不混合）；
    带不透明度条目写 `blendop_version="15"` + 小写 hex 裸结构体（420 字节，
    `BlendParams::encode_le`；`exif.cc:4071-4135` 读入 hex 即裸解码）。
+   `blend_mode`（偏移 8）可写十二个本波模式（`BlendParams.mode`，构造后经
+   `with_blend_mode` 指定；`uniform`/`shaped` 仍写 `0x18` = NORMAL2，既有夹具字节不变），
+   `blend_parameter`（偏移 12）恒 `0.0`——本写口只发 Lab / RGB 显示两个空间，行函数不读它。
    420 字节与 23 个字段偏移由对照架 `blend-params` 条目逐字钉死
    （`csrc/blend_params_tu.c` 的 `_Static_assert(sizeof == 420)` + 全 `offsetof`；
    `blend.h:187-236` @ `0217b5f1d5`）。
@@ -443,8 +446,11 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    另有基线侧判别两对：0 对空历史、100 对无 blend 同模块，皆须过四硬门）。
    引擎路门：`develop.set` 置 exposure+blend → `Engine` 导出与探针 PNG
    逐字节相同（22 MP）。
-4. 探针选项：`develop-probe --exposure EV --blend MOD:OPACITY`（可重复，
-   末胜；未知模块/无混合声明/域外一律类型化拒绝）。演示：
+4. 探针选项：`develop-probe --exposure EV --blend MOD:OPACITY[:MODE]`（可重复，
+   末胜，模式也取最后一次；MODE 缺席 = `normal2`，名字只认 `BlendMode` 的线上名，
+   用法错误的信息列出十二个；未知模块/无混合声明/域外一律类型化拒绝）。注意探针的
+   MODE 缺席 = normal2，而引擎 `develop.set` 的 `blend` 缺席 = 保留已存模式——两者语义
+   不同，别混用。演示：
    `blend-demo --input RAW --out DIR [--evidence DIR]`（三档 0/50/100 +
    禁用/缺席直通对字节同；`Scripts/rust-b14-blend-demo.sh` 一键跑）。
 5. 实跑结论（2026-12-09 B14-0bF2，修正 `blend_cst` 后，22 MP）：

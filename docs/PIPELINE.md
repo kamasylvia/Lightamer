@@ -662,7 +662,11 @@ flags 带 `TILING | TILING_FULL_ROI | DISTORT`；`distort_transform`/`distort_ba
 均匀不透明度混合（`lightamer-blend` 两条路：RGB/HSL 走 `blend_uniform_rgb`，
 Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分派，行带流式遇混合
 整段拒 `StreamRefusal::Blend`）。`develop.set`/`develop.updateInteraction` 的可选三态
-`blend` 参数：缺席保持、`null` 清回无混合、对象置 `BlendSettings`（`ModuleFlags::BLEND` 门控）。
+`blend` 参数：缺席保持、`null` 清回无混合（模式与蒙版一起）、对象置 `BlendSettings`
+（`ModuleFlags::BLEND` 门控）。对象 = 必填 `opacity`（0–100）+ 可选 `mode`（`BlendMode`
+的线上名：`normal2`、`average`、`difference2`、`bounded`、`lighten`、`darken`、`screen`、
+`multiply`、`add`、`subtract`、`overlay`、`softlight`）；`mode` 缺席保留实例已存的模式、
+显式 `"normal2"` 复位，新实例缺席 = `normal2`。
 
 ## 成形蒙版（B14-1a）
 
