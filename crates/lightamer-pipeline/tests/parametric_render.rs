@@ -316,3 +316,130 @@ fn parametric_member_blends_through_the_lab_guides() {
         );
     }
 }
+
+#[test]
+fn mixed_group_refuses_a_non_lab_blend() {
+    let rgb = display_module(21.0);
+    let image = ImageInfo::new(16, 8, ColorSpace::Rgb);
+    let input = Frame::from_parts(
+        vec![0.25f32; 16 * 8 * 4],
+        FrameExtent::new(0, 0, 16, 8),
+        PixelFormat::RgbaF32Premul,
+    )
+    .unwrap();
+    let lookup = lookup(&[&rgb]);
+    let spec = lightamer_blend::MaskSpec::new(vec![
+        circle_member(),
+        parametric_member([0.2, 0.4, 0.6, 0.8]),
+    ]);
+    let masked = node(
+        &rgb,
+        Map::new(),
+        Some(lightamer_blend::BlendSettings {
+            opacity: 100.0,
+            mask: Some(spec),
+        }),
+    );
+    let err = render(&[masked], &lookup, &input, &image).unwrap_err();
+    match err {
+        RenderError::Frame { detail } => {
+            assert!(
+                detail.contains(&rgb) && detail.contains("parametric") && detail.contains("Lab"),
+                "refusal names the node and the reason: {detail}"
+            );
+        }
+        other => panic!("expected a typed frame refusal, got {other:?}"),
+    }
+
+    // Positive control: the same node with only the drawn member renders.
+    let spec = lightamer_blend::MaskSpec::new(vec![circle_member()]);
+    let shaped = node(
+        &rgb,
+        Map::new(),
+        Some(lightamer_blend::BlendSettings {
+            opacity: 100.0,
+            mask: Some(spec),
+        }),
+    );
+    let out = render(&[shaped], &lookup, &input, &image).expect("drawn member renders");
+    assert_eq!(out.extent(), FrameExtent::new(0, 0, 16, 8));
+}
+
+#[test]
+fn mixed_group_blends_through_the_lab_guides() {
+    use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+    let lab = display_module(48.0);
+    let image = ImageInfo::new(16, 8, ColorSpace::Lab);
+    let (_input_pixels, input) = lab_gradient();
+    let lookup = lookup(&[&lab]);
+    let params = tonecurve_params();
+    // A circle whose center sits at row 24 of an 8-row frame: entirely
+    // clear, so a maximum fold leaves the parametric plane untouched.
+    let offscreen = || MaskShapeSettings {
+        shape: Shape::Circle(CircleShape {
+            center: [0.5, 3.0],
+            radius: 0.2,
+            border: 0.05,
+        }),
+        opacity: 1.0,
+        invert: false,
+    };
+    let blend = |spec: lightamer_blend::MaskSpec| {
+        Some(lightamer_blend::BlendSettings {
+            opacity: 100.0,
+            mask: Some(spec),
+        })
+    };
+    // The circle alone must be clear across the whole frame, or the fold
+    // below would not prove the guides reach the parametric member.
+    let circle_only = node(
+        &lab,
+        params.clone(),
+        blend(lightamer_blend::MaskSpec::new(vec![offscreen()])),
+    );
+    let circle_out = render(&[circle_only], &lookup, &input, &image).expect("circle render");
+    for alpha in circle_out.as_slice().iter().skip(3).step_by(4) {
+        assert_eq!(
+            alpha.to_bits(),
+            0.0f32.to_bits(),
+            "the circle is off the frame"
+        );
+    }
+    let range = [0.4, 0.6, 1.0, 1.0];
+    let mixed = node(
+        &lab,
+        params.clone(),
+        blend(lightamer_blend::MaskSpec::new(vec![
+            offscreen(),
+            parametric_member(range),
+        ])),
+    );
+    let mixed_out = render(&[mixed], &lookup, &input, &image).expect("mixed render");
+    let pure = node(
+        &lab,
+        params,
+        blend(lightamer_blend::MaskSpec::new(vec![parametric_member(
+            range,
+        )])),
+    );
+    let pure_out = render(&[pure], &lookup, &input, &image).expect("parametric render");
+    // The maximum fold of a clear circle and the parametric plane is the
+    // parametric plane itself.
+    for (mixed, pure) in mixed_out.as_slice().iter().zip(pure_out.as_slice()) {
+        assert_eq!(mixed.to_bits(), pure.to_bits());
+    }
+    let lane = |frame: &Frame, x: usize| frame.as_slice()[x * 4 + 3];
+    for x in 0..16 {
+        let mask = lane(&mixed_out, x);
+        if x <= 5 {
+            assert_eq!(mask.to_bits(), 0.0f32.to_bits(), "column {x}: clear");
+        } else if x >= 10 {
+            assert_eq!(mask.to_bits(), 1.0f32.to_bits(), "column {x}: full");
+        } else {
+            assert!(
+                mask > 0.0 && mask < 1.0,
+                "column {x}: the feather must be partial, got {mask}"
+            );
+        }
+    }
+}
