@@ -1,0 +1,103 @@
+PASS / 0 error + 3 minor
+
+评审对象：HEAD = b1ce8be2，基线 27b04145。改动面 = crates/lightamer-lensfun/src/db.rs，+50/−22。
+结论：锁覆盖完整；锁序单一（FFI_LOCK → inner）；无重入、无守卫逃逸；公开 API 与 Cargo 清单零变化。
+3 条 minor 全部是注释/报告里的行号与因果精度问题，不改变代码行为，也不构成修复门槛。
+
+## 1 覆盖核对（任务项 1）
+
+### 1.1 绑定面全枚举（crates/lightamer-lensfun/src/ffi.rs:193-311）
+
+| extern | 是否碰进程级状态 | 处置 | 依据 |
+|---|---|---|---|
+| `lf_db_new` | 否 | 不锁 | `database.cpp:21-32` 只建三个 GPtrArray（`g_get_user_data_dir` 是 GLib 线程安全接口），不造 lfLens |
+| `lf_db_destroy` | 是（析构整库镜头 → `--`） | 锁 db.rs:294 | `database.cpp:34-51` 第 45-47 行 delete 全部 lfLens |
+| `lf_db_load_directory` | 是（new/delete lfLens + Check→GuessParameters + LC_NUMERIC） | 锁 db.rs:143 | `database.cpp:251`（new lfLens）、`database.cpp:587`（Check）、`database.cpp:741-780`（Load 的 setlocale 往返）、`database.cpp:1340-1343`（同级去重析构） |
+| `lf_db_load_data` | 同上（同一解析器） | 锁 db.rs:168 | 同上 |
+| `lf_db_find_cameras_ext` | 否 | 不锁 | 见 1.2 |
+| `lf_db_find_lenses_hd` | 是（栈上临时 lfLens + GuessParameters） | 锁 db.rs:264 | `database.cpp:1187` 构造、`1193` GuessParameters、`1195-1196` 返回前析构 |
+| `lf_lens_new` / `lf_lens_copy` | 是（`++`） | 同一临界区，锁 db.rs:476 | `lens.cpp:108-117` 默认构造 `_lf_lens_regex_refs++`；`lf_lens_copy` = operator=，不另计数 |
+| `lf_lens_destroy` | 是（`--`，归零释放表） | 锁 db.rs:562 | `lens.cpp:119-132` |
+| `lf_lens_add_calib_tca` / `lf_lens_remove_calib_tca` | 否 | 不锁 | `lens.cpp:662`/`673` 只动 CalibTCA 指针数组，走 `_lf_addobj`/`_lf_delobj`，不碰计数/正则/locale |
+| `lf_mlstr_get` | 是（`_lf_get_lang` 的 static 缓存 + setlocale 读） | 锁 db.rs:652 | `auxfun.cpp:14-49`（static lang/last_locale）、`auxfun.cpp:57-84` |
+| `lf_free` | 否 | 不锁（在 find_lenses_ext 的锁区内是顺带） | g_free 线程安全；只释放结果数组，条目仍归库 |
+| `lf_modifier_new` / `lf_modifier_initialize` / `lf_modifier_*` / `lf_modifier_destroy` | 否 | 不锁 | 见 1.3 |
+
+正则表的三个读写入口全部在锁内：`lfLens::GuessParameters`（`lens.cpp:246-342`，唯一调用 `_lf_parse_lens_name` 的位置 `lens.cpp:261`）、`lfLens` 默认构造/析构（`lens.cpp:108-132`）。全库 `GuessParameters` 调用点 grep 结果只有 `database.cpp:1193`、`lens.cpp:346`（Check）、`lens.cpp:1494`（未绑定的 C 包装）；前两者分别落在 find_lenses 与 load 的锁区内，第三者不在绑定面。
+
+### 1.2 find_cameras_ext 不锁的理由成立
+
+- `lf_db_find_cameras_ext` → `FindCamerasExt`（`database.cpp:1140-1171`）不构造 lfLens、不调 lf_mlstr_get、不调 setlocale；比较走 `lfFuzzyStrCmp`（实例成员 GPtrArray，无 static），其 `Compare(const lfMLstr)`（`auxfun.cpp:619-645`）逐语言段直接读条目缓冲区，不进入 `_lf_get_lang`。
+- `lfCamera::Check`（`camera.cpp:69-75`）是纯字段检查；且它只在加载路径被调（`database.cpp:572`），加载已持锁。
+- 写 `dbcam->Score` 属于对库内条目的写，但同一 `LensfunDb` 上的一切 find 都经 `inner` 串行（find_cameras_ext 自己也持 inner，db.rs:210-212），不同库不共享条目；与 `Camera::maker()` 的读取是结构体不同字段，不构成竞争对象。
+- 结论：不需要 FFI_LOCK，报告与代码注释的口径一致。
+
+### 1.3 modifier 族不锁的理由成立
+
+- 构造 `lfModifier::lfModifier`（`modifier.cpp:203-253`）只读 `lens->CropFactor/AspectRatio/CenterX/CenterY`；析构（`modifier.cpp:270-275`）只 `free_callback_list` 三个回调数组；`Initialize`（`modifier.cpp:33-146`）只调 `Interpolate*`/几何回调，grep 证明不出现 `Check`/`GuessParameters`。
+- 故不产生 lfLens 构造/析构、不读正则表、不读语言缓存。
+
+## 2 锁序与重入（任务项 2）
+
+取锁路径（db.rs 行号为 HEAD 版）：
+
+- 仅 FFI_LOCK：`OwnedLens::copy_of`（476）、`Drop for OwnedLens`（562）、`mlstr_field`（652）。
+- FFI_LOCK → inner：`load_dir`（143→144）、`load_bytes`（168→169）、`find_lenses_ext`（264→265）；`Drop for LensfunDb`（294）持 FFI_LOCK 后走 `inner.get_mut()`（不阻塞）。
+- 仅 inner：`find_cameras_ext`（210-212）。
+
+检查结果：
+
+- 无「先 inner 后 FFI_LOCK」的路径：持 inner 的三处（load_*、find_lenses_ext）都是先取 FFI；find_cameras_ext 持 inner 期间不调用任何取 FFI 的函数（只做 C 调用与 `drain_find_results`）。
+- 无重入：`mlstr_field` 的 5 个调用点（349、356、387、394、527）全在公开访问器内，调用时没有任何守卫在栈上；持 FFI_LOCK 的函数体内不调用会再取 FFI_LOCK 的 Rust 函数（`drain_find_results` 只调 `lf_free`）。
+- 无守卫逃逸：所有守卫均为函数内局部 `let`；返回值不含守卫；`MutexGuard` 不跨 await（crate 无 async）。
+- 死锁面：FFI_LOCK 与 inner 的两把锁只在「FFI→inner」一个方向嵌套；跨库场景下 A 持 db1 的 inner 时不需要 FFI，不会与持 FFI 等 db1 inner 的线程成环。
+- 中毒策略：`lock_ffi` 与既有的 inner 取锁都用 `PoisonError::into_inner`，两级一致。
+
+## 3 注释与行号（任务项 3）
+
+db.rs 内所有行号/因果逐条对照钉版 external/lensfun（101c745e，v0.3.4，CMakeLists.txt:22-25）：
+
+- `load_dir` 文档（125-131）：加载构造并析构 lfLens、逐条跑 GuessParameters —— 属实（`database.cpp:251`、587、1340-1343）。
+- FFI_LOCK 文档（613-628）：
+  - `_lf_lens_regex_refs` at 106、默认构造 108-117、析构 119-132、GuessParameters 246-342、compile/use 61-92 —— 全部属实。
+  - “table at 18-24” 精度不足：`lens_name_regex` 声明起于 18，数组字面量与收尾在 18-53（条目 25-52）。见 finding 1。
+  - “function statics in auxfun.cpp” —— 属实（`auxfun.cpp:14-49`）。
+  - “callers no longer serialize anything themselves” —— 属实：仓内消费者（lightamer-iop-geom `db.rs:20`、`tests/lens_oracle.rs:53`）只有 LazyLock，没有自带互斥。
+- `lock_ffi` 文档（631-633）中毒语义 —— 与实现一致。
+- SAFETY 注释：
+  - `Drop for LensfunDb`（296-299）——“&mut 证明无其他使用者；lf_db_destroy 恰好一次；进程锁串行化其执行的每次镜头析构（正则计数 --）” 属实。
+  - `copy_of`（472-475、477-478、483-484）——`lf_lens_new` 递增非原子计数、两次调用间不许别人构造/析构/查镜头 属实；两调用同一临界区与代码一致。
+  - `Drop for OwnedLens`（563-566）——属实。
+  - `mlstr_field`（653-655）——“扫描缓冲区与语言缓存、返回 NULL 或内部指针、不分配” 属实（`lf_mlstr_get` 只做查表）。
+  - `find_lenses_ext`（269-271）与 `find_cameras_ext`（214-216）的 liveness/串行化论证仍成立。
+
+## 4 公开 API 与锁文件（任务项 4）
+
+- `git diff 27b04145..HEAD --stat` → 仅 `crates/lightamer-lensfun/src/db.rs`，+50/−22。
+- `git diff 27b04145..HEAD -- Cargo.toml Cargo.lock crates/lightamer-lensfun/Cargo.toml` → 0 字节。
+- 排除 db.rs 后 `git diff 27b04145..HEAD -- . ':(exclude)crates/lightamer-lensfun/src/db.rs'` → 空。
+- `MLSTR_LOCK` 全仓零残留（grep）；被删的是私有 static 与其文档，无 `pub` 项变化。
+- `.work/.../LF1-REPORT.md` 未跟踪属预期（评审时尚未提交）。
+
+## 5 命令读数（任务项 5，均在最后一次改动后）
+
+| 命令 | 结果 |
+|---|---|
+| `CI=1 cargo test -p lightamer-lensfun --locked` | lib 1 passed；fields 6 passed；pins 4 passed；probe 2 passed / 1 ignored；doc-tests 0 → 13 passed，0 failed，1 ignored；rc=0 |
+| `CI=1 cargo fmt --all --check` | rc=0 |
+| `CI=1 cargo clippy -p lightamer-lensfun --all-targets --locked -- -D warnings -D clippy::perf -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented` | rc=0，零告警 |
+| `CI=1 RUSTDOCFLAGS='-D warnings' cargo doc -p lightamer-lensfun --no-deps --locked` | rc=0 |
+| `CI=1 cargo test -p lightamer-pipeline --test tiling_roi_oracle --locked` | 11 passed；rc=0 |
+| `CI=1 cargo test -p lightamer-cli --test lens_link --locked` | 1 passed；rc=0 |
+
+未跑全套、未跑任何 `#[ignore]`、未跑 22MP/61MP 门。
+
+## 6 findings
+
+1. minor — `crates/lightamer-lensfun/src/db.rs:617`，FFI_LOCK 文档 “table at 18-24”。`lens_name_regex` 的声明起于 `external/lensfun/libs/lensfun/lens.cpp:18`，但数组字面量与其收尾在 18-53（条目 25-52、`};` 在 53）。建议写 18-53，避免读者按 18-24 找表只看到结构体头。
+
+2. minor — `LF1-REPORT.md` §3 第 3 条与「与 `MLSTR_LOCK` 的关系」段：“制造者比较走 `_lf_mlstrcmp` → `lf_mlstr_get`（`lens.cpp:1452-1458`）” 不成立。`_lf_mlstrcmp` 在 `external/lensfun/libs/lensfun/auxfun.cpp:408`，只逐语言段做字符串比较，不调用 `lf_mlstr_get`；`lens.cpp:1452-1458` 只是它的调用点。全库 `lf_mlstr_get` 的调用者只有 `lfDatabase::MountName`（`database.cpp:1320`，未被本 crate 绑定）与 `mlstr_field`（db.rs:656）。因此 find_lenses 路径碰正则表（经 `database.cpp:1193`）但不碰语言缓存。两锁合并的结论仍然成立，但正当理由是共享的 `setlocale` 状态：`GuessParameters` 写 `LC_NUMERIC`（`lens.cpp:251-253`、340），`_lf_get_lang` 读 `LC_MESSAGES`（`auxfun.cpp:23`）——db.rs 的代码注释正是这么写的，只有报告的额外因果句需改。
+
+3. minor — `LF1-REPORT.md` §3 的两处行号精度：(a) modifier 构造写作 `modifier.cpp:203-232`，实际函数体到 253（232 是表达式中间行）；(b) “GuessParameters 调用点 … `lens.cpp:1492`” 的 1492 是 `lf_lens_guess_parameters` 的签名行，调用在 1494。均不影响结论。
+
+no error findings。
