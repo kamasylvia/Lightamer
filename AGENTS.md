@@ -55,10 +55,11 @@
 
 **调用**：`Scripts/gate-runner.py`（只用标准库）。它要两个环境变量：`PORTAINER_URL_QNAP`（Portainer 地址）和 `PORTAINER_ACCESS_TOKEN_QNAP`（API key）。塔台用一个私有的加载器在进程内从凭据库取；加载器不入这个公开仓。密钥不进命令行、不进文件、不打印。
 
-- `python3 Scripts/gate-runner.py state`：看容器状态。
-- `python3 Scripts/gate-runner.py exec [--tail N] '<一条 shell 命令>'`：跑完才回，退出码透传；输出留在内存里，回显最后 N 字节。它不写本地文件。
+- `python3 Scripts/gate-runner.py state`：看容器状态（含内存上限和 CPU 上限；2026-12-12 之前 `nano_cpus` 恒为 `null`，读的键名拼错了）。
+- `python3 Scripts/gate-runner.py exec [--log] [--tail N] '<一条 shell 命令>'`：跑完才回，退出码透传；输出留在内存里，回显最后 N 字节，不写本地文件。给了 `--log`（是开关，后面不跟值）才写一个本机文件：门目录下新建的 `exec-<纳秒时间戳>.log`，文件名由工具起、以独占方式创建，页脚行写出它的路径和字节数；stderr 照旧不收。
 - `python3 Scripts/gate-runner.py start '<命令>'`：后台起（`setsid` 加 `nohup`），立刻回；命令自己写日志和 rc 文件。
 - `python3 Scripts/gate-runner.py put <tar 名> <容器内 /tmp 或 /mnt/lightamer 下的目录>`：把 `<本机临时目录>/lightamer-gate/<tar 名>.tar` 上传并**直接解包进目标目录**（Docker 的 archive 接口），目标目录里不会留下 tar 文件。上传用 curl，urllib 到 29 MB 会 broken pipe。
+- 测试：`uv run python3 -B -m unittest Scripts/tests/test_gate_runner.py`，五个用例，对着 `127.0.0.1` 上的假 Docker 接口，不出本机；没有接进任何门，改了 runner 要手动跑。
 - 容器里的两个助手（在 `Scripts/`，`put` 到 `/mnt/lightamer/setup/` 之后 `start`）：`ci-build.sh <tag>` = check → 无操作 check → all-targets check → 测试构建，哪步失败就停（失败时在 `<tag>.rc` 里写 `STOP`，**退出码仍是 0**，要接着跑别的步骤就看 `.rc` 里有没有 `DONE`）；`ci-test.sh <tag>` = 全套 `--no-fail-fast`，落总数和失败名单（汇总行的 `failed=` 会被测试输出里的「N failed」多算，准确数按日志里 `test result:` 行求和）。日志、`<tag>.rc`、`<tag>.pgid` 都在 `/mnt/lightamer/setup/`。
 
 **同步源码**：`git archive --format=tar -o <文件> <sha> -- Cargo.toml Cargo.lock rust-toolchain.toml .cargo crates apps xtask fixtures` 只带工作区和 `fixtures/`（9.1 MB；整仓 730 MB，不传）。`fixtures/` 里是 XMP golden 和图库迁移用的旧库，不带的话有 15 个测试找不到文件。**别把源码包直接 `put` 到 `src/`**：`git archive` 给每个文件盖提交时间，cargo 按 mtime 判断，等于全量重编。先解到别的目录，逐文件 `cmp`，只把新增或内容变了的文件 `cp -p` 进 `src/`（2026-12-11 从 `9809b213` 到 `87a24b66`：975 个文件里变了 1 个、新增 18 个）。两个子模块 `git archive` 不带，容器也连不上 GitHub，从本机检出打包上传：`COPYFILE_DISABLE=1 tar --no-xattrs -C external/rawspeed -cf rawspeed.tar .`（lensfun 同理）。**macOS 打 tar 必须带这两个选项**，否则扩展属性让 Docker 解包报 500。

@@ -1,9 +1,9 @@
 # RGP3 报告：`gate-runner.py` 的 `exec --log` 与 `state` CPU 读数
 
-- 仓库：`/Volumes/UNITEK/Documents/Development/Lightamer`
 - 基线：`e44e040f351c8efe9135e3f8bc1ccba59aafdb3d`（派发时 `git log -1` 与任务书一致）
 - 代码提交：`7d50fc2482ad335f36ba00cc22e6a188e5626230`（`feat(scripts): gate-runner exec --log, fix the CPU limit readout`，`refs #42`）。评审在收口前版本 `051fcfb9` 上进行（`PASS / 0 error + 2 minor`），两条 minor 收口后 amend 为现 hash（见 §3 第 6 条）；测试读数不变。
 - 时间：开始 `2026-12-12 11:49`，代码提交 `11:52`，评审核对与收口 amend `12:00`；报告与评审日志为第二个提交
+- 塔台收割注（2026-12-12）：本报告与评审日志原先被提交在**仓库根**的 `waves/` 下——任务书把路径写成了缩写 `waves/…`，lane 照字面执行——收割时挪进 `.work/gsd/phases/rust-core/waves/`，并去掉了开头一行本机路径；正文其余未改。
 
 ## ① 偏差
 
@@ -129,11 +129,11 @@ usage: gate-runner.py exec [--log] [--tail N] '<shell command>'
 
 4. `git diff` 通读：`if not keep:` 分支与基线函数体逐字一致（只多一层缩进与前置的 `exec_id = …` 行随移）；差异只在解析、日志分支、`_new_log_path`、文档字符串、`import time`、`nano_cpus` 键。无真实主机名/凭据（占位只用 `fake.ts.net`）。
 
-5. 反向对照（评审实例在 `/tmp` 临时副本上做；读数正本见 `waves/RGP3-review.log`）：
+5. 反向对照（评审实例在 `/tmp` 临时副本上做；读数正本见 `RGP3-review.log`（与本报告同目录））：
    - (a) 副本把 `NanoCpus` 改回 `NanoCPUs`：`Ran 5` / `FAILED (failures=1)`，仅 `test_state_reads_nano_cpus` 红（`None != 3000000000`），其余 4 绿；
    - (b) 副本删掉 `--log` 解析分支：`Ran 5` / `FAILED (errors=2)`，红 = `test_exec_log_streams_to_a_file_and_echoes_its_tail`、`test_two_logged_runs_keep_separate_files`（均 `FileNotFoundError` 于列门目录），其余 3 绿；`test_log_takes_no_argument` 缺解析时仍绿属预期（三个位置参数 → usage、零请求）。
 
-6. 评审结论 `PASS / 0 error + 2 minor`（`waves/RGP3-review.log` 第一行）。两条 minor 均已收口：
+6. 评审结论 `PASS / 0 error + 2 minor`（`RGP3-review.log`（与本报告同目录） 第一行）。两条 minor 均已收口：
    - ① `--log` 分支的 stderr 从「`BytesIO` 全量驻留」改为 `open(os.devnull, "wb")` 流式丢弃（语义不变，仍是丢弃），注释「a long log never sits in memory」由此对 stdout 与 stderr 都成立；
    - ② 先创建 exec 实例、再以 `"xb"` 打开日志文件，`_remote_exec` 的 HTTP 失败不再留下空 `exec-*.log`。
 
