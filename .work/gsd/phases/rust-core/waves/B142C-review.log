@@ -1,0 +1,2 @@
+PASS / 0 error + 1 minor
+1. minor — apps/lightamer-cli/tests/blend_mode_gate.rs:50 — 文件头把带蒙版 RGB 变体的过滤名写成 `rgbcurve-masked-<mode>`，而 `Variant::name`（同文件 :171）实际产出 `exposure-masked-<mode>`；`assert_known_filter` 会拒绝文档里的拼法，即反向对照钩子的文档名是错的（该错误是响亮失败，不会静默放过，证明力不受影响）。
