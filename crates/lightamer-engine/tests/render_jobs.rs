@@ -929,6 +929,10 @@ fn real_session_supersede_keeps_only_latest_mask() -> Result<(), Box<dyn std::er
             generation: 2,
         }]
     );
+    // Both generations ran the module: the stale one really rendered and
+    // delivered, and only the generation check dropped it (a cancel before
+    // `process` would leave this at 1).
+    assert_eq!(calls.load(Ordering::SeqCst), 2);
     let kept = fixture
         .engine
         .rendered_image(&photo, RenderKind::Preview)

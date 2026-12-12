@@ -474,7 +474,9 @@ drop 即删，取消和出错也不留）。落盘字节数受调用方传进来
 拒绝（`StreamRefused`，都在任何分配之前，预算和缓存原样）：会改几何的模块
 （两档中心探针 + 整帧几何核对：输入增长随区域变、或输入盖不住输出，即拒）；
 声明「看代理图」的（代理统计随第一个要它的模块做）；
-`overlap` 与自己 `roi_in` 自相矛盾的（`OverlapMismatch`）。首个实例：
+`overlap` 与自己 `roi_in` 自相矛盾的（`OverlapMismatch`）；带蒙版的混合节点
+（`Blend`：本波流式只混均匀混合设置，蒙版面的逐片光栅化未接线，见「均匀混合」）。
+首个实例：
 `highlights` 的对向法把 `roi_in` 报成整张图（B3-2b），探针增长随区域变，
 走几何变化那档拒绝；整帧渲染里若被切块，`process` 的整帧门同样分类型拒绝，
 不静默出缝。`highlights` 的小波法是首个带块间余量的 RAW 模块（B3-2c）：
@@ -663,9 +665,9 @@ flags 带 `TILING | TILING_FULL_ROI | DISTORT`；`distort_transform`/`distort_ba
 Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分派）。行带流式对
 均匀混合逐片就地混：节点 `process` 之后，它刚吃过的输入面（已就地转过色彩空间）还在、
 输出面可写，`run_stream_piece` 直接在上面做同一行函数——逐像素运算，条带与分块的结果
-都与整幅逐位相同。**带蒙版的节点仍整段拒** `StreamRefusal::Blend`（画出来的蒙版要整 ROI
-一次光栅化，网格原点随 ROI 走，逐片会在羽化带出接缝；parametric 成员读模块输入/输出面
-的区域统计，逐片算与整幅算不等价）。`develop.set`/`develop.updateInteraction` 的可选三态
+都与整幅逐位相同。**带蒙版的节点仍整段拒** `StreamRefusal::Blend`：蒙版面的光栅化本波
+只在整幅路接线（画出来的蒙版要整 ROI 一次——网格原点随 ROI 走，逐片会在羽化带出接缝），
+流式只混均匀混合设置。`develop.set`/`develop.updateInteraction` 的可选三态
 `blend` 参数：缺席保持、`null` 清回无混合（模式与蒙版一起）、对象置 `BlendSettings`
 （`ModuleFlags::BLEND` 门控）。对象 = 必填 `opacity`（0–100）+ 可选 `mode`（`BlendMode`
 的线上名：`normal2`、`average`、`difference2`、`bounded`、`lighten`、`darken`、`screen`、

@@ -103,15 +103,12 @@ pub enum StreamRefusal {
         detail: String,
     },
     /// The node carries a mask. Uniform blending is pointwise and the piece
-    /// executor blends it in place, but a drawn mask rasterizes once over the
+    /// executor blends it in place, but a mask plane rasterizes once over the
     /// whole ROI (the sparse grid's origin follows the ROI, so piecewise
-    /// rasterizing seams the feather) and a parametric member's guide is a
-    /// region statistic; streaming has no whole-frame input face for either.
-    /// Refused, never silently skipped.
-    Blend {
-        /// Which node asked, and what it carries.
-        detail: String,
-    },
+    /// rasterizing seams the feather band), and streaming does not rasterize
+    /// a mask plane per piece at all in this wave. Refused, never silently
+    /// skipped.
+    Blend,
 }
 
 impl fmt::Display for StreamRefusal {
@@ -128,11 +125,8 @@ impl fmt::Display for StreamRefusal {
             StreamRefusal::OverlapMismatch { detail } => {
                 write!(f, "claims an overlap its roi_in contradicts ({detail})")
             }
-            StreamRefusal::Blend { detail } => {
-                write!(
-                    f,
-                    "carries a mask ({detail}); streaming blends uniform settings only"
-                )
+            StreamRefusal::Blend => {
+                write!(f, "carries a mask; streaming blends uniform settings only")
             }
         }
     }
@@ -525,12 +519,7 @@ fn admit(
         if let Some(blend) = &node.blend
             && blend.mask.is_some()
         {
-            return refused(
-                node,
-                StreamRefusal::Blend {
-                    detail: format!("node '{}' carries a mask", node.id),
-                },
-            );
+            return refused(node, StreamRefusal::Blend);
         }
         match node.module.stats() {
             StatsNeeds::Local | StatsNeeds::WholeImage => {}
@@ -2137,8 +2126,9 @@ mod tests {
         assert!(max_diff > 0.0, "blending moved no pixel");
     }
 
-    /// A format change ahead of the blended node keeps the bytes whole:
-    /// the piece's input face lives on the previous segment's scratch plane.
+    /// A format change ahead of the blended node keeps the bytes whole: the
+    /// blended blur runs in the RGBA segment the expand node opened, and the
+    /// piece blends the face it read with the face it wrote.
     #[test]
     fn stream_matches_whole_frame_with_uniform_blend_after_a_format_change() {
         let key = lightamer_iop_traits::OrderKey {
@@ -2181,20 +2171,25 @@ mod tests {
         assert_eq!(streamed.as_slice(), whole.frame().as_slice());
     }
 
-    /// Lab blending (scale → lerp → rescale rows) streams bitwise too.
+    /// Lab blending (scale → lerp → rescale rows) streams bitwise too, and
+    /// the bytes pin the row dispatch: a doubling Lab node keeps `a != b`,
+    /// so a stray RGB row could not match the whole-frame bytes.
     #[test]
     fn stream_matches_whole_frame_with_uniform_lab_blend() {
+        let key = lightamer_iop_traits::OrderKey {
+            priority: 1.0,
+            tie: 0,
+        };
         let lookup = table(vec![
             Arc::new(
                 FakeCopy::new("mod_pub", Arc::new(Probe::new()))
                     .with_work_profile(WorkProfile::Builtin(4)),
             ),
-            Arc::new(
-                FakeCopy::new("mod_lab", Arc::new(Probe::new()))
-                    .with_colors(ColorSpace::Lab, ColorSpace::Lab),
-            ),
+            Arc::new(LabGain {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_lab_gain", key, key),
+            }),
         ]);
-        let mut blended = node("mod_lab");
+        let mut blended = node("mod_lab_gain");
         blended.blend = Some(lightamer_blend::BlendSettings::checked(50.0).unwrap());
         let nodes = vec![node("mod_pub"), blended];
         let input = pattern_frame(200, 150);
@@ -2215,6 +2210,15 @@ mod tests {
         let (summary, streamed) = stream_assembled(&mut pipe, &req);
         assert_eq!(summary.mode, StreamMode::Strip);
         assert_eq!(streamed.as_slice(), whole.frame().as_slice());
+        // On Lab data the two rows land different bytes, so the bitwise
+        // comparison above really exercises the Lab row.
+        let a = [0.2f32, -0.3, 0.4, 1.0];
+        let b = [0.8f32, 0.1, -0.2, 1.0];
+        let mut lab_out = b;
+        lightamer_blend::blend_uniform_lab(&a, &mut lab_out, 50.0).unwrap();
+        let mut rgb_out = b;
+        lightamer_blend::blend_uniform_rgb(&a, &mut rgb_out, 50.0).unwrap();
+        assert_ne!(lab_out, rgb_out);
     }
     #[test]
     fn lying_overlap_shows_seams_against_the_whole_frame() {
@@ -2445,7 +2449,7 @@ mod tests {
                 matches!(
                     err,
                     RenderError::StreamRefused {
-                        reason: StreamRefusal::Blend { .. },
+                        reason: StreamRefusal::Blend,
                         ..
                     }
                 ),
@@ -3461,6 +3465,64 @@ mod tests {
                 let dst = output.row_mut(y)?;
                 for (x, value) in dst.iter_mut().enumerate() {
                     *value = src[x * 4];
+                }
+            }
+            Ok(())
+        }
+    }
+
+    /// A Lab-declared doubling gain: a blended node has `a != b` there, so
+    /// the Lab row dispatch is observable in the bytes (the copy fake's
+    /// `a == b` would render both rows the same).
+    struct LabGain {
+        desc: lightamer_iop_traits::ModuleDesc,
+    }
+
+    struct LabGainCommit;
+
+    impl lightamer_iop_traits::IopModule for LabGain {
+        fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
+            &self.desc
+        }
+
+        fn colorspaces(&self) -> (ColorSpace, ColorSpace) {
+            (ColorSpace::Lab, ColorSpace::Lab)
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: lightamer_iop_traits::PipeKind,
+        ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
+            Ok(Arc::new(LabGainCommit))
+        }
+
+        fn process(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            input: &lightamer_iop_traits::Plane<'_>,
+            output: &mut lightamer_iop_traits::PlaneMut<'_>,
+            rin: lightamer_iop_traits::Roi,
+            rout: lightamer_iop_traits::Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), lightamer_iop_traits::PipeError> {
+            if rin.width != rout.width || rin.height != rout.height {
+                return Err(lightamer_iop_traits::PipeError::RoiMismatch(
+                    "lab gain needs equal shapes".to_owned(),
+                ));
+            }
+            for y in 0..rout.height.max(0).cast_unsigned() {
+                let src = input.row(y)?.to_vec();
+                let dst = output.row_mut(y)?;
+                if src.len() != dst.len() {
+                    return Err(lightamer_iop_traits::PipeError::RoiMismatch(format!(
+                        "lab gain row {y} lengths differ"
+                    )));
+                }
+                for (value, source) in dst.iter_mut().zip(&src) {
+                    *value = source * 2.0;
                 }
             }
             Ok(())
