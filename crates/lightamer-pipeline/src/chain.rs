@@ -281,12 +281,12 @@ pub fn build_chain<L: ModuleLookup>(
                 source,
             })?;
         let probe_ctx = mask_probe_ctx(image);
-        let masked = node
+        let drawn = node
             .blend
             .as_ref()
             .and_then(|blend| blend.mask.as_ref())
             .is_some_and(has_drawn_members);
-        if masked {
+        if drawn {
             // Shapes land in the uncropped frame; the loader crop is modeled
             // from the sensor facts, not by a module transform, and a real
             // rawprepare crop is a roi_out crop that the full-frame gate in
