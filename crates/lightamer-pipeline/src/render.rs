@@ -1121,6 +1121,22 @@ fn apply_blend(
             }
         }
         Some(spec) => {
+            // A parametric member reads the module's own input / output
+            // pixels, not image coordinates, and this wave transcribes only
+            // its Lab make-mask: upstream's display-RGB / JzCzhz / RAW arms
+            // (`src/develop/masks/parametric.c:251-266`) are not here yet, so
+            // rendering one as 1.0 would be a wrong mask.
+            let has_parametric = spec
+                .shapes
+                .iter()
+                .any(|member| matches!(member.shape, lightamer_blend::mask::Shape::Parametric(_)));
+            if has_parametric && !lab {
+                return Err(fail(format!(
+                    "node '{}' carries a parametric mask on a {space:?} blend; \
+                     parametric members require Lab",
+                    node.id
+                )));
+            }
             // Masks are normalized in the uncropped frame; the loader crop is
             // the only transform this wave models (B14-3a owns the rest). A
             // preceding geometry module (or a scaled region) would need that
@@ -1168,19 +1184,37 @@ fn apply_blend(
                 image_width: mask_width,
                 image_height: mask_height,
             };
-            let pixels = usize::try_from(extent.width)
-                .ok()
-                .and_then(|w| {
-                    usize::try_from(extent.height)
-                        .ok()
-                        .map(|h| w.saturating_mul(h))
-                })
+            let width = usize::try_from(extent.width).map_err(|_| RenderError::Frame {
+                detail: format!("node '{}' mask width overflows", node.id),
+            })?;
+            let height = usize::try_from(extent.height).map_err(|_| RenderError::Frame {
+                detail: format!("node '{}' mask height overflows", node.id),
+            })?;
+            let pixels = width
+                .checked_mul(height)
                 .ok_or_else(|| RenderError::Frame {
                     detail: format!("node '{}' mask region overflows", node.id),
                 })?;
             let mut mask_plane = vec![0.0f32; pixels];
-            lightamer_blend::mask::rasterize(spec, &roi, space, &mut mask_plane)
-                .map_err(|err| fail(format!("node '{}' mask failed: {err}", node.id)))?;
+            // A parametric member reads the module's input / output faces in
+            // the blend colorspace (`piece->blend_refine_guide_in/_out`,
+            // `src/develop/blend.c:1177-1180`). Both are roi-identical here,
+            // so the guide is four lanes per pixel with no offsets; drawn
+            // shapes ignore it.
+            let guides = has_parametric.then(|| lightamer_blend::mask::ParametricGuides {
+                input: input.as_slice(),
+                output: out.as_slice(),
+                width,
+                height,
+            });
+            lightamer_blend::mask::rasterize_with_guides(
+                spec,
+                &roi,
+                space,
+                guides.as_ref(),
+                &mut mask_plane,
+            )
+            .map_err(|err| fail(format!("node '{}' mask failed: {err}", node.id)))?;
             if rgb {
                 lightamer_blend::blend_masked_rgb(
                     input.as_slice(),
