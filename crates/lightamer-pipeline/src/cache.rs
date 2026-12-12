@@ -1160,4 +1160,35 @@ mod tests {
         );
         assert_eq!(back, plain_keys, "normal2 folds nothing");
     }
+
+    /// Every mode folds its own tag byte: all twelve modes must give the
+    /// blend node and its downstream pairwise-distinct keys, while the
+    /// upstream node keeps its key whatever the mode is.
+    #[test]
+    fn each_blend_mode_gives_its_own_cache_key() {
+        let geos = [geo_pair(8), geo_pair(8), geo_pair(8)];
+        let mut per_mode = Vec::new();
+        for mode in BlendMode::ALL {
+            let mut blended = blend_node("mod_b", 50.0);
+            blended.blend.as_mut().unwrap().mode = mode;
+            let nodes = [node("mod_a"), blended, node("mod_c")];
+            per_mode.push((mode, chain_keys(PipeKind::Full, 7, 1, &nodes, &geos)));
+        }
+        let upstream = per_mode[0].1[0];
+        for (mode, keys) in &per_mode {
+            assert_eq!(keys[0], upstream, "upstream moves with {mode:?}");
+        }
+        for (index, (mode_a, keys_a)) in per_mode.iter().enumerate() {
+            for (mode_b, keys_b) in &per_mode[index + 1..] {
+                assert_ne!(
+                    keys_a[1], keys_b[1],
+                    "blend node key shared by {mode_a:?} and {mode_b:?}"
+                );
+                assert_ne!(
+                    keys_a[2], keys_b[2],
+                    "downstream key shared by {mode_a:?} and {mode_b:?}"
+                );
+            }
+        }
+    }
 }
