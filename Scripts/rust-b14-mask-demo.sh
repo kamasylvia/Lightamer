@@ -48,7 +48,7 @@ COMPARES=(mask_compare_circle mask_compare_gradient mask_compare_ellipse
 
 [ -f "$SAMPLE" ] || fail "sample missing: $SAMPLE"
 AVAIL="$(df -m "$TMP" | awk 'NR==2{print $4}')"
-[ "${AVAIL:-0}" -ge 4096 ] || fail "temp volume has ${AVAIL}MB free (<4096MB for two 15-frame runs)"
+[ "${AVAIL:-0}" -ge 8192 ] || fail "temp volume has ${AVAIL}MB free (<8192MB for two 15-frame runs)"
 
 "$ROOT/Scripts/machine-guard.sh"
 (cd "$ROOT" && cargo build --release -p lightamer-cli --locked -j6)
@@ -131,4 +131,6 @@ if [ -n "$KEEP" ]; then
 fi
 
 say "hygiene: no leftover temp dirs"
-ls -d "$TMP" >/dev/null && echo "  tmp cleaned by trap"
+rm -rf "$TMP"
+[ ! -e "$TMP" ] || fail "temp dir survived cleanup: $TMP"
+echo "  tmp removed"
