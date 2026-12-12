@@ -1,0 +1,32 @@
+PASS / 0 error + 1 minor
+
+0. 审查范围与实跑读数。
+   范围：修复提交 `8a4e3fad1539d0401ca6ae5060de2a0e364f4f69`（`fix(engine): keep the engine tests free of baseline module names`），`git show --stat` = 1 file changed, 15 insertions(+), 1 deletion(-)，`git show --name-only` 只有 `crates/lightamer-engine/src/develop.rs`。未读 `B142B-design-review.log`，未读图，未跑全套、未跑 22 MP `#[ignore]` 门，未启动基线二进制；除本日志外未改任何文件。
+   本机实跑：
+   - `CI=1 cargo test -p lightamer-engine --lib --locked` → **126 passed / 0 failed / 0 ignored**（与第一轮基线一致：本提交只加断言，不增测试函数）。
+   - 定向复跑 `-- clearing_the_blend_drops_the_mode` 与 `-- mask_null_keeps_a_non_default_mode` → 各 1 passed / 0 failed。
+   - `CI=1 cargo xtask check-no-iop-names` → **1 处命中，且仅剩** `crates/lightamer-history/src/settings.rs:1329: "overlay"`（exit=1 由该条既有命中造成；引擎零命中）。
+   - 基线证明：`git show a5e462b0:crates/lightamer-history/src/settings.rs | grep -n '"overlay"'` → `1329: "overlay",`，与 HEAD 同行同内容 → B14-2a 既有，非本 lane 引入。
+   - `CI=1 cargo fmt --all --check` → exit=0（绿）。
+
+1. **ok — 修复提交 diff 范围与内容（对应第一轮 error）。**
+   只碰 `develop.rs` 测试模块：
+   (a) `clearing_the_blend_drops_the_mode`（`:1836-1865`）的 `set_blend` 现为 `json!({"opacity": 50.0, "mode": "screen"})`（`:1842`），`"overlay"` 字面量已消失；全文件 grep `"overlay"` 零命中，`"screen"` 两处（`:1818`、`:1842`）均不在禁名单（实跑门未报）。其余断言（清空后 `stored_blend` 为 None、再 set 回到 `Normal2`）未动。
+   (b) `mask_null_keeps_a_non_default_mode`（`:1868-1908`）新增段逐字核对：softlight + `set_mask(circle)` 之后，发 `json!({"opacity": 35.0})` 的只改 opacity 补丁，断言 `opacity.to_bits() == 35.0f32.to_bits()`、`mask.is_some()`（失败文案「opacity-only patch dropped the mask」）、`mode == SoftLight`（失败文案「opacity-only patch dropped the mode」）；随后仍发 `mask: null`，断言 `mask.is_none()`、`mode == SoftLight`，并追加 `opacity` 仍为 35。这正是第一轮 minor 要求的「带蒙版 + 非缺省模式 + 只改 opacity」组合，且末尾原有清理腿保留。
+
+2. **ok — 有效性反问（静态回答，据第一轮已核实现）。**
+   实现对本测试的三步路径：①`set_blend{50, softlight}` → `BlendPatch::Set{mode_given:true}`，存量 `blend` 为 None，结果为 `{50, SoftLight, None}`；②`set_mask`（无 blend 键）→ `BlendPatch::Keep` 不触 blend，`MaskPatch::Set` 写入蒙版；③只改 opacity → `Set{mode_given:false}` + `MaskPatch::Keep`，`develop.rs:515-523` 两个保留腿同时生效。
+   - 删 `if !mode_given && let Some(old) = &instance.blend { settings.mode = old.mode; }`：第③步 mode 回 `Normal2`（`parse_blend` 缺省）→ 新增断言「opacity-only patch dropped the mode」**红**。
+   - 删蒙版保留腿 `if matches!(mask, MaskPatch::Keep) { settings.mask = ... }`：第③步 `settings.mask` 为 None → 新增断言「opacity-only patch dropped the mask」**红**（注意：该腿删掉后第②步的 `mask.is_some()` 仍绿，正是新增第③步让删除可检出——第一轮「两侧分别覆盖」的漏网因此补上）。
+   - 把 `"screen"` 换回 `"overlay"`（基线模块名）：`check-no-iop-names` 扫描根含 `crates/lightamer-engine`，会重报 `develop.rs:1842: "overlay"`（第一轮实测即此条）→ **红**。
+   结论：三条改坏路径均被现有测试/门捕获，新测试不是同义反复。
+
+3. **minor — round-1 #11（`lightamer-blend/src/lib.rs:83-85` 文档仍写「面板稍后到达」）的处置：留待后续，合理。**
+   现文：「…the panel description arrives with the engine-command / XMP lane」，该 lane 即本批，面板 `BLEND_CONTROLS` 已在 HEAD 落地 → 注释已过时（仅注释，零行为）。本批纪律是 `lightamer-blend/src/**` 不动，且 `git show --name-only HEAD` 证实修复提交未越界；为一句注释破零 diff 红线不划算。同意挂账，下次触碰该 crate 时删括注。
+
+4. **minor（接受，关闭）— round-1 #12（引擎与 CLI 各一份名字清单 helper）的处置：接受，合理。**
+   复核两份现算逻辑（`develop.rs:296-305` 私有 `blend_mode_names()`、`apps/lightamer-cli/src/main.rs:1432-1444`）均从 `BlendMode::ALL` 经 serde 序列化拼串，无名字表；CLI 依赖引擎但引擎 helper 私有，收敛需新增 `pub` API 面，为一个十行错误文案 helper 扩 API 不划算（本批 ponytail 口径：不加没人要的接口）。`filter_map` 静默丢错的隐患在「枚举→字符串」上不可达，接受现状。无需本批处理。
+
+5. 未做项与边界。
+   - `check-no-iop-names` 整体仍红（history:1329）不属本 lane，第一轮已裁由塔台处置；本提交对引擎扫描面已清。
+   - 未重审第一轮已 ok 的 9 项；本轮未读设计评审、未读图、未跑全套。

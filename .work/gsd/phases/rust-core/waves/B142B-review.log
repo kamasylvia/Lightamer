@@ -1,0 +1,82 @@
+FAIL / 1 error + 3 minor
+
+0. 审查范围与实跑读数。
+   范围：`git diff a5e462b0..HEAD`，五个提交 f477a7b9（引擎 mode 键）/ a07584de（探针 --blend 带模式）/ 5a0b2cf8（XMP blob 模式字）/ 0fb7261a（面板下拉框）/ ceb094eb（文档）。只读提交与源码；未读 `B142B-design-review.log`，未读图，未跑全套、未跑任何 22 MP `#[ignore]` 门、未启动基线二进制；除本日志外未改任何文件。
+
+本机实跑（小块核对，逐条见下）：
+- `CI=1 cargo test -p lightamer-engine --lib --locked` → 126 passed / 0 failed / 0 ignored（基线 117，+9）。
+- `CI=1 cargo test -p lightamer-iop-traits --lib --locked` → 50 / 0 / 0（基线 49，+1）。
+- `CI=1 cargo test -p lightamer-cli --lib --bins --locked` → lib 122 / 0 / 0（基线 120，+2）、bins 17 / 0 / 0（基线 15，+2）。
+- 既有「只带 opacity」的真会话路径：`--test real_session_edits blend_rides_fast_slow_drag_and_survives_reopen` ok；`--test render_jobs develop_set_blend_changes_rendered_pixels_and_clears_back` ok。
+- `--test blend_gate --no-run`、`--test mask_gate --no-run` 编译通过（两道门的渲染逻辑未跑，本批不跑）。
+- `cargo xtask check-no-iop-names` → **红：2 处**（见第 1 条）。
+- `cargo fmt --all --check` 绿。
+
+---
+
+1. **error — 引擎新测试引入禁字面量，`check-no-iop-names` 在 HEAD 上红。**
+   依据：`crates/lightamer-engine/src/develop.rs:1842`，`clearing_the_blend_drops_the_mode` 里 `json!({"opacity": 50.0, "mode": "overlay"})`。`overlay` 是基线模块名（`crates/lightamer-registry/fixtures/dt-order-*.json:22`），而 `check-no-iop-names` 的扫描根包含 `crates/lightamer-engine`，任务书 §0.10 ③ 明确「引擎的测试里不许出现基线模块名」。实跑 `CI=1 cargo xtask check-no-iop-names` 输出：
+   - `crates/lightamer-engine/src/develop.rs:1842: "overlay"`（**本提交 f477a7b9 新增**）；
+   - `crates/lightamer-history/src/settings.rs:1329: "overlay"`（B14-2a 的 `blend_mode_wire_names_round_trip`，`git show a5e462b0:…settings.rs` 已在，基线即红；history 不在本 lane 允许范围，本 lane 无权改）。
+   十二个线上名里只有 `overlay` 撞模块名；其余（normal2/average/difference2/bounded/lighten/darken/screen/multiply/add/subtract/softlight）都干净。修法：1842 行换一个不撞名的模式（如 `screen` 或 `softlight`），或用同文件既有的 `blend_mode_name(BlendMode::Overlay)` 在运行时拼串，覆盖不变。
+   注意：只修 1842 之后门仍会因 2a 的 history:1329 红；那一处要塔台裁（把「十二名逐字」这条 pin 移到不在扫描根的位置，或给门定豁免），否则波级静态门不会变绿。
+
+2. **ok — 引擎语义（§2.1）逐款对得上。**
+   - 键集合：`parse_blend`（`develop.rs:308-352`）先收 `opacity`/`mode` 之外任意键并拒（`:323-329`），缺 `opacity` 拒（`:330-332`），`opacity` 非数拒（`:333-335`）、越界拒（`:343-344`）；错误恒为 `BadParam { key: "blend" }`。
+   - 名字单源：`:336-342` 走 `serde_json::from_value::<BlendMode>`；`:296-305` 的 `blend_mode_names()` 由 `BlendMode::ALL` 逐个 serde 序列化现算，引擎里没有第二张名字表；拒绝理由带十二名（测试 `set_names_the_legal_modes_on_an_unknown_name` 断言含 `softlight`、`normal2`）。
+   - 缺席保留 / 显式复位：`BlendPatch::Set { settings, mode_given }`（`:281-292`）记「是否显式给了 mode」；`merged_settings` 在 `:521-523` 用 `!mode_given && let Some(old)` 把实例已存模式带过来；新实例走 `checked()` 的 `Normal2`；`blend: null` 在 `:509` 整体清（模式与蒙版同时没）；`mask: null` 只清蒙版（`:529-532`），模式不动；`updateInteraction`（`real.rs:886-925` 与 `develop.rs:961-1002`）共用 `merged_settings`，同语义。
+   - 非 BLEND：`checked_instance:424-429` 照旧拒，测试 `set_refuses_blend_without_the_flag` 现在同时覆盖「只 opacity」与「带 mode」两种对象。
+   - 「不许变」钉子：`parse_blend_pins_the_opacity_only_wire`（`:1687`）逐格覆盖接受/拒绝表；`opacity_only_patch_stores_the_pre_mode_settings`（`:1737`）断言整份 `BlendSettings {50, Normal2, None}` 与改动前相等。两条在 HEAD 实跑绿；只带 opacity 的两条既有集成路径（第 0 条实跑）也绿。
+   - 两处 `ParamSpec` doc（`:65`、`:216`）与 `BlendPatch` 注释（`:279-292`）表述准确（必填 opacity、可选 mode、缺席保留、null 清除）。
+   - 既有夹具/命令行为：`crates/lightamer-engine/tests/**` 零改动（本批 diff 内无该目录），`{"opacity": N}` 的存储路径由第 0 条两条集成测试实跑钉住。
+
+3. **ok — 探针（§2.2）。**
+   - 元素类型：`ProbeRequest.blends: Vec<(String, f64, BlendMode)>`（`develop_probe.rs:67`），没有平行字段；`apply_blends`（`:272-299`）对每个三元组 `BlendSettings::with_mode(*opacity, *mode)`（`:294`），重复写同一节点 = 整份末胜（含模式）。
+   - `apply_mask`（`:304-334`）`blends: &[(String, f64, BlendMode)]`、`let Some((id, ..))`（`:317`），两条错误文案同步成 `MOD:OPACITY[:MODE]`。
+   - CLI：用法行 `main.rs:80` 已改；`parse_blend`（`:1446-1472`）分段 2/3、四段拒（`:1448-1450`）、名字经 serde（`:1459-1466`）、MODE 缺席 = `Normal2`（`:1458`）、错误信息由 `blend_mode_names()`（`:1432-1444`，从 `ALL` 现算）列十二名；`blends_opt`（`:882`）类型随改，`main.rs:857` 的字段简写无需动。
+   - 三处门字面量只补第三元素 + 渲染逻辑零改：`tests/blend_gate.rs:533`、`tests/mask_gate.rs:556`、`:2160`；两个演示 helper 只改参数类型与调用方元组（`blend_demo.rs:182/278`、`mask_demo.rs:686/844/894`），帧恒 `Normal2`（`with_mode(op, Normal2)` 与 `checked(op)` 字段相同，演示帧逐字节承诺不变）。
+   - 测试：`parse_blend_takes_an_optional_mode`（`main.rs:1819`）十二名逐个 + 三种坏名 + 四段；`parse_blend_accepts_percentages`（`:1797`）与 `blend_flag_keeps_every_occurrence_in_order`（`:2212`）按新三元组改期望；`apply_blends_hangs_opacity_and_last_wins`（`develop_probe.rs:883`）断言 exposure 末次 75/Screen、tonecurve 50/Normal2、colorin 仍 None。
+
+4. **ok — 三处门字面量与两个演示 helper。**
+   见第 3 条末段；diff 里这四个文件只有元组/类型/错误文案的变化，没有任何渲染分支改动（`git diff` 逐行核过）；`b140b_probe.rs` 零 diff。
+
+5. **ok — XMP（§2.3）。**
+   - `BlendParams.mode: BlendMode`（`xmp.rs:74-77`）+ `with_blend_mode`（`:114-117`）；`uniform`/`shaped` 仍 `Normal2`（`:92`、`:105`），所以既有夹具字节不变（`expected-g11-…` 未动，`g11_matches_golden_byte_for_byte` 实跑绿）。
+   - 写口：偏移 8 写 `blend_mode_code(self.mode)`（`:126`），偏移 12 恒 `0.0`（`:127`）。
+   - 正反映射：`blend_mode_code`（`:161-176`）穷举十二码；`blend_mode_from_code`（`:183-199`，test-only）精确 u32、无 `& 0xFF`，`0x8000_0018` 不会被掩成 Normal2。测试 `blend_mode_codes_match_the_oracle_probe`（`:2348`）拿 `lightamer_oracle::blend_mode_codes()` 按 `ALL` 序逐个核；`blend_modes_ride_offset_eight_and_round_trip`（`:2357`）断言只有 8..12 动、12..16 为零、其余字节与缺省构造相同、解码器往返十二个；`blend_params_round_trip`（`:2387`）负测 `0x1A` 与 `0x8000_0018`。
+   - 既有 `0x18` 钉子：`blend_uniform_encodes_defaults_with_three_live_fields` 的 `bytes[8..12] == 0x18` 一字未动（`:2249`）；`blend_params_round_trip` 解码器里原来的 `u(8..12)? != 0x18` 换成了 `blend_mode_from_code(u(8..12)?)?`——这是 §2.3「测试内解码器随字段扩展」明确允许的，且「uniform 写 0x18」由 2249 与新测试的 `base[8..12]` 断言双重钉住，没有丢 pin（已按 §2.3 的解码器扩展许可核过，默认构造字节仍由 `:2249` 与 `:2358-2362` 双重钉住）。
+
+6. **ok — 面板（§2.4）。**
+   `BLEND_MODE_KEY = "blend.mode"`（`iop-traits/src/lib.rs:304`），`BLEND_CONTROLS` 顺序 = 节 → 下拉框（`:320-338`）→ 不透明度滑杆；十二标签与上游 `dt_develop_blend_mode_names`（`blend_gui.c:59-92` @0217b5f1d5，已实读）逐字同序：normal、average、difference、normal bounded、lighten、darken、screen、multiply、addition、subtract、overlay、softlight；`default: 0`；文档写明其余二十五个与 reverse 是「缺席，不是禁用」。测试 `blend_controls_put_the_mode_combo_before_the_opacity_slider`（`:414-462`）钉三控件形状、标签字面量与下标 0；跨 crate 断言 `blend_mode_combo_lists_every_mode`（`main.rs:2237-2254`）钉选项数 == `BlendMode::ALL.len()`、首项 "normal"、default 0。
+
+7. **ok — 文档（§2.5）。**
+   `docs/PIPELINE.md:662-668` 写全两字段与缺席/null 语义；`docs/ORACLE-BASELINE.md:421-424`（blob 的 `blend_mode` 可写十二值、`blend_parameter` 恒 0）与 `:449-453`（`MOD:OPACITY[:MODE]`，并显式区分「探针 MODE 缺席 = normal2」与「引擎 blend 缺席 = 保留」）；`apps/lightamer-cli/README.md:16` 探针行与括注一致；`lightamer-engine/README.md:6`、`lightamer-iop-traits/README.md:6` 各一句，与代码一致。没有把「引擎 blend 缺席 = normal2」写错的地方。
+
+8. **ok — 范围与提交卫生。**
+   `git show --stat` 五个提交的文件都落在 §0.4 允许清单内（引擎 develop.rs；cli 的 main/develop_probe/xmp/两个演示/两道门字面量；iop-traits lib.rs；两个 crate README、docs、cli README）。`git log --name-only` 全量核过：无 `.mimosa`、`*.pid`、`*-prompt.md`、评审/报告文件入仓。禁改路径零 diff：`Cargo.toml`、`Cargo.lock`、`lightamer-pipeline`、`lightamer-oracle`、`lightamer-history`、`lightamer-blend`（整目录）、`tests/b140b_probe.rs`、`Scripts/**`。五个提交 body 末尾都是 `refs #32`。结束时 `git diff --cached` 空、tracked 工作树干净。
+
+9. **minor — 任务书点名的「带蒙版 + 非缺省模式 + 只改 opacity」组合没有直接测试。**
+   §2.1 测试清单列了「带蒙版的实例上只改 opacity 时蒙版与模式都保留」。现状：`merged_settings:515-523` 两段独立 if 都写了，行为对；但测试只从两侧分别覆盖——`opacity_only_patches_keep_the_mode_and_normal2_resets_it`（`:1780`）实例无蒙版；`set_stores_and_clears_the_drawn_mask`（`:1458`）有蒙版但模式是 `Normal2`；`mask_null_keeps_a_non_default_mode`（`:1860`）有蒙版+非缺省模式但第二腿是 `mask: null`，不是只改 opacity。想一个会漏的改法：把 `:521` 的保留条件写成「仅当旧蒙版为 None 才保留模式」（或把两段 if 合并时把 mode 保留塞进 `matches!(mask, Keep)` 之外的分支），上面三条都不会红。建议在 `:1860` 的用例里加一腿：设 softlight + 蒙版后发 `{"opacity": 40}`，断言 `mask.is_some()` 且 `mode == SoftLight`。
+
+10. **ok — 新测试的有效性（除第 9 条外，逐类给了「改坏哪行会红」）。**
+    - 删 `develop.rs:346` `settings.mode = mode;` → `set_stores_every_blend_mode_name` 红（11/12 个名字）。
+    - 删 `develop.rs:521-523` 模式保留 → `opacity_only_patches_keep_the_mode_and_normal2_resets_it` 红（70 那次写回 Normal2）；把 `mode_given` 恒置 false → 同测试的显式复位腿红；恒置 true → 保留腿红。
+    - `develop.rs:509` 的 Clear 改成只清蒙版（`blend` 留着）→ `clearing_the_blend_drops_the_mode` 红；`mask` 的 Clear 臂（`:529-532`）改成 `instance.blend = None` → `mask_null_keeps_a_non_default_mode` 红。
+    - `develop.rs:340` 错误串去掉 `blend_mode_names()`（或让 `ALL` 迭代返回空）→ `set_names_the_legal_modes_on_an_unknown_name` 红。
+    - `xmp.rs:161-176` 任一码改错（如 multiply 0x04↔average 0x05）→ `blend_mode_codes_match_the_oracle_probe` 红（真值 = 对照架探针）；`xmp.rs:183-199` 改成 `code & 0xFF` 匹配 → `blend_params_round_trip` 的 `0x8000_0018` 负测红。
+    - `xmp.rs:126` 改成写到偏移 4/12 → `blend_modes_ride_offset_eight_and_round_trip` 红；偏移 12 写非零 → 同测试红。
+    - `main.rs:1458` MODE 缺席改成 `Screen` 或缺省分支不赋值 → `parse_blend_accepts_percentages` 红；错误串去掉名字 → `parse_blend_takes_an_optional_mode` 红。
+    - `develop_probe.rs:294` 换回 `checked(*opacity)` → `apply_blends_hangs_opacity_and_last_wins` 红（Screen 变 Normal2）。
+    - `iop-traits` 删下拉框/改标签/挪到滑杆后 → `blend_controls_put_the_mode_combo_before_the_opacity_slider` 红；`main.rs:2237` 的计数断言同时红。
+    - 反向：`apply_mask` 把 `(id, ..)` 改回 `(id, _)` 是编译期失败（新类型下 pattern 不匹配），不是测试红。
+
+11. **minor — `BlendMode::ALL` 的文档注释已过时（blend crate，本批按纪律未动）。**
+    `crates/lightamer-blend/src/lib.rs:83-85` 仍写「the panel description arrives with the engine-command / XMP lane」——那个 lane 就是本批，面板（`BLEND_CONTROLS`）与命令/XMP 都已在 HEAD 落地。本批任务书要求 `lightamer-blend/src/**` 原则上不动，所以只登记：塔台可在下一次触碰该 crate 时删掉这句括注，不影响行为。
+
+12. **minor — 名字清单 helper 两份 + `filter_map` 静默丢错。**
+    `develop.rs:296-305` 与 `main.rs:1432-1444` 是同一段十行逻辑的两份拷贝（都从 `ALL` 经 serde 现算，没有名字表，行为正确；CLI 依赖引擎但引擎的 helper 是私有的，两份是当前最小做法）。同时 `filter_map(|mode| match to_value(mode) { Ok(String) => Some, _ => None })` 把理论上的序列化错误静默丢掉（枚举→字符串不可能失败，实际无影响）。两条都不构成缺陷，登记供塔台决定是否收敛。
+
+13. **技能口径与未做项。**
+    - ohmyrust / rust-best-practices / ponytail 三份已读：本仓优先——手写错误类型（未引 thiserror）、测试里用 `expect`（生产路径零 `unwrap/expect`，新代码核过）、无新依赖/新抽象、注释只写为什么；无冲突需记「技能建议 X，本仓 Y」。
+    - 未跑：全套 `Scripts/rust-test.sh`、clippy 全量、rustdoc 门、任何 22 MP `#[ignore]` 门、基线二进制、演示脚本（塔台按资源线跑）。上面给的 126/50/122/17 与两条集成测试是小块核对读数。
+    - 结论：修掉第 1 条的 `"overlay"` 字面量（并处置 2a 的 history:1329 同款）后，本 lane 的 §2.1–§2.5 语义、接线、文档与测试主张全部对得上；第 9 条建议补一腿测试。
