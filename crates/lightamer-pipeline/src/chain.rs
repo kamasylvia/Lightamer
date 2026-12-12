@@ -10,6 +10,7 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
+use lightamer_blend::MaskSpace;
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
     CommitData, ImageInfo, IopModule, PipeError, PipeKind, PipeState, PixelFormat as WireFormat,
@@ -139,17 +140,6 @@ pub enum ChainError {
         /// The working space blending would run in.
         space: lightamer_iop_traits::ColorSpace,
     },
-    /// A drawn mask may only carry the loader crop as its transform, but a
-    /// module before it (or the masked module itself) moves points: its
-    /// coordinates would be wrong. Module coordinate transforms land in
-    /// B14-3a; refuse instead of rendering a wrong mask. Only drawn members
-    /// are gated: a parametric member reads pixels, not coordinates.
-    MaskGeometry {
-        /// The masked module.
-        id: String,
-        /// The module whose point transform is not the identity.
-        distorter: String,
-    },
 }
 
 impl fmt::Display for ChainError {
@@ -169,13 +159,6 @@ impl fmt::Display for ChainError {
                     "module '{id}' blends in {space:?}, which B14-0 does not cover"
                 )
             }
-            ChainError::MaskGeometry { id, distorter } => {
-                write!(
-                    f,
-                    "module '{id}' carries a drawn mask behind distorting module '{distorter}'; \
-                     mask coordinate transforms land in B14-3a"
-                )
-            }
         }
     }
 }
@@ -189,58 +172,113 @@ impl std::error::Error for ChainError {
     }
 }
 
-/// The full-frame region pair a distort probe runs with (the transform only
-/// reports *whether* it moves points; the anchors it reads are the full
-/// frame, which is where mask coordinates live).
-fn mask_probe_ctx(image: &ImageInfo) -> Option<lightamer_iop_traits::RoiCtx> {
-    let width = i32::try_from(image.width).ok()?;
-    let height = i32::try_from(image.height).ok()?;
-    let roi = lightamer_iop_traits::Roi {
-        x: 0,
-        y: 0,
-        width,
-        height,
-        scale: 1.0,
-    };
-    Some(lightamer_iop_traits::RoiCtx::new(roi, roi))
-}
-
-/// Whether this module's point transform actually moves two asymmetric probe
-/// points. A module that returns "transformed" without moving them (an
-/// orientation-0 flip node) is the identity for mask purposes.
-#[expect(clippy::cast_precision_loss)] // image dimensions stay far below 2^24
-fn transforms_points(
-    module: &dyn lightamer_iop_traits::IopModule,
-    data: &CommitData,
-    ctx: lightamer_iop_traits::RoiCtx,
-) -> bool {
-    let (w, h) = (ctx.buf_in.width as f32, ctx.buf_in.height as f32);
-    let mut points = [0.25 * w, 0.25 * h, 0.75 * w, 0.75 * h];
-    let before = points;
-    if !module.distort_transform(data, &mut points, ctx) {
-        return false;
-    }
-    points
-        .iter()
-        .zip(before)
-        .any(|(after, before)| after.to_bits() != before.to_bits())
-}
-
 /// Whether `spec` has at least one drawn member — a circle, gradient,
 /// ellipse or path.
 ///
-/// The geometry gates (the [`build_chain`] mask probe and the blend step's
-/// full-frame check) exist for drawn shapes, whose coordinates are image
-/// points. A parametric member reads the module's own input / output pixels
-/// instead (upstream `src/develop/masks/parametric.c:166-269` builds its
-/// guide from the module roi and applies no point transform), so a pure
-/// parametric group is exempt. The predicate lives here because
-/// `lightamer-blend` is frozen this wave: the spec deliberately grows no
-/// such method.
+/// The render builds a [`ChainSpace`] and lets it move the mask coordinates
+/// only for drawn shapes, whose coordinates are image points. A parametric
+/// member reads the module's own input / output pixels instead (upstream
+/// `src/develop/masks/parametric.c:166-269` builds its guide from the module
+/// roi and applies no point transform), so a pure parametric group skips
+/// the chain. The predicate lives here because `lightamer-blend` keeps the
+/// spec free of pipeline concerns: it deliberately grows no such method.
+#[must_use]
 pub(crate) fn has_drawn_members(spec: &lightamer_blend::MaskSpec) -> bool {
     spec.shapes
         .iter()
         .any(|member| !matches!(member.shape, lightamer_blend::mask::Shape::Parametric(_)))
+}
+
+/// The point transform chain a drawn mask rides: the chain head through the
+/// masked node, inclusive (`DT_DEV_TRANSFORM_DIR_BACK_INCL`,
+/// `src/develop/develop.h:87`; kernel `_dev_distort_transform_locked`,
+/// `develop.c:3151-3221`).
+///
+/// [`MaskSpace::roi_to_input`] is upstream's
+/// `dt_dev_distort_backtransform_plus` (`develop.c:4115-4127`): the masked
+/// module's hook first, the chain head last, then the loader crop outermost
+/// (upstream's rawprepare is the first transform module; this pipe models
+/// the loader crop in the decoder, so it has no node here).
+/// [`MaskSpace::input_to_roi`] is `dt_dev_distort_transform_plus`
+/// (`:4100-4112`): the crop first, then the hooks in chain order. Each
+/// module's return value is ignored, exactly like the kernel (`:3199` /
+/// `:3215`): a module reporting `false` leaves its points untouched (`crop`
+/// at zero, `lens` without a built modifier).
+///
+/// Per-node [`WireCtx`] comes from that node's own dimensions row record,
+/// like `piece->buf_in` / `buf_out`; the record's x/y are input-relative
+/// bookkeeping and no hook reads them for offsets except `crop`'s replay of
+/// its own `roi_out`. The masked node's region is already re-origined by
+/// [`forward`], so nothing here adds a region offset.
+pub struct ChainSpace<'a> {
+    chain: &'a [CommittedNode],
+    dims: &'a [BufGeometry],
+    crop: lightamer_blend::CropSpace,
+}
+
+impl<'a> ChainSpace<'a> {
+    /// Builds the space over the chain prefix ending at the masked node and
+    /// its dimensions row (same length, same order). `crop` is the loader
+    /// crop (`RawFacts::crop_x` / `crop_y`; zero without a RAW capture).
+    #[must_use]
+    pub fn new(
+        chain: &'a [CommittedNode],
+        dims: &'a [BufGeometry],
+        crop_x: i32,
+        crop_y: i32,
+    ) -> Self {
+        debug_assert_eq!(
+            chain.len(),
+            dims.len(),
+            "chain and dimensions row lengths agree"
+        );
+        Self {
+            chain,
+            dims,
+            crop: lightamer_blend::CropSpace::new(crop_x, crop_y),
+        }
+    }
+
+    /// Even prefix of a flat xy array: a trailing odd value never reaches a
+    /// module, whose hooks refuse odd lengths.
+    fn pairs(points: &mut [f32]) -> &mut [f32] {
+        let even = points.len() & !1;
+        points.split_at_mut(even).0
+    }
+}
+
+impl MaskSpace for ChainSpace<'_> {
+    fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2] {
+        let mut pair = point;
+        self.roi_to_input_points(&mut pair);
+        pair
+    }
+
+    fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2] {
+        let mut pair = point;
+        self.input_to_roi_points(&mut pair);
+        pair
+    }
+
+    fn roi_to_input_points(&self, points: &mut [f32]) {
+        let points = Self::pairs(points);
+        for (node, dim) in self.chain.iter().zip(self.dims.iter()).rev() {
+            let ctx = WireCtx::new(to_wire(&dim.buf_in), to_wire(&dim.buf_out));
+            // Upstream ignores the per-module result (`develop.c:3199`).
+            node.module.distort_backtransform(&node.data, points, ctx);
+        }
+        self.crop.roi_to_input_points(points);
+    }
+
+    fn input_to_roi_points(&self, points: &mut [f32]) {
+        let points = Self::pairs(points);
+        self.crop.input_to_roi_points(points);
+        for (node, dim) in self.chain.iter().zip(self.dims.iter()) {
+            let ctx = WireCtx::new(to_wire(&dim.buf_in), to_wire(&dim.buf_out));
+            // Upstream ignores the per-module result (`develop.c:3215`).
+            node.module.distort_transform(&node.data, points, ctx);
+        }
+    }
 }
 
 /// Commits every node in order, threading one chain state through.
@@ -256,9 +294,7 @@ pub(crate) fn has_drawn_members(spec: &lightamer_blend::MaskSpec) -> bool {
 /// [`ChainError::Commit`] when a module refuses its parameters (earlier
 /// commits are dropped with the returned error; nothing is cached in B1-a);
 /// [`ChainError::BlendUnsupported`] when a node asks for blending in a
-/// colorspace B14-0 does not cover;
-/// [`ChainError::MaskGeometry`] when a drawn mask would sit behind a
-/// point-transforming module.
+/// colorspace B14-0 does not cover.
 pub fn build_chain<L: ModuleLookup>(
     lookup: &L,
     nodes: &[PipeNode],
@@ -267,9 +303,6 @@ pub fn build_chain<L: ModuleLookup>(
     kind: PipeKind,
 ) -> Result<Vec<CommittedNode>, ChainError> {
     let mut out = Vec::with_capacity(nodes.len());
-    // The first module whose `distort_transform` is not the identity: a mask
-    // after it would need B14-3a's transform chain.
-    let mut distorter: Option<String> = None;
     for node in nodes {
         let Some(module) = lookup.lookup(&node.id) else {
             return Err(ChainError::UnknownModule(node.id.clone()));
@@ -280,42 +313,6 @@ pub fn build_chain<L: ModuleLookup>(
                 id: node.id.clone(),
                 source,
             })?;
-        let probe_ctx = mask_probe_ctx(image);
-        let drawn = node
-            .blend
-            .as_ref()
-            .and_then(|blend| blend.mask.as_ref())
-            .is_some_and(has_drawn_members);
-        if drawn {
-            // Shapes land in the uncropped frame; the loader crop is modeled
-            // from the sensor facts, not by a module transform, and a real
-            // rawprepare crop is a roi_out crop that the full-frame gate in
-            // `apply_blend` refuses before any wrong pixel. Every other
-            // module whose point transform actually moves points would put
-            // the mask elsewhere; probe the transform itself rather than
-            // trust flags (lens is the identity when it applies no
-            // correction). Refuse loudly when it moves.
-            if let Some(earlier) = &distorter {
-                return Err(ChainError::MaskGeometry {
-                    id: node.id.clone(),
-                    distorter: earlier.clone(),
-                });
-            }
-            match probe_ctx {
-                Some(ctx) if !transforms_points(module.as_ref(), &data, ctx) => {}
-                _ => {
-                    return Err(ChainError::MaskGeometry {
-                        id: node.id.clone(),
-                        distorter: node.id.clone(),
-                    });
-                }
-            }
-        }
-        if distorter.is_none()
-            && probe_ctx.is_some_and(|ctx| transforms_points(module.as_ref(), &data, ctx))
-        {
-            distorter = Some(node.id.clone());
-        }
         if node.blend.is_some() {
             // Blend space is the module's input face: RGB/HSL blend in the
             // working RGB buffer, Lab/LCH in Lab; anything else (RAW,
@@ -500,10 +497,12 @@ mod tests {
     use lightamer_iop_traits::{ColorSpace, ImageInfo, PipeKind, PipeState};
 
     use super::{
-        BufGeometry, ChainError, NodeGeometry, PipeNode, build_chain, dimensions, forward,
+        BufGeometry, ChainError, ChainSpace, CommittedNode, MaskSpace, NodeGeometry, PipeNode,
+        build_chain, dimensions, forward,
     };
     use crate::fakes::{
-        FakeBadRoi, FakeCrop, FakeFail, FakeScale, FakeShift, FakeSink, no_params, table,
+        FakeBadRoi, FakeCommit, FakeCrop, FakeFail, FakeScale, FakeShift, FakeSink,
+        desc_with_flags, no_params, table,
     };
 
     fn image() -> ImageInfo {
@@ -920,148 +919,307 @@ mod tests {
     }
 
     #[test]
-    fn a_drawn_mask_behind_a_distorting_module_is_refused() {
+    fn drawn_masks_build_behind_and_on_distorting_modules() {
         let lookup = table(vec![
             Arc::new(FakeScale::new("mod_a", 1, 1)),
             Arc::new(FakeScale::new("mod_lens", 1, 1).with_distort()),
         ]);
-        // Mask before the distorting module: identity still holds there.
-        build_chain(
-            &lookup,
-            &[masked_node("mod_a"), node("mod_lens")],
-            &image(),
-            &mut PipeState::from_image(&image()),
-            PipeKind::Full,
-        )
-        .expect("a mask ahead of the distortion is fine");
-        // Mask after it: the points would move; typed refusal.
-        let err = build_chain(
-            &lookup,
-            &[node("mod_lens"), masked_node("mod_a")],
-            &image(),
-            &mut PipeState::from_image(&image()),
-            PipeKind::Full,
-        )
-        .unwrap_err();
-        assert!(
-            matches!(err, ChainError::MaskGeometry { ref id, ref distorter }
-                if id == "mod_a" && distorter == "mod_lens"),
-            "{err}"
-        );
-        // A masked distorting module itself is refused too.
-        let err = build_chain(
-            &lookup,
-            &[masked_node("mod_lens")],
-            &image(),
-            &mut PipeState::from_image(&image()),
-            PipeKind::Full,
-        )
-        .unwrap_err();
-        assert!(
-            matches!(err, ChainError::MaskGeometry { ref id, .. } if id == "mod_lens"),
-            "{err}"
-        );
-    }
-
-    fn parametric_member() -> lightamer_blend::MaskShapeSettings {
-        use lightamer_blend::mask::{ParametricColorspace, ParametricShape, Shape};
-        let mut parameters = [0.0f32; 64];
-        for channel in parameters.as_chunks_mut::<4>().0 {
-            *channel = [0.0, 0.0, 1.0, 1.0];
-        }
-        lightamer_blend::MaskShapeSettings {
-            shape: Shape::Parametric(ParametricShape {
-                blendif: 1,
-                parameters,
-                boost: [0.0; 16],
-                colorspace: ParametricColorspace::Lab,
-                channel: 0,
-                in_out: 0,
-                disabled: 0,
-            }),
-            opacity: 1.0,
-            invert: false,
+        // The render's point transform chain replaces the old refusal: a
+        // drawn mask builds ahead of, behind and on a point-moving module.
+        let chains = [
+            vec![masked_node("mod_a"), node("mod_lens")],
+            vec![node("mod_lens"), masked_node("mod_a")],
+            vec![masked_node("mod_lens")],
+        ];
+        for nodes in chains {
+            build_chain(
+                &lookup,
+                &nodes,
+                &image(),
+                &mut PipeState::from_image(&image()),
+                PipeKind::Full,
+            )
+            .expect("a drawn mask builds regardless of the modules ahead");
         }
     }
 
-    fn parametric_masked_node(id: &str) -> PipeNode {
-        let mut blended = blend_node(id, 100.0);
-        if let Some(settings) = &mut blended.blend {
-            settings.mask = Some(lightamer_blend::MaskSpec::new(vec![parametric_member()]));
+    /// One committed node around a fake module that never processes.
+    fn committed(
+        id: &'static str,
+        module: Arc<dyn lightamer_iop_traits::IopModule>,
+    ) -> CommittedNode {
+        CommittedNode {
+            id: id.to_owned(),
+            multi: 0,
+            module,
+            data: Arc::new(FakeCommit),
+            blend: None,
         }
-        blended
     }
 
-    fn mixed_masked_node(id: &str) -> PipeNode {
-        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
-        let mut blended = blend_node(id, 100.0);
-        if let Some(settings) = &mut blended.blend {
-            settings.mask = Some(lightamer_blend::MaskSpec::new(vec![
-                MaskShapeSettings {
-                    shape: Shape::Circle(CircleShape {
-                        center: [0.5, 0.5],
-                        radius: 0.2,
-                        border: 0.05,
-                    }),
-                    opacity: 1.0,
-                    invert: false,
-                },
-                parametric_member(),
-            ]));
+    fn dim_record(width: i32, height: i32) -> BufGeometry {
+        BufGeometry {
+            buf_in: geom(0, 0, width, height),
+            buf_out: geom(0, 0, width, height),
         }
-        blended
+    }
+
+    /// A fake hook: backtransform maps x to `x * mul + add`, the forward hook
+    /// is its exact inverse, and both report `report`.
+    struct FakeHook {
+        desc: lightamer_iop_traits::ModuleDesc,
+        mul: f32,
+        add: f32,
+        report: bool,
+    }
+
+    impl FakeHook {
+        fn module(
+            id: &'static str,
+            mul: f32,
+            add: f32,
+            report: bool,
+        ) -> Arc<dyn lightamer_iop_traits::IopModule> {
+            Arc::new(Self {
+                desc: desc_with_flags(id, None),
+                mul,
+                add,
+                report,
+            })
+        }
+    }
+
+    impl lightamer_iop_traits::IopModule for FakeHook {
+        fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
+            &self.desc
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: PipeKind,
+        ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
+            Ok(Arc::new(FakeCommit))
+        }
+
+        fn distort_transform(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            pts: &mut [f32],
+            _ctx: lightamer_iop_traits::RoiCtx,
+        ) -> bool {
+            for pair in pts.as_chunks_mut::<2>().0 {
+                pair[0] = (pair[0] - self.add) / self.mul;
+            }
+            self.report
+        }
+
+        fn distort_backtransform(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            pts: &mut [f32],
+            _ctx: lightamer_iop_traits::RoiCtx,
+        ) -> bool {
+            for pair in pts.as_chunks_mut::<2>().0 {
+                pair[0] = pair[0] * self.mul + self.add;
+            }
+            self.report
+        }
+
+        fn process(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            _input: &lightamer_iop_traits::Plane<'_>,
+            _output: &mut lightamer_iop_traits::PlaneMut<'_>,
+            _rin: lightamer_iop_traits::Roi,
+            _rout: lightamer_iop_traits::Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), lightamer_iop_traits::PipeError> {
+            Err(lightamer_iop_traits::PipeError::Backend(
+                "geometry-only fake never processes".to_owned(),
+            ))
+        }
+    }
+
+    /// A fake that adds its own region width to x (forward subtracts), so a
+    /// wrong dimensions row record reads a different number.
+    struct FakeWidth {
+        desc: lightamer_iop_traits::ModuleDesc,
+    }
+
+    #[expect(clippy::cast_precision_loss)] // test widths stay far below 2^24
+    impl lightamer_iop_traits::IopModule for FakeWidth {
+        fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
+            &self.desc
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: PipeKind,
+        ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
+            Ok(Arc::new(FakeCommit))
+        }
+
+        fn distort_transform(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            pts: &mut [f32],
+            ctx: lightamer_iop_traits::RoiCtx,
+        ) -> bool {
+            let width = ctx.buf_in.width as f32;
+            for pair in pts.as_chunks_mut::<2>().0 {
+                pair[0] -= width;
+            }
+            true
+        }
+
+        fn distort_backtransform(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            pts: &mut [f32],
+            ctx: lightamer_iop_traits::RoiCtx,
+        ) -> bool {
+            let width = ctx.buf_in.width as f32;
+            for pair in pts.as_chunks_mut::<2>().0 {
+                pair[0] += width;
+            }
+            true
+        }
+
+        fn process(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            _input: &lightamer_iop_traits::Plane<'_>,
+            _output: &mut lightamer_iop_traits::PlaneMut<'_>,
+            _rin: lightamer_iop_traits::Roi,
+            _rout: lightamer_iop_traits::Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), lightamer_iop_traits::PipeError> {
+            Err(lightamer_iop_traits::PipeError::Backend(
+                "geometry-only fake never processes".to_owned(),
+            ))
+        }
     }
 
     #[test]
-    fn a_parametric_only_mask_is_exempt_from_the_geometry_gates() {
-        let lookup = table(vec![
-            Arc::new(FakeScale::new("mod_a", 1, 1)),
-            Arc::new(FakeScale::new("mod_lens", 1, 1).with_distort()),
-        ]);
-        // Parametric members read pixels, not coordinates: no geometry gate
-        // even after a point-moving module.
-        build_chain(
-            &lookup,
-            &[node("mod_lens"), parametric_masked_node("mod_a")],
-            &image(),
-            &mut PipeState::from_image(&image()),
-            PipeKind::Full,
-        )
-        .expect("a parametric-only mask is exempt behind a distorter");
-        // Nor on the distorting module itself.
-        build_chain(
-            &lookup,
-            &[parametric_masked_node("mod_lens")],
-            &image(),
-            &mut PipeState::from_image(&image()),
-            PipeKind::Full,
-        )
-        .expect("a parametric-only mask is exempt on a distorter");
-        // One drawn member in the group restores the gate.
-        let err = build_chain(
-            &lookup,
-            &[node("mod_lens"), mixed_masked_node("mod_a")],
-            &image(),
-            &mut PipeState::from_image(&image()),
-            PipeKind::Full,
-        )
-        .unwrap_err();
-        assert!(
-            matches!(err, ChainError::MaskGeometry { ref id, ref distorter }
-                if id == "mod_a" && distorter == "mod_lens"),
-            "{err}"
+    fn chain_space_backtransform_walks_the_chain_in_reverse() {
+        let chain = [
+            committed("mod_a", FakeHook::module("mod_a", 2.0, 0.0, true)),
+            committed("mod_b", FakeHook::module("mod_b", 1.0, 3.0, true)),
+        ];
+        let dims = [dim_record(400, 400), dim_record(400, 400)];
+        let space = ChainSpace::new(&chain, &dims, 0, 0);
+        // The masked node is `mod_b`: its backtransform runs first, then
+        // `mod_a`'s, so the chain is (x + 3) * 2 — never (x * 2) + 3.
+        assert_eq!(space.roi_to_input([1.0, 7.0]), [8.0, 7.0]);
+        assert_eq!(space.roi_to_input([0.5, -2.0]), [7.0, -2.0]);
+        // Forward is the exact inverse, chain head first.
+        assert_eq!(space.input_to_roi([8.0, 7.0]), [1.0, 7.0]);
+        assert_eq!(space.input_to_roi([7.0, -2.0]), [0.5, -2.0]);
+        for point in [[-3.5f32, 2.25], [0.0, 0.0], [1024.5, -7.75]] {
+            assert_eq!(space.input_to_roi(space.roi_to_input(point)), point);
+        }
+    }
+
+    #[test]
+    fn chain_space_ignores_each_hook_result() {
+        let dims = [dim_record(400, 400)];
+        // A hook that moves points yet reports false still moves them.
+        let mover = committed("mod_mover", FakeHook::module("mod_mover", 2.0, 0.0, false));
+        let space = ChainSpace::new(std::slice::from_ref(&mover), &dims, 0, 0);
+        assert_eq!(space.roi_to_input([3.0, 4.0]), [6.0, 4.0]);
+        // A false report with no movement is the identity.
+        let still = committed("mod_still", FakeHook::module("mod_still", 1.0, 0.0, false));
+        let space = ChainSpace::new(std::slice::from_ref(&still), &dims, 0, 0);
+        assert_eq!(space.roi_to_input([3.0, 4.0]), [3.0, 4.0]);
+    }
+
+    #[test]
+    fn chain_space_hands_each_node_its_own_row_record() {
+        let wide = committed(
+            "mod_wide",
+            Arc::new(FakeWidth {
+                desc: desc_with_flags("mod_wide", None),
+            }),
         );
-        let err = build_chain(
-            &lookup,
-            &[mixed_masked_node("mod_lens")],
-            &image(),
-            &mut PipeState::from_image(&image()),
-            PipeKind::Full,
-        )
-        .unwrap_err();
+        let narrow = committed(
+            "mod_narrow",
+            Arc::new(FakeWidth {
+                desc: desc_with_flags("mod_narrow", None),
+            }),
+        );
+        let chain = [narrow, wide];
+        let dims = [dim_record(100, 400), dim_record(400, 400)];
+        let space = ChainSpace::new(&chain, &dims, 0, 0);
+        // The masked node is `mod_wide`: it adds its own 400, then
+        // `mod_narrow` adds its 100. A shared record would add 100 or 400
+        // twice.
+        assert_eq!(space.roi_to_input([0.0, 0.0]), [500.0, 0.0]);
+        assert_eq!(space.input_to_roi([500.0, 0.0]), [0.0, 0.0]);
+    }
+
+    #[test]
+    fn chain_space_adds_the_loader_crop_outside_the_chain() {
+        let chain = [committed(
+            "mod_a",
+            FakeHook::module("mod_a", 2.0, 0.0, true),
+        )];
+        let dims = [dim_record(400, 400)];
+        let space = ChainSpace::new(&chain, &dims, 5, 7);
+        // Back: the chain transform first, the loader crop last.
+        assert_eq!(space.roi_to_input([3.0, 4.0]), [11.0, 11.0]);
+        // Forward: the crop first, the chain transform last.
+        assert_eq!(space.input_to_roi([11.0, 11.0]), [3.0, 4.0]);
+    }
+
+    #[test]
+    fn chain_space_batch_matches_pointwise_bitwise() {
+        let chain = [
+            committed("mod_a", FakeHook::module("mod_a", 2.0, 0.0, true)),
+            committed("mod_b", FakeHook::module("mod_b", 1.0, 3.0, true)),
+        ];
+        let dims = [dim_record(400, 400), dim_record(400, 400)];
+        let space = ChainSpace::new(&chain, &dims, -9, 4);
+        let origin = [
+            -3.5f32,
+            2.25,
+            0.0,
+            -0.75,
+            1024.5,
+            4096.25,
+            1.0 / 3.0,
+            -1.0 / 7.0,
+        ];
+        let mut batch = origin;
+        space.roi_to_input_points(&mut batch);
+        let mut pointwise = origin;
+        for pair in pointwise.as_chunks_mut::<2>().0 {
+            *pair = space.roi_to_input(*pair);
+        }
         assert!(
-            matches!(err, ChainError::MaskGeometry { ref id, .. } if id == "mod_lens"),
-            "{err}"
+            batch
+                .iter()
+                .zip(pointwise.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "batch backtransform differs from pointwise"
+        );
+        let mut batch = origin;
+        space.input_to_roi_points(&mut batch);
+        let mut pointwise = origin;
+        for pair in pointwise.as_chunks_mut::<2>().0 {
+            *pair = space.input_to_roi(*pair);
+        }
+        assert!(
+            batch
+                .iter()
+                .zip(pointwise.iter())
+                .all(|(a, b)| a.to_bits() == b.to_bits()),
+            "batch forward transform differs from pointwise"
         );
     }
 

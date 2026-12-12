@@ -46,8 +46,8 @@ use lightamer_sysmem::Budget;
 use super::budgeted::{BudgetedError, SharedFrame, alloc_shared};
 use super::cache::{PlaneCache, chain_keys_with_image};
 use super::chain::{
-    ChainError, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, build_chain, dimensions,
-    format_from_wire, format_to_wire, forward, to_wire,
+    ChainError, ChainSpace, CommittedNode, ModuleLookup, NodeGeometry, PipeNode, build_chain,
+    dimensions, format_from_wire, format_to_wire, forward, to_wire,
 };
 use super::kinds::{PipeKind, quota, quota_for, singlebuffer_floor, system_physical_memory};
 use super::negotiate::{ColorPlan, negotiate as negotiate_plan};
@@ -502,6 +502,14 @@ impl Pipe {
             None
         };
 
+        // The loader crop mask coordinates shift through (upstream rawprepare
+        // is the chain's first transform module; this pipe models the crop in
+        // the decoder, so it has no node here).
+        let crop = req
+            .image
+            .raw
+            .as_ref()
+            .map_or((0, 0), |raw| (raw.crop_x, raw.crop_y));
         let mut prev: Option<Arc<SharedFrame>> = None;
         let mut protected: HashSet<u64> = HashSet::new();
         // Running input format: node 0 reads the caller's frame (or the base
@@ -541,6 +549,25 @@ impl Pipe {
                     continue;
                 }
             }
+            // A drawn mask's coordinates ride the point transform chain of
+            // the modules up to this one, itself included
+            // (`DT_DEV_TRANSFORM_DIR_BACK_INCL`); a parametric member reads
+            // pixels, not coordinates, so only drawn groups build it. The
+            // identity is a ZST: nodes without a drawn mask pay nothing.
+            let drawn = node
+                .blend
+                .as_ref()
+                .and_then(|blend| blend.mask.as_ref())
+                .is_some_and(crate::chain::has_drawn_members);
+            let chain_space = drawn.then(|| {
+                let (prefix, _) = chain.split_at(index + 1);
+                let (row, _) = dims.split_at(index + 1);
+                ChainSpace::new(prefix, row, crop.0, crop.1)
+            });
+            let points_space: &dyn lightamer_blend::MaskSpace = match &chain_space {
+                Some(space) => space,
+                None => &lightamer_blend::IdentitySpace,
+            };
             let input: &Frame = match prev.as_ref() {
                 Some(upstream) => &upstream.frame,
                 None => base_plane.as_ref().map_or(req.input, |plane| &plane.frame),
@@ -646,6 +673,7 @@ impl Pipe {
                         convert,
                         converter.as_ref(),
                         req.image,
+                        points_space,
                     )?;
                     (plane, 1)
                 }
@@ -664,6 +692,7 @@ impl Pipe {
                     convert,
                     converter.as_ref(),
                     req.image,
+                    points_space,
                 )?,
             };
             self.last_trace.push(NodeReport::for_node(
@@ -1066,6 +1095,10 @@ fn check_input(id: &str, input: &Frame, geo: &NodeGeometry) -> Result<(), Render
 /// with different extents or strides are a typed refusal: every BLEND
 /// module this wave covers is roi-identity, so this only fires for a future
 /// geometry-changing blender.
+///
+/// `points_space` moves drawn-mask coordinates from the output region to the
+/// uncropped input frame (the render's [`ChainSpace`]; the identity when the
+/// group has no drawn member, which is all a parametric member needs).
 #[expect(clippy::too_many_lines)] // one seam: space gate, face checks, mask rasterize, uniform path
 fn apply_blend(
     node: &CommittedNode,
@@ -1073,6 +1106,7 @@ fn apply_blend(
     out: &mut Frame,
     geo: &NodeGeometry,
     image: &ImageInfo,
+    points_space: &dyn lightamer_blend::MaskSpace,
 ) -> Result<(), RenderError> {
     let Some(blend) = &node.blend else {
         return Ok(());
@@ -1139,32 +1173,24 @@ fn apply_blend(
                     node.id
                 )));
             }
-            // Masks are normalized in the uncropped frame; the loader crop is
-            // the only transform this wave models (B14-3a owns the rest). A
-            // preceding geometry module (or a scaled region) would need that
-            // chain, so refuse instead of rendering wrong coordinates. Only
-            // drawn members read image points; a parametric member reads the
-            // module's own input / output pixels, so a pure parametric group
-            // is exempt.
-            let full_frame = geo.input.x == 0
-                && geo.input.y == 0
-                && geo.input.scale.to_bits() == 1.0f32.to_bits()
-                && i32::try_from(image.width).is_ok_and(|w| geo.input.width == w)
-                && i32::try_from(image.height).is_ok_and(|h| geo.input.height == h);
-            if !full_frame && crate::chain::has_drawn_members(spec) {
+            // Drawn members read image coordinates, which `points_space`
+            // moves through the modules ahead; a scaled region has no
+            // full-resolution input pixels at all (the pipe has no scaled
+            // rendering path), so refuse it before any wrong mask.
+            let has_drawn = crate::chain::has_drawn_members(spec);
+            let scaled = geo.input.scale.to_bits() != 1.0f32.to_bits()
+                || geo.output.scale.to_bits() != 1.0f32.to_bits();
+            if has_drawn && scaled {
                 return Err(fail(format!(
-                    "node '{}' has a drawn mask on a geometry or scaled region; \
-                     mask coordinate transforms land in B14-3a",
-                    node.id
+                    "node '{}' carries a drawn mask on a region at scale {:?} in / {:?} out; \
+                     the pipe has no scaled rendering path, mask coordinates are \
+                     full-resolution input pixels",
+                    node.id, geo.input.scale, geo.output.scale
                 )));
             }
             let extent = out.extent();
-            // A RAW capture normalizes against the whole sensor and shifts by
-            // the loader crop; anything else is the effective frame itself.
-            let crop = image
-                .raw
-                .as_ref()
-                .map(|raw| lightamer_blend::CropSpace::new(raw.crop_x, raw.crop_y));
+            // A RAW capture normalizes against the whole sensor; anything
+            // else is the effective frame itself.
             let (mask_width, mask_height) = match image.raw.as_ref() {
                 Some(raw) => (
                     u32::try_from(raw.uncropped_width).map_err(|_| RenderError::Frame {
@@ -1175,10 +1201,6 @@ fn apply_blend(
                     })?,
                 ),
                 None => (image.width, image.height),
-            };
-            let space: &dyn lightamer_blend::MaskSpace = match &crop {
-                Some(crop) => crop,
-                None => &lightamer_blend::IdentitySpace,
             };
             let roi = lightamer_blend::RoiGeometry {
                 x: geo.output.x,
@@ -1215,7 +1237,7 @@ fn apply_blend(
             lightamer_blend::mask::rasterize_with_guides(
                 spec,
                 &roi,
-                space,
+                points_space,
                 guides.as_ref(),
                 &mut mask_plane,
             )
@@ -1261,6 +1283,7 @@ fn run_untiled(
     convert: Option<LabDirection>,
     converter: Option<&LabConverter>,
     image: &ImageInfo,
+    points_space: &dyn lightamer_blend::MaskSpace,
 ) -> Result<SharedFrame, RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -1340,7 +1363,7 @@ fn run_untiled(
             tile: None,
             source,
         })?;
-    apply_blend(node, input_frame, &mut out.frame, geo, image)?;
+    apply_blend(node, input_frame, &mut out.frame, geo, image, points_space)?;
     Ok(out)
 }
 
@@ -1373,6 +1396,7 @@ fn run_tiled(
     convert: Option<LabDirection>,
     converter: Option<&LabConverter>,
     image: &ImageInfo,
+    points_space: &dyn lightamer_blend::MaskSpace,
 ) -> Result<(SharedFrame, u32), RenderError> {
     check_input(&node.id, input, geo)?;
     let mut out = alloc_room(
@@ -1482,7 +1506,7 @@ fn run_tiled(
             _ => None,
         };
         let input_frame = converted_plane.as_mut().map_or(input, |plane| &plane.frame);
-        apply_blend(node, input_frame, &mut out.frame, geo, image)?;
+        apply_blend(node, input_frame, &mut out.frame, geo, image, points_space)?;
     }
     Ok((out, calls))
 }
@@ -2170,6 +2194,7 @@ mod tests {
             &mut out,
             &geo,
             &ImageInfo::new(8, 8, ColorSpace::Rgb),
+            &lightamer_blend::IdentitySpace,
         )
         .unwrap();
         let mut expected = input.as_slice().to_vec();
@@ -2200,6 +2225,7 @@ mod tests {
             &mut out,
             &geo,
             &ImageInfo::new(8, 8, ColorSpace::Rgb),
+            &lightamer_blend::IdentitySpace,
         )
         .unwrap_err();
         assert!(matches!(err, RenderError::Frame { .. }));
@@ -2325,7 +2351,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_blend_refuses_a_mask_off_the_identity_geometry() {
+    fn apply_blend_refuses_a_drawn_mask_on_a_scaled_region() {
         use crate::fakes::FakeScale;
         use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
         let module = Arc::new(FakeScale::new("mod_a", 1, 1));
@@ -2347,22 +2373,41 @@ mod tests {
             blend: Some(blend),
         };
         let input = pattern_frame(8, 8);
-        let mut out = input.clone();
-        // The input region is offset by one pixel: a geometry module sits
-        // ahead, so the mask coordinates would be wrong.
+        // A half-scale region has no full-resolution input pixels: the pipe
+        // has no scaled rendering path, so a drawn mask is refused typed.
+        let scaled = GeomRoi::new(0, 0, 8, 8, 0.5).unwrap();
         let geo = super::NodeGeometry {
-            input: geom(1, 0, 8, 8),
-            output: geom(1, 0, 8, 8),
+            input: scaled,
+            output: scaled,
         };
+        let mut out = input.clone();
         let err = super::apply_blend(
             &node,
             &input,
             &mut out,
             &geo,
             &ImageInfo::new(8, 8, ColorSpace::Rgb),
+            &lightamer_blend::IdentitySpace,
         )
         .unwrap_err();
-        assert!(matches!(err, RenderError::Frame { .. }), "{err:?}");
+        assert!(matches!(&err, RenderError::Frame { .. }), "{err:?}");
+        assert!(err.to_string().contains("scaled rendering path"), "{err}");
+        // An offset region at scale 1 renders: the transform chain (the
+        // identity here) owns every coordinate move, not a gate.
+        let offset = super::NodeGeometry {
+            input: geom(1, 0, 8, 8),
+            output: geom(1, 0, 8, 8),
+        };
+        let mut out = input.clone();
+        super::apply_blend(
+            &node,
+            &input,
+            &mut out,
+            &offset,
+            &ImageInfo::new(8, 8, ColorSpace::Rgb),
+            &lightamer_blend::IdentitySpace,
+        )
+        .expect("an offset region renders through the mask space");
     }
 
     /// An 8x8 Lab frame whose L runs with x (`L = (x + 0.5) * 100 / 8`),
@@ -2409,7 +2454,7 @@ mod tests {
     }
 
     #[test]
-    fn apply_blend_exempts_a_parametric_only_mask_from_the_geometry_gate() {
+    fn apply_blend_parametric_members_ignore_geometry_and_mix_with_drawn_ones() {
         use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
         let module =
             Arc::new(FakeScale::new("mod_a", 1, 1).with_colors(ColorSpace::Lab, ColorSpace::Lab));
@@ -2434,8 +2479,15 @@ mod tests {
             0.4, 0.6, 1.0, 1.0,
         ])]));
         let mut out = input.clone();
-        super::apply_blend(&pure, &input, &mut out, &offset, &image)
-            .expect("a parametric-only mask is exempt from the geometry gate");
+        super::apply_blend(
+            &pure,
+            &input,
+            &mut out,
+            &offset,
+            &image,
+            &lightamer_blend::IdentitySpace,
+        )
+        .expect("a parametric-only mask renders on an offset region");
         // The mask plane reads the input L ((x + 0.5) * 12.5): below 40 the
         // range is off, above 60 it is full, and the feather is partial.
         for y in 0..8 {
@@ -2459,12 +2511,20 @@ mod tests {
             output: geom(0, 0, 8, 8),
         };
         let mut full = input.clone();
-        super::apply_blend(&pure, &input, &mut full, &identity, &image)
-            .expect("identity geometry renders");
+        super::apply_blend(
+            &pure,
+            &input,
+            &mut full,
+            &identity,
+            &image,
+            &lightamer_blend::IdentitySpace,
+        )
+        .expect("identity geometry renders");
         for (offset, identity) in out.as_slice().iter().zip(full.as_slice()) {
             assert_eq!(offset.to_bits(), identity.to_bits());
         }
-        // One drawn member in the group restores the geometry gate.
+        // One drawn member in the group renders too: the old geometry gate
+        // is gone, and the fetched chain space (the identity here) places it.
         let mixed = node(lightamer_blend::MaskSpec::new(vec![
             MaskShapeSettings {
                 shape: Shape::Circle(CircleShape {
@@ -2478,13 +2538,20 @@ mod tests {
             parametric_member([0.4, 0.6, 1.0, 1.0]),
         ]));
         let mut out = input.clone();
-        let err = super::apply_blend(&mixed, &input, &mut out, &offset, &image).unwrap_err();
-        let detail = match err {
-            RenderError::Frame { detail } => Some(detail),
-            _ => None,
-        };
-        let detail = detail.expect("the mixed group is a typed frame refusal");
-        assert!(detail.contains("drawn mask on a geometry"), "{detail}");
+        super::apply_blend(
+            &mixed,
+            &input,
+            &mut out,
+            &offset,
+            &image,
+            &lightamer_blend::IdentitySpace,
+        )
+        .expect("a mixed group renders on an offset region");
+        // The circle covers the region's center (pixel 4,4), where the
+        // parametric member alone stays partial: the fold is full there.
+        let center = (4 * 8 + 4) * 4 + 3;
+        assert_eq!(out.as_slice()[center].to_bits(), 1.0f32.to_bits());
+        assert!(full.as_slice()[center] < 1.0, "parametric stays partial");
     }
 
     #[test]
@@ -5381,5 +5448,51 @@ mod tests {
         };
         let bare_out = bare.render(&bare_req).expect("bare render");
         assert_ne!(tiled_out.frame().as_slice(), bare_out.frame().as_slice());
+    }
+
+    #[test]
+    fn tiled_blend_behind_a_crop_matches_untiled_bitwise() {
+        use lightamer_iop_geom::modules::crop::CropModule;
+        let lookup = table(vec![
+            Arc::new(CropModule),
+            Arc::new(TiledGain::new("mod_g")),
+        ]);
+        let image = image();
+        let input = pattern_frame(64, 64);
+        let mut crop_params = no_params();
+        crop_params.insert("cx".to_owned(), json!({"type": "float", "value": 0.25}));
+        crop_params.insert("cy".to_owned(), json!({"type": "float", "value": 0.25}));
+        crop_params.insert("cw".to_owned(), json!({"type": "float", "value": 0.75}));
+        crop_params.insert("ch".to_owned(), json!({"type": "float", "value": 0.75}));
+        crop_params.insert("ratio_n".to_owned(), json!({"type": "int", "value": 0}));
+        crop_params.insert("ratio_d".to_owned(), json!({"type": "int", "value": 1}));
+        let nodes = vec![
+            PipeNode {
+                id: CropModule.desc().id.to_owned(),
+                multi: 0,
+                params: crop_params,
+                blend: None,
+            },
+            mask_node("mod_g", 2.0, 0.2),
+        ];
+        let final_out = geom(0, 0, 32, 32);
+        // The 32x32 masked frame is 16_384 bytes per plane: factor 8 needs
+        // 131_072, so 100_000 tiles while input, output and the two tile
+        // scratches (65_536) still fit.
+        let mut tiled = Pipe::with_budget_and_floor(PipeKind::Full, 100_000, 0);
+        let tiled_out = render_ok(&mut tiled, &nodes, &lookup, &image, &input, final_out);
+        let mut plain = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let plain_out = render_ok(&mut plain, &nodes, &lookup, &image, &input, final_out);
+        assert_eq!(tiled_out.frame().as_slice(), plain_out.frame().as_slice());
+        let trace = tiled.last_trace();
+        assert_eq!(trace.len(), 2);
+        assert!(
+            trace.last().is_some_and(|report| report.process_calls > 1),
+            "the masked node must tile"
+        );
+        assert_eq!(
+            plain.last_trace().last().map(|report| report.process_calls),
+            Some(1)
+        );
     }
 }

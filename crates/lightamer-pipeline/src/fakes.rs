@@ -70,7 +70,7 @@ impl FakeScale {
     }
 
     /// Makes the fake's point transform non-identity (translates by one
-    /// pixel), for the drawn-mask geometry gate.
+    /// pixel), for the drawn-mask transform chain tests.
     pub fn with_distort(mut self) -> Self {
         self.distort = true;
         self
