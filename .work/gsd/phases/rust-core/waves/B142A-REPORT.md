@@ -8,6 +8,8 @@
   - `6fb31a9e` feat(oracle): extract every blend row the twelve modes need（§2.2 对照架）
   - `03ded722` feat(blend): twelve blend modes bitwise against the oracle（§2.3 模型与运算）
   - `e40955df` test(blend): mode-by-mode bitwise gates over both spaces（§2.4 规格级门）
+  - `24b5c082` fix(oracle): drop the stale lab-normal bounds from the FFI door（自审 error 修复 + 两条 minor）
+  - `b0048e82` docs(work): B14-2a lane report and review logs
 - 对照架两个计数的新值：
   - `sh crates/lightamer-oracle/tools/extract.sh --pins` → `dt|0217b5f1d5: 477` + `rs|…: 1` = **478**（`blend` 模块 3 → 28 段）。
   - `CI=1 cargo xtask check-oracle-symbols` → `oracle-symbols OK: 3 archives, 522 global symbols, no duplicates`（基线 498）。
