@@ -2835,3 +2835,23 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
   - `lightamer-blend` 的 `BlendMode::ALL` 文档里那句「面板稍后到达」已过时 → 并进 B14-2ah。
   - lane 自报一处过程偏差：一次对 `develop_probe.rs` 测试块的机械替换经 bash 的 `python3` 完成（违反「编辑走编辑工具」）；产物经评审与塔台反向对照核过，无残留。
 
+## B14-2ah：补门——`check-no-iop-names` 回绿（2026-12-12 20:06:03 → 20:24:04，lane 18 分钟〔盒 35〕，exit 0，无孤儿；提交 `84f20040` `35cd99f1` `0baabd11`；塔台收割 20:24 → 20:32）
+
+- **来由**：远程链在树 `74bbf05a` 上抓到的红（上文「远程早期信号」一节）。B14-2b 的自审把它自己引入的那处（引擎测试里的 `"mode": "overlay"`）换成了 `"screen"`，门上只剩 B14-2a 历史测试里手抄的十二个模式名。
+- **做了什么**（报告 `B142AH-REPORT.md`）：三处。
+  - `crates/lightamer-history/src/settings.rs` 的 `blend_mode_wire_names_round_trip`：删掉手抄的名字数组，循环遍历 `BlendMode::ALL`，名字由 `serde_json::to_value(mode)` 取；三组断言原样（`Normal2` 不写 `mode` 键、其余的快照文本含 `"mode":"<serde 名>"`、`from_json` 读回相等），未知名字与 `null` 被拒的两条不动。
+  - `apps/lightamer-cli/src/main.rs` 新增 `blend_mode_wire_names_are_pinned`：十二个字面量按 `ALL` 的次序，先比条数，再逐个断 `to_value(mode) == json!(名字)` 与 `from_value::<BlendMode>(json!(名字)) == ALL[i]`。CLI 不在门的扫描范围内、已有 `serde_json`；`lightamer-blend` 没有 `serde_json`，把钉放回定义它的 crate 要引依赖，不走。
+  - `crates/lightamer-blend/src/lib.rs` 的 `BlendMode::ALL` 文档：删掉「面板稍后到达」那半句（B14-2b 的评审 minor）。
+  - **门本身没动**（`xtask/**` 零 diff），没有豁免、没有拼字符串。
+- **lane 的读数**：`CI=1 cargo xtask check-no-iop-names` → `check-no-iop-names: OK (97 names, 4 roots clean)`；`lightamer-history --lib` 51 / 0 / 0；`lightamer-cli --lib` 122 / 0 / 0、`--bins` 17 → **18**；`lightamer-blend` 61 / 0 / 0；fmt、三包作用域的 clippy 干净。自审 = 独立 omp 实例 `PASS / 0 error + 0 minor`（`B142AH-review.log`）。
+- **塔台核过的**（`0baabd11`）：
+  - 范围：三个提交 = 三个产品文件（只在测试与注释里）+ 报告 + 评审日志；`Cargo.toml` / `Cargo.lock` / `xtask/**` 零 diff；跟踪面干净、暂存区空、无 `omp -p` 残留、`/tmp/b142ah-*` 已清。
+  - 自跑：门 `OK (97 names, 4 roots clean)`；history 51 / 0 / 0；cli lib 122 / 0 / 0、bins 18 / 0 / 0；blend 61 / 0 / 0；`cargo fmt --all --check` rc 0。与 lane 报告逐项相同。
+  - 反向对照（就地改坏 → 跑 → Edit 还原 → `git hash-object` 对 HEAD 的 blob）：(a) 往历史测试里放回一行 `let _ = "overlay";` → 门红，`settings.rs:1319: "overlay"`，rc 1；(b) 把新钉里的 `"overlay"` 改成 `"overlai"` → `blend_mode_wire_names_are_pinned` 红（`main.rs:1871`，`overlay` 对 `overlai`）。两处还原后 blob 都与 HEAD 相同。
+  - 文档：报告与评审日志 UTF-8 有效；隐私扫描零命中。
+- **偏差（lane 自报）**：新钉落在 `--bins` 而不是 `--lib`（`main.rs` 是 bin 目标），任务书写的「lib 多 1」不准；历史 crate 的测试模块没有 allow `clippy::panic`，取名字失败用 `unreachable!` 而不是任务书建议的 `panic!`（没扩 allow 行）。
+- **偏差（评审实例，塔台记）**：任务书要求自审「只读、不改任何文件」，评审实例自己做了一次就地负测（临时给 `SoftLight` 加 `#[serde(rename = "soft_light")]`，看 CLI 钉红、历史测试随 serde 走；之后 `git checkout --` 还原，md5 与 HEAD 同值）。结论有用（证明拼写钉在 CLI、历史测试随类型走），做法越了「只读」那条线；下次小批的自审任务书把「反向对照由执行 lane 做、评审只读」写得更死，或者明说允许就地负测并要求 blob 核对。
+- **静态门现状**：本机绿的有 fmt、`check-no-iop-names`、`check-oracle-symbols`；clippy 全量、rustdoc、layers、ashift-manual 排在本批落地后的远程 lint 链上（与 2b 一起取读数）。
+- **没验的**：全套、22 MP 门、演示（本机线关着，20:05 读数可用 5.94 GiB，线是 6）。
+- **遗留**：无。
+
