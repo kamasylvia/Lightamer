@@ -1150,7 +1150,7 @@ fn parse_tonecurve(text: &str) -> Result<xmp::ToneCurveParams, Failure> {
     })
 }
 
-/// Reads the repeatable mask flags into one drawn mask, in flag order.
+/// Reads the repeatable mask flags into one mask (drawn and/or parametric), in flag order.
 /// The mask hangs on the single `--blend` module (see `apply_mask`); with no
 /// mask flag the request carries `None`.
 fn mask_opt(args: &Args) -> Result<Option<lightamer_blend::MaskSpec>, Failure> {
@@ -2098,6 +2098,20 @@ mod tests {
             "in:0,0,1,1;out",
         ] {
             assert_usage(parse_mask_parametric(text));
+        }
+        // The same side repeated: the last range wins (the bits are computed
+        // from the final range, not from each segment).
+        let repeated = ok(mask_opt(&args(&[(
+            "--mask-parametric",
+            Some("in:0.9,1,1,1;in:0.4,0.6,1,1"),
+        )])))
+        .expect("mask parses");
+        match &repeated.shapes[0].shape {
+            Shape::Parametric(parametric) => {
+                assert_eq!(&parametric.parameters[0..4], &[0.4, 0.6, 1.0, 1.0]);
+                assert_eq!(parametric.blendif, 1, "the last range sets the bit");
+            }
+            _ => panic!("shape must be the parametric member"),
         }
     }
 

@@ -269,7 +269,9 @@ fn parametric_member_blends_through_the_lab_guides() {
     let at = |x: usize| x * 4; // row 0, four lanes per pixel
     let lane = |frame: &Frame, x: usize, channel: usize| frame.as_slice()[at(x) + channel];
     // The blend row overwrites alpha with the mask value: a direct read of
-    // the parametric plane, no colour arithmetic in the way.
+    // the parametric plane, no colour arithmetic in the way. Upstream does
+    // the same (`src/develop/blends/blendif_lab.c:392` writes
+    // `local_opacity` into the fourth lane; `mix_lab_pixel` transcribes it).
     for x in 0..16 {
         let mask = lane(&masked, x, 3);
         if x <= 5 {

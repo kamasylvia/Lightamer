@@ -2442,6 +2442,11 @@ fn run_parametric_variant(
 
 /// Three parametric variants against the pinned baseline: highlight, shadow
 /// (the open low end), and a circle ∩ highlight minimum fold.
+///
+/// Measured band on the CC0 DNG22 (2026-12-12): highlight near-noblend
+/// 7.15% / near-empty 67.13%, shadow 67.14% / 7.15%, circle inside
+/// 14.88% / 46.27% and outside 99.63%; the thresholds are 5% / 5% and
+/// 99%, so a drifting sample or curve trips the gate rather than the mask.
 #[test]
 #[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + six masked renders)"]
 fn parametric_matches_baseline() {

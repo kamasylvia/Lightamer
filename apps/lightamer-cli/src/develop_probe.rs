@@ -65,8 +65,8 @@ pub struct ProbeRequest {
     /// Uniform blends to hang on chain nodes: `(module id, opacity percent)`.
     /// Unknown modules and modules without blending are render errors.
     pub blends: Vec<(String, f64)>,
-    /// Drawn mask attached to the single `--blend` module (`None` = uniform
-    /// blending or no blending at all).
+    /// Mask (drawn and/or parametric) attached to the single `--blend` module
+    /// (`None` = uniform blending or no blending at all).
     pub mask: Option<lightamer_blend::MaskSpec>,
 }
 
