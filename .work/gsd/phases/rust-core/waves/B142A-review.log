@@ -1,0 +1,41 @@
+FAIL / 1 error + 2 minor
+
+B14-2a（`e83ad089..HEAD`，四提交：8544b4ba 钉子 / 6fb31a9e 对照架 / 03ded722 运算 / e40955df 门）独立自审。只读方式：未改任何被跟踪文件，未跑 `cargo clean`/删 target/`git commit`/`git checkout`；反向对照一律没做。上游只经 `git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读。
+
+## 1. error
+
+1. `crates/lightamer-oracle/csrc/blend_tu.c:251-260` vs `crates/lightamer-oracle/src/lib.rs:1279-1287`、`:8311-8330` —— `oracle_blend_lab_normal` 的 C 门在本批从 7 参改成 5 参（min/max 收进 TU 常量 `ORACLE_BLEND_LAB_MIN/MAX`，与其余 Lab 门统一），但 Rust 侧 `extern "C"` 声明仍是 7 参、`probe_blend_lab_normal` 仍传 7 个实参（`unused.as_ptr()` 两次）。
+   为什么是 error：Rust 声明与 C 定义签名不一致的跨语言调用是未定义行为（C11 6.5.2.2p2/p9；Rust FFI 契约同理）；今天只因 arm64/x86_64 把多余两个寄存器实参忽略才侥幸逐位正确，换个调用约定（或将来 C 门重新读第 6/7 参）即静默错位。`check-oracle-symbols` 只数符号名、不校验签名，`blend_oracle` 门也照绿，属对照架契约违规且门无法兜底。同时 `probe_blend_lab_normal` 的文档与 SAFETY 注释（「`min`/`max` ride zeroed: the unbounded leg never reads them」）已与 C 侧事实不符——门里根本没有这两个参数了。
+   建议：删掉 extern 的 `min`/`max` 两行与探针里的 `unused`（与 `probe_blend_lab_bounded` 等 5 参形态一致），并把那段文档改为「the door bakes the entry's fixed bounds; the unbounded row never reads them」。
+
+## 2. minor
+
+1. `crates/lightamer-blend/src/lib.rs:81-85` —— `BlendMode::ALL` 文档称「unit tests, gates, and the panel description iterate this」，但本波没有 panel（模块文档自己写明引擎/XMP 接线归 B14-2b/2c）。文档指向不存在的消费点，后续读者会以为面板已在树里。
+   建议：改成「gates and unit tests」，或写明 panel 消费在 B14-2c。
+
+2. `crates/lightamer-blend/src/lib.rs:504-538`（lighten/darken），同形见 `:547-552`、`:658-672`、`:681-705`、`:714-737` —— Lab 行把 scale 后的第四道（`a3`）解构出来只为交给 `finish_lab`，而 `finish_lab` 会丢弃它并用蒙版值盖写 `out[3]`。代码读起来像输入 alpha 参与了运算；上游对应写法是 tb[3] 未改、rescale 后无条件 `out[j+3] = local_opacity`。
+   建议：传 `0.0` 或在 `finish_lab` 上补一行注释说明第四道恒被盖写（不改任何输出位）。
+
+## 3. 逐项核查（均通过，除上列 error）
+
+1. **逐位性（22 行 × 2 空间）**：逐个对照 `upstream/*.inc` 与 `lib.rs`：RGB 十一行（normal4/unbounded、bounded、lighten、darken、multiply、average、add、subtract、difference、screen、overlay、softlight）与 Lab 十一行全部式子一致——`a*(1-m)+f*m` 的运算次序与括号、`(a+b)/2` 与 `0.5*(a+b)` 保持上游拼写、`(b+a)-1`、`(b+a)-|min+max|`、multiply/screen/overlay/softlight 的 a/b 道消费**更新后**的 `tb[0]`、lighten 的 `>` / darken 的 `<` 三元（非 `fmaxf/fminf`）、difference2 的 `max3f` 次序 `fmaxf(fmaxf(a,b),c)`（Rust `d0.max(d1).max(d2)` 同序）、RGB screen/overlay/softlight 的 `la/lb` 先 clamp 再进式子、Lab screen/overlay/softlight 的 `lmax=|max0|+|min0|` 平移与回移、`_CLAMP`↔`clamp_lab`（`max(min)` 后 `min(max)`）、`clamp_simd`↔`clamp01`；全文件无 `mul_add`。Lab 的 min/max 常量 = `blendif_lab.c:1481-1482` 逐字。
+2. **normal2 不变**：`blend_oracle.rs` 既有三测试零改动仍绿（6/6）；`cache.rs::blend_without_mode_keeps_the_b14_2a_chain_keys` 三个 u64 与 8544b4ba 钉值逐字相同（03ded722 只加了数字分隔符）；`settings.rs::blend_without_mode_serializes_the_b14_2a_baseline` 钉的整串 JSON 无 `mode`；`BlendSettings.mode` 缺省 `skip_serializing_if`，`hash64` 走 canonical JSON 自动跟随。
+3. **缓存键**：`cache.rs:187-190` 仅 `mode != Normal2` 才折 `b"mode"` + 显式 `mode_tag`（`match` 全臂，无 `as u8`），标签与 `b"blend"`/`b"mask"` 不撞；负测四断言齐（上游键不变、本节点变、下游变、回 Normal2 = 原键）。
+4. **对照架**：`csrc/blend_tu.c` 22 个新门全部只转发（`_BLEND_FUNC` 宏 + `for_each_channel` 4 道循环与上游 `dttypes.h` 一致，`DT_PIXEL_SIMD_CHANNELS=4` 已核）；`upstream/*.inc` 25 个新片段全部由 `extract.sh` 生成（`--check` 28/28 OK）；`--pins` 总数守卫 478 通过；`build.rs` 列表与 `cargo:rerun-if-changed` 覆盖新片段；`check-oracle-symbols` → 522 global symbols，无重复。
+5. **门质量**：`blend_oracle.rs` 新段每模式 × 每空间覆盖均匀（6 个不透明度）+ 蒙版（100/50）+ 随机两面（13/37 px，含 NaN/±inf）两路，12×2 全到；RGB 矩阵 8×8×5=320 px 含 `-0.0/0.0`、负数、1.5、蒙版端点 0/1 与羽化带；Lab 15625 px（`976×16+9`，行尾不整除 16）含 L `-10..130`、a/b `±153.6`（超 ±1 缩放域）；非平凡断言每非 normal2 模式至少一处异于 normal2 且 RGB 蒙版输出异于两面——若 `apply_*` 丢模式会整体相等而红，非假绿。
+6. **规约**：`cargo fmt --all --check` OK；`Scripts/rust-test.sh` 那条 clippy（`--workspace --all-targets --locked -D warnings -D clippy::perf -D indexing_slicing/unwrap_used/expect_used/panic/todo/unimplemented`）全绿；新公开项（`BlendMode`、`ALL`、`mode` 字段、`with_mode`、六个 `*_mode` 入口、oracle 探针）均有文档注释；serde `softlight` 拼写 = GUI 名，`ALL` 次序 = `blend_gui.c:59-145` 过滤后次序（normal2/average/difference2/bounded/lighten/darken/screen/multiply/add/subtract/overlay/softlight），模式码单测 12 值与 `blend_mode_enum.inc` 一致；四提交均 `refs #32`，无 `fixes`/`closes`。
+7. **范围**：`git diff --stat e83ad089..HEAD` 42 文件，除派发单内文件外仅 `tests/parametric_render.rs` 6 行（6 处 `mode: Normal2` 纯增行，申报偏差，已核无其他改动）；四份 README 为状态行同步，无越界。
+
+## 4. 实跑记录（均 CI=1，仓库根）
+
+- `cargo fmt --all --check` → FMT-OK
+- `cargo clippy --workspace --all-targets --locked -j6 -- -D warnings -D clippy::perf -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented` → Finished，无告警转错
+- `cargo xtask check-oracle-symbols` → `oracle-symbols OK: 3 archives, 522 global symbols, no duplicates`
+- `sh crates/lightamer-oracle/tools/extract.sh blend --check` → 28 全部 OK
+- `sh crates/lightamer-oracle/tools/extract.sh --pins` → 478 段（blend 28），rc=0
+- `cargo test -p lightamer-blend` → 61 passed / 0 failed
+- `cargo test -p lightamer-history` → 51 passed / 0 failed（+1 doctest）
+- `cargo test -p lightamer-pipeline --test blend_oracle` → 6 passed / 0 failed
+- `cargo test -p lightamer-pipeline --lib -- cache` → 28 passed / 0 failed（含两条 B14-2a 钉子与 render 全部缓存测试）
+
+结论：运算面与门面按任务书全部达标；唯一 error 是对照架 `oracle_blend_lab_normal` 的 C/Rust 签名漂移（改 5 参未同步 Rust 7 参），修一处 extern + 探针即可，不影响已测出的逐位结果。

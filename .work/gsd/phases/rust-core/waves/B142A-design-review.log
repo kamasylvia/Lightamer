@@ -1,0 +1,39 @@
+NO-GO
+
+结论：核心路线（22 个新行函数 + 既有 normal 不变 + 模式入缓存键）成立，转写式子本身没有发现会注定失败的错误；但 §2.4 的非平凡性/端点断言按现设计会红或假绿，Lab 的 a/b 更新 tb[0] 清单漏三处，另有 API、对照架与范围问题。先处置 1-7、10-11 再写代码。
+
+1. [error] `.work/gsd/phases/rust-core/waves/B142A-prompt.md` §2.4（:105-114）与设计 C：“每个用例断言输出 ≠ 输入面且 ≠ 模块输出面（至少一像素）”——按设计的 opacity 集 {0,25,50,80,100} 不可能成立：opacity 0 / mask 0 时每个模式对有限非零 a 的输出就是 a；opacity 100 时 Normal2 对 b 的输出就是 b。行函数又恒写 `out[j+3] = m`，a/b 的第四通道可任意，断言会靠 alpha 假绿；若用浮点 `!=`，NaN 还会无条件通过。修法：非平凡性只在一个专门的子集上断言（opacity=50、m∈(0,1)、mode≠Normal2、取 `f(a,b)` 的位不等于 a 且不等于 b 的像素），比较用 `to_bits` 且明确只比 RGB 三通道（或把 alpha 固定为同一个值再比四通道）；“每个用例”改成“每个模式至少一个用例”。端点恒等式另立测试（见下条）。
+
+2. [error] `B142A-prompt.md` §1 风险 3 “m=0 时输出必须逐位等于输入面”；设计 C1 的像素面同时含 `-0.0` 与 NaN/±inf。反例：a=-0.0、b=+0.5、m=0，Normal2 的 `(-0.0)*1 + (+0.5)*0 = -0 + +0 = +0`，按 `to_bits` 不等于输入 -0.0；b=NaN/±inf 时 `b*m` 为 NaN，输出也不是 a。修法：恒等式只对“有限、非 -0、无 NaN/±inf”的面断言；把 -0/NaN/±inf 放进与对照架的逐位比较（那里两边的 IEEE 行为一致），不要拿来断言“等于输入”。
+
+3. [error] 设计 A4 与 `B142A-prompt.md` §2.4 的自查清单只写了 “Lab 的 overlay / softlight / multiply 的 a/b 两式用更新后的 tb[0]”。上游 `blendif_lab.c` 里 **lighten :397-423、darken :426-452、screen :623-656** 的 tb[1]/tb[2] 同样用更新后的 `tb[0]`：lighten/darken 用 `fabsf(tb[0] - ta[0])`，screen 用 `tb[0] / f`。只按“三家”转写会让这三个模式逐位对不上。修法：清单写全六家；Rust 里先算 `let new_l = ...;`，再以 `new_l` 参与 a/b 式；禁止用 `la`/`lb`/原始 `tb[0]` 顶替。
+
+4. [error] 设计 A4 的“22 个私有逐像素函数（`mix_rgb_normal` … `mix_rgb_softlight`；`mix_lab_normal` …）”。若 normal 也在这 22 个名字里，每空间 12 个、合计 24；若是“22 个新增（不含 normal）”，就应写 11+11，并明确既有 `mix_rgb_pixel`/`mix_lab_pixel` 保留还是改名。设计 C1 又写“每色彩空间 × 每模式”，按 `ALL` 的 12 个会变成 24 道门而不是 22 道。修法：统一口径为“22 个新增 + 既有 normal 两个”；分派 12 臂/空间；门写 22 个新模式（Normal2 已有既有门），或写 24 并说明 normal 重复覆盖。
+
+5. [error] 设计 A2 的 `BlendSettings::with_mode(opacity: f64, mode: BlendMode)` 没有 `Result`。公开构造器若直接收 f64→f32 会绕过 `checked` 的 0-100/有限性校验，已有 `masked_blend_refuses_a_short_mask` 一类测试的约束会被新入口破坏。修法：`pub fn with_mode(opacity: f64, mode: BlendMode) -> Result<Self, BlendError> { Ok(Self { mode, ..Self::checked(opacity)? }) }`，并加一条非法 opacity 的负测。
+
+6. [warn] 设计 A2 的 `skip_serializing_if = "BlendMode::is_normal2"`。方法写法本身合法；但 serde 的派生代码在 `BlendSettings` 所在模块展开，若 `BlendMode` 放进 `modes.rs` 而 `BlendSettings` 留在 `lib.rs`，私有 `is_normal2` 编译不过。修法：两者同放 `lib.rs`，或把 `is_normal2` 设 `pub(crate)`/`pub`（`pub` 时要写文档，workspace `missing_docs = "deny"`），并补 `#[derive(Default)]` + `#[default]` 的测试。
+
+7. [warn] 设计 B2 少了任务书 §2.2 明列的 `max3f` 非静态纯转发包装：只写了 22 个行函数转发 + `oracle_blend_mode_codes`。`max3f` 是 `static inline`，行函数内部调用没问题，但任务书要求把它引出来；这会影响 `check-oracle-symbols` 的计数（498→521，若加 `max3f` 则 522）与 README 表。修法：加 `oracle_max3f`（必要时加 `probe_max3f` 与一条 NaN/次序测试），报告实际计数。
+
+8. [warn] 设计 A6 用 `mode as u8` 作缓存折叠标签，与 `crates/lightamer-pipeline/src/cache.rs:220` 的既有约定冲突：`space_tag` 注释明写“never `as u8`: enum order is not a stability contract”。键只在本进程内用，不是正确性错误，但隐式判别值会随变体插入/重排漂移，且与 2b 的 XMP 数值无关。修法：加显式 `fn mode_tag(mode: BlendMode) -> u8` 的 match（或显式判别值），并在 `cache.rs` 负测里钉住“Normal2 不折、非 Normal2 折、只改模式时本节点及下游变、上游不变”。`b"mode"` 与既有 `b"blend"`/`b"mask"` 不冲突（实测只有这两枚标签）。
+
+9. [warn] `BlendMode` 的声明顺序（设计 A1：Normal2、Bounded、Lighten、…）与 `ALL` 的 GUI 顺序（normal2、average、difference2、bounded、…）不同；`#[repr(u8)]` + `as u8` 得到的是声明序号，不是 `ALL` 下标，也不是上游 0x18/0x19/…。修法：文档写清“判别值只给缓存用”；`blend_mode_codes()` 的输出次序固定为 `ALL`；2b 的 XMP 映射一律走对照架探针或显式 match，禁止复用 `as u8`。
+
+10. [error] 范围：任务书 §0.4 的“不许动：其它一切”没有列 `crates/lightamer-pipeline/tests/parametric_render.rs`，但该文件 :219/:240/:260/:338/:359/:388 有 6 个 `BlendSettings { … }` 字面量，加字段后必然编译不过；设计 E 只写“报告里记偏差”不够硬约束。修法：把该文件列入任务书的显式例外（或由塔台/用户批准这次不可避免的纯增行），报告逐行列 6 处；`crates/lightamer-pipeline/src/render.rs:2417` 在允许的“render.rs 及它的测试”范围内，不用另行申请。
+
+11. [warn] 设计 D 的钉子若用结构体字面量构造“无 mode”的 `BlendSettings`，加字段后钉子测试本身要被改一行，证据链变弱。修法：settings 钉子用 `BlendSettings::checked(50.0).unwrap()`（或 `with_mode(…, Normal2)`），cache 钉子用现有 `blend_node("mod_b", 50.0)`（`crates/lightamer-pipeline/src/cache.rs:606-610`）；钉住 `canonical_json()` 全串和 `chain_keys` 的 u64 字面量，模型提交后不改钉子。既有 `masked_snapshot_json_spelling_is_pinned`（`crates/lightamer-history/src/settings.rs`）已钉了带 mask 的串，mode 跳过序列化后应继续绿。
+
+12. [warn] 设计 B2 只写“加 `blendif_clamp_simd.inc` + 三个新片段”，没写 22 个行函数的 include 顺序与宏配对。实现时必须：`clamp_simd` 在 RGB 行之前、`_CLAMP` 在 Lab 行之前、`max3f` 在 Lab difference2 之前；每个行函数前 `#define _BLEND_FUNC` 到对应 flavor、`#define _blend_xxx` 到 `blend_{rgb,lab}_xxx_row`、include、两处 `#undef`。`blendif_clamp_simd.inc` 已在 `build.rs:500` 的 `UPSTREAM_SOURCES`，不要重复加。修法：在任务书/报告里把这段顺序写成可核对的清单，并跑一次 `blend_tu.c` 编译。
+
+13. [warn] 设计 B2/B3 没写 `oracle_blend_mode_codes` 的输出次序 = `ALL`。任务书 §2.2 明写“次序固定 = normal2、average、difference2、bounded、…，与 `BlendMode::ALL` 相同”。修法：C 按该次序写 12 个枚举名，Rust `blend_mode_codes()` 加一条与 `ALL` 顺序逐项对照的测试；数值只来自 `blend.h:50-97`，不手抄。
+
+14. [info] 核对记录（非 issue）：
+- 任务书 §2.3 的 12 模式 × 2 列手算表，按上游式子复算全部一致（bounded/normal2=0.5；lighten .5/.75；darken .25/.5；multiply .21875/.46875；average .375/.625；add .625/.875；subtract .125/.375；difference2 .375/.625；screen .53125/.78125；overlay .28125/.71875；softlight .296875/.703125）。
+- `for_each_channel` 在上游是 4 通道（`src/common/dttypes.h:67,103-104`，`DT_PIXEL_SIMD_CHANNELS=4`）；`blend_tu.c` 的 TU-local 4 循环与之一致。Lab 行函数里 `tb[3]` 虽被计算，但 `_blend_Lab_rescale` 后 `out[j+3]=local_opacity` 恒覆盖，Rust 只算 3 通道与逐位等价；RGB 行函数用 `DT_BLENDIF_RGB_BCH=3`，更直接。
+- `_CLAMP` 片段实际是 `blendif_lab.c:48-52`（48 = `DT_OMP_DECLARE_SIMD()`，49-52 = 函数体）；`max3f` 是 `dttypes.h:261-264`；设计 B1 的 22 个行号与 §9 一致。
+- `check-oracle-symbols` 只查“同一全局符号被多个目标文件定义”（`xtask/src/oracle_symbols.rs:1-20,216-225`），新增 23/24 个 `oracle_*` 不会因“新符号”报警；计数会从 498 涨到 521/522，报告写实际值。
+- `BlendSettings { … }` 字面量共 21 处：history 10（settings.rs:684/704/737/751/767/784/807/832/869/900）、engine 2（develop.rs:418/497）、CLI probe 2（develop_probe.rs:910/921）、render 测试 1（render.rs:2417）、parametric_render 6；设计 E 的清单完整。`blend_oracle.rs` 与 `lightamer-blend` 单测都走 `BlendSettings::checked`/`blend_*_normal`，加字段后确实不用改一字。
+- `cache.rs` 的既有标签只有 `b"blend"`（:184）与 `b"mask"`（:187）；`b"mode"` 不冲突。既有 `blend_opacity_rekeys_only_its_node_and_downstream`（:606-625）可作新模式负测的模板。
+- `extract.sh --pins` 当前 453（452 dt + 1 rs），`blend` 模块现有 3 行（:588-592），总数守卫在 :625；+25 后 478，与设计一致。`blend.h:50-97` 的枚举块起止正确。
+- 对照架 C 侧 `-ffp-contract=off -fno-fast-math`（build.rs:558-559/570-571/590-591）与 Rust 侧无 `mul_add` 的约定一致；`clamp_simd`/`_CLAMP` 的 ±0 量测两格一致，但不要把该量测扩写成“m=0 恒等”的断言（见 issue 2）。
