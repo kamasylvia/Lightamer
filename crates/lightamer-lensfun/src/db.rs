@@ -11,7 +11,7 @@ use std::fmt;
 use std::marker::PhantomData;
 use std::os::unix::ffi::OsStrExt as _;
 use std::path::Path;
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 
 use crate::ffi;
 use crate::modifier::Geometry;
@@ -125,10 +125,10 @@ impl LensfunDb {
     /// Load every `*.xml` in `dir` (the shipped snapshot lives at
     /// `external/lensfun/data/db/`; tests derive that path from
     /// `CARGO_MANIFEST_DIR`). Takes `&mut`: see the type-level note on
-    /// second loads freeing duplicates. Concurrent loads on *different*
-    /// databases are additionally serialized by convention: parsing
-    /// briefly switches `LC_NUMERIC` process-wide (upstream
-    /// `database.cpp`), so two threads must not load at once.
+    /// second loads freeing duplicates. Also takes the crate's process
+    /// lock: loading constructs and destroys `lfLens` objects and runs
+    /// `lfLens::GuessParameters` on each entry, both of which touch the
+    /// process-global lens-name regex table (see `FFI_LOCK`).
     ///
     /// # Errors
     ///
@@ -140,6 +140,7 @@ impl LensfunDb {
         // A poisoned mutex means another thread panicked mid-FFI; take the
         // lock anyway (the database itself is still a valid object) rather
         // than turning every later call into a panic.
+        let _ffi = lock_ffi();
         let guard = self
             .inner
             .lock()
@@ -164,6 +165,7 @@ impl LensfunDb {
     /// [`LensfunError::NoDatabase`] / [`LensfunError::Errno`]) on failure.
     pub fn load_bytes(&mut self, name: &str, xml: &[u8]) -> Result<(), LensfunError> {
         let c_name = CString::new(name).map_err(|_| LensfunError::InteriorNul { what: "name" })?;
+        let _ffi = lock_ffi();
         let guard = self
             .inner
             .lock()
@@ -259,6 +261,7 @@ impl LensfunDb {
     ) -> Result<Vec<Lens<'_>>, LensfunError> {
         let c_maker = to_opt_cstring(maker, "maker")?;
         let c_name = to_opt_cstring(name, "lens name")?;
+        let _ffi = lock_ffi();
         let guard = self
             .inner
             .lock()
@@ -288,9 +291,11 @@ impl LensfunDb {
 
 impl Drop for LensfunDb {
     fn drop(&mut self) {
+        let _ffi = lock_ffi();
         // SAFETY: `&mut` proves no other user (all other access is through
         // `&self` + the mutex); the pointer came from `lf_db_new`, the call
-        // `lf_db_destroy` expects exactly once.
+        // `lf_db_destroy` expects exactly once; the process lock serializes
+        // every lens destruction it performs (regex-refcount decrements).
         unsafe {
             ffi::lf_db_destroy(
                 *self
@@ -464,6 +469,11 @@ impl OwnedLens {
     ///
     /// Returns [`LensfunError::LensAllocFailed`] when `lf_lens_new` returns NULL.
     pub fn copy_of(source: &Lens<'_>) -> Result<Self, LensfunError> {
+        // The process lock spans both calls: `lf_lens_new` bumps lensfun's
+        // non-atomic regex refcount, and no other thread may construct,
+        // destroy, or look up a lens (which reads the regex table) between
+        // the two.
+        let _ffi = lock_ffi();
         // SAFETY: `lf_lens_new` takes no input and returns an owned pointer
         // or NULL; NULL is mapped, never stored.
         let raw = unsafe { ffi::lf_lens_new() };
@@ -549,8 +559,11 @@ impl OwnedLens {
 
 impl Drop for OwnedLens {
     fn drop(&mut self) {
+        let _ffi = lock_ffi();
         // SAFETY: `&mut` proves exclusive ownership; the pointer came from
-        // `lf_lens_new` and is destroyed exactly once here.
+        // `lf_lens_new` and is destroyed exactly once here; the process lock
+        // serializes the regex-refcount decrement against every other lens
+        // construction/destruction and regex-table reader.
         unsafe {
             ffi::lf_lens_destroy(self.raw);
         }
@@ -597,15 +610,32 @@ fn drain_find_results(array: *mut *const std::ffi::c_void) -> Vec<*const std::ff
     out
 }
 
-/// Serializes `lf_mlstr_get`: upstream caches the language in function
-/// `static`s (`auxfun.cpp`), so concurrent calls from shared handles would
-/// race on them. The lock covers the call only — the returned pointer aims
-/// into the entry, not into the static buffer. Cross-database concurrency
-/// (a load on one database while another's handle reads) must stay
-/// externally serialized, same as the load/load convention on
-/// [`LensfunDb::load_dir`] — `setlocale` is process-global regardless of
-/// category.
-static MLSTR_LOCK: Mutex<()> = Mutex::new(());
+/// Serializes every FFI call that touches lensfun's process-global state.
+///
+/// Pinned lensfun (`external/lensfun`, upstream v0.3.4) has three such
+/// spots: the lazily compiled lens-name regex table and its plain-`int`
+/// refcount (`libs/lensfun/lens.cpp` — table at 18-24, compile/use at
+/// 61-92, `_lf_lens_regex_refs` at 106, bumped by the default constructor
+/// at 108-117 and dropped by the destructor at 119-132, which frees the
+/// table when the count hits zero); the `LC_NUMERIC` save/set/restore in
+/// `lfLens::GuessParameters` (`lens.cpp:246-342`); and the language cache
+/// behind `lf_mlstr_get` (function statics in `auxfun.cpp`). Every call
+/// that may construct or destroy an `lfLens`, or read the regex table,
+/// takes this lock, so callers no longer serialize anything themselves.
+///
+/// The lock covers the call only — pointers lensfun returns aim into the
+/// entries, not into a static buffer. It is the outermost lock: a path
+/// holding it may then take a database's `inner` mutex, never the reverse.
+static FFI_LOCK: Mutex<()> = Mutex::new(());
+
+/// Take [`FFI_LOCK`], ignoring poisoning: a poisoned lock means another
+/// thread panicked during an FFI call, and each call finishes or aborts
+/// under the lock, so later calls proceed rather than cascade the panic.
+fn lock_ffi() -> MutexGuard<'static, ()> {
+    FFI_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
 
 /// Borrow a multi-language field through `lf_mlstr_get`: a NULL field, a
 /// NULL result, or non-UTF-8 all yield `None`.
@@ -619,12 +649,10 @@ unsafe fn mlstr_field<'db>(mlstr: *mut c_char) -> Option<&'db str> {
         return None;
     }
     let raw = {
-        let _locked = MLSTR_LOCK
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        // SAFETY: upheld by the caller (see above); `lf_mlstr_get` only
-        // scans the buffer (plus a locale-category query under the lock)
-        // and returns NULL or an interior pointer, never allocating.
+        let _ffi = lock_ffi();
+        // SAFETY: upheld by the caller (see above); `lf_mlstr_get` scans
+        // the buffer and the language cache under the lock and returns NULL
+        // or an interior pointer, never allocating.
         unsafe { ffi::lf_mlstr_get(mlstr) }
     };
     if raw.is_null() {
