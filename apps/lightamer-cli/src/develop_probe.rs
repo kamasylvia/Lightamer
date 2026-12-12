@@ -62,9 +62,9 @@ pub struct ProbeRequest {
     /// `rgbcurve`/`colorin` without them) with these typed params (`None`
     /// omits the node; the module is disabled by default).
     pub tonecurve: Option<crate::xmp::ToneCurveParams>,
-    /// Uniform blends to hang on chain nodes: `(module id, opacity percent)`.
+    /// Blends to hang on chain nodes: `(module id, opacity percent, mode)`.
     /// Unknown modules and modules without blending are render errors.
-    pub blends: Vec<(String, f64)>,
+    pub blends: Vec<(String, f64, lightamer_blend::BlendMode)>,
     /// Mask (drawn and/or parametric) attached to the single `--blend` module
     /// (`None` = uniform blending or no blending at all).
     pub mask: Option<lightamer_blend::MaskSpec>,
@@ -265,13 +265,16 @@ pub fn exposure_params(ev: f32) -> Map<String, Value> {
     map
 }
 
-/// Hangs uniform blends on the named chain nodes: each pair is a module id
-/// plus an opacity in percent. A repeat names the last opacity (last-wins).
-/// Unknown modules and modules without blending are render errors, so a
-/// typo fails loudly instead of rendering unblended.
-pub(crate) fn apply_blends(nodes: &mut [PipeNode], blends: &[(String, f64)]) -> Result<(), Error> {
+/// Hangs blends on the named chain nodes: each triple is a module id, an
+/// opacity in percent and a mode. A repeat names the last opacity and mode
+/// (last-wins). Unknown modules and modules without blending are render
+/// errors, so a typo fails loudly instead of rendering unblended.
+pub(crate) fn apply_blends(
+    nodes: &mut [PipeNode],
+    blends: &[(String, f64, lightamer_blend::BlendMode)],
+) -> Result<(), Error> {
     use lightamer_iop_traits::ModuleFlags;
-    for (id, opacity) in blends {
+    for (id, opacity, mode) in blends {
         let Some(module) = lookup(id) else {
             return Err(Error(format!(
                 "develop-probe: --blend module '{id}' is unknown"
@@ -288,7 +291,7 @@ pub(crate) fn apply_blends(nodes: &mut [PipeNode], blends: &[(String, f64)]) -> 
             )));
         };
         node.blend = Some(
-            lightamer_blend::BlendSettings::checked(*opacity)
+            lightamer_blend::BlendSettings::with_mode(*opacity, *mode)
                 .map_err(|err| Error(format!("develop-probe: --blend '{id}': {err}")))?,
         );
     }
@@ -301,19 +304,19 @@ pub(crate) fn apply_blends(nodes: &mut [PipeNode], blends: &[(String, f64)]) -> 
 pub(crate) fn apply_mask(
     nodes: &mut [PipeNode],
     mask: Option<&lightamer_blend::MaskSpec>,
-    blends: &[(String, f64)],
+    blends: &[(String, f64, lightamer_blend::BlendMode)],
 ) -> Result<(), Error> {
     let Some(spec) = mask else {
         return Ok(());
     };
     if blends.len() != 1 {
         return Err(Error(
-            "develop-probe: --mask-* needs exactly one --blend MOD:OPACITY".to_owned(),
+            "develop-probe: --mask-* needs exactly one --blend MOD:OPACITY[:MODE]".to_owned(),
         ));
     }
-    let Some((id, _)) = blends.first() else {
+    let Some((id, ..)) = blends.first() else {
         return Err(Error(
-            "develop-probe: --mask-* needs exactly one --blend MOD:OPACITY".to_owned(),
+            "develop-probe: --mask-* needs exactly one --blend MOD:OPACITY[:MODE]".to_owned(),
         ));
     };
     let Some(node) = nodes.iter_mut().find(|node| &node.id == id) else {
@@ -895,9 +898,21 @@ mod tests {
         super::apply_blends(
             &mut nodes,
             &[
-                ("exposure".to_owned(), 25.0),
-                ("tonecurve".to_owned(), 50.0),
-                ("exposure".to_owned(), 75.0),
+                (
+                    "exposure".to_owned(),
+                    25.0,
+                    lightamer_blend::BlendMode::Normal2,
+                ),
+                (
+                    "tonecurve".to_owned(),
+                    50.0,
+                    lightamer_blend::BlendMode::Normal2,
+                ),
+                (
+                    "exposure".to_owned(),
+                    75.0,
+                    lightamer_blend::BlendMode::Screen,
+                ),
             ],
         )
         .expect("blends apply");
@@ -909,7 +924,7 @@ mod tests {
             exposure.blend,
             Some(lightamer_blend::BlendSettings {
                 opacity: 75.0,
-                mode: lightamer_blend::BlendMode::Normal2,
+                mode: lightamer_blend::BlendMode::Screen,
                 mask: None
             })
         );
@@ -939,7 +954,15 @@ mod tests {
             super::node("exposure", serde_json::Map::new()),
             super::node("colorin", serde_json::Map::new()),
         ];
-        super::apply_blends(&mut nodes, &[("exposure".to_owned(), 50.0)]).expect("blends");
+        super::apply_blends(
+            &mut nodes,
+            &[(
+                "exposure".to_owned(),
+                50.0,
+                lightamer_blend::BlendMode::Normal2,
+            )],
+        )
+        .expect("blends");
         let spec = lightamer_blend::MaskSpec::new(vec![MaskShapeSettings {
             shape: Shape::Circle(CircleShape {
                 center: [0.5, 0.5],
@@ -949,8 +972,16 @@ mod tests {
             opacity: 1.0,
             invert: false,
         }]);
-        super::apply_mask(&mut nodes, Some(&spec), &[("exposure".to_owned(), 50.0)])
-            .expect("mask applies");
+        super::apply_mask(
+            &mut nodes,
+            Some(&spec),
+            &[(
+                "exposure".to_owned(),
+                50.0,
+                lightamer_blend::BlendMode::Normal2,
+            )],
+        )
+        .expect("mask applies");
         assert!(
             nodes[0]
                 .blend
@@ -968,7 +999,18 @@ mod tests {
             super::apply_mask(
                 &mut nodes,
                 Some(&spec),
-                &[("exposure".to_owned(), 50.0), ("colorin".to_owned(), 50.0)]
+                &[
+                    (
+                        "exposure".to_owned(),
+                        50.0,
+                        lightamer_blend::BlendMode::Normal2
+                    ),
+                    (
+                        "colorin".to_owned(),
+                        50.0,
+                        lightamer_blend::BlendMode::Normal2
+                    )
+                ]
             )
             .is_err(),
             "two blends are ambiguous"
@@ -986,7 +1028,9 @@ mod tests {
                 &image, false, false, None, None, None, None, None, None, exposure,
             )
         };
-        let blend = |id: &str, opacity: f64| vec![(id.to_owned(), opacity)];
+        let blend = |id: &str, opacity: f64| {
+            vec![(id.to_owned(), opacity, lightamer_blend::BlendMode::Normal2)]
+        };
         let failure = |result: Result<(), super::Error>| result.expect_err("must fail").0;
 
         // Unknown module id.

@@ -179,7 +179,7 @@ fn render_probe(
     req: &BlendRequest,
     name: &str,
     exposure: Option<f32>,
-    blends: Vec<(String, f64)>,
+    blends: Vec<(String, f64, lightamer_blend::BlendMode)>,
 ) -> Result<PathBuf, Error> {
     let path = req.out_dir.join(format!("blend_{name}.png"));
     develop_probe::run(&develop_probe::ProbeRequest {
@@ -275,7 +275,16 @@ pub fn run(req: &BlendRequest) -> Result<BlendReport, Error> {
     // The three opacity legs all ride the shared `run()` entry: the demo
     // only names the module and opacity per leg, never assembles nodes.
     for (name, opacity) in [("0", 0.0), ("50", 50.0), ("100", 100.0)] {
-        let path = render_probe(req, name, Some(1.0), vec![("exposure".to_owned(), opacity)])?;
+        let path = render_probe(
+            req,
+            name,
+            Some(1.0),
+            vec![(
+                "exposure".to_owned(),
+                opacity,
+                lightamer_blend::BlendMode::Normal2,
+            )],
+        )?;
         summarize_written(
             &mut report,
             req.evidence_dir.as_ref(),

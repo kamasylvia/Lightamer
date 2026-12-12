@@ -553,7 +553,11 @@ fn masked_probe_request(
         rgblevels: None,
         tonecurve: None,
         exposure: Some(1.0),
-        blends: vec![("exposure".to_owned(), 100.0)],
+        blends: vec![(
+            "exposure".to_owned(),
+            100.0,
+            lightamer_blend::BlendMode::Normal2,
+        )],
         mask: Some(spec.clone()),
     }
 }
@@ -2153,7 +2157,11 @@ fn parametric_probe_request(
         rgblevels: None,
         tonecurve: Some(variant.tonecurve),
         exposure: None,
-        blends: vec![("tonecurve".to_owned(), 100.0)],
+        blends: vec![(
+            "tonecurve".to_owned(),
+            100.0,
+            lightamer_blend::BlendMode::Normal2,
+        )],
         mask: Some(variant.spec.clone()),
     }
 }

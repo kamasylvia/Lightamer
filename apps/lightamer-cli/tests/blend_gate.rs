@@ -530,7 +530,11 @@ fn probe_request(sample: &Path, out: &Path, variant: &Variant) -> ProbeRequest {
         rgblevels: None,
         tonecurve,
         exposure,
-        blends: vec![(module.to_owned(), variant.opacity)],
+        blends: vec![(
+            module.to_owned(),
+            variant.opacity,
+            lightamer_blend::BlendMode::Normal2,
+        )],
         mask: None,
     }
 }

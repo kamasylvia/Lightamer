@@ -683,7 +683,7 @@ fn render_probe(
     req: &MaskRequest,
     file: &str,
     exposure: Option<f32>,
-    blends: Vec<(String, f64)>,
+    blends: Vec<(String, f64, lightamer_blend::BlendMode)>,
     mask: Option<MaskSpec>,
 ) -> Result<PathBuf, Error> {
     let path = req.out_dir.join(file);
@@ -844,7 +844,11 @@ pub fn run(req: &MaskRequest) -> Result<MaskReport, Error> {
         req,
         "mask_exposure.png",
         Some(1.0),
-        vec![("exposure".to_owned(), 100.0)],
+        vec![(
+            "exposure".to_owned(),
+            100.0,
+            lightamer_blend::BlendMode::Normal2,
+        )],
         None,
     )?;
     let exposure = read_frame(&exposure_path)?;
@@ -890,7 +894,11 @@ pub fn run(req: &MaskRequest) -> Result<MaskReport, Error> {
             req,
             &frame_file,
             Some(1.0),
-            vec![("exposure".to_owned(), 100.0)],
+            vec![(
+                "exposure".to_owned(),
+                100.0,
+                lightamer_blend::BlendMode::Normal2,
+            )],
             Some(variant.spec.clone()),
         )?;
         let frame = read_frame(&frame_path)?;

@@ -28,6 +28,7 @@ macro_rules! print {
     };
 }
 
+use lightamer_blend::BlendMode;
 use lightamer_cli::{
     ashift_demo, bench, blend_demo, ca_demo, capabilities, cmp, commands, crop_demo, curve_demo,
     decode, develop_probe, display_demo, fetch, lens_demo, mask_demo, render, render_demo,
@@ -76,7 +77,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
     develop-probe --input RAW --out PNG [--with-gamma] [--with-lens] [--flip N] [--crop CX,CY,CW,CH[,N,D]]
                     [--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB] [--rgbcurve R;G;B;T;A;P[;C]]
                     [--rgblevels MODE;TRIPLET[;TRIPLET;TRIPLET];P] [--tonecurve L;A;B;T;M;U;P]
-                    [--exposure EV] [--blend MOD:OPACITY ...]
+                    [--exposure EV] [--blend MOD:OPACITY[:MODE] ...]
                     [--mask-circle CX,CY,R,B ...] [--mask-gradient AX,AY,ROT,COMP,CURV,LINEAR ...]
                     [--mask-ellipse CX,CY,RX,RY,ROT,B,PROP ...]
                     [--mask-path NODES ...] (NODES = X,Y[;...] or X,Y,C1X,C1Y,C2X,C2Y,B0,B1[;...])
@@ -878,7 +879,7 @@ fn exposure_opt(args: &Args) -> Result<Option<f32>, Failure> {
 
 /// Reads the repeatable `--blend` flag (split out so `cmd_develop_probe`
 /// stays under the line-count lint).
-fn blends_opt(args: &Args) -> Result<Vec<(String, f64)>, Failure> {
+fn blends_opt(args: &Args) -> Result<Vec<(String, f64, BlendMode)>, Failure> {
     let mut blends = Vec::new();
     for text in args.values("--blend")? {
         blends.push(parse_blend(&text)?);
@@ -1426,19 +1427,49 @@ fn parse_mask_parametric(text: &str) -> Result<lightamer_blend::MaskShapeSetting
     )))
 }
 
-/// Parses `--blend MOD:OPACITY`: the module id plus a 0–100 opacity in
-/// percent. Repeatable; repeats name the last opacity (last-wins).
-fn parse_blend(text: &str) -> Result<(String, f64), Failure> {
-    let usage = || Failure::Usage("--blend wants MOD:OPACITY".to_owned());
-    let (module, opacity) = text.split_once(':').ok_or_else(usage)?;
+/// The legal `--blend` mode names, computed from [`BlendMode::ALL`]: the
+/// enum's serde spelling is the single source, no table lives here.
+fn blend_mode_names() -> String {
+    BlendMode::ALL
+        .iter()
+        .filter_map(|mode| match serde_json::to_value(mode) {
+            Ok(serde_json::Value::String(name)) => Some(name),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+/// Parses `--blend MOD:OPACITY[:MODE]`: the module id, a 0–100 opacity in
+/// percent and an optional blend-mode wire name (default normal2).
+/// Repeatable; repeats name the last opacity and mode (last-wins).
+fn parse_blend(text: &str) -> Result<(String, f64, BlendMode), Failure> {
+    let usage = || Failure::Usage("--blend wants MOD:OPACITY[:MODE]".to_owned());
+    let parts: Vec<&str> = text.split(':').collect();
+    if parts.len() < 2 || parts.len() > 3 {
+        return Err(usage());
+    }
+    let module = parts[0];
     if module.is_empty() {
         return Err(usage());
     }
-    let opacity: f64 = opacity.parse().map_err(|_| usage())?;
+    let opacity: f64 = parts[1].parse().map_err(|_| usage())?;
     if !(0.0..=100.0).contains(&opacity) {
         return Err(usage());
     }
-    Ok((module.to_owned(), opacity))
+    let mode = match parts.get(2) {
+        None => BlendMode::Normal2,
+        Some(name) => {
+            serde_json::from_value::<BlendMode>(serde_json::Value::String((*name).to_owned()))
+                .map_err(|_| {
+                    Failure::Usage(format!(
+                        "--blend mode must be one of: {}",
+                        blend_mode_names()
+                    ))
+                })?
+        }
+    };
+    Ok((module.to_owned(), opacity, mode))
 }
 
 /// Parses `--ashift R,LV,LH,SHEAR,F,CF,ORTHO,ASPECT,MODE,CL,CR,CT,CB`.
@@ -1734,7 +1765,7 @@ fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::{Args, Failure, blends_opt, exposure_opt, mask_opt, parse_blend};
+    use super::{Args, BlendMode, Failure, blends_opt, exposure_opt, mask_opt, parse_blend};
 
     fn args(flags: &[(&str, Option<&str>)]) -> Args {
         Args {
@@ -1764,19 +1795,55 @@ mod tests {
 
     #[test]
     fn parse_blend_accepts_percentages() {
-        assert_eq!(ok(parse_blend("exposure:0")), ("exposure".to_owned(), 0.0));
+        assert_eq!(
+            ok(parse_blend("exposure:0")),
+            ("exposure".to_owned(), 0.0, BlendMode::Normal2)
+        );
         assert_eq!(
             ok(parse_blend("exposure:50")),
-            ("exposure".to_owned(), 50.0)
+            ("exposure".to_owned(), 50.0, BlendMode::Normal2)
         );
         assert_eq!(
             ok(parse_blend("tonecurve:100")),
-            ("tonecurve".to_owned(), 100.0)
+            ("tonecurve".to_owned(), 100.0, BlendMode::Normal2)
         );
         assert_eq!(
             ok(parse_blend("exposure:12.5")),
-            ("exposure".to_owned(), 12.5)
+            ("exposure".to_owned(), 12.5, BlendMode::Normal2)
         );
+    }
+
+    /// Every serde wire name parses; an unknown one is a usage error whose
+    /// message lists the twelve legal names.
+    #[test]
+    fn parse_blend_takes_an_optional_mode() {
+        for mode in BlendMode::ALL {
+            let name = match serde_json::to_value(mode) {
+                Ok(serde_json::Value::String(name)) => name,
+                other => format!("unexpected wire form: {other:?}"),
+            };
+            assert_eq!(
+                ok(parse_blend(&format!("exposure:50:{name}"))),
+                ("exposure".to_owned(), 50.0, mode),
+                "{name}"
+            );
+        }
+        for text in [
+            "exposure:50:Screen",
+            "exposure:50:soft_light",
+            "exposure:50:",
+        ] {
+            match parse_blend(text) {
+                Err(Failure::Usage(message)) => {
+                    assert!(message.contains("normal2"), "{text}: {message}");
+                    assert!(message.contains("softlight"), "{text}: {message}");
+                }
+                Err(Failure::Check(_)) | Ok(_) => panic!("{text}: expected a usage error"),
+            }
+        }
+        // Four segments are a usage error, as is a mode without a module.
+        assert_usage(parse_blend("exposure:50:multiply:extra"));
+        assert_usage(parse_blend(":50:multiply"));
     }
 
     #[test]
@@ -1789,6 +1856,10 @@ mod tests {
             "exposure:100.1",
             "exposure:NaN",
             "exposure:inf",
+            "exposure:50:",
+            "exposure:50:Screen",
+            "exposure:50:soft_light",
+            "exposure:50:multiply:extra",
         ] {
             assert_usage(parse_blend(text));
         }
@@ -2139,18 +2210,21 @@ mod tests {
 
     #[test]
     fn blend_flag_keeps_every_occurrence_in_order() {
-        assert_eq!(ok(blends_opt(&args(&[]))), Vec::<(String, f64)>::new());
+        assert_eq!(
+            ok(blends_opt(&args(&[]))),
+            Vec::<(String, f64, BlendMode)>::new()
+        );
         let flags = args(&[
             ("--blend", Some("exposure:25")),
-            ("--blend", Some("tonecurve:50")),
-            ("--blend", Some("exposure:75")),
+            ("--blend", Some("tonecurve:50:softlight")),
+            ("--blend", Some("exposure:75:multiply")),
         ]);
         assert_eq!(
             ok(blends_opt(&flags)),
             vec![
-                ("exposure".to_owned(), 25.0),
-                ("tonecurve".to_owned(), 50.0),
-                ("exposure".to_owned(), 75.0),
+                ("exposure".to_owned(), 25.0, BlendMode::Normal2),
+                ("tonecurve".to_owned(), 50.0, BlendMode::SoftLight),
+                ("exposure".to_owned(), 75.0, BlendMode::Multiply),
             ]
         );
         assert_usage(blends_opt(&args(&[("--blend", None)])));
