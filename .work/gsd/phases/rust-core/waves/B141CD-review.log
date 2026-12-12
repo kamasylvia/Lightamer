@@ -1,0 +1,76 @@
+PASS
+0 error + 6 minor
+
+说明：只读自审。未改任何文件（除本日志）、未读图、未跑演示脚本、未跑任何 `#[ignore]` 门、未跑 cargo。范围 = `7ac27ad6..2bdbcc46` 的两个提交（`fc8a3c99`、`2bdbcc46`）；报告与证据图按当前未提交草稿读。下面每条 minor 都给出位置与修法，均不构成本批功能性 error。
+
+[minor 1] 脚本第六步「卫生」不是可失败的检查
+问题：`say "hygiene: ..."` 与 `ls -d "$TMP" >/dev/null && echo "  tmp cleaned by trap"` 在 EXIT trap 之前执行——此刻目录必然还在，所以 `ls` 必然成功，脚本在目录尚未删除时就打印「tmp cleaned by trap」；反过来，若目录已不存在，`ls` 失败在 `&&` 列表左支，`set -e` 不退出，整步仍返回成功。也就是说这行既不检查、也不可能失败，任务书 §2.3 第 6 步「卫生：工作目录已清」没有被真正验证（真正的清理是 `trap` 在退出时做的，`rm -rf` 若失败也不会有失败文案）。这不是数据风险（trap 会清），是检查本身的空转与日志不实。
+依据：`Scripts/rust-b14-mask-demo.sh:24-25`（cleanup/trap）、`:133-134`（检查行）。
+建议：让 cleanup 幂等并先执行再断言，例如 `cleanup` 保留给 trap，末尾改为 `rm -rf "$TMP"; [ ! -e "$TMP" ] || fail "temp dir still present: $TMP"`（失败文案带路径）；或把 `trap cleanup EXIT` 改为显式 `cleanup` 后再跑结束时只打印状态。另加失败文案（任务书要求每一步的失败信息写清读到什么）。
+
+[minor 2] 4 处 `mask_gate.rs` 行号引用已漂移
+问题：夹具值都与门一致，但注释里的行号对不上当前文件（本批 `mask_gate.rs` 零 diff，行号是陈旧值）：
+- `mask_demo.rs:116` 写 `mask_gate.rs:1756`（算子组三点）；实际 `OPERATOR_POINTS` 在 `mask_gate.rs:1603-1612`（常量在 `:1612`），`:1756` 落在 `operator_cases` 内。
+- `mask_demo.rs:486` 写 `:1216`；实际 `path_loop_corners` 在 `:1205`。
+- `mask_demo.rs:498` 写 `:1172`；实际 `path_catmull_to_bezier` 在 `:1157`。
+- `mask_demo.rs:517-518` 写 `:1190`；实际 `path_smooth_loop` 在 `:1175`。
+依据：上述 `mask_demo.rs` 行；`apps/lightamer-cli/tests/mask_gate.rs:1157,1175,1205,1612`；其余引用 `:465/:498/:904/:1261/:1512/:1527/:1539/:1721` 均正确。
+建议：把 4 个数字改成当前行号，或删掉行号只留函数名（`_path_init_ctrl_points` / `_path_catmull_to_bezier` 这类上游名在本仓测试里已不是精确名字，注释里写明对应本仓函数更稳）。
+
+[minor 3] 报告草稿仍有未填占位与未完成节
+问题：`B141CD-REPORT.md:7` 仍是「收工 `15:1x`（以本节落笔时刻为准，见 §6 交割）；自审 `~x` 分钟」；`:9` 写「§0.6 的上限」（报告 §0 没有第 6 条，指的是任务书 §0 第 6 条）；`:107` 写「自审（`B141CD-review.log`）：见文件首两行；执行处置见 §4 补记」，但 §4 没有「补记」。报告是用户交付面，提交前必须落定：收工时刻、自审耗时、本日志的 `PASS / 0 error + 6 minor`、对 #1/#2 的处置、以及实际读到的临时盘峰值（见 #6）。
+依据：`.work/gsd/phases/rust-core/waves/B141CD-REPORT.md:7,9,107`。
+建议：填入 `15:0x` 实际收工与自审分钟数；把「§0.6」改成「任务书 §0 第 6 条」；在 §4 写本日志首两行与逐条处置；把 §3 的「端点计数与 full/clear 逐值相等」改成一句「由同一平面定义，非独立证据」（真正的证据是帧对参考的逐字节相等与 `max_excess ≤1`）。
+
+[minor 4] `MaskReport` 的「file stem」文档与 mask 实际值不一致
+问题：`MaskReport.frames` 的文档说 `(file stem, ...)`，实现推的是不带扩展名的 stem（`mask_original` 等）；`MaskReport.masks` 的文档同样说 `(file stem, ...)`，实现推的是带 `.png` 的 `format!("{}_mask.png", stem)`。两个字段语义不一致，未来消费方容易按文档去拼 `.png` 得到 `.png.png`。
+依据：`apps/lightamer-cli/src/mask_demo.rs:40-43`（文档）、`:839-842` 与 `:904-906`（frames 推 stem）、`:881-885`（masks 推带扩展名）。
+建议：要么 masks 也推 stem（在写入/报告处再加 `.png`），要么文档改成「file name」。`run` 的返回值目前 `main` 丢弃，属演示 API，改动无外部影响。
+
+[minor 5] 错误前缀不完全统一
+问题：演示自己的错误都以 `mask-demo:` 开头，但 `render_probe` 原样透传 `develop_probe::run` 的错误：解码失败会是 `develop-probe: decode failed: ...`、链提交失败同理，不会带 `mask-demo:`。任务书风格项要求 `mask-demo: …` 一致。
+依据：`apps/lightamer-cli/src/mask_demo.rs:682-705`（`?` 透传），`develop_probe.rs:590` 起的错误文案。
+建议：在 `render_probe` 里包一层 `map_err(|err| Error(format!("mask-demo: render {file}: {err}")))`，让所有失败行以 `mask-demo:` 起始并带帧名。
+
+[minor 6] 临时盘 4 GB 门低于设计评审自己的峰值估计，且没有提前释放 run1 整幅帧
+问题：`AVAIL >= 4096` 是起跑前的空闲门，不是峰值测量。设计评审 issue 10 已给出 22 MP 16-bit RGB PNG 单张 26–85 MB；两次运行各 15 帧 + 13 张整幅平面 = 56 张，峰值约 1.5–4.8 GB，4 GB 可能放行后中途 ENOSPC（失败是安全的，trap 会清，但白跑一次）。脚本在 `cmp` 与保留目录拷贝之后才退出，全程保留两遍整幅帧；报告 §0 有峰值 RSS 3.34 GiB，但没有临时盘峰值读数。
+依据：`Scripts/rust-b14-mask-demo.sh:49-51`（4 GB 门）、`:93-103`（cmp 阶段未释放 run1）、`.work/gsd/phases/rust-core/waves/B141CD-design-review.log` issue 10、报告 §0:9。
+建议：在 run1 的尺寸/`cmp`/保留拷贝完成后删除 run1 的整幅帧与平面（把峰值减半），或把门抬到 5–6 GB；报告 §3 补一条实际临时盘峰值（`du -sk` 读数），没有测就写「未量」。
+
+## 逐项核过（无 finding）
+
+**范围与封存面**
+- `git show --stat fc8a3c99 2bdbcc46` = 5 个文件：`README.md`（1 行）、`lib.rs`（1 行模块声明）、`main.rs`（导入/帮助/`cmd_mask_demo`/分派）、`mask_demo.rs`（新）、`Scripts/rust-b14-mask-demo.sh`（新）。`git diff --stat 7ac27ad6..2bdbcc46 -- crates apps/lightamer-cli/tests Cargo.toml Cargo.lock` 为空；`git ls-tree -l 2bdbcc46 Scripts/rust-b14-mask-demo.sh` = `100755`。两个提交里没有 `.mimosa`、`*.pid`、`*-prompt.md`、`*-task.md`、整幅 PNG；untracked 的 `B141CD-REPORT.md` 与 13 张 `mask_compare_*.png` 是评审后待交的产物，不在提交内。
+- `mask_gate.rs`、`develop_probe.rs`、`blend_demo.rs`、`crates/**` 零 diff；本批门仍是 `mask_gate.rs` 的 2 通过 / 13 ignored。
+
+**自洽检查（最重要）**
+- 混合式核对：`mix_rgb_pixel` = `a·(1−m) + b·m`，`m = mask·opacity/100`（`crates/lightamer-blend/src/lib.rs:136-143,184-200`）；`m == 1` 时 `a·0 + b·1` 在 f32 逐位等于 `b`，`m == 0` 时 `a·1 + b·0` 逐位等于 `a`。`develop_probe` 里 exposure 节点在 demosaic 之后、colorin 之前，`apply_blend`（`render.rs:1058-1235`）在模块 process 之后混合；模块输入 = 无 exposure 链在同一位置的平面，所以 m=0 的「等于无模块帧」成立。
+- `apply_mask` 要求恰好一个 `--blend`（`develop_probe.rs:301-330`）；演示每次只挂 `("exposure", 100.0)`，正确。exposure 的 `colorspaces_for` 是默认 `Rgb → Rgb`（`lightamer-iop-traits/src/module.rs:80-93`；exposure 模块没有覆写），所以 `apply_blend` 走 `blend_masked_rgb`，不是 Lab 臂。
+- 光栅化参数与管线逐项对应：`roi = RoiGeometry { x:0, y:0, width:5760, height:3840, scale:1.0, image_width:5920, image_height:3950 }`、`CropSpace(140,96)`，与 `render.rs:1160-1213` 的 `geo.output`/`raw.crop_x`/`uncropped_*` 同取法；本链无 flip/crop/lens/ashift，exposure 的 `geo.output` 就是整幅。`Facts` 的 `decoded.meta` 与 `pipe_input` 的 `RawFacts` 同源（`crates/lightamer-decode/src/pipe.rs:155-163,275-294`），`final_frame_for` 把尾端 x/y 归零（`chain.rs:398-413`）。演示用 `rasterize`（= `rasterize_with_guides(None)`；本批无 parametric 成员），与管线的 drawn-only 调用等价。
+- 13 个 spec 与门一致：circle `0.5/0.25/0.05`；gradient `[0.5,0.5], rot0, compression.1, steepness1, curvature0, linear:false`；ellipse `[0.30,0.18], 30°, .05, proportional:false`（门 `:971` 的 equidistant 行）；path blob 8 节点 / 0.15 / 逐节点 0.02；算子组 A = 圆 `(0.44,0.5) r.12 b.04` 先、B = 椭圆 `(0.56,0.5) [.12,.08] 20° .04` 后（与 `mask_gate.rs:1512/:1527/:1539` 同序）；`group_opacity` 在 `MaskSpec` 是 0..1 分数（`mask.rs:399-402,448`），所以 `0.6` 正确（不是 0.6%）；members opacity 1、invert false 与门一致。
+- 控制点：`round(norm·uncropped) − crop`。0.5→(2820,1879)；0.40625→(2265,1879)；0.072297/0.072911→(288,192)；0.952703/0.961013→(5500,3700)；gradient 顶 96/3950→y=0、底 3935/3950→y=3839。与门的 `OPERATOR_POINTS = (2265,1879)/(2820,1879)/(288,192)`（`mask_gate.rs:1612`）逐值一致；报告 §3 的控制点表与 §1 的算子表逐格一致。
+- between / 端点探针：blend 在 linear 域，之后的 colorin 矩阵 + colorout sRGB TRC 都是逐通道单调的，单调映射保留「F 落在 O、E 之间」；量化 ≤0.5 LSB，报告 `max_excess ≤1` 远小于 8。端点探针的门 `m·spread ≥16` 时要求离对应参考 ≥2：升支（O<E）单调凹/凸都给出 ≥m·spread 量级；降支在 sRGB 最低斜率 0.4167 下 ≥6.7 LSB，本链不误报；削顶像素只跳过 partial，full/clear 先判（代码 `mask_demo.rs:366-395`，单测 `:995-1010` 钉死）；实跑报告无端点失败。残余风险（不构成本批 finding）：换样本时某通道经输出变换后被钳在 0（平坦台面）可能让 `|F−O| < 2` 而 `m·spread ≥16`，产生假失败；缺省 CC0 样本不触发，脚本换样本时应在报告里注明这一假设。
+- 数量/命名：15 帧（2 参考 + 4 形状 + 7 算子 + 2 组设置）、13 平面、13 对照条；`masked_variants` 的 stem 与脚本 `FRAMES`/`MASKS` 逐字一致，`compare` 与 `COMPARES` 逐字一致；末行 `mask-demo: all 13 masked frames consistent` 与脚本 grep 逐字一致。报告 §3 的 full+clear+partial+skipped 每行都等于 5760×3840 = 22,118,400；`group_invert` 的 ones 比 op_maximum 的 zeros 多 249，是 `1.0 − tiny` 在 f32 下舍入到 1.0 的正常现象，不是计数错。
+
+**单元测试**
+- 8 个测试都有会变红的腿：`consistent_frames_pass`（正例）、`flipped_plane_is_caught`（平面翻转 → 第 2 类违例）、`broken_full_pixel_is_caught`（m=1 处改 1 个样本 → 第 1 类）、`clipped_pixels_skip_the_between_check_only`（削顶只跳 partial；同一像素改成 m=1 仍红；邻像素照查）、`partial_tolerance_is_eight_units`（8 过 / 9 红）、`ignored_mask_is_caught`（F==E 与 F==O 两向都红）、`strip_is_three_cells_in_order`（前/后/蒙版次序与 3× 宽）、`mask_quantizes_to_gray`（0/255/153）。没有恒真或命名与断言不符；测试模块的 `allow(indexing_slicing/unwrap_used/expect_used)` 与 `develop_probe.rs` 测试模块同款先例。
+
+**脚本**
+- `set -euo pipefail`、`trap cleanup EXIT`、`mktemp -d`、`png_size` 的 IHDR 偏移 16..23、`find|wc` 不接 `head`、构建行与 `rust-b14-blend-demo.sh:36` 一致；尺寸从 `mask-demo: decoded WxH ...` 解析、只对缺省样本另断言 `5760x3840`；15/13/13 显式清单 + `find` 计数恰 28/13；两次 `cmp` 覆盖 15 帧 + 13 平面 + 13 条；宽度 ≤1200、`du -sk` ≤5120 KB；拷证据前删旧 `mask_compare_*.png`；失败文案带文件名与读到/应为值（尺寸、宽度、计数、缺失文件）。卫生行见 [minor 1]；4 GB 门见 [minor 6]。
+
+**风格与红线**
+- crate 头 `deny(indexing_slicing/unwrap_used/expect_used/panic/todo/unimplemented)`（`lib.rs:6-13`）；新代码用 `get`/`chunks`/迭代器，未触发；`#[expect]` 都带理由注释（`quant8`、两个 thumbnail、`check_consistency`、`path_loop_corners`、`count_exact`、`print_point`、`run`）；公开项（`MaskRequest`/`MaskReport`/`run` 及字段）有文档注释；无 `unsafe`；无新依赖（`png` 已在 CLI 依赖里）；提交尾注 `refs #32`，未用 `fixes/closes`。错误前缀见 [minor 5]。
+
+**报告**
+- 已具备任务书 §2.5 要求的读数：§0 的脚本次数/起止/峰值 RSS/起跑空闲/基线、§3 的解码行、每帧 mean/mad、13×3 控制点表、三类像素数/跳过/最大越界、两次逐帧相同、证据 2020 KB；§2 的帧/平面/光栅化/自洽/控制点/对照条设计；§1 的 9 条偏差；§6 的遗留。缺的是 [minor 3] 的占位与 §4 补记，以及 §3 的实际临时盘峰值（或「未量」）与两次运行的退出码。报告首段五行以内的用户导读已在文件最前面。
+
+## 报告必须写清、但代码/日志里容易漏的读数
+- 控制点表必须来自实跑日志的 `mask-demo: mask <stem> point ... m=...` 行，不只抄期望表；13×3 每格写「读数 / 期望」。
+- 每张带蒙版帧的 `consistent ... full=/clear=/partial=/skipped=/max_excess=` 原值；`max_excess` 的样本内最大值（报告现在写 ≤1）。
+- 两次运行的 `cmp` 分组结果要写全三组（15 帧 / 13 平面 / 13 对照条），并引用脚本的「frames, planes and strips identical」；不能只写「两次一致」。
+- 脚本的起止与峰值 RSS 已有；补「临时盘峰值」（`du -sk`）或写「未量」，并写 run1/run2 的退出码与 `machine-guard.sh` 的通过读数。
+- 末行 `mask-demo: all 13 masked frames consistent` 与证据 13 张的 `du` 读数（2020 KB）要引用原文；报告 §3 的「端点计数 == full/clear」注明是同一平面的定义式结果，不作为独立证据。
+
+## 未跑 + 原因
+- 按任务书：未重跑 `cargo fmt` / clippy / rustdoc / `--lib --bins` / `--test mask_gate`；执行者的读数（fmt 过、workspace clippy 过、rustdoc 过、lib 120 + bins 15、mask_gate 2 通过 / 13 ignored）按任务书取信，源码核对未发现冲突。
+- 未跑 `Scripts/rust-b14-mask-demo.sh`、未跑任何 `#[ignore]` 门、未读任何 PNG/RAW、未开 GUI、未改任何产品文件；本日志是唯一写入。证据图与报告是执行者的未提交产物，未在本评审中改动。

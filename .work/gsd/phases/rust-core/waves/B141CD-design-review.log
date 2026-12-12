@@ -1,0 +1,52 @@
+GO
+12 issue
+
+1. 自洽检查的“跳过削顶像素”收得太宽（问题）。若按字面在分类前跳过 E 任一通道 == 65535 的像素，第 1/2 类的等值检查也会被一起放空；而 m 恰为 1/0 时 `out = a·0 + b·1 = b` / `a·1 + b·0 = a` 是逐位等式，与削顶与否无关（依据：`crates/lightamer-blend/src/lib.rs:136-143` `mix_rgb_pixel`、`:184-200` `blend_masked_rgb`；跳过理由只对第 3 类的线性关系成立）。后果：+1 EV 削顶最密集的高亮区恰是最可能藏蒙版/管线错位的地方，检查在那里静默失效；同时单测 3（m==1 处改坏 F 必须红）若测试数据把该像素 E 置 65535，永不变红。建议：跳过只作用于第 3 类，第 1/2 类永远检查并计入 full/clear；若保留字面全局跳过，单测 3 必须显式钉住该像素 E 各通道 < 65535（并断言它未被跳过），单测 4 的削顶像素须是 partial 像素。
+
+2. 第 3 类“落在 [min,max] ±8”对全 partial 的帧抓不到用错平面（问题）。gradient 帧整幅、group_opacity 帧的内区都没有 m==1/0 像素：蒙版被忽略（F=E）或反相（F 成为另一端点后仍凸组合）都满足“F 在两参考之间”，这两帧的自洽读数无法证伪“图上标着蒙版、其实不是管线用的那块”。依据：设计 §C 规则 3；`mask.rs:1345-1450`（gradient 全幅 S 形）、`:946-958`（invert/opacity 后处理）；门的严格先例 `apps/lightamer-cli/tests/mask_gate.rs:1685-1706`（`Region::Between` 要求 partial 严格位于两端之间且与两端都差 >2）。建议：对 m∈(0,1) 且参考对最宽通道差 >40 LSB 的像素，追加“F 严格在两端之间（差 >2）”（与门同口径）；或至少把这一弱点写进报告，明确 gradient/group-opacity 的证伪责任由 circle/ellipse/path 的 1/0 区承担。
+
+3. gradient 两端的期望数差 2 倍（问题）。本样本上终端实际读到的是顶部 ≈0.999906、底部 ≈4.9e-5（顶部像素行 0 → 输入行 96，距锚点 1879 px；底部行 3839 → 输入行 3935，距锚点 1960 px；`hwscale = 1/√(5920²+3950²)`，compression 0.1，`mask.rs:1390-1425`）。设计写“≈0.0001”，按 §2.4 逐格对照会误报“控制点取错”。中心 0.5 成立：grid=4（`mask.rs:795-800`），行 1876/1880 的采样距锚点 +3/−1 px，权重 1:3 恰好抵消 erf 的奇数性（0.502378/4 + 0.499208×3/4 = 0.500000）。建议：期望写成“顶部 0.99990±1e-4、底部 4.9e-5±1e-5（同一 S 形两端，非恰 1/0）”，或明确这三点只打印不判。
+
+4. 设计 §B 的光栅化伪代码类型对不上（问题，编译级）。`RoiGeometry` 的 x/y/width/height 是 `i32`、image_width/height 是 `u32`（`crates/lightamer-blend/src/mask.rs:656-686`）；`CropSpace::new` 收 `i32`（`:718-729`），而 `RawMetadata.crop.left/top` 是 `u32`（`crates/lightamer-decode/src/image.rs:88-97`）。照抄 `width: meta.width` / `CropSpace::new(crop.left, crop.top)` 不编译；仓库 clippy 跑 `-D warnings`（`Scripts/rust-test.sh:17`），裸 `as` 有损转换也会被 pedantic 拦。建议：一律 `i32::try_from(...)` 并把失败折进 `Error`；`CropSpace::new` 的符号按 `render.rs:1162-1165` 与 `lightamer-decode/src/pipe.rs:155`（正偏移，`roi_to_input` 加回）。
+
+5. `thumbnail_rgb8` / `write_rgb8_png` / `quant8` 是 blend_demo 的私有函数，而本 lane 不许动 blend_demo.rs（问题，编译级）。依据：`apps/lightamer-cli/src/blend_demo.rs:45,50,81`（均无 `pub`）；任务书 §0.4“不许动……别的演示模块”。设计说“照 thumbnail_rgb8 的整数因子盒式做法”，若实现者直接 `crate::blend_demo::thumbnail_rgb8` 会因可见性失败。建议：在 `mask_demo.rs` 内复制这三个 helper（注释写明抄自 blend_demo 及理由），另加 `write_gray8_png`（`png::ColorType::Grayscale`），不要改 blend_demo.rs 的可见性。
+
+6. 蒙版平面命名与任务书字面读法不一致（问题）。任务书 §2.1 写 `mask_<同样的名字>_mask.png`；设计 §A 去掉 `mask_` 前缀（`shape_circle_mask.png`），按字面应是 `mask_shape_circle_mask.png`。三个消费点（脚本 28 文件清单、报告、README/打印）必须同名，否则检查 2 的“13 张都在”与人工对账会对不上。建议：统一为 `<帧名>_mask.png` = `mask_shape_circle_mask.png`（保留前缀），或在报告“偏差”节登记去前缀的裁定并全链同步。
+
+7. 算子组成员的次序没写死（问题）。difference 是“首成员减其余”（`mask.rs:325-347`），exclusion 也对称于次序；门的夹具是先 circle A、后 ellipse B（`mask_gate.rs:1512-1563`）。若实现者把 B 放前，only-A 的 difference 期望应从 1 变 0，与设计表相反。建议：明写“A = operator_circle 先、B = operator_ellipse 后（抄自 `mask_gate.rs:1512` / `:1527`），两个成员 opacity 1、invert false”。
+
+8. 控制点的像素坐标与归一公式是样本相关的（问题）。设计 §D 把 `((x+140)/5920, (y+96)/3950)` 写成公式，但脚本用法允许任意样本（任务书 §2.3）。换样本时，固定的像素坐标不再落在形状内/外，归一也错。建议：归一用运行时的 meta（`(x+crop.left)/uncropped_width` 等）；像素控制点或按 meta 推导（中心 = (w/2, h/2)，其余按夹具的未裁剪归一坐标换算），或明确“控制点表只对缺省 CC0 样本打印/判定”，脚本只对缺省样本断言 5760x3840。
+
+9. 脚本的文件数检查是“都在”而非“恰好”（问题）。先例对 evidence 用 `find | wc -l == 5`（`Scripts/rust-b14-blend-demo.sh:52-53`）。设计的步骤 2/4 只说 15+13 与 13“都在”，多写一张/少写一张都可能过。建议：显式 28 个文件名逐一核（或 `find` 计数恰 15+13），evidence 恰 13，并断言 `mask_original`/`mask_exposure` 不被当成蒙版帧。
+
+10. 临时目录磁盘峰值未设门（问题）。本仓实测 22 MP 16-bit RGB PNG 单张 26–85 MB（`.work/gsd/phases/rust-core/waves/b9-evidence/crop_*.png`）；两次运行各 15 张整幅 ≈0.9–2.5 GB，加 13 张整幅平面，峰值在 TMPDIR（当前卷 41 GB free，但仓规记录过 Data 卷 90% 满）。ENOSPC 会让脚本以非证据原因中途失败。建议：起跑前查 TMPDIR 所在卷 free ≥4 GB，失败文案写清；cmp 完 run1 后可提前删 run1 的整幅帧把峰值减半。
+
+11. “两次都带 --evidence”与任务书“第一次带 --evidence”字面冲突（问题，裁法为正）。任务书 §2.3 第 3 条又要求两次“对照图也比”，第二次不带 --evidence 就无从比；设计的两跑各带 --evidence（各自目录）是唯一能同时满足检查 1–3 的读法。建议：保留设计做法，在报告 §1 偏差节登记“任务书‘第一次带’与检查 3 自相矛盾，按检查 3 执行；两次各带 --evidence，cmp 后只拷 run1 的对照图”。
+
+12. 组帧与形状帧的“三行控制点”没逐帧列明（问题）。任务书 §2.1 写“单形状 = 内/外两点；算子组 = 三点”，设计 §E 一律“三行”。建议：明示四个形状平面各用 in/out/out 三点、九个算子/组平面统一用 OPERATOR_POINTS 三点（(2265,1879)/(2820,1879)/(288,192)），并在打印里带帧名，便于逐格对表。
+
+逐项结论（对应任务书 Q1–Q8）
+
+Q1 API 形状：一致。`MaskSpec::new`（`mask.rs:423-434`）、`MaskShapeSettings{shape,opacity,invert}`（`:299-311`，`shape` 是 flatten）、`Shape::{Circle,Gradient,Ellipse,Path}`（`:196-207`）、`lightamer_blend::path::PathNode{corner,ctrl1,ctrl2,border,state}`（`path.rs:60-72`，`state` 是 `u32`）、`RoiGeometry` 字段如上述、`CropSpace::new(i32,i32)` 为装载器裁剪的正偏移、`rasterize` 要求 `out.len() == width*height`（`mask.rs:894-896`）且自己按算子 seed 预填（`:913-915`），调用方预清零是冗余但无害（经 `rasterize` 走 path 是安全的：`path.rs` 只在 `extent = Some` 时清 bbox，这里传 None，靠 rasterize 的 seed 面兜底）。两处编译级修正见 issue 4/5。
+
+Q2 坐标算术：结论如上。center (2820,1879) = 归一 (0.5,0.5)（(2820+140)/5920、(1879+96)/3950）；shape circle 硬半径 0.25×3950 = 987.5 px、羽化 197.5，两点距离 2279/3240 px 全在外；ellipse equidistant（0.30×3950=1185、0.18×3950=711、rot30）对 (288,192) 为 2.57 个硬半径外、对 (5500,3700) 为 2.75 个外；path 0.15×5920/3950 的斑块中心在内、两点在外；gradient 顶/底 ≈0.999906 / 4.9e-5（见 issue 3）。算子组：A 中心 (2464.8,1879)、硬半径 474 px（0.12×3950），(2265,1879) 距其 199.8 px 在内，且对 B（中心 (3175.2,1879)）为 2.06 个硬半径外；A∩B 点对 A 为 355.2 px（内），对 B 归一硬半径 √0.6437 = 0.802（内缘余量 87.5 px），grid=4 的四个采样点仍都在硬半径内，故 m=1；outside 点对两者均在羽化外。
+
+Q3 自洽数学：成立。m==1 时 `a·0 + b·1` 在 f32 逐位等于 b，m==0 时 `a·1 + b·0` 逐位等于 a（`lib.rs:138-143`）；第 4 通道被写成 m，但 `colorin` 原样拷贝 lane 3（`colorin/mod.rs:779-783`）、`colorout` 矩阵/lcms 两臂都把 lane 3 写 0（`colorout/mod.rs:317`），且 `write_rgb16_png` 只取前三通道（`develop_probe.rs:574-578`），所以 alpha 的差异到不了 PNG。colorin 的矩阵/temperature/highlights 与 colorout 的矩阵 + 单调 TRC 对三张帧一视同仁，凸组合（含裁剪这种单调映射）保留，±8 的余量远大于两帧各自的 ≤0.5 LSB 量化误差。帧类别：group_invert 外区 m=1 → 第 1 类、硬内区 m=0 → 第 2 类、羽化带 → 第 3 类；group_opacity 内区 m=0.6、羽化带 → 第 3 类，外区 m=0 → 第 2 类，无第 1 类；gradient 0/0 全 partial。第 4 类跳过只应作用于第 3 类（issue 1）。
+
+Q4 单测 1–7 与签名：对得上（纯函数 + `cmp::Image` 公开字段可直构，`cmp.rs:27-38`）。测试 5 的 9/8 边界按“≤8 过”成立；测试 6 的 3×宽/前-后-蒙版次序可纯函数验；测试 7 的 0.6→153（0.6f32×255 = 153.000006）。最可能不真变红的是测试 3：若按设计的字面全局跳过，且该像素 E 任一通道恰为 65535，则它被跳过、测试恒过；测试 2 也必须用 O≠E 的非对称小帧，否则翻转不红。按 issue 1 收窄跳过或钉住未削顶像素后，这两个测试才是真正的正对照。
+
+Q5 数量与命名：15 帧（2+4+7+2）、13 平面、13 对照、末行 `mask-demo: all 13 masked frames consistent` 与脚本 grep 逐字一致，数目对得上；平面命名见 issue 6。算子表九列与 `mask.rs` 的 fold 语义、门的 `operator_cases`（`mask_gate.rs:1721-1778`）逐格一致（maximum/screen/sum 任一成员为 1；minimum/product 需两者；difference 首成员减其余；exclusion 异或；invert 后 outside=1；0.6 后内区=0.6、outside=0）。
+
+Q6 脚本六步：写死尺寸只在“缺省样本另断言 5760x3840”这一处，符合任务书；`png_size` 的 IHDR 偏移 16..23 正确（先例 `rust-b14-blend-demo.sh:28-30`）；构建行 36 照抄正确；“两次都带 --evidence”的字面冲突见 issue 11、文件计数见 issue 9、磁盘峰值见 issue 10。未发现漏检的必需项（exit/日志行/尺寸/cmp/预算/拷贝/卫生都在）。
+
+Q7 本仓红线：范围与红线成立。演示只用公开接口（`rasterize`、`RoiGeometry`、`CropSpace`、`MaskSpec`、`PathNode`），不触 `crates/**`、不触 `mask_gate.rs`、零新依赖（png 已在 `apps/lightamer-cli/Cargo.toml:11`）；crate 头 `deny(indexing_slicing/unwrap_used/expect_used/panic/todo/unimplemented)`（`lib.rs:6-13`）要求实现用迭代器/chunks、测试模块局部 allow（`develop_probe.rs:666-667` 的先例）；`missing_docs = deny`（根 `Cargo.toml` 的 `[workspace.lints.rust]`）要求新 `pub` 项写文档；rustdoc `-D warnings` 下公开项不要用方括号链私有项；clippy `-D warnings` 下 cast 要 `#[expect(..., reason)]`（blend_demo.rs:43-46 的先例）。issue 4/5 是仅有的编译级落点。
+
+Q8 数量核对：无会让 15/13/13 对不上的遗漏；parametric 不在本批（任务书基线行已说明），七算子 + 两组合 + 四形状 = 13 个比较，末行计数 13 与之一致。唯一要盯的是 issue 6 的命名在三处同名、issue 12 的每帧控制点集合写死。
+
+已核对（无问题）
+- 光栅化的坐标架与管线一致：demo 的 `roi = {0,0,w,h,scale 1, uncropped}` + `CropSpace(left,top)` 与 `render.rs:1162-1189` 的 `RoiGeometry`/`CropSpace`/未裁剪幅取法逐项对应；本链无几何模块，exposure 的输出区就是整幅，`full_frame` 门（`render.rs:1130-1148`）放行；`decoded.pipe_input` 的 cropped 尺寸与 `meta.width/height` 同源（`pipe.rs:155` 的 crop 取 `crop.left/top`）。
+- 蒙版平面在管线里与 demo 用同一函数：`apply_blend` 走 `rasterize_with_guides(..., None)`（`render.rs:1213`），drawn-only 组等价于 `rasterize`（`mask.rs:858-865`）；circle 硬内区 f=1、path 内区填 1.0（`mask.rs:1310-1320`、`path.rs:1749-1761`），1/0 类判断有确定来源。
+- 两处 1/0 掩码的确定性：maximum 的 first-in-place 与其余算子的 scratch 折叠都在 `rasterize` 内完成（`mask.rs:913-937`），demo 不需要自己处理 seed。
+- 对照图布局：三格同源同 step（`thumbnail_rgb8` 的整数因子，`blend_demo.rs:81-110`），5760×3840 下 step=15 → 384×256/格、整张 1152×256 ≤1200；13 张 × ~0.3 MB 量级应落在 5 MB 内（当前 b14-evidence 的 800px 单格 0.40–0.44 MB，本布局像素数更少），若超预算是脚本按设计报错、可缩到 ≤360/格。
+- 脚本卫生与拷贝：`mktemp -d` + `trap`、先删 `mask_compare_*.png`、逐张 png_size 打印、`--out`/保留目录 28 文件拷贝，均照先例可落地。
+- 隐私与纪律：演示不读图、不碰 TestRAW 以外路径、不跑图；`Scripts/machine-guard.sh` 与 release 构建在链首，符合重活纪律。
