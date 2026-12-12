@@ -7,6 +7,7 @@
 
 use std::fmt::Write as _;
 
+use lightamer_blend::BlendMode;
 use lightamer_blend::mask::MaskOperator;
 
 /// Encoder from strongly-typed module params to darktable's param blob.
@@ -55,8 +56,8 @@ pub enum BlendColorspace {
 /// Strongly-typed uniform blend settings for one history entry's
 /// `blendop_params` blob (`dt_develop_blend_params_t`, v15, 420 bytes).
 ///
-/// Only the uniform case this wave: `mask_mode`, `blend_cst` and `opacity`
-/// are settable, every other field carries `_default_blendop_params`
+/// Only the uniform case this wave: `mask_mode`, `blend_cst`, `mode` and
+/// `opacity` are settable, every other field carries `_default_blendop_params`
 /// (`blend.c:41-64`) as rewritten by `dt_develop_blend_init_blend_parameters`
 /// (`blend.c:121-127`), which stores the module's own blend colorspace.
 /// The baseline migrates a bare `mask_mode = 1` entry to flexi (17) on read
@@ -70,6 +71,10 @@ pub struct BlendParams {
     pub blend_cst: BlendColorspace,
     /// Mixing opacity in percent, darktable's unit.
     pub opacity: f32,
+    /// `blend_mode` (offset 8): the blend operator, one of the twelve
+    /// `DEVELOP_BLEND_*` codes (`src/develop/blend.h:50-96`); `Normal2`
+    /// (0x18) writes what every fixture written before B14-2b carried.
+    pub mode: BlendMode,
     /// `mask_id`: the drawn mask group this history entry blends through,
     /// `0` (`NO_MASKID`) for a uniform entry.
     pub mask_id: i32,
@@ -84,6 +89,7 @@ impl BlendParams {
             mask_mode: 1,
             blend_cst,
             opacity,
+            mode: BlendMode::Normal2,
             mask_id: 0,
         }
     }
@@ -96,8 +102,18 @@ impl BlendParams {
             mask_mode: 17,
             blend_cst,
             opacity,
+            mode: BlendMode::Normal2,
             mask_id,
         }
+    }
+
+    /// These settings with another blend operator (builder form). `uniform`
+    /// and `shaped` stay at `Normal2`, so every pre-B14-2b fixture keeps its
+    /// bytes; only `blend_mode` at offset 8 moves.
+    #[must_use]
+    pub fn with_blend_mode(mut self, mode: BlendMode) -> Self {
+        self.mode = mode;
+        self
     }
 
     /// 420 little-endian bytes mirroring the verbatim struct; field offsets
@@ -107,8 +123,8 @@ impl BlendParams {
         let mut out = Vec::with_capacity(420);
         out.extend_from_slice(&self.mask_mode.to_le_bytes()); // 0
         out.extend_from_slice(&(self.blend_cst as i32).to_le_bytes()); // 4 blend_cst
-        out.extend_from_slice(&0x18u32.to_le_bytes()); // 8 blend_mode = NORMAL2
-        out.extend_from_slice(&0.0f32.to_le_bytes()); // 12 blend_parameter
+        out.extend_from_slice(&blend_mode_code(self.mode).to_le_bytes()); // 8 blend_mode
+        out.extend_from_slice(&0.0f32.to_le_bytes()); // 12 blend_parameter (unread in Lab / RGB display)
         out.extend_from_slice(&self.opacity.to_le_bytes()); // 16 opacity
         out.extend_from_slice(&0u32.to_le_bytes()); // 20 mask_combine = NORM_EXCL
         out.extend_from_slice(&self.mask_id.to_le_bytes()); // 24 mask_id
@@ -138,6 +154,48 @@ impl BlendParams {
         out.extend_from_slice(&0i32.to_le_bytes()); // 416 raster_mask_invert = FALSE
         out
     }
+}
+
+/// The upstream `blend_mode` code of one wire mode (`src/develop/blend.h:50-96`).
+/// Exhaustive on purpose: a new variant must not silently reuse a code.
+fn blend_mode_code(mode: BlendMode) -> u32 {
+    match mode {
+        BlendMode::Normal2 => 0x18,
+        BlendMode::Average => 0x05,
+        BlendMode::Difference2 => 0x17,
+        BlendMode::Bounded => 0x19,
+        BlendMode::Lighten => 0x02,
+        BlendMode::Darken => 0x03,
+        BlendMode::Screen => 0x09,
+        BlendMode::Multiply => 0x04,
+        BlendMode::Add => 0x06,
+        BlendMode::Subtract => 0x07,
+        BlendMode::Overlay => 0x0A,
+        BlendMode::SoftLight => 0x0B,
+    }
+}
+
+/// The inverse of [`blend_mode_code`]; exact u32 match, so a code carrying
+/// `DEVELOP_BLEND_REVERSE` (`0x8000_0000`) or any other out-of-set value
+/// refuses instead of being masked to its low byte. Test-only: the writer
+/// never needs to read a code back.
+#[cfg(test)]
+fn blend_mode_from_code(code: u32) -> Option<BlendMode> {
+    Some(match code {
+        0x18 => BlendMode::Normal2,
+        0x05 => BlendMode::Average,
+        0x17 => BlendMode::Difference2,
+        0x19 => BlendMode::Bounded,
+        0x02 => BlendMode::Lighten,
+        0x03 => BlendMode::Darken,
+        0x09 => BlendMode::Screen,
+        0x04 => BlendMode::Multiply,
+        0x06 => BlendMode::Add,
+        0x07 => BlendMode::Subtract,
+        0x0A => BlendMode::Overlay,
+        0x0B => BlendMode::SoftLight,
+        _ => return None,
+    })
 }
 
 /// One history entry plus its blend blob: `None` writes the legacy default
@@ -2223,96 +2281,152 @@ mod tests {
         assert_eq!(&lab[8..], &bytes[8..]);
     }
 
+    /// Test-local decoder over the Q1 offset table: type reads back
+    /// field-exact. `mask_combine` and the tail refuse tampering.
+    fn decode_blend_params(bytes: &[u8]) -> Option<BlendParams> {
+        if bytes.len() != 420 {
+            return None;
+        }
+        let u = |range: std::ops::Range<usize>| -> Option<u32> {
+            Some(u32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
+        };
+        let i = |range: std::ops::Range<usize>| -> Option<i32> {
+            Some(i32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
+        };
+        // Field-exact byte compares (no float margin: the writer mirrors
+        // the verbatim struct's LE bytes, so any bit drift refuses).
+        let f_eq = |range: std::ops::Range<usize>, want: f32| -> Option<bool> {
+            Some(bytes.get(range)? == want.to_le_bytes())
+        };
+        if !matches!(i(4..8)?, 2 | 3) || u(20..24)? != 0 || u(28..32)? != 0 {
+            return None;
+        }
+        let mode = blend_mode_from_code(u(8..12)?)?;
+        if !f_eq(12..16, 0.0)? || !f_eq(32..36, 0.0)? || u(36..40)? != 5 {
+            return None;
+        }
+        if !f_eq(40..44, 0.0)? || !f_eq(44..48, 0.0)? || !f_eq(48..52, 0.0)? || !f_eq(52..56, 0.0)?
+        {
+            return None;
+        }
+        if u(56..60)? != 1 || u(60..64)? != 0 || i(64..68)? != 0 {
+            return None;
+        }
+        let (pattern, rest) = bytes.get(68..324)?.as_chunks::<16>();
+        if !rest.is_empty() {
+            return None;
+        }
+        let lane: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 63, 0, 0, 128, 63];
+        for chunk in pattern {
+            if chunk != &lane {
+                return None;
+            }
+        }
+        if bytes.get(324..388)?.iter().any(|b| *b != 0)
+            || bytes.get(388..408)?.iter().any(|b| *b != 0)
+            || i(408..412)? != 0
+            || i(412..416)? != -1
+            || i(416..420)? != 0
+        {
+            return None;
+        }
+        Some(BlendParams {
+            mask_mode: u(0..4)?,
+            blend_cst: match i(4..8)? {
+                2 => BlendColorspace::Lab,
+                3 => BlendColorspace::RgbDisplay,
+                _ => return None,
+            },
+            opacity: f32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?),
+            mode,
+            mask_id: i(24..28)?,
+        })
+    }
+
+    /// The code table is the oracle's: all twelve codes, in `ALL` order.
+    #[test]
+    fn blend_mode_codes_match_the_oracle_probe() {
+        let codes = lightamer_oracle::blend_mode_codes();
+        for (index, mode) in BlendMode::ALL.into_iter().enumerate() {
+            assert_eq!(blend_mode_code(mode), codes[index], "{mode:?}");
+            assert_eq!(blend_mode_from_code(codes[index]), Some(mode), "{mode:?}");
+        }
+    }
+
+    #[test]
+    fn blend_modes_ride_offset_eight_and_round_trip() {
+        let base = BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0).encode_le();
+        assert_eq!(
+            &base[8..12],
+            &0x18u32.to_le_bytes(),
+            "uniform stays normal2"
+        );
+        for mode in BlendMode::ALL {
+            let bytes = BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0)
+                .with_blend_mode(mode)
+                .encode_le();
+            assert_eq!(bytes.len(), 420);
+            assert_eq!(
+                &bytes[8..12],
+                &blend_mode_code(mode).to_le_bytes(),
+                "{mode:?}"
+            );
+            assert_eq!(&bytes[12..16], &0.0f32.to_le_bytes(), "{mode:?}");
+            assert_eq!(&bytes[..8], &base[..8], "{mode:?}");
+            assert_eq!(&bytes[16..], &base[16..], "{mode:?}");
+            let decoded = decode_blend_params(&bytes).expect("layout decodes");
+            assert_eq!(decoded.mode, mode);
+            assert_eq!(
+                decoded,
+                BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0).with_blend_mode(mode)
+            );
+        }
+    }
+
     #[test]
     fn blend_params_round_trip() {
-        // Test-local decoder over the Q1 offset table: type reads back
-        // field-exact. `mask_combine` and the tail refuse tampering.
-        fn decode(bytes: &[u8]) -> Option<BlendParams> {
-            if bytes.len() != 420 {
-                return None;
-            }
-            let u = |range: std::ops::Range<usize>| -> Option<u32> {
-                Some(u32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
-            };
-            let i = |range: std::ops::Range<usize>| -> Option<i32> {
-                Some(i32::from_le_bytes(bytes.get(range)?.try_into().ok()?))
-            };
-            // Field-exact byte compares (no float margin: the writer mirrors
-            // the verbatim struct's LE bytes, so any bit drift refuses).
-            let f_eq = |range: std::ops::Range<usize>, want: f32| -> Option<bool> {
-                Some(bytes.get(range)? == want.to_le_bytes())
-            };
-            if !matches!(i(4..8)?, 2 | 3) || u(8..12)? != 0x18 || u(20..24)? != 0 || u(28..32)? != 0
-            {
-                return None;
-            }
-            if !f_eq(12..16, 0.0)? || !f_eq(32..36, 0.0)? || u(36..40)? != 5 {
-                return None;
-            }
-            if !f_eq(40..44, 0.0)?
-                || !f_eq(44..48, 0.0)?
-                || !f_eq(48..52, 0.0)?
-                || !f_eq(52..56, 0.0)?
-            {
-                return None;
-            }
-            if u(56..60)? != 1 || u(60..64)? != 0 || i(64..68)? != 0 {
-                return None;
-            }
-            let (pattern, rest) = bytes.get(68..324)?.as_chunks::<16>();
-            if !rest.is_empty() {
-                return None;
-            }
-            let lane: [u8; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 128, 63, 0, 0, 128, 63];
-            for chunk in pattern {
-                if chunk != &lane {
-                    return None;
-                }
-            }
-            if bytes.get(324..388)?.iter().any(|b| *b != 0)
-                || bytes.get(388..408)?.iter().any(|b| *b != 0)
-                || i(408..412)? != 0
-                || i(412..416)? != -1
-                || i(416..420)? != 0
-            {
-                return None;
-            }
-            Some(BlendParams {
-                mask_mode: u(0..4)?,
-                blend_cst: match i(4..8)? {
-                    2 => BlendColorspace::Lab,
-                    3 => BlendColorspace::RgbDisplay,
-                    _ => return None,
-                },
-                opacity: f32::from_le_bytes(bytes.get(16..20)?.try_into().ok()?),
-                mask_id: i(24..28)?,
-            })
-        }
         for params in [
             BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0),
             BlendParams::uniform(BlendColorspace::Lab, 50.0),
         ] {
-            let decoded = decode(&params.encode_le()).expect("layout decodes");
+            let decoded = decode_blend_params(&params.encode_le()).expect("layout decodes");
             assert_eq!(decoded, params);
         }
         let params = BlendParams::uniform(BlendColorspace::RgbDisplay, 50.0);
-        assert_eq!(decode(&[0u8; 419]), None, "short blob refused");
+        assert_eq!(decode_blend_params(&[0u8; 419]), None, "short blob refused");
         let mut cs_none = params.encode_le();
         cs_none[4..8].copy_from_slice(&0i32.to_le_bytes());
         assert_eq!(
-            decode(&cs_none),
+            decode_blend_params(&cs_none),
             None,
             "CS_NONE refused: the baseline skips blending in 0"
         );
         let mut bad_cst = params.encode_le();
         bad_cst[4] = 4;
-        assert_eq!(decode(&bad_cst), None, "unexposed colorspace refused");
+        assert_eq!(
+            decode_blend_params(&bad_cst),
+            None,
+            "unexposed colorspace refused"
+        );
+        // 0x1A is Lab lightness, outside this wave's twelve codes.
         let mut bad_mode = params.encode_le();
-        bad_mode[8] = 0x19;
-        assert_eq!(decode(&bad_mode), None, "bounded mode refused");
+        bad_mode[8..12].copy_from_slice(&0x1Au32.to_le_bytes());
+        assert_eq!(
+            decode_blend_params(&bad_mode),
+            None,
+            "an out-of-set mode refuses"
+        );
+        // The reverse bit is not masked off: 0x8000_0018 is not Normal2.
+        let mut reversed = params.encode_le();
+        reversed[8..12].copy_from_slice(&0x8000_0018u32.to_le_bytes());
+        assert_eq!(
+            decode_blend_params(&reversed),
+            None,
+            "a reverse-flagged code refuses"
+        );
         let mut bad_tail = params.encode_le();
         bad_tail[412] = 0;
-        assert_eq!(decode(&bad_tail), None, "tail tamper refused");
+        assert_eq!(decode_blend_params(&bad_tail), None, "tail tamper refused");
     }
 
     #[test]
