@@ -464,6 +464,63 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`，无 `BLEND_CS_NONE`，两渲染像素相等、
    prefs 前后逐字节一致。
 
+6. 十二模式整链门（B14-2c，2026-12-13）：`apps/lightamer-cli/tests/blend_mode_gate.rs`，
+   三道 `#[ignore]`（`blend_modes_rgb_match_baseline` / `blend_modes_lab_match_baseline` /
+   `blend_mode_engine_export_matches_probe`），日志前缀 `blend-mode-gate:`，门机件照
+   `blend_gate.rs` 自带一份。XMP 与探针同参：`BlendParams::uniform/shaped(空间, 50).with_blend_mode(mode)`
+   对 `--blend MOD:50:MODE`；带蒙版的组 = 圆心 0.5/0.5、半径 0.25、border 0.05（`mask_gate`
+   同款）。每变体依次断言链序、舞台 `process_calls == 1`、尺寸、九偏移（**最优必须是
+   `(0,0)`**，因为判别网格按同坐标比较）、覆盖率 ≥ 0.99、四硬门，并逐 PNG 记 sha256。
+
+   - **RGB 段**：`rgbcurve` 联动单调 Hermite、luminance 保持，节点
+     `(0,0)(0.15,0.25)(0.35,0.3)(0.6,0.65)(1,1)`，50% × 十二模式，另加
+     `exposure` +1 EV + 圆蒙版的 multiply / normal2。**与任务书首稿的偏离**：首稿用
+     `rgbcurve_gate` 的 S 曲线 `(0,0)(0.4,0.3)(0.7,0.75)(1,1)`，两个对角交点落在本样张
+     曲线输入直方图（~0.15-0.45）之外，实测基线侧 `darken` 对 `normal2` 的判别均值
+     **0.165 LSB16 < 1**（基线把 darken 当 normal 也会过门）；换成上面这条后，
+     above-diagonal 带（0-0.28、0.48-0.6）与 below-diagonal 带（0.28-0.48）都落在
+     实测区间，判别恢复正常。
+   - **Lab 段**：`tonecurve` RGB 联动 L `(0,0)(0.35,0.28)(0.7,0.72)(1,1)`（`blend_gate`
+     同款），50% × 十二模式，另加同一圆蒙版的 softlight / normal2。
+   - **bounded 只报数**：`bounded` 与 `normal2` 的差只出现在 lerp 越出 [0,1] 的像素，
+     导出又钳一次；实测基线侧均值 0.052（RGB）/ 0.185（Lab），不判红。
+   - 实跑（release、单线程）：RGB 182 s、Lab 224 s、引擎 15 s。**全部 28 个变体**
+     `best=(0,0)`、coverage 1.0、`in_tol` 1.0；逐变体 `mean` 0.000274-0.005407，
+     `max` ≤ 17（`p99/p95/p50` 除少数 0 外全 0）。RGB 段各变体 mean：
+     normal2 0.003090、average 0.002584、difference2 0.003130、bounded 0.003090、
+     lighten 0.003055、darken 0.002172、screen 0.004090、multiply 0.001922、
+     add 0.003219、subtract 0.000302、overlay 0.002159、softlight 0.002157、
+     masked-multiply 0.002084、masked-normal2 0.002209。Lab 段：
+     normal2 0.004280、average 0.003589、difference2 0.002975、bounded 0.004281、
+     lighten 0.002801、darken 0.003963、screen 0.004364、multiply 0.003355、
+     add 0.005407、subtract 0.003089、overlay 0.003573、softlight 0.003433、
+     masked-softlight 0.002795、masked-normal2 0.003013。
+   - **判别**（步长 8 的 u16 网格均值，LSB16；每格三行 = 基线 `mode` vs 基线
+     `normal2`、交叉 `ours(normal2)` vs `dt(mode)`、交叉 `ours(mode)` vs `dt(normal2)`；
+     全部 ≥ 1 才过）：RGB 均匀 average 1439/1439/1439、difference2 4701/4701/4701、
+     lighten 62/62/62、darken 2966/2966/2966、screen 3184/3184/3184、
+     multiply 7613/7613/7613、add 3847/3847/3847、subtract 22370/22370/22370、
+     overlay 4599/4599/4599、softlight 3755/3755/3755、bounded 0.052/0.055/0.055（只报数）；
+     RGB 蒙版 multiply 1405/1405/1405。RGB 专对 `ours(darken)` vs `dt(difference2)` 与
+     反向各 1735。Lab 均匀 average 775、difference2 6472、lighten 1548、darken 198、
+     screen 6750、multiply 5358、add 10095、subtract 12887、overlay 995、softlight 1067，
+     bounded 0.185（只报数）；Lab 蒙版 softlight 176。
+   - **反向对照**（改一处 → 只跑 `rgbcurve-multiply` 或 `engine-exposure-multiply` → 看红 →
+     `git checkout --` 还原，树干净）：① `xmp.rs` 的 multiply 枚举值临时写成 `0x18` —
+     红（mean 7614.9）；② `develop_probe::apply_blends` 不挂模式 — 同红；③
+     `lightamer-blend` 的 `mix_rgb_multiply` 临时换成 normal 式子 — 同红；④ 引擎
+     `parse_blend` 丢 `mode` 键 — 引擎导出与探针不再逐字节。
+   - **引擎门**：`develop.set` 的 `{"opacity": 50.0, "mode": "multiply"}`（exposure +1 EV）
+     与 `{"mode": "softlight"}`（tonecurve）各与探针链逐字节相同（5760×3840，sha 相同）。
+   - **演示**（`Scripts/rust-b14-blend-demo.sh`，7 帧 × 两遍逐字节）：multiply 帧
+     mean=62.08、`mad_vs_0`=16.691、`mad_vs_50`=33.739；screen 帧 mean=106.42、
+     `mad_vs_0`=27.655、`mad_vs_50`=10.605（`mad_vs_50` 对 normal @50）；证据 7 张缩略图
+     共 2812 KB，已有五张 sha256 不变。
+   - **机器线**：2026-12-13 02:07-03:23 Data 卷 6.0-22.1 GB（他人 `Darktamer` 的
+     `/private/tmp/dt*` 临时目录，未动），G4 恒红；内存空闲 37-62% 波动。本 lane 把
+     `TMPDIR` 指向外置卷（Data 足迹清零），逐门/演示前记读数后运行（B2a 旁路先例，
+     见 `waves/B142C-REPORT.md` §1）；无一个 22 MP 门超过 4 分钟、无 OOM。
+
 ## 19 成形蒙版对照面（B14-1a，2026-12-09）
 
 **夹具形态（钉子 `0217b5f1d5` 实测可收）**：一条 `exposure` 历史，`blendop_version=15`，
