@@ -5495,4 +5495,65 @@ mod tests {
             Some(1)
         );
     }
+
+    #[test]
+    fn mask_edit_rekeys_the_masked_node_and_downstream_only() {
+        let probes: Vec<Arc<Probe>> = (0..4).map(|_| Arc::new(Probe::new())).collect();
+        let lookup = table(vec![
+            Arc::new(FakeGain::new("mod_a", Arc::clone(&probes[0]))),
+            Arc::new(FakeGain::new("mod_b", Arc::clone(&probes[1]))),
+            Arc::new(FakeGain::new("mod_c", Arc::clone(&probes[2]))),
+            Arc::new(FakeGain::new("mod_d", Arc::clone(&probes[3]))),
+        ]);
+        let image = image();
+        let input = filled_frame(0, 0, 8, 8, 1.0);
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 0);
+        let nodes = vec![
+            gain_node("mod_a", 2.0),
+            mask_node("mod_b", 3.0, 0.2),
+            gain_node("mod_c", 5.0),
+            gain_node("mod_d", 7.0),
+        ];
+        let first = render_with_id(
+            &mut pipe,
+            &nodes,
+            &lookup,
+            &image,
+            &input,
+            9,
+            geom(0, 0, 8, 8),
+        );
+        assert!(pipe.last_trace().iter().all(|report| !report.hit));
+        // A mask edit rekeys the masked node and everything downstream; the
+        // upstream node keeps its plane and its cache key.
+        let mut edited = nodes.clone();
+        edited[1] = mask_node("mod_b", 3.0, 0.3);
+        render_with_id(
+            &mut pipe,
+            &edited,
+            &lookup,
+            &image,
+            &input,
+            9,
+            geom(0, 0, 8, 8),
+        );
+        let hits: Vec<bool> = pipe.last_trace().iter().map(|report| report.hit).collect();
+        assert_eq!(hits, vec![true, false, false, false]);
+        let calls: Vec<usize> = probes.iter().map(|probe| probe.calls()).collect();
+        assert_eq!(calls, vec![1, 2, 2, 2]);
+        // Reverting the radius hits everything again and reproduces the
+        // first render bit for bit.
+        let third = render_with_id(
+            &mut pipe,
+            &nodes,
+            &lookup,
+            &image,
+            &input,
+            9,
+            geom(0, 0, 8, 8),
+        );
+        let hits: Vec<bool> = pipe.last_trace().iter().map(|report| report.hit).collect();
+        assert_eq!(hits, vec![true, true, true, true]);
+        assert_eq!(third.frame().as_slice(), first.frame().as_slice());
+    }
 }

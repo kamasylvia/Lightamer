@@ -1191,4 +1191,110 @@ mod tests {
             }
         }
     }
+
+    fn path_member() -> lightamer_blend::MaskShapeSettings {
+        use lightamer_blend::mask::{PathShape, Shape};
+        use lightamer_blend::path::PathNode;
+        lightamer_blend::MaskShapeSettings {
+            shape: Shape::Path(PathShape {
+                nodes: vec![
+                    PathNode {
+                        corner: [0.3, 0.3],
+                        ctrl1: [0.3, 0.3],
+                        ctrl2: [0.35, 0.25],
+                        border: [0.01, 0.01],
+                        state: 1,
+                    },
+                    PathNode {
+                        corner: [0.7, 0.3],
+                        ctrl1: [0.65, 0.25],
+                        ctrl2: [0.7, 0.3],
+                        border: [0.02, 0.015],
+                        state: 1,
+                    },
+                    PathNode {
+                        corner: [0.5, 0.7],
+                        ctrl1: [0.5, 0.7],
+                        ctrl2: [0.5, 0.7],
+                        border: [0.01, 0.01],
+                        state: 2,
+                    },
+                ],
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    fn parametric_member() -> lightamer_blend::MaskShapeSettings {
+        use lightamer_blend::mask::{ParametricColorspace, ParametricShape, Shape};
+        let mut parameters = [0.0f32; 64];
+        for channel in parameters.as_chunks_mut::<4>().0 {
+            *channel = [0.0, 0.0, 1.0, 1.0];
+        }
+        lightamer_blend::MaskShapeSettings {
+            shape: Shape::Parametric(ParametricShape {
+                blendif: 1,
+                parameters,
+                boost: [0.0; 16],
+                colorspace: ParametricColorspace::Lab,
+                channel: 0,
+                in_out: 0,
+                disabled: 0,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    /// The pipeline key folds the whole `MaskSpec::hash64`, so every rendered
+    /// field rekeys the masked node and its downstream while the upstream
+    /// node keeps its key. The shape fields are pinned elsewhere; this covers
+    /// the path's nodes, the member and group fields and parametric channels.
+    #[test]
+    fn mask_key_tracks_paths_members_groups_and_parametric_channels() {
+        use lightamer_blend::mask::{MaskOperator, Shape};
+        let geos = [geo_pair(8), geo_pair(8), geo_pair(8)];
+        let base = lightamer_blend::MaskSpec::new(vec![path_member(), parametric_member()]);
+        let keys_of = |spec: lightamer_blend::MaskSpec| {
+            chain_keys(
+                PipeKind::Full,
+                7,
+                1,
+                &[node("mod_a"), masked_node("mod_b", spec), node("mod_c")],
+                &geos,
+            )
+        };
+        let base_keys = keys_of(base.clone());
+        let edits: [fn(&mut lightamer_blend::MaskSpec); 7] = [
+            |spec| {
+                if let Shape::Path(path) = &mut spec.shapes[0].shape {
+                    path.nodes[0].corner[0] = 0.31;
+                }
+            },
+            |spec| {
+                if let Shape::Path(path) = &mut spec.shapes[0].shape {
+                    path.nodes[1].ctrl2[1] = 0.26;
+                }
+            },
+            |spec| spec.shapes[0].opacity = 0.5,
+            |spec| spec.operator = MaskOperator::Screen,
+            |spec| spec.invert_output = true,
+            |spec| spec.group_opacity = 0.5,
+            |spec| {
+                if let Shape::Parametric(parametric) = &mut spec.shapes[1].shape {
+                    parametric.parameters[4] = 0.25;
+                }
+            },
+        ];
+        for (index, edit) in edits.iter().enumerate() {
+            let mut changed = base.clone();
+            edit(&mut changed);
+            let keys = keys_of(changed);
+            assert_eq!(keys[0], base_keys[0], "edit {index}: upstream moved");
+            assert_ne!(keys[1], base_keys[1], "edit {index}: masked key kept");
+            assert_ne!(keys[2], base_keys[2], "edit {index}: downstream key kept");
+        }
+        assert_eq!(keys_of(base), base_keys, "reverting restores the keys");
+    }
 }

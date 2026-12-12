@@ -690,12 +690,19 @@ ROI 路不交换长短轴、角度不减 90°，`proportional` 只改外沿（`r
 缓存键：带蒙版节点折 `b"mask"` + `MaskSpec::hash64()`（形状数、kind、每个 float、
 成员 opacity/invert、linear/proportional），没有蒙版的节点键逐位不变。
 
-**已知限制**：只建模装载器裁剪，其余模块级坐标变换归 B14-3a。守卫是两道的：`build_chain`
-对带蒙版节点之前（及自身）的每个模块用两个非对称点做 `distort_transform` 行为探针，真
-移动点即类型化拒绝（`ChainError::MaskGeometry`，命名形变模块）——`lens` 未启用校正
-（`method` 非 Lensfun）不误伤，`flip` 0 方向节点同样不误伤；我方 `rawprepare` 把裁剪建模成
-`roi_out` 裁框（没有 `distort_transform`），带非零裁剪时管线输入小于有效区外框，`apply_blend`
-的「输入 ROI 不是整幅 scale 1」守卫（第二道，也防缩放预览或 ROI 改变）即类型化拒绝。
+**坐标变换（B14-3a-1 起）**：画出来的蒙版经管线侧的变换链穿过 `flip` / `crop` / `ashift` /
+`lens`（开了校正）。上游对应 = `_dev_distort_transform_locked`（`src/develop/develop.c:3151-3221`）
+与两个包装（`:4100-4127`），方向 `DT_DEV_TRANSFORM_DIR_BACK_INCL`（`develop.h:87`）：链头到
+带蒙版节点（含）的每个模块各调一次。管线坐标 → 输入坐标 = 这些模块的 `distort_backtransform`
+逆链序逐个施加、装载器裁剪最后加；输入坐标 → 管线坐标 = 裁剪先减、`distort_transform` 正链序。
+每个模块整批只调一次（`MaskSpace` 的批量方法，缺省实现逐点；`lens` 因此不会一点建一次
+lensfun modifier），每个模块的返回值不看（与上游一致：返回 `false` 的模块点不动，例如零裁剪
+的 `crop`、没建起 modifier 的 `lens`）。`RoiCtx` 取该节点自己的尺寸行记录；记录里的 x/y 是
+输入相对簿记值，唯一读偏移的是 `crop` 自己重放的 `roi_out`，区域偏移不重复加。
 B14-1a 的「形状按有效区归一化 + 恒等空间」是坐标架错误（22 MP 门实测：未裁剪 5920×3950、
-裁剪 140/96，上游圆心 (2820,1879) 而非 (2880,1920)），B14-1aF 已修。`MaskSpace` trait 是
-那条接缝，接更多变换时只换/叠加实现，调用方不动。
+裁剪 140/96，上游圆心 (2820,1879) 而非 (2880,1920)），B14-1aF 已修。
+
+仍然拒绝的两样：画出来的蒙版落在缩放区域（`geo.input` 或 `geo.output` 的 scale ≠ 1）——
+管线没有缩放渲染路径，类型化 `RenderError::Frame`；改自己帧大小、混合两面不相等的模块被
+直接挂上蒙版——`apply_blend` 的既有面检查（只有绕过引擎、直接构造 `PipeNode` 才做得到）。
+22 MP 整链门、分块差图三数与缓存命中演示的读数归 B14-3a-2。
