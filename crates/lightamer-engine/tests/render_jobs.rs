@@ -872,6 +872,93 @@ fn real_session_supersede_keeps_only_latest() -> Result<(), Box<dyn std::error::
     Ok(())
 }
 
+/// The generation guard covers masked renders: the mask is swapped while
+/// the first generation sleeps, only the second delivery lands, and its
+/// pixels carry the second mask. The first generation finishes and delivers
+/// late (no cancel checkpoint follows the module's sleep on a one-node
+/// chain); `apply_delivery`'s generation check drops it whole.
+#[test]
+fn real_session_supersede_keeps_only_latest_mask() -> Result<(), Box<dyn std::error::Error>> {
+    let mut fixture = open_real_fixture("render-real-latest-mask", 1)?;
+    let calls = Arc::new(AtomicUsize::new(0));
+    let module: SharedModule = Arc::new(GainModule::new(
+        "mod_gain",
+        Arc::clone(&calls),
+        Duration::from_millis(300),
+    ));
+    fixture
+        .engine
+        .set_input_source(Arc::new(TestInput::gradient(16, 16)));
+    let source: SharedModuleSource = Arc::new(MapSource::new(vec![module]));
+    fixture.engine.set_module_source(source);
+    fixture.engine.set_flag_lookup(|_| Some(ModuleFlags::BLEND));
+    let seen = recorder(&mut fixture.engine);
+    let photo = fixture.uuids[0].clone();
+    // A circle of radius 4 px (of the 16 px frame), feather 0.8 px; only
+    // the centre moves between the two generations.
+    let mask = |x: f32| {
+        json!({"shapes": [{"kind": "circle", "center": [x, 0.5],
+                           "radius": 0.25, "border": 0.05}]})
+    };
+    fixture.engine.execute(
+        "develop.set",
+        &json!({"ids": [&photo], "module": "mod_gain",
+                "patch": {"gain": {"type": "float", "value": 6.0}},
+                "mask": mask(0.25)}),
+    )?;
+    let (_, job1) = request(&mut fixture.engine, &photo, "preview")?;
+    assert!(
+        wait_past_queued(&mut fixture.engine, job1),
+        "job1 never started"
+    );
+    std::thread::sleep(Duration::from_millis(50));
+    fixture.engine.execute(
+        "develop.set",
+        &json!({"ids": [&photo], "module": "mod_gain",
+                "patch": {"gain": {"type": "float", "value": 6.0}},
+                "mask": mask(0.75)}),
+    )?;
+    let (gen2, _) = request(&mut fixture.engine, &photo, "preview")?;
+    assert_eq!(gen2, 2);
+    drain_all(&mut fixture.engine);
+    assert_eq!(
+        render_events(&seen),
+        vec![Event::RenderReady {
+            photo: photo.clone(),
+            kind: "preview".to_owned(),
+            generation: 2,
+        }]
+    );
+    let kept = fixture
+        .engine
+        .rendered_image(&photo, RenderKind::Preview)
+        .ok_or("no kept pixels")?
+        .to_vec();
+    let pixel = |x: usize, y: usize| {
+        let start = (y * 16 + x) * 4;
+        &kept[start..start + 4]
+    };
+    // The blend row is `input·(1-m) + output·m` (`mix_rgb_normal`), so the
+    // mask value picks: 0 keeps the module input, 1 the module output; the
+    // alpha lane is `m` itself.
+    // (4, 8) is inside A only, so B's mask is 0: the module input stands
+    // whole (A's generation would show the 6× output here instead).
+    assert_eq!(pixel(4, 8), &[4.0, 8.0, 0.5, 0.0]);
+    // (12, 8) is inside B only: mask 1, so the 6× module output stands
+    // (A's generation would show the bare input here).
+    assert_eq!(pixel(12, 8), &[72.0, 48.0, 3.0, 1.0]);
+    // A later collect changes nothing: no older delivery overwrites B.
+    fixture.engine.collect();
+    let again = fixture
+        .engine
+        .rendered_image(&photo, RenderKind::Preview)
+        .ok_or("no kept pixels")?
+        .to_vec();
+    assert_eq!(again, kept);
+    real_common::close_fixture(&mut fixture)?;
+    Ok(())
+}
+
 #[test]
 fn develop_set_blend_changes_rendered_pixels_and_clears_back()
 -> Result<(), Box<dyn std::error::Error>> {
