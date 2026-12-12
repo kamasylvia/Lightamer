@@ -614,7 +614,7 @@ fn drain_find_results(array: *mut *const std::ffi::c_void) -> Vec<*const std::ff
 ///
 /// Pinned lensfun (`external/lensfun`, upstream v0.3.4) has three such
 /// spots: the lazily compiled lens-name regex table and its plain-`int`
-/// refcount (`libs/lensfun/lens.cpp` — table at 18-53, compile/use at
+/// refcount (`libs/lensfun/lens.cpp` — table at 18-44, compile/use at
 /// 61-92, `_lf_lens_regex_refs` at 106, bumped by the default constructor
 /// at 108-117 and dropped by the destructor at 119-132, which frees the
 /// table when the count hits zero); the `LC_NUMERIC` save/set/restore in
