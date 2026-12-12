@@ -2,8 +2,8 @@
 //! The drawn-mask point transform chain through real geometry modules
 //! (B14-3a-1): a hand-walked chain arithmetic pin, a crop pair whose output
 //! must match the uncropped render, a flip pair whose output must match a
-//! mirrored replay, and an identity-space control that proves both look at
-//! the chain.
+//! mirrored replay, and one identity-space control per pair that proves the
+//! chain is what the render sees.
 //!
 //! Every compare is bitwise (`to_bits`); the crop pair's task bound of 1e-5
 //! measures exactly 0 because a 4-aligned crop origin puts the masked
@@ -120,10 +120,10 @@ fn flip_node(orientation: i64) -> PipeNode {
     }
 }
 
-fn circle_spec(radius: f32, border: f32) -> MaskSpec {
+fn circle_spec(center: [f32; 2], radius: f32, border: f32) -> MaskSpec {
     MaskSpec::new(vec![MaskShapeSettings {
         shape: Shape::Circle(CircleShape {
-            center: [0.5, 0.5],
+            center,
             radius,
             border,
         }),
@@ -268,7 +268,7 @@ fn chain_space_arithmetic_through_flip_and_crop() {
 #[test]
 fn drawn_mask_tracks_a_crop() {
     let input = pattern_frame();
-    let spec = circle_spec(0.15, 0.05);
+    let spec = circle_spec([0.5, 0.5], 0.15, 0.05);
     let (r0, r0_extent) = render(&[exposure_node(Some(spec.clone()))], &input, frame(), GIB);
     let (r1, r1_extent) = render(
         &[
@@ -356,7 +356,9 @@ fn drawn_mask_tracks_a_crop() {
 #[test]
 fn drawn_mask_follows_a_flip() {
     let input = pattern_frame();
-    let spec = circle_spec(0.15, 0.05);
+    // Off the mirror axis (`WIDTH / 2`): a centered circle is mirror
+    // symmetric, and then an identity-space render would match too.
+    let spec = circle_spec([0.3, 0.5], 0.15, 0.05);
     let (r0, _) = render(&[exposure_node(Some(spec.clone()))], &input, frame(), GIB);
     let (r1, _) = render(
         &[flip_node(2), exposure_node(Some(spec.clone()))],
@@ -399,4 +401,28 @@ fn drawn_mask_follows_a_flip() {
     for (index, (a, b)) in r1.iter().zip(expected.iter()).enumerate() {
         assert_eq!(a.to_bits(), b.to_bits(), "flip pair differs at {index}");
     }
+
+    // Control: the same flipped faces under an identity mask space sample
+    // the shape at region coordinates instead of `WIDTH - x`. With the
+    // circle off the mirror axis the two masks barely overlap, so a render
+    // that dropped the chain would land here.
+    let mut control = mirror_plane(&r0_out);
+    let mut identity_mask = vec![0.0f32; (WIDTH * HEIGHT) as usize];
+    rasterize(&spec, &roi, &IdentitySpace, &mut identity_mask).unwrap();
+    blend_masked_rgb_mode(
+        &mirrored_in,
+        &mut control,
+        100.0,
+        &identity_mask,
+        BlendMode::Normal2,
+    )
+    .unwrap();
+    let mut control_max = 0.0f32;
+    for (a, b) in r1.iter().zip(control.iter()) {
+        control_max = control_max.max((a - b).abs());
+    }
+    assert!(
+        control_max >= 0.05,
+        "the flip identity control must differ; got {control_max}"
+    );
 }

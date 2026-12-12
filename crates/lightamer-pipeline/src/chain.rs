@@ -202,8 +202,10 @@ pub(crate) fn has_drawn_members(spec: &lightamer_blend::MaskSpec) -> bool {
 /// [`MaskSpace::input_to_roi`] is `dt_dev_distort_transform_plus`
 /// (`:4100-4112`): the crop first, then the hooks in chain order. Each
 /// module's return value is ignored, exactly like the kernel (`:3199` /
-/// `:3215`): a module reporting `false` leaves its points untouched (`crop`
-/// at zero, `lens` without a built modifier).
+/// `:3215`): a hook that does not run (`false`: an odd point count, a
+/// foreign commit, a `lens` that cannot build its modifier) leaves its
+/// points untouched, and so does the zero-crop `crop` hook, which reports
+/// `true` without moving them.
 ///
 /// Per-node [`WireCtx`] comes from that node's own dimensions row record,
 /// like `piece->buf_in` / `buf_out`; the record's x/y are input-relative
@@ -922,7 +924,7 @@ mod tests {
     fn drawn_masks_build_behind_and_on_distorting_modules() {
         let lookup = table(vec![
             Arc::new(FakeScale::new("mod_a", 1, 1)),
-            Arc::new(FakeScale::new("mod_lens", 1, 1).with_distort()),
+            FakeHook::module("mod_lens", 1.0, 3.0, true),
         ]);
         // The render's point transform chain replaces the old refusal: a
         // drawn mask builds ahead of, behind and on a point-moving module.
@@ -961,6 +963,15 @@ mod tests {
         BufGeometry {
             buf_in: geom(0, 0, width, height),
             buf_out: geom(0, 0, width, height),
+        }
+    }
+
+    /// A record whose input and output anchors differ in width, so a fake
+    /// reading `buf_out` and one reading `buf_in` see different numbers.
+    fn dim_record_io(in_w: i32, out_w: i32) -> BufGeometry {
+        BufGeometry {
+            buf_in: geom(0, 0, in_w, 400),
+            buf_out: geom(0, 0, out_w, 400),
         }
     }
 
@@ -1043,10 +1054,73 @@ mod tests {
         }
     }
 
-    /// A fake that adds its own region width to x (forward subtracts), so a
-    /// wrong dimensions row record reads a different number.
+    /// A fake that adds its own input width to x (forward subtracts).
     struct FakeWidth {
         desc: lightamer_iop_traits::ModuleDesc,
+    }
+
+    /// A fake that scales x by `1 + buf_out.width / 100` (forward divides):
+    /// the two fakes do not commute, so a swapped dimensions row reads a
+    /// different result.
+    struct FakeWidthScale {
+        desc: lightamer_iop_traits::ModuleDesc,
+    }
+
+    #[expect(clippy::cast_precision_loss)] // test widths stay far below 2^24
+    impl lightamer_iop_traits::IopModule for FakeWidthScale {
+        fn desc(&self) -> &lightamer_iop_traits::ModuleDesc {
+            &self.desc
+        }
+
+        fn commit(
+            &self,
+            _params: &serde_json::Map<String, serde_json::Value>,
+            _image: &ImageInfo,
+            _state: &mut PipeState,
+            _kind: PipeKind,
+        ) -> Result<lightamer_iop_traits::CommitData, lightamer_iop_traits::PipeError> {
+            Ok(Arc::new(FakeCommit))
+        }
+
+        fn distort_transform(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            pts: &mut [f32],
+            ctx: lightamer_iop_traits::RoiCtx,
+        ) -> bool {
+            let factor = 1.0 + ctx.buf_out.width as f32 / 100.0;
+            for pair in pts.as_chunks_mut::<2>().0 {
+                pair[0] /= factor;
+            }
+            true
+        }
+
+        fn distort_backtransform(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            pts: &mut [f32],
+            ctx: lightamer_iop_traits::RoiCtx,
+        ) -> bool {
+            let factor = 1.0 + ctx.buf_out.width as f32 / 100.0;
+            for pair in pts.as_chunks_mut::<2>().0 {
+                pair[0] *= factor;
+            }
+            true
+        }
+
+        fn process(
+            &self,
+            _data: &lightamer_iop_traits::CommitData,
+            _input: &lightamer_iop_traits::Plane<'_>,
+            _output: &mut lightamer_iop_traits::PlaneMut<'_>,
+            _rin: lightamer_iop_traits::Roi,
+            _rout: lightamer_iop_traits::Roi,
+            _state: &mut PipeState,
+        ) -> Result<(), lightamer_iop_traits::PipeError> {
+            Err(lightamer_iop_traits::PipeError::Backend(
+                "geometry-only fake never processes".to_owned(),
+            ))
+        }
     }
 
     #[expect(clippy::cast_precision_loss)] // test widths stay far below 2^24
@@ -1141,26 +1215,26 @@ mod tests {
 
     #[test]
     fn chain_space_hands_each_node_its_own_row_record() {
-        let wide = committed(
-            "mod_wide",
+        let add = committed(
+            "mod_add",
             Arc::new(FakeWidth {
-                desc: desc_with_flags("mod_wide", None),
+                desc: desc_with_flags("mod_add", None),
             }),
         );
-        let narrow = committed(
-            "mod_narrow",
-            Arc::new(FakeWidth {
-                desc: desc_with_flags("mod_narrow", None),
+        let scale = committed(
+            "mod_scale",
+            Arc::new(FakeWidthScale {
+                desc: desc_with_flags("mod_scale", None),
             }),
         );
-        let chain = [narrow, wide];
-        let dims = [dim_record(100, 400), dim_record(400, 400)];
+        let chain = [add, scale];
+        let dims = [dim_record_io(100, 200), dim_record_io(300, 400)];
         let space = ChainSpace::new(&chain, &dims, 0, 0);
-        // The masked node is `mod_wide`: it adds its own 400, then
-        // `mod_narrow` adds its 100. A shared record would add 100 or 400
-        // twice.
-        assert_eq!(space.roi_to_input([0.0, 0.0]), [500.0, 0.0]);
-        assert_eq!(space.input_to_roi([500.0, 0.0]), [0.0, 0.0]);
+        // Masked node = `mod_scale`: it scales x by `1 + 400/100`, then
+        // `mod_add` adds its 100. A shared record reads `1 + 200/100` or
+        // adds 300 or 200 instead, and none of those commute.
+        assert_eq!(space.roi_to_input([1.0, 0.0]), [105.0, 0.0]);
+        assert_eq!(space.input_to_roi([105.0, 0.0]), [1.0, 0.0]);
     }
 
     #[test]
