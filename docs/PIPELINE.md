@@ -660,8 +660,12 @@ flags 带 `TILING | TILING_FULL_ROI | DISTORT`；`distort_transform`/`distort_ba
 ## 均匀混合（B14-0）
 
 均匀不透明度混合（`lightamer-blend` 两条路：RGB/HSL 走 `blend_uniform_rgb`，
-Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分派，行带流式遇混合
-整段拒 `StreamRefusal::Blend`）。`develop.set`/`develop.updateInteraction` 的可选三态
+Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分派）。行带流式对
+均匀混合逐片就地混：节点 `process` 之后，它刚吃过的输入面（已就地转过色彩空间）还在、
+输出面可写，`run_stream_piece` 直接在上面做同一行函数——逐像素运算，条带与分块的结果
+都与整幅逐位相同。**带蒙版的节点仍整段拒** `StreamRefusal::Blend`（画出来的蒙版要整 ROI
+一次光栅化，网格原点随 ROI 走，逐片会在羽化带出接缝；parametric 成员读模块输入/输出面
+的区域统计，逐片算与整幅算不等价）。`develop.set`/`develop.updateInteraction` 的可选三态
 `blend` 参数：缺席保持、`null` 清回无混合（模式与蒙版一起）、对象置 `BlendSettings`
 （`ModuleFlags::BLEND` 门控）。对象 = 必填 `opacity`（0–100）+ 可选 `mode`（`BlendMode`
 的线上名：`normal2`、`average`、`difference2`、`bounded`、`lighten`、`darken`、`screen`、

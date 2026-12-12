@@ -27,7 +27,7 @@
 use lightamer_color::transform::{LabConverter, LabDirection};
 use lightamer_geom::Roi as GeomRoi;
 use lightamer_iop_traits::{
-    ImageInfo, PipeState, PixelFormat as WireFormat, Plane, PlaneMut, Roi as WireRoi,
+    ColorSpace, ImageInfo, PipeState, PixelFormat as WireFormat, Plane, PlaneMut, Roi as WireRoi,
     RoiCtx as WireCtx, StatsNeeds, check_overlap_covers,
 };
 use lightamer_raster::{Frame, FrameExtent, PixelFormat};
@@ -102,13 +102,14 @@ pub enum StreamRefusal {
         /// The claimed overlap against the measured growth.
         detail: String,
     },
-    /// The node carries uniform blend settings. Uniform blending is
-    /// pointwise (per-window would be exact), but streaming owns no
-    /// whole-frame input face to blend against; the shaped-mask waves
-    /// design the streaming blend leg (B14-3b owns it). Refused, never
-    /// silently skipped.
+    /// The node carries a mask. Uniform blending is pointwise and the piece
+    /// executor blends it in place, but a drawn mask rasterizes once over the
+    /// whole ROI (the sparse grid's origin follows the ROI, so piecewise
+    /// rasterizing seams the feather) and a parametric member's guide is a
+    /// region statistic; streaming has no whole-frame input face for either.
+    /// Refused, never silently skipped.
     Blend {
-        /// Which node asked, and where its leg lives.
+        /// Which node asked, and what it carries.
         detail: String,
     },
 }
@@ -130,7 +131,7 @@ impl fmt::Display for StreamRefusal {
             StreamRefusal::Blend { detail } => {
                 write!(
                     f,
-                    "carries blend settings ({detail}); the streaming blend leg is B14-3b's"
+                    "carries a mask ({detail}); streaming blends uniform settings only"
                 )
             }
         }
@@ -519,11 +520,15 @@ fn admit(
 ) -> Result<Vec<u32>, RenderError> {
     let mut overlaps = Vec::with_capacity(chain.len());
     for ((node, geo), dim) in chain.iter().zip(geos.iter()).zip(dims.iter()) {
-        if node.blend.is_some() {
+        // Uniform-only settings stream (the piece executor blends them in
+        // place); any mask stays whole-frame.
+        if let Some(blend) = &node.blend
+            && blend.mask.is_some()
+        {
             return refused(
                 node,
                 StreamRefusal::Blend {
-                    detail: format!("node '{}' blends; stream blending lands in B14-3b", node.id),
+                    detail: format!("node '{}' carries a mask", node.id),
                 },
             );
         }
@@ -1250,6 +1255,48 @@ impl Pipe {
                     tile: Some((piece.tx, piece.ty)),
                     source,
                 })?;
+            // Uniform blending is pointwise, so the piece blends in place:
+            // the input face the module just read (already carrying this
+            // piece's colorspace conversion) is intact and the output face is
+            // writable. Masked nodes never reach here (admission refuses
+            // them).
+            if let Some(blend) = &node.blend {
+                if first_without_input {
+                    return Err(frame_fail(format!(
+                        "node '{}' blends but the streamed head has no input face",
+                        node.id
+                    )));
+                }
+                if in_format.channel_count() != 4 || out_format.channel_count() != 4 {
+                    return Err(frame_fail(format!(
+                        "node '{}' blend needs four-channel faces",
+                        node.id
+                    )));
+                }
+                let (space, _) = node.module.colorspaces_for(&node.data);
+                let mixed = match space {
+                    ColorSpace::Rgb | ColorSpace::Hsl => lightamer_blend::blend_uniform_rgb_mode(
+                        in_slice,
+                        out_slice,
+                        blend.opacity,
+                        blend.mode,
+                    ),
+                    ColorSpace::Lab | ColorSpace::Lch => lightamer_blend::blend_uniform_lab_mode(
+                        in_slice,
+                        out_slice,
+                        blend.opacity,
+                        blend.mode,
+                    ),
+                    _ => {
+                        return Err(frame_fail(format!(
+                            "node '{}' blends in {space:?}, which B14-0 does not cover",
+                            node.id
+                        )));
+                    }
+                };
+                mixed
+                    .map_err(|err| frame_fail(format!("node '{}' blend failed: {err}", node.id)))?;
+            }
             if let Some(slot) = calls.get_mut(index) {
                 *slot = slot.saturating_add(1);
             }
@@ -1557,6 +1604,51 @@ mod tests {
             multi: 0,
             params,
             blend: None,
+        }
+    }
+
+    /// A gain node with 50% uniform blending in `mode`.
+    fn blended_node(id: &str, mode: lightamer_blend::BlendMode) -> PipeNode {
+        let mut blended = gain_node(id, 2.0);
+        let mut settings = lightamer_blend::BlendSettings::checked(50.0).unwrap();
+        settings.mode = mode;
+        blended.blend = Some(settings);
+        blended
+    }
+
+    /// One circle member covering the middle half of the frame.
+    fn drawn_member() -> lightamer_blend::mask::MaskShapeSettings {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: [0.5, 0.5],
+                radius: 0.25,
+                border: 0.05,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    /// One Lab-L parametric member (the admitted arm: input range 0..1).
+    fn parametric_member() -> lightamer_blend::mask::MaskShapeSettings {
+        use lightamer_blend::mask::{ParametricColorspace, ParametricShape, Shape};
+        let mut parameters = [0.0f32; 64];
+        for channel in parameters.as_chunks_mut::<4>().0 {
+            *channel = [0.0, 0.0, 1.0, 1.0];
+        }
+        lightamer_blend::mask::MaskShapeSettings {
+            shape: Shape::Parametric(ParametricShape {
+                blendif: 1,
+                parameters,
+                boost: [0.0; 16],
+                colorspace: ParametricColorspace::Lab,
+                channel: 0,
+                in_out: 0,
+                disabled: 0,
+            }),
+            opacity: 1.0,
+            invert: false,
         }
     }
 
@@ -1926,6 +2018,204 @@ mod tests {
         assert_eq!(streamed.as_slice(), whole.frame().as_slice());
     }
 
+    /// Uniform blending is pointwise, so every piece lands the whole-frame
+    /// bytes: all three spot-checked modes, on strips and on margin blocks.
+    #[test]
+    fn stream_matches_whole_frame_with_uniform_blend() {
+        use lightamer_blend::BlendMode;
+        let no_cancel = || false;
+        for mode in [
+            BlendMode::Normal2,
+            BlendMode::Multiply,
+            BlendMode::SoftLight,
+        ] {
+            // Strips: a point-only chain.
+            let lookup = table(vec![
+                Arc::new(FakeCopy::new("mod_a", Arc::new(Probe::new()))),
+                Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+            ]);
+            let nodes = vec![node("mod_a"), blended_node("mod_g1", mode)];
+            let input = pattern_frame(200, 150);
+            let final_out = geom(0, 0, 200, 150);
+            let req = RenderRequest {
+                nodes: &nodes,
+                lookup: &lookup,
+                image: &image(),
+                input: &input,
+                input_id: 7,
+                process: 1,
+                final_out,
+                cancel: &no_cancel,
+            };
+            let mut pipe =
+                Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+            let whole = pipe.render(&req).unwrap();
+            let (summary, streamed) = stream_assembled(&mut pipe, &req);
+            assert_eq!(summary.mode, StreamMode::Strip, "{mode:?}");
+            assert_eq!(summary.pieces, 3, "{mode:?}");
+            assert_eq!(streamed.as_slice(), whole.frame().as_slice(), "{mode:?}");
+
+            // Blocks: the blur's halo forces margin blocks.
+            let lookup = table(vec![
+                Arc::new(FakeCopy::new("mod_a", Arc::new(Probe::new()))),
+                Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+                Arc::new(FakeBlur::new("mod_blur", Arc::new(Probe::new()), 8, 8)),
+            ]);
+            let nodes = vec![
+                node("mod_a"),
+                blended_node("mod_g1", mode),
+                node("mod_blur"),
+            ];
+            let input = pattern_frame(640, 640);
+            let final_out = geom(0, 0, 640, 640);
+            let req = RenderRequest {
+                nodes: &nodes,
+                lookup: &lookup,
+                image: &image(),
+                input: &input,
+                input_id: 7,
+                process: 1,
+                final_out,
+                cancel: &no_cancel,
+            };
+            let mut pipe =
+                Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+            let whole = pipe.render(&req).unwrap();
+            let (summary, streamed) = stream_assembled(&mut pipe, &req);
+            assert_eq!(summary.mode, StreamMode::Block, "{mode:?}");
+            assert_eq!(summary.pieces, 4, "{mode:?}");
+            assert_eq!(streamed.as_slice(), whole.frame().as_slice(), "{mode:?}");
+        }
+    }
+
+    /// Positive control for the tests above: the blend really moves the
+    /// whole-frame bytes, so a skipped blend cannot pass them.
+    #[test]
+    fn uniform_blend_changes_the_whole_frame() {
+        let lookup = table(vec![
+            Arc::new(FakeCopy::new("mod_a", Arc::new(Probe::new()))),
+            Arc::new(FakeGain::new("mod_g1", Arc::new(Probe::new()))),
+        ]);
+        let bare = vec![node("mod_a"), gain_node("mod_g1", 2.0)];
+        let blended = vec![
+            node("mod_a"),
+            blended_node("mod_g1", lightamer_blend::BlendMode::Normal2),
+        ];
+        let input = pattern_frame(32, 24);
+        let final_out = geom(0, 0, 32, 24);
+        let no_cancel = || false;
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+        let req = RenderRequest {
+            nodes: &bare,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let bare_out = pipe.render(&req).unwrap();
+        let req = RenderRequest {
+            nodes: &blended,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let blended_out = pipe.render(&req).unwrap();
+        let max_diff = bare_out
+            .frame()
+            .as_slice()
+            .iter()
+            .zip(blended_out.frame().as_slice())
+            .map(|(bare, blended)| (bare - blended).abs())
+            .fold(0.0f32, f32::max);
+        assert!(max_diff > 0.0, "blending moved no pixel");
+    }
+
+    /// A format change ahead of the blended node keeps the bytes whole:
+    /// the piece's input face lives on the previous segment's scratch plane.
+    #[test]
+    fn stream_matches_whole_frame_with_uniform_blend_after_a_format_change() {
+        let key = lightamer_iop_traits::OrderKey {
+            priority: 1.0,
+            tie: 0,
+        };
+        let lookup = table(vec![
+            Arc::new(MonoBlur {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_mblur", key, key),
+                actual: 1,
+                claimed: 1,
+            }),
+            Arc::new(ExpandMono {
+                desc: lightamer_iop_traits::ModuleDesc::stub("mod_expand", key, key),
+            }),
+            Arc::new(FakeBlur::new("mod_blur", Arc::new(Probe::new()), 1, 1)),
+        ]);
+        let mut blended = node("mod_blur");
+        blended.blend = Some(lightamer_blend::BlendSettings::checked(50.0).unwrap());
+        let nodes = vec![node("mod_mblur"), node("mod_expand"), blended];
+        let frame = geom(0, 0, 2000, 2000);
+        let input = mono_pattern_frame(2000, 2000);
+        let image = mono_image_sized(2000, 2000);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image,
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out: frame,
+            cancel: &no_cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 605_000_000, 1024 * 1024);
+        let whole = pipe.render(&req).unwrap();
+        let (summary, streamed) = stream_assembled(&mut pipe, &req);
+        assert_eq!(summary.mode, StreamMode::Block);
+        assert_eq!(summary.pieces, 4);
+        assert_eq!(streamed.as_slice(), whole.frame().as_slice());
+    }
+
+    /// Lab blending (scale → lerp → rescale rows) streams bitwise too.
+    #[test]
+    fn stream_matches_whole_frame_with_uniform_lab_blend() {
+        let lookup = table(vec![
+            Arc::new(
+                FakeCopy::new("mod_pub", Arc::new(Probe::new()))
+                    .with_work_profile(WorkProfile::Builtin(4)),
+            ),
+            Arc::new(
+                FakeCopy::new("mod_lab", Arc::new(Probe::new()))
+                    .with_colors(ColorSpace::Lab, ColorSpace::Lab),
+            ),
+        ]);
+        let mut blended = node("mod_lab");
+        blended.blend = Some(lightamer_blend::BlendSettings::checked(50.0).unwrap());
+        let nodes = vec![node("mod_pub"), blended];
+        let input = pattern_frame(200, 150);
+        let final_out = geom(0, 0, 200, 150);
+        let no_cancel = || false;
+        let req = RenderRequest {
+            nodes: &nodes,
+            lookup: &lookup,
+            image: &image(),
+            input: &input,
+            input_id: 7,
+            process: 1,
+            final_out,
+            cancel: &no_cancel,
+        };
+        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, 64 * 1024 * 1024, 1024 * 1024);
+        let whole = pipe.render(&req).unwrap();
+        let (summary, streamed) = stream_assembled(&mut pipe, &req);
+        assert_eq!(summary.mode, StreamMode::Strip);
+        assert_eq!(streamed.as_slice(), whole.frame().as_slice());
+    }
     #[test]
     fn lying_overlap_shows_seams_against_the_whole_frame() {
         // The blur really reads 8 pixels of halo but claims zero: admission
@@ -2105,7 +2395,7 @@ mod tests {
     }
 
     #[test]
-    fn blended_nodes_refuse_streaming() {
+    fn masked_nodes_refuse_streaming() {
         let frame = geom(0, 0, 96, 64);
         let input = pattern_frame(96, 64);
         let no_cancel = || false;
@@ -2113,38 +2403,58 @@ mod tests {
             "mod_gain",
             Arc::new(Probe::new()),
         ))]);
-        let mut blended = gain_node("mod_gain", 2.0);
-        blended.blend = Some(lightamer_blend::BlendSettings::checked(50.0).unwrap());
-        let nodes = vec![blended];
-        let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
-        let req = RenderRequest {
-            nodes: &nodes,
-            lookup: &lookup,
-            image: &image(),
-            input: &input,
-            input_id: 7,
-            process: 1,
-            final_out: frame,
-            cancel: &no_cancel,
-        };
-        // Uniform blending is pointwise, but the streaming leg belongs to
-        // B14-3b: refused here, never silently skipped, budget untouched.
-        let err = pipe
-            .render_stream(&req, |_: StreamPiece| Ok(()))
-            .unwrap_err();
-        assert!(
-            matches!(
-                err,
-                RenderError::StreamRefused {
-                    reason: StreamRefusal::Blend { .. },
-                    ..
-                }
+        // Drawn, parametric and mixed groups all rasterize whole-ROI (a
+        // drawn mask seams per piece, a parametric guide is a region
+        // statistic), so every mask refuses; only uniform settings stream.
+        let groups = [
+            (
+                "drawn",
+                lightamer_blend::MaskSpec::new(vec![drawn_member()]),
             ),
-            "{err}"
-        );
-        assert_eq!(pipe.budget().used(), 0);
-        assert_eq!(pipe.cache_len(), 0);
-        assert!(pipe.last_trace().is_empty());
+            (
+                "parametric",
+                lightamer_blend::MaskSpec::new(vec![parametric_member()]),
+            ),
+            (
+                "mixed",
+                lightamer_blend::MaskSpec::new(vec![drawn_member(), parametric_member()]),
+            ),
+        ];
+        for (tag, spec) in groups {
+            let mut blended = blended_node("mod_gain", lightamer_blend::BlendMode::Normal2);
+            if let Some(blend) = &mut blended.blend {
+                blend.mask = Some(spec);
+            }
+            let nodes = vec![blended];
+            let mut pipe = Pipe::with_budget_and_floor(PipeKind::Full, GIB, 1024 * 1024);
+            let req = RenderRequest {
+                nodes: &nodes,
+                lookup: &lookup,
+                image: &image(),
+                input: &input,
+                input_id: 7,
+                process: 1,
+                final_out: frame,
+                cancel: &no_cancel,
+            };
+            // Refused before anything allocates, never silently skipped.
+            let err = pipe
+                .render_stream(&req, |_: StreamPiece| Ok(()))
+                .unwrap_err();
+            assert!(
+                matches!(
+                    err,
+                    RenderError::StreamRefused {
+                        reason: StreamRefusal::Blend { .. },
+                        ..
+                    }
+                ),
+                "{tag}: {err}"
+            );
+            assert_eq!(pipe.budget().used(), 0, "{tag}");
+            assert_eq!(pipe.cache_len(), 0, "{tag}");
+            assert!(pipe.last_trace().is_empty(), "{tag}");
+        }
     }
 
     #[test]
