@@ -2891,3 +2891,41 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **没验的**：全套、22 MP 整链门（flip / crop / ashift / lens 四道）、分块差图三数、缓存命中演示（后三样归 B14-3a-2）；`ashift` 与 `lens` 开校正的整链没有小图集成对（要标定数据与样张，归 22 MP 门）。
 - **遗留**：流式遇混合归 B14-3b（`stream.rs` 未动，流式对任何带混合的节点仍整段拒）。
 
+## 远程链：树 `0ca5505e`（B14-3a-1 的树；2026-12-13 00:41:19 → 01:05:25，链 24.1 分钟；同步 → 构建 → lint → 全套）
+
+- **来由**：B14-3a-1 收割后欠的静态门与全套读数（本机线关着）。源码包（1199 项）23:05 传好；守卫从 23:06 试到 00:41，共 18 次——远程可用一直在 10–12 GiB 一带摆、线是 12，其中 23:34 那一拍凭据加载器的连接被重置、读数为空、按线关处理（不起活是对的）；00:41:16 三拍都是 12 才起跑。
+- **同步**：文件 1004，变了 7，新增 1（`crates/lightamer-pipeline/tests/mask_transform.rs`），删除 0（00:41:29 完成）。
+- **构建**（`ci-build.sh`，四步全 rc 0）：check 21 秒、无操作 check 0 秒、`--all-targets` check 20 秒、测试构建 152 秒；00:44:42 `DONE`。
+- **lint 七项全 rc 0**（00:45:15 `DONE`）：fmt 2 秒、clippy 22 秒、rustdoc 6 秒、layers 1 秒、`check-no-iop-names`、ashift-manual 1 秒、oracle-symbols 1 秒。
+- **全套**：1210 秒；180 个程序段（`Running` 152 + `Doc-tests` 28），逐段核对每段恰有一条 `test result:`，崩溃信号 0 条；**1650 通过 / 11 失败 / 68 忽略**。比 `ab47f1a7` 那轮多 14 个通过（1636 → 1650 = B14-3a-1 的净增：`lightamer-blend` 单元 +3、`lightamer-pipeline` 单元 +8、新集成文件 +3），多一个程序段（新的集成测试二进制 `mask_transform`）；失败仍是那 11 个环境性的，名单逐个相同。Linux 上的单元读数与本机相同：`lightamer-blend` 64 / 0、`lightamer-pipeline` 193 / 0 / 4。
+- **预期口径**：含 B14-3a-1、不含 B14-3b 的树，远程全套 = 1650 / 11 / 68。
+
+## B14-3b：流式遇均匀混合逐片就地混 + 引擎带蒙版渲染的代际用例（2026-12-12 23:44:57 → 2026-12-13 01:17:02，lane 92.1 分钟〔盒 130〕，exit 0，无孤儿；提交 `c8e1aa53` `cd4d5071` `7c9f4e94` `e134c2c2` `d2a7e05a`；塔台收割 01:17 起，本节写于 01:36）
+
+- **派发**：用户给的次序是线开先 2c、线关才 3b。23:25–23:44 本机可用内存在 2.4–7.6 GiB 之间跳（用户另一个会话的 `darktable-cli` 时跑时停），门线一直关着；23:44 机器安静、可用 5.9 GiB、空闲 70%，连采三次后按「lane 线」派了 3b。**lane 线是塔台自定的**（负载 < 5、可用 ≥ 5 GiB、空闲 ≥ 50%、机器上没有别人的重活），比门线低一档，已向用户说明、用户可以否。
+- **做了什么**（报告 `B143B-REPORT.md`）：
+  - `c8e1aa53`：`stream.rs` 的准入收窄——带蒙版的节点（画出来的 / parametric / 混合组）仍整段拒 `StreamRefusal::Blend`，只挂均匀混合设置的节点放行。`run_stream_piece` 在每个节点 `process` 成功之后就地混：输入面 = 模块刚读过的那一片（已就地转过色彩空间），输出面 = 同一片的输出面，分派照整幅 `apply_blend`（Rgb / Hsl 走 `blend_uniform_rgb_mode`，Lab / Lch 走 `blend_uniform_lab_mode`）；两种够不着的情形类型化拒绝（流式的无输入链头、不是四通道的面）。pipeline 的 `README.md` 与 `docs/PIPELINE.md` 随改。
+  - `cd4d5071`：引擎用例 `real_session_supersede_keeps_only_latest_mask`（真夹具、睡 300 ms 的增益模块、圆蒙版 A 换成 B）。
+  - `7c9f4e94` / `e134c2c2`：两轮自审的处置。`d2a7e05a`：报告与三份评审日志入库。
+- **lane 的读数**：`lightamer-pipeline --lib` 按名过滤（`stream blend`）65 / 0 / 2 ignored（改动前 61 / 0 / 2，净增 4）；`lightamer-engine --lib` 126 / 0；`render_jobs` 按名过滤 5 / 0；fmt、作用域 clippy、rustdoc、`check-no-iop-names` 全绿。全套未跑（00:33 读数可用 3.6 GiB、空闲 45%，线关）。
+- **评审**：设计评审 `GO`——三条重点都成立（`process` 之后输入面原封不动；跨段两个切片不相交；旧一代是晚到被丢）。自审第一轮 `PASS / 0 error + 4 minor + 2 note`：文档把 parametric 的向导写成「区域统计」（实读是模块自己的输入 / 输出面，本波 `boost` 恒零）、拒收文案重复节点名、Lab 用例的模块 `a == b` 钉不住行分派、格式变更用例的注释说错路径、引擎用例的 `calls` 没断言、流式一节的拒绝清单缺 `Blend` 档。第二轮 `PASS / 0 error + 3 minor`：旧口径的注释残留、`assert_ne!` 只靠 1 ULP 舍入成立、`calls == 2` 依赖 50 ms 的窗口。两轮的条目全部处置。
+- **§2.2 那一问的答案**：旧一代是**晚到被丢**，不是被取消——单节点链在 `process` 睡醒之后没有取消检查点（`render_inner` 只在入口 `render.rs:418` 与每节点迭代头 `:526` 查），走完发出 Ok 投递，被 `apply_delivery` 的代际检查（引擎 `render.rs:1556-1558`）整条丢弃。
+- **塔台核过的**（`d2a7e05a`）：
+  - 范围：五个提交 = 四个产品 / 文档文件（`stream.rs`、pipeline 的 `README.md`、`docs/PIPELINE.md`、引擎的 `tests/render_jobs.rs`）+ 报告 + 三份评审日志，都在任务书的允许清单里；`crates/lightamer-engine/src/**`、`crates/lightamer-blend/**`、`render.rs` / `chain.rs` / `cache.rs` 零 diff；跟踪面干净、暂存区空、无 `omp -p` 残留、`/tmp/b143b-*` 已清。`grep -rn 'B14-3b' docs crates apps` 零命中。
+  - 自跑：fmt rc 0；`lightamer-pipeline --lib` 按名过滤（`stream blend`）65 / 0 / 2 ignored、134 条被滤掉（65 + 2 + 134 = 201 = 197 + 4，对得上）；`lightamer-engine --lib` 126 / 0；`render_jobs` 按名过滤 5 / 0；clippy（pipeline + engine 作用域）rc 0；rustdoc（pipeline + engine 同一次调用，01:34 重跑，37 秒）rc 0；`check-no-iop-names: OK (97 names, 4 roots clean)`；`check-oracle-symbols` OK。与 lane 报告逐项相同。
+  - 反向对照（就地改坏 → 只跑一个目标 → Edit 还原 → `git hash-object` 对 HEAD 的 blob，六处还原后都相同）：(a) 逐片混合那一步跳过 → `stream_matches_whole_frame_with_uniform_blend` 与 `…_after_a_format_change` 红；(b) 准入放行带蒙版的节点 → `masked_nodes_refuse_streaming` 红（`stream.rs:2443`，拿到 `Ok(StreamSummary{..})`）；(c) 引擎 `apply_delivery` 的代际检查去掉 → `real_session_supersede_keeps_only_latest_mask` 红，事件成了 `[RenderReady{generation: 1}, RenderReady{generation: 2}]`——这一条同时证实了「晚到被丢」：旧一代真的投递了。
+  - 覆盖探针（塔台自己找缺口用，三处都红）：(d) 逐片混合的不透明度写死 1.0 → 两条逐位测试红；(e) 模式写死 normal2 → `stream_matches_whole_frame_with_uniform_blend` 红（multiply / softlight 那两个变体）；(f) Lab 分支改调 RGB 的行函数 → `stream_matches_whole_frame_with_uniform_lab_blend` 红。不透明度、模式、Lab 行分派三样在流式路径上都有测试看着；Lab 那一条靠的是 Lab 行多一次缩放往返的舍入差，lane 在用例注释里写明了。
+  - 因评审而改的六处对着带行号的源码核过：拒收理由的新口径（`stream.rs:105-110` 与 `docs/PIPELINE.md`）、`StreamRefusal::Blend` 去掉 `detail` 字段（`:128-130` 的 Display）、`masked_nodes_refuse_streaming` 的组注释（`:2405` 起；旧词「region statistic」全仓零命中）、`LabGain`（`:3472`）、引擎用例先轮询到 `calls >= 1` 再发第二个请求、末尾断言 `calls == 2`（`render_jobs.rs:918`、`:949`）；靠 1 ULP 舍入的 `assert_ne!` 已删（文件里剩下的一处属于另一条既有测试）。
+  - 文档：八个改动文件 UTF-8 有效；lane 新增的 680 行、五条提交说明的隐私扫描零命中；没有 `fixes` / `closes` 这类会自动关 issue 的尾注。
+- **偏差（lane 自报）**：
+  - **任务书 §2.2 的蒙版方向写反（塔台的错）**：任务书写成「蒙版为 1 的位置等于输入原值」；实现是 `mix = 输入·(1 − m) + 输出·m`，蒙版为 1 取的是模块输出（上游语义：白色 = 应用模块效果）。lane 按实现的真实语义断言，两个位置互为两代的对照，没有被带偏。
+  - 设计评审实例起了三次：前两次被工具层 SIGTERM 结束、没有产出（约 25 分钟），第三次精简任务书后成功。
+  - Lab 段有可用的测试模块，多加了一条 Lab 逐位用例。
+- **偏差（塔台记）**：
+  - 报告 §6「遗留」里还留着一句旧口径（「parametric 的向导要整幅统计」）。第二轮自审清掉了测试注释里的同一句话，报告自己的这一句没跟着改；产品代码与文档里已经没有这个说法。报告是 lane 的产物，塔台不改，记在这里。
+  - 评审第一轮的 note 7（流式的无输入链头、或自己改格式的节点带均匀混合时，流式在 `process` 之后才报错，整幅路对这两种链同样报错，像素不会错）没有把拒绝前移到准入，照旧。
+  - 收割时安全钩子拦了一条只读的核对命令（同一条里带了 `>/dev/null` 重定向，被判成写源码）。还原动作本身走的是 Edit；塔台把核对拆回原来的写法重跑，没有绕过任何写入扫描。
+- **静态门现状**：本机绿的有 fmt、作用域 clippy、rustdoc、`check-no-iop-names`、`check-oracle-symbols`；全量 clippy、rustdoc 全工作区、layers、ashift-manual 与全套排在树 `d2a7e05a` 的远程链上（源码包 01:30 打好并传进容器；守卫 01:31 第一次采样，远程可用三拍都是 11 GiB、线是 12，没起）。
+- **没验的**：`lightamer-pipeline --lib` 整 crate 的本机读数（01:17 读数可用 4.13 GiB，线关；按名过滤的 65 条已跑）、全套。
+- **遗留**：流式对带蒙版的节点仍整段拒——将来接的时候要把 `ChainSpace` 一并接上，并在整 ROI 上一次光栅化。
+
