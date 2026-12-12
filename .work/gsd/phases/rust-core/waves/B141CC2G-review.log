@@ -1,0 +1,34 @@
+PASS
+0 error + 1 minor
+
+[minor] crates/lightamer-pipeline/src/chain.rs:284 — 局部变量 `masked` 现在装的是 `has_drawn_members(...)`，"有蒙版"为假的纯 parametric 组也会让它为 false；名字与值域不再一致，后续复用容易误读。证据：`let masked = node.blend.as_ref().and_then(|b| b.mask.as_ref()).is_some_and(has_drawn_members);`。修法：改名 `drawn`（或 `geometry_gated`），仅可读性改动，行为零变。
+
+## 逐项核过（无 finding）
+
+- `has_drawn_members`（chain.rs:240-244）：`any(|m| !matches!(m.shape, Shape::Parametric(_)))`，圆/渐变/椭圆/路径均为 drawn，纯 parametric / 空 `shapes` 为 false。空组不可达（`MaskSpec::validate` 拒空，mask.rs:449-451；即便到达也由 `rasterize_with_guides` 的 `spec.validate()` 拒为 `MaskInvalid`）。文档注释给出上游依据与放置理由（`lightamer-blend` 本波冻结），上游引用核对：`src/develop/masks/parametric.c:166` 正是 `_parametric_get_mask_roi`，`:236-238` 读 `piece->blend_refine_roi_in/out`，无点变换。
+- 两处门（chain.rs:284-288、render.rs:1152）只把"有蒙版"收窄为"有画形成员"：无蒙版（`and_then` → None → false）、画形组、混合组行为与文案逐字不变；既有测试 `a_drawn_mask_behind_a_distorting_module_is_refused`（chain.rs:923）与 `apply_blend_refuses_a_mask_off_the_identity_geometry`（render.rs:2320）仍绿，画形门未被放空。
+- 引导图门 `has_parametric` 仍是 `.any(`（render.rs:1129-1132），未动；混合组在 Lab 上仍传 guides。
+- 测试语义核对：
+  - 蒙版值落 alpha 道：`mix_lab_pixel` 返回 `[n0,n1,n2,m]`（lightamer-blend/src/lib.rs:216-230），blend opacity 100 → `m = 蒙版面`。
+  - 区间语义：`compute_factor`（blendif.rs:60-92）p0/p1=0.4/0.6 上升、p2=p3=1 经 `process_parameters` 上端开区间改写为 MAX；8×8 渐变 L=(x+0.5)*12.5 → x≤2 为 6.25/18.75/31.25 (<40) 恰 0，x=3/4 为 43.75/56.25 严格 (0,1)，x≥5 ≥68.75 (>60) 恰 1 —— 断言一致。
+  - 16×8 渐变 L=(x+0.5)*6.25 → x≤5 最大 34.375 <40 恰 0，x=10 起 65.625 ≥60 恰 1，x=6..9 落在 40..60 —— 断言一致。
+  - 圆的画面外：`rasterize_circle` 圆心 = `center[1] * image_height`（mask.rs:1218-1219），`[0.5, 3.0]` 在 8 行图上即行 24，半径+边框约 2px，整圆出画；测试另以 circle-only 渲染全帧 alpha 逐像素为 0 先证（skip(3).step_by(4) 覆盖整幅）。
+  - 折叠：`MaskSpec::new` 默认 Maximum（mask.rs:423-433），混合组 = max(0, parametric) 与纯 parametric 的 max(0, parametric) 逐位相同；测试再叠列断言，防止两侧同样算错仍相等。
+- 越界与删除面：`git diff b6677d7a..HEAD -- '*.rs'` 仅 3 文件（chain.rs / render.rs / tests/parametric_render.rs），376 插入 4 删除；4 条删除 = 2 行注释 + 2 行被替换的条件，无任何既有函数声明/函数体被删。
+- 提交体例：两提交均为 Conventional Commits，body 写根因与反向对照，产品提交带 `refs #32`；无 `thiserror` / 动态本地化键等本仓禁忌。
+
+## 实跑命令与读数
+
+- `CI=1 cargo fmt --all --check` → rc 0（7.56s）。
+- `CI=1 cargo test -p lightamer-pipeline --locked` → 全绿：lib 182 passed / 0 failed / 4 ignored；integration 3 + 3 + 35 + 4 + 20 + 11 passed，0 failed；doc 0。临时反向对照还原后复跑同命令与首跑逐项一致。
+- 临时反向对照（均改产品代码 → 跑目标测试 → `git checkout --` 还原 → `git status --porcelain --untracked-files=no` 为空）：
+  - A：`has_drawn_members` 恒 true → `a_parametric_only_mask_is_exempt_from_the_geometry_gates` FAILED（chain.rs:1029，报 `MaskGeometry { id: "mod_a", distorter: "mod_lens" }`）。
+  - B：`has_parametric` 的 `.any` 换 `.all` → `mixed_group_refuses_a_non_lab_blend` FAILED（parametric_render.rs:343，Err 变 Ok）与 `mixed_group_blends_through_the_lab_guides` FAILED（:429，alpha 位值不等）。
+  - C：render 门回退为 `if !full_frame` → `apply_blend_exempts_a_parametric_only_mask_from_the_geometry_gate` FAILED（render.rs:2433，`Frame { detail: "... drawn mask on a geometry or scaled region ..." }`）。
+- 还原后 `git status --porcelain --untracked-files=no` 空、`git diff b6677d7a..HEAD --stat` 仍为上述 3 文件。
+
+## 未跑 + 原因
+
+- `cargo clippy`：不在任务书允许的小检查清单内，静态门由本波 lane 门另行覆盖；未跑。
+- 22 MP / 61 MP oracle、`#[ignore]` 门、workspace 全套：任务书明令不跑。
+- 未读图、未跑 GUI；本评审不涉渲染产物目检。
