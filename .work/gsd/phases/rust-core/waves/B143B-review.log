@@ -1,0 +1,35 @@
+PASS / 0 error + 4 minor
+
+评审范围：c8e1aa53（pipeline：流式均匀混合 + 文档）、cd4d5071（engine：蒙版渲染的代际用例）。只读评审：未改源码、未跑 cargo、未读设计评审日志与执行报告。
+
+1. minor — 文档与实现矛盾：parametric 蒙版不是「区域统计」。本波 `boost` 被钉死为全零（非零一律拒），parametric 的 guide 就是同一像素的 input/output 切片，所以「逐片算与整幅算不等价」的理由不成立；拒收本身保守正确，只是理由句描述了一个不存在的机制。
+   docs/PIPELINE.md:667-668；同一说法复述在 crates/lightamer-pipeline/src/stream.rs:108-109 的枚举文档。对照正本：crates/lightamer-blend/src/mask.rs:521-524（非零 boost 被拒 ⇒ 本波 boost 恒 0）、crates/lightamer-pipeline/src/render.rs:1160-1174（guides = 同像素的 input/output 切片，非统计量）。
+
+2. minor — 拒绝文案重复节点名：`RenderError::StreamRefused` 的 Display 已带 id，detail 里又写一遍，最终读作 `streaming refused module 'mod_gain': carries a mask (node 'mod_gain' carries a mask); streaming blends uniform settings only`。
+   crates/lightamer-pipeline/src/stream.rs:131-135、:531；前缀见 crates/lightamer-pipeline/src/render.rs:258-260。
+
+3. minor — Lab 逐位用例钉不住 Lab 行分派：被混的节点是 FakeCopy（转好色彩空间后 out == in），a == b 时 Lab 行与 RGB 行都退化成 identity（差别只剩 alpha = m 与 scale→rescale 的 1 ulp 级舍入），所以「Lab blending … streams bitwise」名不副实。它真实覆盖的是「混合吃的是转过色彩空间的输入面」（有价值的点）。要把行分派钉死，应换成 Lab 空间里会改值的模块（如带 with_colors(Lab, Lab) 的 gain）；整幅侧的行分派另有 crates/lightamer-pipeline/src/render.rs:2173 的 apply_blend_dispatches_on_lab 钉着。
+   crates/lightamer-pipeline/src/stream.rs:2184-2199。
+
+4. minor — 「格式变更后」用例的注释说错了它覆盖的路径：被混的 mod_blur 与它的输入同段（raster = [Mono, Mono, RGBA, RGBA] ⇒ seg_of = [0,0,1,1]），输入面在**同一段**的 scratch plane 上，不在「上一段」；格式变更发生在它前一个节点。跨段混合读（s_in != s_out）因而没有用例——当前 PixelFormat 里不存在 4 通道 → 4 通道的变更，该分支实际上只剩「4 通道检查」的错误臂，所以没有行为缺口，但注释会让人误以为跨段读已覆盖。
+   crates/lightamer-pipeline/src/stream.rs:2140-2141（用例本体 :2143-2182）。
+
+5. note — 引擎用例创建了 `calls` 却从不断言：用例文档声称覆盖「代际 1 跑完、迟到投递被 `apply_delivery` 整包丢掉」（render_jobs.rs:875-879），但若将来 `develop.set` 改成取消在飞作业，用例仍会绿（只投递代际 2 的结论不变），该分支就悄悄不再执行。建议断言 `calls`（两代各跑一次）或第一代 job 的状态。
+   crates/lightamer-engine/tests/render_jobs.rs:883-886。
+
+6. note — 行带流式（B1d-a）一节的拒绝清单只列三档（几何变化 / 代理统计 / overlap 矛盾），没有补第四档 `StreamRefusal::Blend`（带蒙版）；混合那节写了，但只读流式节的读者会漏。
+   docs/PIPELINE.md:474-477。
+
+7. note — admission 放行了「无输入链头 + 均匀混合」与「自变格式 + 均匀混合」的节点，执行器在处理完 `process` 之后才报 `RenderError::Frame`（错误臂 :1264-1275）；整帧路径对这两种链本身也报错（`check_input` / `apply_blend` 的 4 通道检查），所以没有像素分歧、也不会做错像素，只是流式「拒绝在任何分配之前」的性质在这两条上不成立。plan 已知道 `head_empty`，至少这一条可以在 admit 里前移。
+   crates/lightamer-pipeline/src/stream.rs:525-534、:1263-1298。
+
+8. note — 正对照 `uniform_blend_changes_the_whole_frame` 的 max_diff 含 alpha 通道（混合后 alpha = m = 0.5，无混合的对照是 gain 2.0 把 alpha 也乘成 2.0），所以它证明的是「至少一个 lane 被动过」，不是 RGB 混合本身；对三条逐位用例的目的（跳过混合必被 alpha 抓住）已经足够，不必改。
+   crates/lightamer-pipeline/src/stream.rs:2091-2138。
+
+已核通过（无 finding）：
+- 准入与执行器一致：`mask.is_some()` 整段拒（drawn / parametric / mixed 三组用例都验了 budget = 0、cache_len = 0、trace 为空），纯均匀设置的节点逐片就地混；分派与整幅 `apply_blend` 同源（`colorspaces_for` 第一元），4 通道 / 不支持空间 / 混合行错误三种失败文案与整幅逐字一致。
+- 输入面 / 输出面语义与整幅同构：色彩空间转换在 piece 输入面上就地做（整帧路径是 budgeted copy），混合读转换后的 `in_slice`、写 `out_slice`；同段 a/b 交替、跨段取上段 head 平面、首节点取 staged input，均无内存别名；混合在 grown 区域整面上做、只交 good part，块用例（模糊 8px 余量）把「halo 也要混」钉住了。
+- 缓存键已折入 opacity / mode / mask（crates/lightamer-pipeline/src/cache.rs:184-191），所以引擎用例里换蒙版会重算，不会命中上一代的混合面——「A/B 互换两点都翻转」的断言是自洽的，且 stale 投递被整包丢弃的行为与注释一致。
+- 三条逐位用例可抓真 bug：跳过混合（alpha 0.5 对模块输出的 2.0）、错模式（softlight 的 a/b 不对称）、错输入面（Lab 用例的未转换面）。
+- 引擎用例的像素期望自洽：16 px 帧、半径 4 px（border 0.8）的圆心 (4,8)/(12,8) 分别是 A/B 的 mask 1/0，`mix_rgb_normal` 在 m = 0/1 时精确返回输入/输出、alpha = m，所以 `[4,8,0.5,0]` / `[72,48,3,1]` 两处都能在代际被调换时翻转；`drain_all` 在同一次 `collect` 里先收作业再收投递，无竞态窗口。
+- 文档 README / PIPELINE 的新描述与行为一致（除第 1 条的理由句与第 6 条的清单）；`grep -n 'B14-3b' crates/lightamer-pipeline/src/stream.rs` 零命中，两处文档也无 `B14-3b` 残留。

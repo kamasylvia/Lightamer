@@ -1,0 +1,15 @@
+PASS / 0 error + 3 minor
+
+1. minor — 本修复要清掉的「parametric 成员是区域统计」旧口径仍留在被改用例的注释里（修复只动了枚举文档与 PIPELINE.md，没动这条注释）：「drawn mask seams per piece, a parametric guide is a region statistic」与新的枚举文档/`docs/PIPELINE.md` 自相矛盾。crates/lightamer-pipeline/src/stream.rs:2410-2412。
+
+2. minor — 新增 `assert_ne!(lab_out, rgb_out)` 只靠 L 通道 1 ULP 的舍入差成立（给定 a=[0.2,-0.3,0.4,1.0]、b=[0.8,0.1,-0.2,1.0]、50%：Lab 行 0x1.000002p-1 对 RGB 行 0x1p-1；a/b 两通道因 1/128 是 2 的幂而逐位相同）。Normal2 下两行在精确算术上同为线性 lerp，这条断言钉的是 1/100 缩放的舍入而非行分派语义——日后把 `mix_lab_normal` 代数化简为精确 lerp（行为不变）会假红；注释「so the bitwise comparison above really exercises the Lab row」也只证明这一对样本可区分，没有证明 `pattern_frame(200,150)` 的帧数据上必可区分（按 30000 像素与上述 1 ULP 概率估计实际可区分，但断言本身管不到）。crates/lightamer-pipeline/src/stream.rs:2213-2221。
+
+3. minor — `calls == 2` 依赖 50 ms 窗口成立：`render.request` 会对同 (photo, kind) 的在飞作业置取消位（crates/lightamer-engine/src/render.rs:689-694），而该节点 `process` 之前唯一的取消检查是 `run_tiles` 每个 tile 开头（crates/lightamer-pipeline/src/render.rs:1467；`run_render_job` 起跑前两处都早于这一窗口）。若 gen1 在 50 ms 内没走到该检查，就会在 `process` 之前被取消、calls 停在 1（假红）。改成先轮询 `calls.load() >= 1` 再发第二个请求即可去掉时序假设（此时 gen1 必在 300 ms 睡眠内，语义也更准）。crates/lightamer-engine/tests/render_jobs.rs:932-935。
+
+核过（无问题）
+
+- `detail` 移除自洽：枚举、`Display`、`admit` 构造、`refused` 的泛型推导（T 由返回类型推出）与测试 `matches!` 全部对上；crates/apps/docs 全仓无其它 `StreamRefusal::Blend { .. }` 构造或解构。`RenderError` 前缀 + 新 `Display` 拼出「streaming refused module 'x': carries a mask; streaming blends uniform settings only」，节点名不再重复。
+- `LabGain` 与 `FakeGain` 同语义（读输入行 ×2 写输出；`FakeGain` 是先拷贝再乘输出，等价）；`rin`/`rout` 形状相等与逐行等长检查在位，plane 与 `rin`/`rout` 的 extent 比对 `FakeCopy` 少一层，但本用例中二者恒等，不构成缺口。改动后混合面 `a != b`，旧 `FakeCopy` 的 `a == b` 会让混入恒等、测不出「漏混/错行」的问题已消除。
+- 文档与代码一致：`apply_blend` 确实只在整幅/分块整幅路光栅化蒙版（输出 ROI 上），流式准入在任何分配前直接拒；稀疏网格原点确随 ROI（`rasterize_circle` 起格用 `roi.x/roi.y`），「逐片会在羽化带出接缝」成立；行带流式拒绝清单补 `Blend` 档与代码同源，`docs/PIPELINE.md` 与 `crates/lightamer-pipeline/README.md` 口径一致。
+- 引擎断言语义成立：既有 `record_matches_module_side_process_counts` 用例给出同口径（一次渲染一个实例一次 `process`），两代各一次即 2；该用例注释「no cancel checkpoint follows the module's sleep」与 render.rs:1467（逐 tile 开跑前查一次、process 后无检查）相符，迟到的第一代确实成功投递、由 `apply_delivery` 的代际检查丢弃。
+- 范围：三文件改动全部落在五条修复意图内，无越界改动（格式变化用例的文档改为「混合节点跑在 expand 打开的 RGBA 段内」与链构型相符）。
