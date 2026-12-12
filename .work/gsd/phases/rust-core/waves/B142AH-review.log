@@ -1,0 +1,49 @@
+PASS / 0 error + 0 minor
+
+B14-2ah（`84f20040` 钉 wire 名 / `35cd99f1` 改 ALL 文档注释）独立评审。只读：未改任何被跟踪文件（唯一一次临时负测已还原并核 md5 与 status），未提交、未 push、未装工具。资源线注记：起跑时本机可用内存 5.4–5.5 GiB（门线 6 GiB，`vm_stat` free+inactive+speculative×16384），1 分钟负载 2.1–2.6；远程凭据本 lane 不可得；只跑 brief 列的三条定向测试与 fmt（非全套），运行中未见内存压力。
+
+## 1. 结论
+
+无 error、无 minor。允许面三处与两笔提交的文件清单逐字一致；静态门实跑绿；新钉实跑能抓 serde 改名（负测见 §3）；门未被绕（xtask / fixtures / Cargo 零改动，diff 无拼串/宏/隐藏字面量）；文档改动只碰注释且与 `BLEND_CONTROLS` 事实一致。
+
+## 2. 实跑记录（均 CI=1、仓库根）
+
+- `CI=1 cargo xtask check-no-iop-names` → `check-no-iop-names: OK (97 names, 4 roots clean)`，exit 0
+- `CI=1 cargo test -p lightamer-history --lib --locked` → `test result: ok. 51 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out`，exit 0
+- `CI=1 cargo test -p lightamer-cli --lib --bins --locked` → lib `test result: ok. 122 passed; 0 failed` + bins `test result: ok. 18 passed; 0 failed`，exit 0
+- `CI=1 cargo test -p lightamer-blend --locked` → `test result: ok. 61 passed; 0 failed`（另有 0 个 doctest），exit 0
+- `CI=1 cargo fmt --all --check` → 无输出，exit 0
+
+## 3. 负测（证明钉子非空转）
+
+临时给 `crates/lightamer-blend/src/lib.rs` 的 `SoftLight` 变体加 `#[serde(rename = "soft_light")]`，模拟 wire 拼写漂移：
+
+- `CI=1 cargo test -p lightamer-cli --bins blend_mode_wire_names_are_pinned` → FAILED，原文：`panicked at apps/lightamer-cli/src/main.rs:1871:13: assertion \`left == right\` failed: SoftLight  left: String("soft_light")  right: String("softlight")`（exit 101）——CLI 钉抓住改名。
+- `CI=1 cargo test -p lightamer-history --lib blend_mode_wire_names_round_trip` → `test result: ok. 1 passed; 0 failed`——history 断言的名字来自 `serde_json::to_value(mode)`，随 serde 改名同步变化，正是设计分工：拼写钉在 CLI，类型是唯一真源；也证明其 `"mode":"<名>"` 断言对非 Normal2 模式确实读 serde 名而非旧字面量。
+- 还原：`git checkout -- crates/lightamer-blend/src/lib.rs`；还原前后 `md5 -q` 均 `7e62a4a8b4712e1e4778db02a10b3c62`（与 `git show HEAD:crates/lightamer-blend/src/lib.rs | md5 -q` 同值）；`git status --porcelain --untracked-files=no` 输出 0 行。
+
+## 4. 门未被绕
+
+- `xtask/src/no_names.rs`：`SCAN_ROOTS` = 四核心 crate（`crates/lightamer-pipeline` / `lightamer-engine` / `lightamer-registry` / `lightamer-history`），逐 `.rs` 文件按 `"<fixture name>"` 子串扫（`scan_file` 内 `format!("\"{name}\"")`）；无豁免名单、无注释跳过机制，fixtures 数据目录本身跳过。
+- `git diff --stat 84f20040^..HEAD -- Cargo.toml Cargo.lock xtask crates/lightamer-registry/fixtures` → 空；同区间 `crates/lightamer-blend/src/lib.rs` 仅 2+/2-（注释）。
+- 两笔 diff 逐行读：无 `concat!` / `format!` / 宏 / `include_str!` / 字符拼接之类绕法；history 测试里的 `format!("\"mode\":\"{name}\"")` 只含 key 名，不含 fixture 名；CLI 的十二个字面量在 scan roots 之外（`apps/`）。
+- 还原对照：`git show 84f20040^:crates/lightamer-history/src/settings.rs` 在 1329/1330 行确有 `"overlay"` / `"softlight"` 字面量（= 修复前的红点）；fixture `dt-order-679d594f5d.json` 共 97 个名字、含 `overlay`——门抓得到该类字面量。
+
+## 5. 范围与提交卫生
+
+- `git show --name-only --format= 84f20040` → `apps/lightamer-cli/src/main.rs`、`crates/lightamer-history/src/settings.rs`；`35cd99f1` → `crates/lightamer-blend/src/lib.rs`；恰为允许面。
+- 产品代码零改动：history 只动 `#[cfg(test)] mod tests` 内的测试；CLI 只追加一个测试及其文档注释；blend 只改 `BlendMode::ALL` 的 doc 注释（`git show --format= 35cd99f1 | grep '^[+-]'` 仅两行 `///`）。
+- 提交信息：`test(rust-core): …` / `docs(blend): …`，subject 均 ≤72；尾注均只有 `refs #32`，无 fixes/closes/resolves；`git status -sb` = `## main...origin/main [ahead 48]`（仅本地领先，无 push 痕迹）。
+- 工作区现存未跟踪文件 `.mimosa/`（12-01）与 `.work/gsd/phases/appkit-migration/omp-research-summary.md`（11-25）早于本评审，非本 lane 产生。
+
+## 6. 断言质量与文档一致性
+
+- history 测试：删手抄数组后三组断言仍在——Normal2 不写 `mode` 键；非 Normal2 的 `text.contains("\"mode\":\"<serde 名>\"")`；`from_json` 读回相等；未知名 `hardlight` 与 `null` 两条仍拒。
+- CLI 测试：十二个字面量数组 + `names.len() == BlendMode::ALL.len()` + 逐项 `to_value(mode) == json!(名字)` 与 `from_value::<BlendMode>(json!(名字)) == ALL[i]`——拼写、条数、顺序、双向 serde 任一漂移必红（负测已证）。
+- 注释事实：`BLEND_CONTROLS`（`crates/lightamer-iop-traits/src/lib.rs:316-336`）的 12 个选项次序 = `BlendMode::ALL`（normal / average / difference / normal bounded / lighten / darken / screen / multiply / addition / subtract / overlay / softlight），与改后注释「同十二、同序」一致。
+
+## 7. 未验/跳过
+
+- clippy：brief 未列，未实跑；提交信息声称的 scoped clippy 绿未独立复核（改动仅测试与注释；history `settings.rs:589` 与 CLI crate 根部均有 `#![allow(...)]` 覆盖 crash lints，静态审查未见可触发项）。
+- 全套 `Scripts/rust-test.sh`、`#[ignore]` 门、22MP 门、识图、凭据：按 brief 未跑。
+- 技能口径：rust-best-practices 的「一测一断言」在本仓按模式批量断言的测试惯例下不采用，按本仓；ohmyrust 的 audit/init/clean/gate 按 brief 与仓规不跑，无冲突处置。
