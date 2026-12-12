@@ -1,0 +1,34 @@
+PASS / 0 error + 5 minor
+
+结论：B14-3a-1 的四个提交（1753dc76 / 7f5a263d / af6e3ed3 / 268bfc8a）在静态审读下语义正确、范围守规、测试有判别力；第一轮 1 error + 4 minor 四条均已真正落实（逐条核对见一）。本轮新发现 5 条 minor，无 error。按评审范围未跑任何 cargo 命令（不编译、不跑测试、不做就地负测），因此「测试是否真绿」不在本日志的结论内，只审「测试写对了没有、会不会红」。
+
+## 一、第一轮四条的落实核对（全部落实）
+
+1. **flip 对离镜轴 + 恒等对照**（`crates/lightamer-pipeline/tests/mask_transform.rs:355-428`）：圆改到 `[0.3, 0.5]`，并新增恒等空间对照（`control_max >= 0.05`）。判别力成立：镜轴在 `WIDTH/2 = 32`，圆心 x = 0.3·64 = 19.2，镜像位 44.8，两个圆不重叠；链若退化成恒等空间，`r1` 就逐位等于 `control`，`control_max` 归 0 → 断言红。crop 那一对（`:270-352`）同样注意了：圆心 (32,24) 位于裁剪窗中心，链若不加裁剪偏移，掩膜取样点整体左移 16 px，圆心恰好压到窗左缘，恒等对照必差得远。上一轮「圆在镜轴上、镜面对称」的坑没有在 crop 一对复现（crop 的判据是平移不是镜像，圆心在窗中心仍具判别力）。
+2. **own-record 单测换成不可交换对**（`crates/lightamer-pipeline/src/chain.rs:1217-1239` 与 `FakeWidth`/`FakeWidthScale` 定义 `:1058-1181`、`dim_record_io` `:971-977`）：现在 `mod_add` 读 `buf_in.width` 加、`mod_scale` 读 `buf_out.width` 乘 `1 + w/100`，两条记录 `(100,200)` / `(300,400)` 的 buf_in 与 buf_out 互不相等，期望 `(1·5)+100 = 105`。逐种错读都能红：共享首条记录 → 103；共享末条 → 405；scale 误读 buf_in（300）→ 104；add 误读 buf_out（200）→ 305。上一轮「100+400 可交换、buf_in==buf_out」的两个盲点都堵上了。
+3. **`false` 语义订正**（`crates/lightamer-pipeline/src/chain.rs:205-208`、`docs/PIPELINE.md:699-701`）：现在写的是「返回 `false` 的钩子（奇数点 / 外来 commit / 建不起 modifier 的 `lens`）点不动；零裁剪的 `crop` 返回 `true` 且不动点」。与源码逐条对上：`flip/mod.rs:386-390`、`crop/mod.rs:470-474`、`ashift/mod.rs:939-942` 奇数点先于任何写回返回 `false`；四模块 `commit_of` 失败即 `false`；`crop` 的零偏移分支 `crop/mod.rs:478-481` 返回 `true` 不写点；`lens/mod.rs:1198-1206` 非 lensfun / 建不起 modifier 返回 `false`。上游 `_dev_distort_transform_locked` 忽略逐模块返回值（`develop.c:3199` / `:3215`，已核对原文）——「不看」的后果写对了。残差见本轮 minor #3。
+4. **删掉 `FakeScale` 的 dead distort 臂**：`fakes.rs` 里 `distort` 字段、`with_distort()` 与 `distort_transform` 实现全删；全仓 `grep with_distort` 零命中；`fakes.rs` 与 `render.rs` 全文再无 `distort` 字样（上一轮改名留下的「for the drawn-mask transform chain tests」注释也随删）。唯一调用者 `drawn_masks_build_behind_and_on_distorting_modules` 改用真移动点的 `FakeHook`（`chain.rs:924-931`）。
+
+## 二、本轮发现（5 条 minor）
+
+1. **minor — 上游行号引错/引宽**：`crates/lightamer-blend/src/mask.rs:1283` 圆轮廓的批量调用点写「like `circle.c:1305-1307`」，但 1305-1307 是**网格**的 `dt_dev_distort_backtransform_plus`；轮廓走的是 `dt_dev_distort_transform_plus`，在 `circle.c:1229-1231`。同一函数 `:1336` 网格处写 `1294-1311`（该区间是网格填充 + 变换的整体跨度，调用点精确在 1305-1307）。修法：两处行号互换/收紧为 1229-1231 与 1305-1307。本仓把上游行号当契约（其余五处 —— gradient 1279、ellipse 1864/1941、path 1867-1872 —— 都已逐条核对无误），所以这处不必留。
+
+2. **minor — `MaskSpace` trait 文档把范围写成「不含带蒙版模块」**：`crates/lightamer-blend/src/mask.rs:674-676`「chain every distortion module **before** the blended one (`develop.c:3151-3210`)」。上游方向是 `DT_DEV_TRANSFORM_DIR_BACK_INCL`（`develop.h:87`，已核对），**含**带蒙版模块自身；内核结束在 `:3221` 而非 `:3210`。本 lane 正好把这条接缝实现成「含自身」（`chain.rs:265-282`），文档却反向描述，读者会以为排除自身。修法：`before` → `up to and including`，行号改 `3151-3221`。
+
+3. **minor — 「返回 `false` 的钩子点不动」是无条件断言，lens 有一条中途返回臂不满足**：`crates/lightamer-iop-geom/src/modules/lens/mod.rs:997-1004` 逐点 `apply_subpixel_geometry` 出错时 `return false`，此前已写回的点**已被改**（上游 `_distort_transform_lf` 无错误臂，这是本仓独有的边）。`chain.rs:205-208` 与 `docs/PIPELINE.md:699-701` 的措辞把它读成「点不动」。修法（择一）：措辞收窄为「跑不起来的钩子（奇数点 / 外来 commit / 建不起 modifier 的 lens）点不动；lens 逐点应用若中途出错返回 `false`，已写回的点不还原（上游无此臂）」；或让该臂改为不改点。建议只改措辞——该臂的实际触发条件与上游等价，动 lens 属本 lane 范围外。
+
+4. **minor — 两处文档随本 lane 变成旧话**：`docs/PIPELINE.md:690` 的缓存键枚举仍是「形状数、kind、每个 float、成员 opacity/invert、linear/proportional」，漏掉本 lane 新负测刚钉住的 path 节点 `state`、parametric 五词、组算子 / 组输出反转 / 组不透明度（`mask.rs:568-627` 的 `hash64` 早已折入，`cache.rs:1255-1296` 的新测试也正是为这些补的管线级钉子）；同段 `:679`「`apply_blend` 在整幅 ROI 上先光栅化」在第二道门撤掉后已不准确——现在区域可以是子帧、可带原点偏移。修法：枚举补齐；「整幅 ROI」→「输出区域（`geo.output`，可为子帧 / 带偏移）」。按本仓 §3.2（文档与产物同批更新），这两句应在本批内改。
+
+5. **minor（覆盖缺口）— `ChainSpace` 自己的奇尾截断没有断言**：`crates/lightamer-pipeline/src/chain.rs:244-249` 的 `pairs` 把奇尾挡在模块与装载器裁剪之外，这是本 lane 新写的分支；现有奇尾测试（`mask.rs:2000-2019`）只覆盖 trait 缺省实现，`ChainSpace` 这条没测。修法：在 `chain_space_batch_matches_pointwise_bitwise`（`chain.rs:1255-1306`）旁加一条 9 元素数组（4 对 + 1 落单）：落单值逐位不变，前 8 个与偶数批逐位一致。成本一条测试，防的是「把 `pairs` 删了也全绿」。
+
+## 三、本轮静态复核到但未逐条写进结论的（供下一轮或 orbiter 抽查）
+
+- 批量调用点七处齐全、次序与浮点表达式未变：circle 轮廓 `mask.rs:1262-1285`、circle 网格 `:1326-1338`、gradient `:1390-1400`、ellipse 轮廓 `:1536-1544`、ellipse 网格 `:1585-1597`、path points `path.rs:1422-1425`、path border `path.rs:1426-1444`（羽化簿记值照旧在变换后写回，`border_init` 恢复逻辑未动）。path 的 `points`/`border` 变换仍覆盖整个缓冲（旧代码 `chunks_exact_mut(2)` 同样如此），未引入新的越界或漏变换。
+- 方向与裁剪次序：`roi_to_input` = 逆链序 + 装载器裁剪最后加；`input_to_roi` = 裁剪先减 + 正链序（`chain.rs:265-282`）。这与上游「rawprepare 是链上第一个变换模块」的模型等价：装载器裁剪在解码器侧，位于链的输入端，故 backtransform 里最外、transform 里最先。`mask_transform.rs:214-262` 的手算钉（`48 - x`、`y + 12`）与 `chain_space_adds_the_loader_crop_outside_the_chain`（`chain.rs:1241-1252`）两处互相印证。
+- `RoiCtx` 取该节点自己的尺寸行记录（`chain.rs:268-271`、`:277-281`），与 ashift 钩子读 `buf_in.width/height` + `buf_out.width/height`（`ashift/mod.rs:641-652`）对得上；`to_wire` 保 scale（`chain.rs:462-464`），四模块都不读 ctx 的 x/y 偏移，故「唯一读偏移的是 `crop` 自己重放 `roi_out`」成立。
+- 接线：只在未命中路径构造（`render.rs:556-570`），命中分支 `continue` 在其之前；无画出来的成员时落到 `IdentitySpace`（ZST，不分配）；`run_untiled`/`run_tiled` 两处 `apply_blend` 都拿到同一个 `points_space`（`:673`、`:692`），分块路径仍在拼装后整幅混合一次（`:1487-1510`）。
+- 保留的类型化拒绝：`render.rs:1175-1186`，判 `geo.input.scale` 与 `geo.output.scale`，文案不再提 B14-3a；`apply_blend` 的既有两个面检查（`:1127-1141`）未动，与文档「改自己帧大小的模块挂蒙版仍被面检查拒」一致。
+- 范围：四个提交只碰任务书允许的 9 个文件（`mask.rs`/`path.rs`/`chain.rs`/`fakes.rs`/`render.rs`/`cache.rs`/`lib.rs` 的再导出/新文件 `mask_transform.rs`/`docs/PIPELINE.md`）；`stream.rs` 未动，且流式对任何 `blend.is_some()` 一律 `StreamRefusal::Blend`（`stream.rs:522-527`），本 lane 不会让流式路静默渲染错蒙版。
+- 删干净：`ChainError::MaskGeometry` 变体/Display/`build_chain` 文档、`mask_probe_ctx`、`transforms_points`、两条被取代的测试与它们的三个专用 helper（`parametric_member`/`parametric_masked_node`/`mixed_masked_node`）全部移除，无 `#[allow]` 兜底、无死代码；`has_drawn_members` 保留且文档已改。
+- 缓存：新负测七条编辑（path corner / ctrl2、成员 opacity、组算子、组输出反转、组不透明度、parametric 通道参数）各钉「上游键不动 + 蒙版节点与其下游必变」，末尾回改断言键逐位复原；成员 invert 与椭圆/linear 由既有 `mask_key_tracks_every_shape_field`（`cache.rs:714-772`）覆盖，无重复缺口。渲染级 `mask_edit_rekeys_the_masked_node_and_downstream_only`（`render.rs:5500-5559`）四节点三渲，`[true,false,false,false]` → `[true,true,true,true]` 且输出逐位复原。
+- 未能实跑（按本评审范围）：所有 `cargo` 命令、反向对照四处、`mask_oracle`/`path_oracle` 逐位门、整 crate 与全套。执行 lane 报告里的读数我未复核。

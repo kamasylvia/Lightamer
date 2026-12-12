@@ -1,0 +1,44 @@
+NO-GO
+
+架构（A 批量方法 + 七处调用点、B ChainSpace、C 接线与撤守卫）通过；必修只有第 4、5 两条，第 6–10 条是落地前要写进任务书的细节。两条必修修正后可直接实现，不需要换方案。
+
+1. 结论（重点 (a) 前半）：`RoiCtx` 取「该节点自己的 `BufGeometry`」是对的，取统一一条会错。
+   依据：trait 契约本身就写着 ctx 是本节点的尺寸行记录（crates/lightamer-iop-traits/src/module.rs:191-216、roi.rs:56-70）；crop 的 backtransform 用 `ctx.buf_in` 重放 `roi_out` 求偏移（crates/lightamer-iop-geom/src/modules/crop/mod.rs:239-242、:490-507），flip 用 `ctx.buf_in.width/height` 镜像（flip/mod.rs:415-445），ashift 用 `buf_in` 与 `buf_out` 的宽高（ashift/mod.rs:630-664），lens 不看 ctx（lens/mod.rs:1188-1206）。行本身来自 `dimensions()`（chain.rs:364-380），base 是管线输入的整幅帧（chain.rs 的 `base_roi`/render.rs 的 `let base = base_roi(...)`），所以每条记录的宽高都是 scale 1 的整帧尺寸——正是 flip/lens 要的量。上游也是把 piece 逐条交给模块（develop.c:3151-3221，包装 :4100-4127，方向 develop.h:82-90）。
+
+2. 结论（重点 (a) 后半）：`ChainSpace` 不得再叠加 `geo` 的偏移——对，而且没有重复加的余地。
+   crop 之后下游节点的渲染坐标原点为 0：引擎的 `final_out` 来自 `final_frame_for`（chain.rs:398-406，末记录原点归零），`forward` 从它倒推（chain.rs:432-458），crop 的 `roi_in` 用 `buf_in` 重算偏移（crop/mod.rs:246-258）。注意尺寸行里 `buf_in`/`buf_out` 的 x/y 是**输入相对簿记值**（crop 的 `buf_out` 原点就是裁剪原点，crop/mod.rs:199-235）——变换里只能读宽高，唯一读偏移的是 crop 自己重放 `roi_out`。请把这条写进 `ChainSpace` 文档，防后人读 x/y。
+   附带收获：删掉整幅门后，「画出来的蒙版 + 区域原点非零（但输入/输出原点相同）」会照常渲染；改帧大小的模块仍被既有面检查拒绝（render.rs:1099-1106，`FrameExtent` 含 x/y，lightamer-raster frame.rs:14-23）。
+
+3. 结论（重点 (b)）：分块与不分块一致——对。
+   两条路都在拼装后整幅调一次 `apply_blend`，拿到同一份 `geo`/`input`/`image`（run_untiled render.rs:1343；run_tiled render.rs:1459-1486）；蒙版面按 `geo.output` 只光栅化一次（render.rs:1183-1215）；`ChainSpace` 只读整链前缀 chain/dims，不读 per-tile 几何。既有分块逐位门（render.rs:5262-5384）与新增「crop 在前 + 小预算」足够。
+
+4. 【必修】端到端 crop 夹具「左上四分之一」的裁剪原点为 0，这条测试与它的内建对照都不成立。
+   cx=cy=0 时 `compute_roi_out` 得 (0,0,32,24)，crop 的 backtransform 直接早退 `true` 不动点（crop/mod.rs:199-210、:490-507）。于是 R1 的蒙版与 R0 同区域逐位相同——链错不错都一样；「换成恒等空间」的对照也得到 0 差，永远到不了 ≥0.05。另有一处常数错误：蒙版网格在 scale 1 是 **grid=4**（mask.rs:795-800，`(10·1+2)/3` 截断），不是 16；格点上是 4px 间隔样本再双线性插值（mask.rs:1318-1330），crop 原点不是 4 的倍数时，即便链正确，差也远大于 1e-5（羽化带比一格还窄）。
+   修正：crop 原点取**非零且是 `grid_of(1.0)=4` 的倍数**（例：64×64 图，cx=cy=0.25、cw=ch=0.5 → 偏移 (16,16)、区域 32×32；圆用 radius 0.15 / border 0.05，保证离窗口边 ≥1 格，包围盒夹取两边一致）；R0 侧比较对应偏移的那块（[16,48)×[16,48)）；断言按任务书 ≤1e-5 写，但格点对齐后实测应为 0，读数出来是 0 就记进报告；恒等空间的手工对照（对 R1 未混合面用 `rasterize` + `blend_masked_rgb_mode`）照旧，≥0.05 这时才真正成立。flip 那一对的逐位结论仍成立，但理由改成「64 与 48 都是 4 的倍数，格点经镜像仍是格点」，不是「grid=16」。
+
+5. 【必修】设计漏了任务书 §2.1 的三条 blend 侧测试。
+   缺：①批量=逐点逐位（`CropSpace`，含负数/非整数/大于 2^16）；②每个形状每个数组恰调一次批量（圆 2、渐变 1、椭圆 2、路径 2），逐点方法 `panic!`；③奇数长度尾值不动。§2.4 的反向对照 #3（圆网格改回逐点 → 测试红）完全依赖第②条。依据：任务书 §2.1 末三条 + §2.4 第 3 条；七个调用点见 mask.rs:1241、:1301、:1365、:1512、:1566 与 path.rs:1425、:1431。
+
+6. 【次要，写进任务书】`ChainSpace` 的批量覆盖必须自己截到偶前缀。
+   crop/flip/lens 收到奇数长度直接返回 `false` 且一个点都不动（crop/mod.rs:471-479 与 :490-500、flip/mod.rs:387-395、lens/mod.rs:959-962），而 trait 的契约是「完整的对都变换、最后一个落单值不动」（任务书 §2.1）。修法一行：`let even = points.len() & !1;`，只把 `&mut points[..even]` 交给模块，装载器裁剪也只加这段。
+
+7. 【次要】建议把 `Option<&dyn MaskSpace>` 改成必选 `&dyn MaskSpace`。
+   `IdentitySpace` 是 ZST，非画出来的情形传 `&IdentitySpace` 不分配；这样就不存在「画出来的分支忘了 `Some` → 内部错误文案」这个只有调用方 bug 才能到达的状态。若保留 `Option`，任务书要把该状态写成不变量，而不是错误文案。
+
+8. 【次要】`ChainSpace::new` 的 chain/dims 长度一致性加 `debug_assert_eq!`（或构造时按 zip 截齐）。
+   `dimensions()` 保证一条一节点（chain.rs:364-380），`forward` 对错位有 `LengthMismatch`（chain.rs:432-440），`ChainSpace` 不该是唯一不查的。
+
+9. 【次要】缩放门的判据用 `geo.output.scale`（`RoiGeometry` 用的就是它，render.rs:1183-1191），文案写「管线没有缩放渲染路径，区域分辨率必须是 1」。
+
+10. 【次要，收口清单，缺一项就会漏】
+    - docs/PIPELINE.md:693-701 改写成现状（任务书 §2.5）；
+    - crates/lightamer-blend/src/mask.rs:19-23 的模块文档（「其余变换归 B14-3a、管线拒绝这些链」）随改；
+    - crates/lightamer-pipeline/src/fakes.rs:73 的 `with_distort` 注释（「for the drawn-mask geometry gate」）会过期，改或删；
+    - `MaskSpace` 的 trait 文档（mask.rs:673-685）补批量方法与上游对应；
+    - crates/lightamer-pipeline/src/lib.rs:41-44 的 `pub use chain::{...}` 加 `ChainSpace`，集成测试才拿得到；
+    - `ChainSpace` 文档补第 2 条的「记录 x/y 不读」。
+
+11. 【备注】端到端用 exposure 作带蒙版节点可行，但测试参数要固定 manual（不开 deflicker）。
+    exposure 的 `stats()` 是 `WholeImage`（crates/lightamer-iop-display/src/modules/exposure/mod.rs:390-391），`prepare_full_stats` 读的是整条管线输入（render.rs 的 `whole_plane`），R0/R1 相同，不影响不变量；`process` 要求 `rin` 与 `rout` 形状与原点都相等（exposure/mod.rs:441-446），而 R1 的 masked 节点正好两侧都是 (0,0,32,32)；manual 时 total 是常数（:467-471），逐像素 → 区域无关。测试注释写明「manual，无 deflicker」，免将来把不变量弄坏。
+
+12. 【备注】`build_chain` 的 `image` 参数在删掉探针后仍在用（commit 要它），不必改签名；`ChainError::MaskGeometry` 全仓只有 chain.rs 与 docs/PIPELINE.md 引用，删变体不牵动别的 crate（本次 grep 复核）。

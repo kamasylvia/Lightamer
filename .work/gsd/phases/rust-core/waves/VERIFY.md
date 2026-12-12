@@ -2855,3 +2855,39 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **没验的**：全套、22 MP 门、演示（本机线关着，20:05 读数可用 5.94 GiB，线是 6）。
 - **遗留**：无。
 
+## 远程链：树 `ab47f1a7`（2026-12-12 20:33:06 → 20:58:01，链 24.9 分钟；同步 → 构建 → lint → 全套）
+
+- **来由**：B14-2b 与 B14-2ah 落地后的静态门与全套读数。本机线整晚关着（5.6–6.1 GiB），读数改从远程容器取；这也是 B14-2ah 修完 `check-no-iop-names` 之后第一次在它上面跑 lint 链。
+- **同步**：源码包 `ab47f1a7`（1198 项）解进 `newsync-b2ah`，逐文件比对后只拷新增和内容变了的——文件 1003，变了 14，新增 0，删除 0（20:33:17 完成）。
+- **构建**（`ci-build.sh`，四步全 rc 0）：check 8 秒、无操作 check 1 秒、`--all-targets` check 20 秒、测试构建 177 秒；20:36:43 `DONE`。
+- **lint 七项全 rc 0**（20:37:27 `DONE`）：fmt 3 秒、clippy 28 秒、rustdoc 10 秒、layers 1 秒、`check-no-iop-names`（`OK (97 names, 4 roots clean)`——上一轮在 `74bbf05a` 上的那处红已消）、ashift-manual 1 秒、oracle-symbols 1 秒。
+- **全套**：1234 秒；179 条 `test result:` 对 179 个程序段（`Running` + `Doc-tests`），**1636 通过 / 11 失败 / 68 忽略**。比 `74bbf05a` 那轮多 15 个通过（1621 → 1636，B14-2b 与 2ah 的净增），失败仍是 11 个、名单与上一轮逐个相同：`stream_demo::tests::demo_runs_small_and_prints`、`full_auto_streams_an_over_limit_frame_end_to_end`、`homography_matches_oracle_bitwise`、`submodule_pin_matches`、`lens_correction_legs`、`lens_correction_variants`、`lens_fisheye_and_compact_runs`、`lens_geometry`、`lens_vignette_legs`、`every_rgb_mode_matches_oracle_bitwise`、`every_lab_mode_matches_oracle_bitwise`——都是环境性的（对照架在 GCC 下的符号零、容器里没有 `.git`、写死的 macOS 假设）。
+- **预期口径**：含 B14-2b 与 2ah、不含 B14-3a-1 的树，远程全套 = 1636 / 11 / 68。
+- **塔台的两处失误**：
+  - 起跑那一步手滑多发了一条空命令（`sh /mnt/tower-nothing 2>/dev/null; true`，输出被丢弃，它起没起不清楚）。事后查容器进程表，只有链的进程组（pgid 10586）和早已 defunct 的旧 cargo，没有别的残留。
+  - 看守的 tag 写错了形态：写成 `b2ahb b2ahl b2aht`，而结果文件是 `b2ah-b.rc` 这种带连字符的写法。看守从 20:33 起一直空等，没有任何输出；链其实在 20:58 就跑完了，到 22:50 前后才发现。停掉看守，直接读结果文件与日志。**以后 `watch-chain2.sh` 的参数写「`<tag>-b <tag>-l <tag>-t`」。**
+
+## B14-3a-1：画出来的蒙版穿过几何模块（2026-12-12 20:38:30 → 22:52:39，lane 134.2 分钟〔盒 170〕，exit 0，无孤儿；提交 `1753dc76` `7f5a263d` `af6e3ed3` `268bfc8a` `0ca5505e`；塔台收割 22:53 → 23:24）
+
+- **来由**：带画出来的蒙版（圆 / 渐变 / 椭圆 / 路径）的节点，前面只要有会移动点的模块（`flip` / `crop` / `ashift` / `lens` 开了校正），管线就用两道守卫拒绝——蒙版坐标没有跟着变换。本批把上游的变换链补上（`_dev_distort_transform_locked`，`DT_DEV_TRANSFORM_DIR_BACK_INCL`），撤掉守卫。
+- **做了什么**（报告 `B143A1-REPORT.md`）：
+  - `1753dc76`（`lightamer-blend`）：`MaskSpace` 加两个批量方法 `roi_to_input_points` / `input_to_roi_points`（平铺 xy 对；缺省实现逐点调原方法，落单的奇数尾值不动），七处光栅化调用点（圆轮廓与网格、渐变网格、椭圆轮廓与网格、路径点与羽化边框）改成每个数组一次批量；浮点表达式与点序没改。
+  - `7f5a263d`（`lightamer-pipeline`）：`ChainSpace<'a>`（`chain.rs`）。`roi_to_input` = 上游 `dt_dev_distort_backtransform_plus`：逆链序对链头到带蒙版节点（含它自己）的每个节点调一次 `distort_backtransform`，每个节点读自己的尺寸行记录，返回值不看（上游 `develop.c:3199`），装载器裁剪最后加。`input_to_roi` = `dt_dev_distort_transform_plus`：裁剪先减、正链序。渲染主循环里只有「节点未命中 + 蒙版带画出来的成员」才构造它，其余传零大小的 `IdentitySpace`，缓存命中路径不构造。删 `ChainError::MaskGeometry`、`mask_probe_ctx`、`transforms_points` 与整幅门；留一条类型化拒绝——画出来的蒙版落在 scale ≠ 1 的区域（管线没有缩放渲染路径）。新集成测试文件 `tests/mask_transform.rs`。
+  - `af6e3ed3` / `268bfc8a` / `0ca5505e`：缓存键负测（七类编辑各钉「上游键不动、蒙版节点与下游必变」）、渲染级「改蒙版只重算下游」测试、分块与不分块逐位相同、`docs/PIPELINE.md` 坐标变换段；两轮评审的修正。
+- **lane 的读数**：`lightamer-blend --lib` 64 / 0；`lightamer-pipeline --lib` 193 / 0 / 4（整 crate，21:55 线开时跑的：load 3.36、可用 6.05 GiB、空闲 72%）；`mask_oracle` 35 / 0、`path_oracle` 20 / 0、`mask_transform` 3 / 0；每提交前 fmt、作用域 clippy、rustdoc、`check-no-iop-names` 全绿。全套未跑。
+- **评审**：设计评审 `NO-GO`，必修两条——端到端 crop 夹具的裁剪原点必须非零、且是蒙版网格（scale 1 时是 4）的倍数：原点为 0 时 `crop` 的 backtransform 早退不动点，这一对与它的内建对照都没有判别力；设计还漏了任务书要的三条 blend 侧测试。处置后开工。自审第一轮 `FAIL / 1 error + 4 minor`（error：flip 那一对的圆在镜轴上，蒙版平面镜像对称，恒等空间与正确的链逐位相同——测试没有判别力），第二轮 `PASS / 0 error + 5 minor`，两轮的条目全部处置。
+- **塔台核过的**（`0ca5505e`）：
+  - 范围：五个提交 = 九个文件（`mask.rs`、`path.rs`、`cache.rs`、`chain.rs`、`fakes.rs`、`crates/lightamer-pipeline/src/lib.rs`、`render.rs`、`tests/mask_transform.rs`、`docs/PIPELINE.md`）；`Cargo.toml` / `Cargo.lock` / iop-geom / engine / oracle / history / apps / Scripts / xtask / `stream.rs` 零 diff；跟踪面干净、暂存区空、无 `omp -p` 残留。删掉的名字（`MaskGeometry`、`mask_probe_ctx`、`transforms_points`、`with_distort` 与四条被取代的旧测试）全仓零命中。
+  - 自跑：fmt rc 0；`mask_oracle` 35 / 0、`mask_transform` 3 / 0、`path_oracle` 20 / 0；clippy（blend + pipeline 作用域，参数照 `rust-test.sh`）rc 0；rustdoc（两 crate，`-D warnings`）rc 0；`check-no-iop-names: OK (97 names, 4 roots clean)`；`check-oracle-symbols` OK；`lightamer-blend --lib` 64 / 0；`lightamer-pipeline --lib` 按名过滤（`chain apply_blend tiled_blend mask_`）52 / 0、145 条被滤掉（52 + 145 = 197 = 193 + 4 ignored，与 lane 的整跑对得上）。与 lane 报告逐项相同。
+  - 整 crate 本机读数（23:16 → 23:22）：`lightamer-pipeline --lib` 193 / 0 / 4；`lightamer-blend` 64 / 0；`lightamer-iop-traits --lib` 50 / 0；`lightamer-history --lib` 51 / 0；`lightamer-engine --lib` 126 / 0；`lightamer-cli` lib 122 / 0、bins 18 / 0；`check-oracle-symbols` 与 `extract.sh --pins` 通过。这几条是线关着的时候跑的（可用 5.6–5.9 GiB、load 约 3，照本会话前两轮基线的做法；pipeline 整 crate 21 秒）。
+  - 反向对照（就地改坏 → 只跑一个目标 → Edit 还原 → `git hash-object` 对 HEAD 的 blob，五处还原后都相同）：(a) `roi_to_input_points` 的逆链序改正链序 → `chain_space_backtransform_walks_the_chain_in_reverse` 红（`[5, 7]` 对 `[8, 7]`）；(b) 去掉链之后的装载器裁剪 → `chain_space_adds_the_loader_crop_outside_the_chain` 红（`[6, 4]` 对 `[11, 11]`）；(c) 尺寸行与节点配错（行倒序）→ `chain_space_hands_each_node_its_own_row_record` 红（303 对 105）；(d) 渲染接线一律传恒等空间 → `drawn_mask_tracks_a_crop` 与 `drawn_mask_follows_a_flip` 红（1163256832 对 0；1138957426 对 1138425856）；(e) 路径的羽化边框改回逐点 → `every_shape_batches_its_point_arrays_once` 红（逐点计数 1738 对 0）。
+  - 覆盖探针：把渲染里装载器裁剪的接线改成恒 0 → 既有测试 `blended_mask_normalizes_against_the_uncropped_sensor` 红（`render.rs:2350`）。这段接线有测试看着，不是缺口。
+  - 文档：报告与三份评审日志 UTF-8 有效；九个改动文件 UTF-8 有效；lane 新增的 1463 行、五条提交说明、报告与评审日志的隐私扫描零命中。评审触发的两处上游行号对着钉版原文核过（`circle.c:1229-1231` 是 `dt_dev_distort_transform_plus`，`:1305-1307` 是 `dt_dev_distort_backtransform_plus`）。
+- **偏差（lane 自报）**：任务书要求逐点方法改成 `panic!`，本仓 clippy 以 `-D clippy::panic` 连测试一起扫，改成计数空间；缩放门同时查 `geo.input.scale` 与 `geo.output.scale`（任务书只写了前者）；crop 端到端夹具按设计评审从「左上四分之一」改成 `cx=cy=0.25, cw=ch=0.75`；文档段并进第三个提交、没有单独成块。
+- **偏差（塔台记）**：
+  - `crates/lightamer-pipeline/src/lib.rs` 的再导出里加了 `ChainSpace`（2 行）。这个路径不在任务书的允许清单里。改动是必要的（集成测试在 crate 外，拿不到私有模块），根因是塔台写任务书时漏列了它；lane 的报告偏差节与提交说明都没提，第二轮自审还把它写成了「允许清单内」。以后写任务书：凡要求集成测试用到新类型，允许清单里同时列上再导出所在的 `lib.rs`。
+  - 报告与三份评审日志留在盘上、没有入库（任务书没写明要提交它们）。随本节一并提交。
+- **静态门现状**：本机绿的有 fmt、作用域 clippy、rustdoc、`check-no-iop-names`、`check-oracle-symbols`；全量 clippy、rustdoc 全工作区、layers、ashift-manual 与全套排在树 `0ca5505e` 的远程链上（源码包已传；23:06 远程线关，可用 10–11 GiB、线是 12，守卫每 5 分钟重试）。
+- **没验的**：全套、22 MP 整链门（flip / crop / ashift / lens 四道）、分块差图三数、缓存命中演示（后三样归 B14-3a-2）；`ashift` 与 `lens` 开校正的整链没有小图集成对（要标定数据与样张，归 22 MP 门）。
+- **遗留**：流式遇混合归 B14-3b（`stream.rs` 未动，流式对任何带混合的节点仍整段拒）。
+
