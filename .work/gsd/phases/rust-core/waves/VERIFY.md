@@ -2776,5 +2776,17 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **没验的**：塔台没有在真图上重跑演示，也没有做真图级的反向对照（让一帧拿错平面，看演示是否报错）——都要 22 MP 的内存线，本机线全天关着。演示脚本挂在本机链上，线开后在当时的 HEAD 上真跑一遍。
 - **遗留**：parametric 一格没做（要两张 Lab 引导图，公开接口造不出；任务书基线行写明本批不做）；脚本「保留目录」分支写了没实测。
 
+## B14-2ag：补门——十二个混合模式的缓存键两两不同（2026-12-12 18:04:29 → 18:14:29，lane 10 分钟〔盒 30〕，exit 0，无孤儿；提交 `74bbf05a` `3e328940`；塔台收割 18:14 → 18:25）
 
+- **来由**：塔台收割 B14-2a 时做反向对照 (c)——把 `crates/lightamer-pipeline/src/cache.rs` 的 `mode_tag` 里 `Darken => 5` 改成 `=> 4`（与 Lighten 同一个字节），既有负测 `blend_mode_rekeys_only_its_node_and_downstream` 照样绿，因为它只走「不带模式 → Screen → Multiply」三个状态。`mode_tag` 本身 0–11 各不相同，产品代码没错，缺的是门。
+- **做了什么**：只加一条测试 `each_blend_mode_gives_its_own_cache_key`（`cache.rs:1164-1194`，测试函数在 `:1168`；+31 行，纯追加）：对 `BlendMode::ALL` 的十二个模式各建一条三节点链（中间节点显式设模式，含 `Normal2`），断言上游节点的键全相同、混合节点与下游节点的键两两不同；两两比较，失败消息写出撞的两个模式。可选的 `mode_tag` 字节级直钉没加（字节值是实现细节，行为面才是契约；评审实例同结论）。
+- **lane 的读数**（报告 `B142AG-REPORT.md`）：`cargo test -p lightamer-pipeline --lib` 185 / 0 / 4（基线 184）；`lightamer-blend` 61 / 0 / 0；fmt、clippy（`-p lightamer-pipeline`，其余参数同 `Scripts/rust-test.sh` 第 17 行）、rustdoc 全干净。自审 = 独立 omp 实例 `PASS / 0 error + 0 minor`（`B142AG-review.log`；它只读，核了范围、逐对比较的写法、实跑 185 / 0 / 4，以及「`mix` 的单字节步是双射，所以 tag 不同 ⇔ 键不同」这条推导）。
+- **塔台核过的**：
+  - 范围：两个提交共三个文件（`cache.rs`、报告、评审日志），全在任务书清单内；非测试代码零改动；跟踪面干净、暂存区空、无 `omp -p` 残留、`/tmp/b142ag-*` 已清。
+  - 自跑（`3e328940`）：`CI=1 cargo test -p lightamer-pipeline --lib --locked` = **185 通过 / 0 失败 / 4 忽略**；`cargo fmt --all --check`、rustdoc、clippy（同上参数）rc 都是 0。
+  - 反向对照（就地改坏 → 跑 lib → Edit 还原 → `git hash-object` 对 HEAD 的 blob）：(a) `Darken => 4` → 新测试红在 `cache.rs:1183`，`blend node key shared by Lighten and Darken`，184 / 1 / 4；同一改动下既有负测仍绿（缺口复现）。(b) `Average => 2` → 红在同一条断言，`shared by Average and Difference2`，184 / 1 / 4。两处还原后 blob 都与 HEAD 相同。
+  - 文档：报告与评审日志 UTF-8 有效（带一好一坏对照）；隐私扫描零命中。
+- **报告里的一处小错（勘误）**：报告 §1 把 `mode_tag` 说成 `:239-252`、称 `:253-254` 是「空行 / 下一函数注释」；实际 `:253-254` 是它的两个收尾括号，函数是 `:239-254`，任务书写的 `:237-254`（连同文档注释）没有错。
+- **没验的**：全套没跑（本机资源线关着，18:16 读数可用 5.11 GiB，线是 6；按惯例排在波后的本机链上）。远程 Linux 容器上树 `74bbf05a` 的构建 + lint + 全套挂在等线守卫上（`b-chain.sh`，18:17 起，上限 6 小时），跑完另记。
+- **遗留**：无。
 
