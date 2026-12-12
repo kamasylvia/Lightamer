@@ -1839,7 +1839,7 @@ mod tests {
         engine
             .execute(
                 "develop.set",
-                &set_blend("mod_a", json!({"opacity": 50.0, "mode": "overlay"})),
+                &set_blend("mod_a", json!({"opacity": 50.0, "mode": "screen"})),
             )
             .expect("set");
         engine
@@ -1876,6 +1876,19 @@ mod tests {
             BlendMode::SoftLight,
             "mask patch kept the mode"
         );
+        // An opacity-only patch on the masked instance keeps both the mask
+        // and the non-default mode.
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 35.0})))
+            .expect("opacity-only patch");
+        let stored = stored_blend(&engine).expect("stored");
+        assert_eq!(stored.opacity.to_bits(), 35.0f32.to_bits());
+        assert!(stored.mask.is_some(), "opacity-only patch dropped the mask");
+        assert_eq!(
+            stored.mode,
+            BlendMode::SoftLight,
+            "opacity-only patch dropped the mode"
+        );
         engine
             .execute("develop.set", &set_mask("mod_a", Value::Null))
             .expect("mask clear");
@@ -1886,6 +1899,7 @@ mod tests {
             BlendMode::SoftLight,
             "mask clear kept the mode"
         );
+        assert_eq!(stored.opacity.to_bits(), 35.0f32.to_bits());
     }
 
     #[test]
