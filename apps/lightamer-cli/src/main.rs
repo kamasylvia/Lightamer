@@ -80,6 +80,7 @@ const HELP: &str = "lightamer-cli: darktable oracle tool\n\
                     [--mask-circle CX,CY,R,B ...] [--mask-gradient AX,AY,ROT,COMP,CURV,LINEAR ...]
                     [--mask-ellipse CX,CY,RX,RY,ROT,B,PROP ...]
                     [--mask-path NODES ...] (NODES = X,Y[;...] or X,Y,C1X,C1Y,C2X,C2Y,B0,B1[;...])
+                    [--mask-parametric RANGES ...] (RANGES = in:P0,P1,P2,P3[;out:P0,P1,P2,P3])
                     [--mask-op NAME] [--mask-invert-output] [--mask-opacity V]
                      group: NAME = maximum/screen/minimum/product/sum/difference/exclusion
                      (default maximum); V in 0..1 (default 1) scales the folded mask
@@ -804,6 +805,7 @@ fn cmd_develop_probe(args: &Args) -> Result<(), Failure> {
         "--mask-gradient",
         "--mask-ellipse",
         "--mask-path",
+        "--mask-parametric",
         "--mask-op",
         "--mask-invert-output",
         "--mask-opacity",
@@ -1158,12 +1160,14 @@ fn mask_opt(args: &Args) -> Result<Option<lightamer_blend::MaskSpec>, Failure> {
         "--mask-gradient",
         "--mask-ellipse",
         "--mask-path",
+        "--mask-parametric",
     ])? {
         shapes.push(match flag.as_str() {
             "--mask-circle" => parse_mask_circle(&text)?,
             "--mask-gradient" => parse_mask_gradient(&text)?,
             "--mask-ellipse" => parse_mask_ellipse(&text)?,
             "--mask-path" => parse_mask_path(&text)?,
+            "--mask-parametric" => parse_mask_parametric(&text)?,
             _ => return Err(Failure::Usage("unknown mask flag".to_owned())),
         });
     }
@@ -1355,6 +1359,68 @@ fn parse_mask_path(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Fai
     }
     Ok(mask_member(lightamer_blend::mask::Shape::Path(
         lightamer_blend::mask::PathShape { nodes },
+    )))
+}
+
+/// Parses `--mask-parametric RANGES`: `in:P0,P1,P2,P3` and/or
+/// `out:P0,P1,P2,P3`, `;`-joined, at least one range. The four numbers are
+/// finite L/100 fractions; the upstream slider order is not enforced (the
+/// range function is piecewise, so every order has a value), and a repeated
+/// side takes its last value. The active bit follows the panel's own rule
+/// (`blend_gui.c:14641-14645`): a range still reading `{0, 0, 1, 1}` leaves
+/// it clear.
+#[expect(clippy::float_cmp)] // upstream's exact-slider test (`p1 == 0 && p2 == 1`)
+fn parse_mask_parametric(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Failure> {
+    let usage =
+        || Failure::Usage("--mask-parametric wants in:P0,P1,P2,P3[;out:P0,P1,P2,P3]".to_owned());
+    let mut input: Option<[f32; 4]> = None;
+    let mut output: Option<[f32; 4]> = None;
+    for part in text.split(';') {
+        let (side, values) = part.split_once(':').ok_or_else(usage)?;
+        let fields: Vec<&str> = values.split(',').collect();
+        if fields.len() != 4 {
+            return Err(usage());
+        }
+        let mut range = [0.0f32; 4];
+        for (slot, field) in fields.iter().enumerate() {
+            range[slot] = field.parse().map_err(|_| usage())?;
+            if !range[slot].is_finite() {
+                return Err(usage());
+            }
+        }
+        match side {
+            "in" => input = Some(range),
+            "out" => output = Some(range),
+            _ => return Err(usage()),
+        }
+    }
+    if input.is_none() && output.is_none() {
+        return Err(usage());
+    }
+    // Every channel keeps the module default {0, 0, 1, 1}; the Lab channel
+    // table puts the L pair at slots 0 and 4, four floats each.
+    let mut parameters = [0.0f32; 64];
+    for channel in parameters.as_chunks_mut::<4>().0 {
+        *channel = [0.0, 0.0, 1.0, 1.0];
+    }
+    let mut blendif = 0u32;
+    for (range, channel, bit) in [(input, 0usize, 1u32), (output, 4usize, 1 << 4)] {
+        let Some(range) = range else { continue };
+        parameters[4 * channel..4 * channel + 4].copy_from_slice(&range);
+        if !(range[1] == 0.0 && range[2] == 1.0) {
+            blendif |= bit;
+        }
+    }
+    Ok(mask_member(lightamer_blend::mask::Shape::Parametric(
+        lightamer_blend::mask::ParametricShape {
+            blendif,
+            parameters,
+            boost: [0.0; 16],
+            colorspace: lightamer_blend::mask::ParametricColorspace::Lab,
+            channel: 0,
+            in_out: 0,
+            disabled: 0,
+        },
     )))
 }
 
@@ -1964,6 +2030,74 @@ mod tests {
             "0.2,0.2;;0.3,0.3",
         ] {
             assert_usage(parse_mask_path(text));
+        }
+    }
+
+    #[test]
+    fn parametric_mask_parses_ranges_and_keeps_flag_order() {
+        use super::parse_mask_parametric;
+        use lightamer_blend::mask::{ParametricColorspace, Shape};
+        let flags = args(&[
+            ("--mask-parametric", Some("in:0.4,0.6,1,1")),
+            ("--mask-circle", Some("0.5,0.5,0.2,0.05")),
+            ("--mask-parametric", Some("out:0,0,1,0.8;in:0.2,0.3,0.9,1")),
+        ]);
+        let spec = ok(mask_opt(&flags)).expect("mask parses");
+        let kinds: Vec<&str> = spec
+            .shapes
+            .iter()
+            .map(|member| match &member.shape {
+                Shape::Circle(_) => "circle",
+                Shape::Gradient(_) => "gradient",
+                Shape::Ellipse(_) => "ellipse",
+                Shape::Path(_) => "path",
+                Shape::Parametric(_) => "parametric",
+            })
+            .collect();
+        assert_eq!(
+            kinds,
+            ["parametric", "circle", "parametric"],
+            "flag order is kept"
+        );
+        match &spec.shapes[0].shape {
+            Shape::Parametric(parametric) => {
+                assert_eq!(parametric.blendif, 1, "the L input bit is active");
+                assert_eq!(&parametric.parameters[0..4], &[0.4, 0.6, 1.0, 1.0]);
+                assert_eq!(
+                    &parametric.parameters[4..8],
+                    &[0.0, 0.0, 1.0, 1.0],
+                    "an unused channel keeps the module default"
+                );
+                assert_eq!(parametric.boost, [0.0; 16]);
+                assert_eq!(parametric.colorspace, ParametricColorspace::Lab);
+                assert_eq!(parametric.channel, 0);
+                assert_eq!(parametric.in_out, 0);
+                assert_eq!(parametric.disabled, 0);
+            }
+            _ => panic!("first shape must be the parametric member"),
+        }
+        match &spec.shapes[2].shape {
+            Shape::Parametric(parametric) => {
+                // The input range 0.2/0.3/0.9/1 sets its bit; the output
+                // range 0/0/1/0.8 still reads p1 == 0, p2 == 1, so the
+                // panel's own rule leaves the output bit clear.
+                assert_eq!(parametric.blendif, 1, "only the input side is active");
+                assert_eq!(&parametric.parameters[0..4], &[0.2, 0.3, 0.9, 1.0]);
+                assert_eq!(&parametric.parameters[16..20], &[0.0, 0.0, 1.0, 0.8]);
+            }
+            _ => panic!("third shape must be the parametric member"),
+        }
+        for text in [
+            "",
+            "in:",
+            "in:0.1,0.2,0.3",
+            "in:0.1,0.2,0.3,0.4,0.5",
+            "x:0,0,1,1",
+            "in:NaN,0,1,1",
+            "in:inf,0,1,1",
+            "in:0,0,1,1;out",
+        ] {
+            assert_usage(parse_mask_parametric(text));
         }
     }
 
