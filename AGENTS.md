@@ -52,7 +52,7 @@
   - 6 个对照架逐位门，比的是 Apple clang 与 libm 的字节（`homography_matches_oracle_bitwise`、`lens_oracle` 的 5 个）；
   - 1 个 `submodule_pin_matches`，要跑 `git ls-tree`，容器里没有 `.git`；
   - 2 个测试里写死了 macOS 假设，在内存大于 16 GiB 的 Mac 上也会红（`full_auto_streams_an_over_limit_frame_end_to_end` 自己调 `sysctl -n hw.memsize`；`stream_demo::tests::demo_runs_small_and_prints` 按 16 GiB 机器取帧）。
-- **另有一个间歇性问题（#44）**：`lightamer-lensfun` 的 `fields` 测试二进制在 Linux 上多线程并跑时，约一半的运行会段错误或挂死。根因在钉版 lensfun 自己的代码里：一张进程级的正则表靠一个没有原子操作的计数器管生命周期，两个线程同时各加载一个库就会撞上（2026-12-12 量到，#44 关闭之前一直如此）。它退出时没有 `test result:` 行，求和时不显示，所以读远程全套要按二进制核对「启动了却没有结果行」的组。2026-12-12 在 `e44e040f` 上的一轮就是这样丢了 `fields` 的 6 条，通过数因此仍是 1592；其余读数与上面一致。
+- **一个已修的间歇性问题（#44，已关闭）**：2026-12-12 中午之前，`lightamer-lensfun` 的 `fields` 测试二进制在 Linux 上多线程并跑时约一半的运行会段错误或挂死。根因在钉版 lensfun 自己的代码里：一张进程级的正则表靠一个没有原子操作的计数器管生命周期，两个线程同时各加载一个库就会撞上。修法是在 crate 里加一把进程级锁（`b1ce8be2`，2026-12-12）。容器里的读数：修复版 4 线程 100 次零失败；去掉 `load_dir` 上的锁，12 次里 4 到 6 次段错误；装回去再跑 20 次零失败。`1248dfd3` 上的全套是 1602 通过 / 9 失败 / 68 忽略（1215 秒），`fields` 的 6 条在读数里。它崩溃退出时没有 `test result:` 行，求和时不显示，所以读远程全套仍要按程序段核对「启动了却没有结果行」的组：段首包括 `Running` 和 `Doc-tests` 两种行，`e44e040f` 上的那一轮就是这样丢了 6 条、通过数停在 1592。
 
 **调用**：`Scripts/gate-runner.py`（只用标准库）。它要两个环境变量：`PORTAINER_URL_QNAP`（Portainer 地址）和 `PORTAINER_ACCESS_TOKEN_QNAP`（API key）。塔台用一个私有的加载器在进程内从凭据库取；加载器不入这个公开仓。密钥不进命令行、不进文件、不打印。
 
