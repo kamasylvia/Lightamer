@@ -2230,6 +2230,29 @@ mod tests {
         assert_usage(blends_opt(&args(&[("--blend", None)])));
     }
 
+    /// The panel combo lists exactly the modes this wave ships, in the
+    /// `ALL` order. `lightamer-iop-traits` cannot see the enum, so the count
+    /// and the head label are asserted here, where both crates are in scope.
+    #[test]
+    fn blend_mode_combo_lists_every_mode() {
+        use lightamer_iop_traits::{BLEND_CONTROLS, BLEND_MODE_KEY, Control};
+        let combo = BLEND_CONTROLS
+            .iter()
+            .find_map(|control| match control {
+                Control::Combo {
+                    key,
+                    options,
+                    default,
+                } if *key == BLEND_MODE_KEY => Some((*options, *default)),
+                _ => None,
+            })
+            .expect("the panel carries the blend-mode combo");
+        let (options, default) = combo;
+        assert_eq!(options.len(), BlendMode::ALL.len());
+        assert_eq!(options[0], "normal", "index 0 names normal2");
+        assert_eq!(default, 0);
+    }
+
     #[test]
     fn values_keeps_every_occurrence_and_rejects_a_bare_flag() {
         let flags = args(&[

@@ -299,15 +299,41 @@ pub const BLEND_OPACITY_MAX: f32 = 100.0;
 /// Setting key the blend slider edits: `develop.set`'s `blend` object field,
 /// not a module parameter (see `ModuleInstance` docs in `lightamer-history`).
 pub const BLEND_OPACITY_KEY: &str = "blend.opacity";
+/// Setting key the blend-mode combo edits: the `mode` field of
+/// `develop.set`'s `blend` object, not a module parameter.
+pub const BLEND_MODE_KEY: &str = "blend.mode";
 /// Shared uniform-blend control block (B14-0).
 ///
 /// The interface wave stamps one copy after every panel of a module flagged
 /// [`ModuleFlags::BLEND`]; no module fills its own `panel` for this.
-/// The slider range and default come from [`BLEND_OPACITY_MIN`],
-/// [`BLEND_OPACITY_MAX`], and [`BLEND_DEFAULT_OPACITY`].
+/// The mode combo comes first, matching upstream's GUI order (its drop-down
+/// sits above the opacity slider). The twelve labels are upstream's
+/// `dt_develop_blend_mode_names` spellings for the modes B14 ships
+/// (`src/develop/blend_gui.c:59-92`); the other twenty-five GUI entries and
+/// the reverse switch are absent, not disabled. The slider range and default
+/// come from [`BLEND_OPACITY_MIN`], [`BLEND_OPACITY_MAX`], and
+/// [`BLEND_DEFAULT_OPACITY`].
 pub const BLEND_CONTROLS: &[Control] = &[
     Control::Section {
         title_key: "panel_blend",
+    },
+    Control::Combo {
+        key: BLEND_MODE_KEY,
+        options: &[
+            "normal",
+            "average",
+            "difference",
+            "normal bounded",
+            "lighten",
+            "darken",
+            "screen",
+            "multiply",
+            "addition",
+            "subtract",
+            "overlay",
+            "softlight",
+        ],
+        default: 0,
     },
     Control::Slider {
         key: BLEND_OPACITY_KEY,
@@ -380,6 +406,60 @@ impl ModuleDesc {
 mod tests {
     #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
     use super::{ModuleDesc, ModuleFlags, OrderKey};
+
+    /// The blend panel block: section, mode combo, opacity slider — the
+    /// combo first because upstream's drop-down sits above the slider, and
+    /// exactly the twelve labels of `blend_gui.c:59-92` in its order.
+    #[test]
+    fn blend_controls_put_the_mode_combo_before_the_opacity_slider() {
+        use super::{BLEND_CONTROLS, BLEND_MODE_KEY, BLEND_OPACITY_KEY, Control};
+        fn combo(control: &Control) -> Option<(&'static str, &'static [&'static str], usize)> {
+            match control {
+                Control::Combo {
+                    key,
+                    options,
+                    default,
+                } => Some((*key, *options, *default)),
+                _ => None,
+            }
+        }
+        assert_eq!(BLEND_CONTROLS.len(), 3, "{BLEND_CONTROLS:?}");
+        assert!(matches!(
+            BLEND_CONTROLS[0],
+            Control::Section {
+                title_key: "panel_blend"
+            }
+        ));
+        let (key, options, default) =
+            combo(&BLEND_CONTROLS[1]).expect("the second control is the mode combo");
+        assert_eq!(key, BLEND_MODE_KEY);
+        assert_eq!(default, 0, "index 0 is `normal` (normal2)");
+        assert_eq!(
+            options,
+            [
+                "normal",
+                "average",
+                "difference",
+                "normal bounded",
+                "lighten",
+                "darken",
+                "screen",
+                "multiply",
+                "addition",
+                "subtract",
+                "overlay",
+                "softlight",
+            ]
+            .as_slice()
+        );
+        assert!(matches!(
+            &BLEND_CONTROLS[2],
+            Control::Slider {
+                key: BLEND_OPACITY_KEY,
+                ..
+            }
+        ));
+    }
 
     #[test]
     fn new_flag_bits_stay_distinct() {
