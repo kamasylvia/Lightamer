@@ -2,13 +2,15 @@
 //! `blend-demo`: B14-0b uniform-opacity evidence on a CC0 RAW.
 //!
 //! Renders the develop-probe export chain with `exposure` (+1 EV) at three
-//! opacities (0/50/100) plus a passthrough pair: the engine exporting with
-//! the exposure instance disabled, and the probe chain without the exposure
-//! node. The pair must be byte-identical (disabled == absent: upstream's
-//! DISABLED short-circuit, our `sort_chain_for` skip). Each variant prints
-//! one numeric summary line (dimensions, 8-bit luminance mean, and the mean
-//! absolute difference against the 0% frame): the numbers are the review
-//! surface, no image is ever read.
+//! opacities (0/50/100), the multiply and screen operators at 50% (the
+//! before/after pair against `blend_50` = normal @50), plus a passthrough
+//! pair: the engine exporting with the exposure instance disabled, and the
+//! probe chain without the exposure node. The pair must be byte-identical
+//! (disabled == absent: upstream's DISABLED short-circuit, our
+//! `sort_chain_for` skip). Each variant prints one numeric summary line
+//! (dimensions, 8-bit luminance mean, and the mean absolute difference
+//! against the 0% frame; the mode frames also against the 50% frame): the
+//! numbers are the review surface, no image is ever read.
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -21,7 +23,7 @@ use crate::util::Error;
 pub struct BlendRequest {
     /// RAW input file.
     pub input: PathBuf,
-    /// Destination directory for the five PNGs (created).
+    /// Destination directory for the seven PNGs (created).
     pub out_dir: PathBuf,
     /// Optional directory for the 8-bit evidence PNGs (created).
     pub evidence_dir: Option<PathBuf>,
@@ -135,6 +137,8 @@ fn summarize_written(
     name: &str,
     path: &std::path::Path,
     baseline: &mut Option<Vec<u8>>,
+    half: &mut Option<Vec<u8>>,
+    mode_label: Option<&str>,
 ) -> Result<(), Error> {
     let image = crate::cmp::read_png(path)
         .map_err(|err| Error(format!("blend-demo: read back failed: {err}")))?;
@@ -153,12 +157,29 @@ fn summarize_written(
             .sum::<f64>()
             / count.max(1.0)
     });
-    println!(
-        "blend-demo: variant {name} {}x{} mean={mean:.2} mad_vs_0={mad:.3}",
-        image.width, image.height,
-    );
+    match mode_label {
+        Some(label) => {
+            let mad_half = half.as_ref().map_or(0.0, |base: &Vec<u8>| {
+                lum.iter()
+                    .zip(base.iter())
+                    .map(|(&v, &r)| f64::from(v.abs_diff(r)))
+                    .sum::<f64>()
+                    / count.max(1.0)
+            });
+            println!(
+                "blend-demo: mode {label} {}x{} mean={mean:.2} mad_vs_0={mad:.3} mad_vs_50={mad_half:.3}",
+                image.width, image.height,
+            );
+        }
+        None => println!(
+            "blend-demo: variant {name} {}x{} mean={mean:.2} mad_vs_0={mad:.3}",
+            image.width, image.height,
+        ),
+    }
     if name == "0" {
         *baseline = Some(lum);
+    } else if name == "50" {
+        *half = Some(lum);
     }
     if let Some(dir) = evidence_dir {
         let (tw, th, thumb) = thumbnail_rgb8(image.width, image.height, &image.samples, THUMB_EDGE);
@@ -253,8 +274,8 @@ fn render_engine_disabled(input: &std::path::Path) -> Result<lightamer_raster::F
     .map_err(|err| Error(format!("blend-demo: reframe failed: {err}")))
 }
 
-/// Runs the demo: three opacity frames plus the passthrough pair, each
-/// printed with its numeric summary.
+/// Runs the demo: three opacity frames, two mode frames, plus the passthrough
+/// pair, each printed with its numeric summary.
 ///
 /// # Errors
 ///
@@ -267,11 +288,12 @@ pub fn run(req: &BlendRequest) -> Result<BlendReport, Error> {
             .map_err(|err| Error(format!("blend-demo: cannot create evidence dir: {err}")))?;
     }
     let mut report = BlendReport {
-        variants: Vec::with_capacity(5),
-        files: Vec::with_capacity(5),
+        variants: Vec::with_capacity(7),
+        files: Vec::with_capacity(7),
         evidence: Vec::new(),
     };
     let mut baseline: Option<Vec<u8>> = None;
+    let mut half: Option<Vec<u8>> = None;
     // The three opacity legs all ride the shared `run()` entry: the demo
     // only names the module and opacity per leg, never assembles nodes.
     for (name, opacity) in [("0", 0.0), ("50", 50.0), ("100", 100.0)] {
@@ -291,6 +313,31 @@ pub fn run(req: &BlendRequest) -> Result<BlendReport, Error> {
             name,
             &path,
             &mut baseline,
+            &mut half,
+            None,
+        )?;
+    }
+    // The before/after pair: the same exposure stage at 50% through the
+    // multiply and screen operators, printed against `blend_50` (normal @50).
+    for (label, mode) in [
+        ("multiply", lightamer_blend::BlendMode::Multiply),
+        ("screen", lightamer_blend::BlendMode::Screen),
+    ] {
+        let name = format!("mode_{label}");
+        let path = render_probe(
+            req,
+            &name,
+            Some(1.0),
+            vec![("exposure".to_owned(), 50.0, mode)],
+        )?;
+        summarize_written(
+            &mut report,
+            req.evidence_dir.as_ref(),
+            &name,
+            &path,
+            &mut baseline,
+            &mut half,
+            Some(label),
         )?;
     }
     let absent_path = render_probe(req, "passthrough_absent", None, Vec::new())?;
@@ -300,6 +347,8 @@ pub fn run(req: &BlendRequest) -> Result<BlendReport, Error> {
         "passthrough_absent",
         &absent_path,
         &mut baseline,
+        &mut half,
+        None,
     )?;
     let disabled = render_engine_disabled(&req.input)?;
     let disabled_path = req.out_dir.join("blend_passthrough_disabled.png");

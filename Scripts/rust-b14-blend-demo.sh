@@ -3,7 +3,8 @@
 #
 # Runs the release-built `blend-demo` subcommand on the CC0 22 MP DNG
 # (default below; override with $1) twice: exposure +1 EV at opacity
-# 0/50/100, plus the passthrough pair (engine-disabled vs probe-absent,
+# 0/50/100, multiply and screen at 50% (the before/after pair against
+# normal @50), plus the passthrough pair (engine-disabled vs probe-absent,
 # which must be byte-identical). Fails unless every variant's output is
 # 5760x3840 and two runs are byte-identical.
 #
@@ -42,9 +43,11 @@ mkdir -p "$TMP/run1" "$TMP/run2" "$TMP/evidence"
   | tee "$TMP/demo.log" || fail "blend-demo run 1"
 "$CLI" blend-demo --input "$SAMPLE" --out "$TMP/run2" > "$TMP/demo2.log" || fail "blend-demo run 2"
 grep -q "blend-demo: variant 0 " "$TMP/demo.log" || fail "variant table missing"
+grep -q "blend-demo: mode multiply " "$TMP/demo.log" || fail "multiply frame missing"
+grep -q "blend-demo: mode screen " "$TMP/demo.log" || fail "screen frame missing"
 grep -q "blend-demo: passthrough disabled == absent" "$TMP/demo.log" || fail "passthrough line missing"
 
-say "gate: five frames at the decoded size"
+say "gate: seven frames at the decoded size"
 check_size() {
   [ -f "$TMP/run1/$1" ] || fail "run 1 missing $1"
   size="$(png_size "$TMP/run1/$1")"
@@ -53,19 +56,19 @@ check_size() {
   fi
   echo "  $1: $size OK"
 }
-for f in blend_0.png blend_50.png blend_100.png blend_passthrough_disabled.png blend_passthrough_absent.png; do
+for f in blend_0.png blend_50.png blend_100.png blend_mode_multiply.png blend_mode_screen.png blend_passthrough_disabled.png blend_passthrough_absent.png; do
   check_size "$f"
 done
 
 say "gate: two runs byte-identical"
-for f in blend_0.png blend_50.png blend_100.png blend_passthrough_disabled.png blend_passthrough_absent.png; do
+for f in blend_0.png blend_50.png blend_100.png blend_mode_multiply.png blend_mode_screen.png blend_passthrough_disabled.png blend_passthrough_absent.png; do
   [ -f "$TMP/run2/$f" ] || fail "run 2 missing $f"
   cmp -s "$TMP/run1/$f" "$TMP/run2/$f" || fail "$f differs between runs"
 done
 
 say "gate: evidence files and budget"
-[ "$(find "$TMP/evidence" -name '*.png' | wc -l | tr -d ' ')" = 5 ] || fail "evidence count is not 5"
-for f in blend_0_thumb.png blend_50_thumb.png blend_100_thumb.png blend_passthrough_disabled_thumb.png blend_passthrough_absent_thumb.png; do
+[ "$(find "$TMP/evidence" -name '*.png' | wc -l | tr -d ' ')" = 7 ] || fail "evidence count is not 7"
+for f in blend_0_thumb.png blend_50_thumb.png blend_100_thumb.png blend_mode_multiply_thumb.png blend_mode_screen_thumb.png blend_passthrough_disabled_thumb.png blend_passthrough_absent_thumb.png; do
   size="$(png_size "$TMP/evidence/$f")"
   echo "  $f: $size"
 done

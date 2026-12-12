@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //! `blend-demo` end to end through the built binary: three opacity frames
-//! on the 22 MP DNG (0/50/100 on exposure +1 EV), the passthrough pair
-//! byte-identical (engine-disabled vs probe-absent), the 50% frame between
-//! the other two, a second run bitwise-identical, and five evidence
-//! thumbnails within budget. The sample lives in the CC0 corpus; absent,
-//! the test reports and passes.
+//! on the 22 MP DNG (0/50/100 on exposure +1 EV), two mode frames (multiply
+//! and screen at 50%, both against the normal @50 frame), the passthrough
+//! pair byte-identical (engine-disabled vs probe-absent), the 50% frame
+//! between the other two, a second run bitwise-identical, and seven
+//! evidence thumbnails within budget. The sample lives in the CC0 corpus;
+//! absent, the test reports and passes.
 
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 
@@ -26,8 +27,8 @@ const SAMPLE: &str = "5G4A9394-compressed-lossless.DNG";
 const WIDTH: u32 = 5760;
 const HEIGHT: u32 = 3840;
 
-/// The three opacity frames in render order.
-const VARIANTS: [&str; 3] = ["0", "50", "100"];
+/// The opacity frames plus the two mode frames, in render order.
+const VARIANTS: [&str; 5] = ["0", "50", "100", "mode_multiply", "mode_screen"];
 
 fn run_blend_demo(out: &Path, evidence: &Path, sample: &Path) -> std::process::Output {
     let binary = PathBuf::from(env!("CARGO_BIN_EXE_lightamer-cli"));
@@ -59,19 +60,36 @@ fn png_dims(path: &Path) -> (u32, u32) {
     (width, height)
 }
 
-/// The printed `mad_vs_0` for one variant.
-fn mad_of(log: &str, variant: &str) -> f64 {
-    let needle = format!("variant {variant} ");
-    let line = log.lines().find(|line| line.contains(needle.as_str()));
-    assert!(line.is_some(), "no summary line for {variant}");
-    let line = line.expect("checked above");
-    let (_, value) = line.split_once("mad_vs_0=").expect("mad label");
+/// One numeric field of a summary line.
+fn field_of(line: &str, key: &str) -> f64 {
+    let label = format!("{key}=");
+    let (_, value) = line.split_once(label.as_str()).expect("field label");
     value
         .split_whitespace()
         .next()
-        .expect("mad value")
+        .expect("field value")
         .parse::<f64>()
-        .expect("mad parses")
+        .expect("field parses")
+}
+
+/// The printed `mad_vs_0` for one variant.
+fn mad_of(log: &str, variant: &str) -> f64 {
+    let needle = format!("variant {variant} ");
+    let line = log
+        .lines()
+        .find(|line| line.contains(needle.as_str()))
+        .expect("summary line");
+    field_of(line, "mad_vs_0")
+}
+
+/// The printed `key` for one `mode <mode>` summary line.
+fn mode_mad(log: &str, mode: &str, key: &str) -> f64 {
+    let needle = format!("mode {mode} ");
+    let line = log
+        .lines()
+        .find(|line| line.contains(needle.as_str()))
+        .expect("mode summary line");
+    field_of(line, key)
 }
 
 #[ignore = "22 MP x 12 debug renders take minutes; run on demand for blend-demo changes: cargo test -p lightamer-cli --test blend_demo -- --ignored --nocapture"]
@@ -98,7 +116,8 @@ fn blend_demo_writes_opacity_frames_and_repeats_bitwise() {
         );
     }
     // The passthrough pair renders identical bytes (asserted inside the
-    // demo too; here the files must both exist at frame size).
+    // demo too; here the files must both exist at frame size; the seven
+    // thumbnails and the two mode frames are checked below).
     for name in ["passthrough_disabled", "passthrough_absent"] {
         assert_eq!(
             png_dims(&dir1.join(format!("blend_{name}.png"))),
@@ -116,6 +135,23 @@ fn blend_demo_writes_opacity_frames_and_repeats_bitwise() {
     assert_ne!(zero, half, "50 identical to 0");
     assert!(mad_of(&log, "50") > 0.0, "50 mad must be positive");
     assert_eq!(mad_of(&log, "0"), 0.0, "0 mad");
+    // The two mode frames ride the same exposure @50 and both move pixels
+    // against normal @50 (the before/after pair the wave reports).
+    let multiply = std::fs::read(dir1.join("blend_mode_multiply.png")).expect("multiply readable");
+    let screen = std::fs::read(dir1.join("blend_mode_screen.png")).expect("screen readable");
+    assert_ne!(multiply, half, "multiply identical to normal @50");
+    assert_ne!(screen, half, "screen identical to normal @50");
+    assert_ne!(multiply, screen, "multiply identical to screen");
+    for mode in ["multiply", "screen"] {
+        assert!(
+            mode_mad(&log, mode, "mad_vs_50") > 0.0,
+            "{mode} mad_vs_50 must be positive"
+        );
+        assert!(
+            mode_mad(&log, mode, "mad_vs_0") > 0.0,
+            "{mode} mad_vs_0 must be positive"
+        );
+    }
     // A second run is byte-identical (no timestamps, no metadata).
     let output2 = run_blend_demo(&dir2, &ev2, &sample);
     assert!(
@@ -137,7 +173,7 @@ fn blend_demo_writes_opacity_frames_and_repeats_bitwise() {
             std::fs::read(ev2.join(format!("blend_{name}_thumb.png"))).expect("thumb readable");
         assert_eq!(first_ev, second_ev, "{name} thumb drifted between runs");
     }
-    // Evidence: five thumbnails, 800 px long edge, within the 5 MB budget.
+    // Evidence: seven thumbnails, 800 px long edge, within the 5 MB budget.
     let mut total = 0u64;
     for name in VARIANTS
         .into_iter()
