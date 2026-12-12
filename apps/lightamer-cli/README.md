@@ -17,4 +17,5 @@
 - 门：`cargo test --release -p lightamer-cli --test ashift_gate -- --ignored --nocapture --test-threads=1 ashift_engine_export_61mp`（ASH61：61 MP 引擎路——设置里的 `ashift` 实例经引擎对探针链逐字节，rot3 与 rot 2°+竖移两条；按 61 MP 内存线择机跑，线关打印 `SKIPPED below memory line` 不跑）。
 - 门：`cargo test -p lightamer-cli --test default_chain`（B9-3：合成小帧默认链组成 + 转置 + 全表问答计数，常跑）。
 - 门：`cargo test -p lightamer-cli --test default_gate -- --ignored`（B9-3：61 MP 引擎默认导出对基线 ×2 + 引擎几何对探针，需样张与内存线，单线程）。
+- 门：`cargo test --release -p lightamer-cli --test mask_gate -- --ignored --nocapture --test-threads=1`（B14-1a/1b/1c：22 MP 蒙版整链门；B14-1c-c-2 的 `parametric_matches_baseline`（highlight / shadow / circle∩highlight）与 `mask_engine_parametric_export_matches_probe` 需要钉版基线二进制与 CC0 样张，单线程）。
 - 单独跑测试：`cargo test -p lightamer-cli`。

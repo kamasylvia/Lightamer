@@ -38,7 +38,7 @@ use lightamer_cli::cmp;
 use lightamer_cli::develop_probe;
 use lightamer_cli::xmp::{
     self, BlendColorspace, BlendEntry, BlendParams, CircleMask, EllipseMask, ExposureParams,
-    GradientMask, MaskGroup, MaskMember, MaskShape,
+    GradientMask, MaskGroup, MaskMember, MaskShape, ParametricMask, ToneCurveParams,
 };
 
 /// One gate sample: file name under the CC0 corpus plus its decoded size.
@@ -172,6 +172,10 @@ fn run_baseline(
         !stdout.contains("stored blend params rejected")
             && !stderr.contains("stored blend params rejected"),
         "baseline rejected the blend blob: {stdout}\n{stderr}"
+    );
+    assert!(
+        !stderr.contains("bytes of points"),
+        "baseline dropped a mask form with a wrong point blob: {stderr}"
     );
     stdout
 }
@@ -1968,4 +1972,627 @@ fn mask_engine_group_invert_export_matches_probe() {
             group_opacity: 1.0,
         },
     );
+}
+
+// ---------------------------------------------------------------------------
+// Parametric gates (B14-1c-c-2): a Lab L parametric member inside the
+// tonecurve blend, against the baseline binary, plus the engine export.
+// ---------------------------------------------------------------------------
+
+/// The tonecurve every variant uses: the B11-3 "typical" curve (L
+/// `(0,0) (0.35,0.28) (0.7,0.72) (1,1)`, a/b identity, monotone Hermite,
+/// RGB-linked, unbound a/b, average preservation). The probe and the engine
+/// share it, and `tonecurve_gate.rs` pinned the same values against the
+/// baseline.
+fn tonecurve_typical() -> ToneCurveParams {
+    fn set_tone_nodes(params: &mut ToneCurveParams, channels: [&[(f32, f32)]; 3]) {
+        for (ch, group) in channels.iter().enumerate() {
+            for (k, &(x, y)) in group.iter().enumerate() {
+                params.nodes[ch][k] = [x, y];
+            }
+            params.num[ch] = group.len() as i32;
+        }
+    }
+    let mut tonecurve = ToneCurveParams::defaults();
+    set_tone_nodes(
+        &mut tonecurve,
+        [
+            &[(0.0, 0.0), (0.35, 0.28), (0.7, 0.72), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)],
+            &[(0.0, 0.0), (0.5, 0.5), (1.0, 1.0)],
+        ],
+    );
+    tonecurve.types = [2, 2, 2];
+    tonecurve.autoscale = 3;
+    tonecurve.unbound = 1;
+    tonecurve.preserve = 3;
+    tonecurve
+}
+
+/// The 64 range floats: every channel at the module default `{0, 0, 1, 1}`,
+/// with the Lab L input / output pairs overwritten (slots 0 and 4).
+fn parametric_parameters(input: [f32; 4], output: [f32; 4]) -> [f32; 64] {
+    let mut parameters = [0.0f32; 64];
+    for channel in parameters.as_chunks_mut::<4>().0 {
+        *channel = [0.0, 0.0, 1.0, 1.0];
+    }
+    parameters[0..4].copy_from_slice(&input);
+    parameters[16..20].copy_from_slice(&output);
+    parameters
+}
+
+/// The XMP member row for a Lab L input range (bit 0): boost zero,
+/// colorspace 2, channel 0. `in_out` stays 0 (GUI-only upstream).
+fn parametric_row(input: [f32; 4]) -> ParametricMask {
+    ParametricMask {
+        blendif: 1,
+        parameters: parametric_parameters(input, [0.0, 0.0, 1.0, 1.0]),
+        boost: [0.0; 16],
+        colorspace: 2,
+        channel: 0,
+        in_out: 0,
+        disabled: 0,
+    }
+}
+
+fn parametric_spec_member(input: [f32; 4]) -> lightamer_blend::MaskShapeSettings {
+    lightamer_blend::MaskShapeSettings {
+        shape: lightamer_blend::mask::Shape::Parametric(lightamer_blend::mask::ParametricShape {
+            blendif: 1,
+            parameters: parametric_parameters(input, [0.0, 0.0, 1.0, 1.0]),
+            boost: [0.0; 16],
+            colorspace: lightamer_blend::mask::ParametricColorspace::Lab,
+            channel: 0,
+            in_out: 0,
+            disabled: 0,
+        }),
+        opacity: 1.0,
+        invert: false,
+    }
+}
+
+/// Which region control a variant asks for.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum ParametricCheck {
+    /// Near-noblend pixels are the brighter class.
+    Highlight,
+    /// Near-noblend pixels are the darker class.
+    Shadow,
+    /// Circle ∩ highlight: inside the circle the parametric factor varies,
+    /// outside the circle the mask is zero.
+    CircleHighlight,
+}
+
+struct ParametricVariant {
+    name: &'static str,
+    tonecurve: ToneCurveParams,
+    spec: lightamer_blend::MaskSpec,
+    group: MaskGroup,
+    check: ParametricCheck,
+}
+
+/// One parametric variant. The circle is the canonical `center_circle()`
+/// shape: center (0.5, 0.5), hard radius 0.25 of the shorter side
+/// (960 px of 3840), feather 0.05 (192 px). The DNG22 frame has no loader
+/// crop, so the analytic circle sits at (2880, 1920) and the operator gate's
+/// overlap point (2820, 1879) is inside it.
+fn parametric_variant(
+    name: &'static str,
+    input_range: [f32; 4],
+    with_circle: bool,
+    check: ParametricCheck,
+) -> ParametricVariant {
+    use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+    let circle = CircleMask {
+        center: [0.5, 0.5],
+        radius: 0.25,
+        border: 0.05,
+    };
+    let mut shapes = Vec::new();
+    let mut members = Vec::new();
+    if with_circle {
+        shapes.push(MaskShapeSettings {
+            shape: Shape::Circle(CircleShape {
+                center: circle.center,
+                radius: circle.radius,
+                border: circle.border,
+            }),
+            opacity: 1.0,
+            invert: false,
+        });
+        members.push(MaskMember {
+            formid: 2,
+            name: "circle",
+            shape: MaskShape::Circle(circle),
+            opacity: 1.0,
+            invert: false,
+        });
+    }
+    shapes.push(parametric_spec_member(input_range));
+    members.push(MaskMember {
+        formid: if with_circle { 3 } else { 2 },
+        name: "parametric",
+        shape: MaskShape::Parametric(parametric_row(input_range)),
+        opacity: 1.0,
+        invert: false,
+    });
+    let mut spec = lightamer_blend::MaskSpec::new(shapes);
+    if with_circle {
+        spec.operator = lightamer_blend::mask::MaskOperator::Minimum;
+    }
+    let group = MaskGroup {
+        formid: 1,
+        members,
+        operator: spec.operator,
+        invert_output: false,
+        group_opacity: 1.0,
+    };
+    ParametricVariant {
+        name,
+        tonecurve: tonecurve_typical(),
+        spec,
+        group,
+        check,
+    }
+}
+
+fn parametric_probe_request(
+    sample: &Path,
+    out: &Path,
+    variant: &ParametricVariant,
+) -> ProbeRequest {
+    ProbeRequest {
+        input: sample.to_path_buf(),
+        out: out.to_path_buf(),
+        with_gamma: false,
+        with_lens: false,
+        flip: None,
+        crop: None,
+        ashift: None,
+        rgbcurve: None,
+        rgblevels: None,
+        tonecurve: Some(variant.tonecurve),
+        exposure: None,
+        blends: vec![("tonecurve".to_owned(), 100.0)],
+        mask: Some(variant.spec.clone()),
+    }
+}
+
+/// How the baseline's masked frame splits against the two references.
+///
+/// The classes are mutually exclusive: a pixel whose tonecurve curve has
+/// not moved it can sit within 2 LSB of both references, and counting it
+/// on both sides would prove nothing. Luma runs 0..255.
+struct ProximityClasses {
+    near_noblend: f64,
+    near_empty: f64,
+    both: f64,
+    neither: f64,
+    luma_noblend: f64,
+    luma_empty: f64,
+}
+
+fn luma_at(image: &cmp::Image, x: u32, y: u32) -> f64 {
+    let at = (y as usize * image.width as usize + x as usize) * 3;
+    let sum: u32 = image.samples[at..at + 3]
+        .iter()
+        .map(|value| u32::from(*value))
+        .sum();
+    f64::from(sum) / 3.0 / f64::from(u16::MAX) * 255.0
+}
+
+fn proximity_classes(
+    masked: &cmp::Image,
+    noblend: &cmp::Image,
+    empty: &cmp::Image,
+) -> ProximityClasses {
+    assert_eq!((masked.width, masked.height), (empty.width, empty.height));
+    let mut near_noblend = 0u64;
+    let mut near_empty = 0u64;
+    let mut both = 0u64;
+    let mut neither = 0u64;
+    let mut luma_n = 0.0f64;
+    let mut luma_e = 0.0f64;
+    for y in 0..masked.height {
+        for x in 0..masked.width {
+            let d_n = pixel_diff(masked, noblend, x, y);
+            let d_e = pixel_diff(masked, empty, x, y);
+            let luma = luma_at(masked, x, y);
+            match (d_n <= 2, d_e <= 2) {
+                (true, false) => {
+                    near_noblend += 1;
+                    luma_n += luma;
+                }
+                (false, true) => {
+                    near_empty += 1;
+                    luma_e += luma;
+                }
+                (true, true) => both += 1,
+                (false, false) => neither += 1,
+            }
+        }
+    }
+    let total = f64::from(masked.width * masked.height);
+    let mean = |sum: f64, count: u64| {
+        if count == 0 {
+            f64::NAN
+        } else {
+            sum / count as f64
+        }
+    };
+    ProximityClasses {
+        near_noblend: near_noblend as f64 / total,
+        near_empty: near_empty as f64 / total,
+        both: both as f64 / total,
+        neither: neither as f64 / total,
+        luma_noblend: mean(luma_n, near_noblend),
+        luma_empty: mean(luma_e, near_empty),
+    }
+}
+
+/// The circle's interior (hard radius) and exterior (past the feather),
+/// as shares of the pixels in each band.
+fn circle_classes(
+    masked: &cmp::Image,
+    noblend: &cmp::Image,
+    empty: &cmp::Image,
+) -> (f64, f64, f64, u64, u64) {
+    let center = (
+        f64::from(masked.width) * 0.5,
+        f64::from(masked.height) * 0.5,
+    );
+    let hard = 0.25 * f64::from(masked.width.min(masked.height));
+    let feather = hard + 0.05 * f64::from(masked.width.min(masked.height));
+    let mut inside_total = 0u64;
+    let mut inside_near_noblend = 0u64;
+    let mut inside_near_empty = 0u64;
+    let mut outside_total = 0u64;
+    let mut outside_near_empty = 0u64;
+    for y in 0..masked.height {
+        for x in 0..masked.width {
+            let dx = f64::from(x) - center.0;
+            let dy = f64::from(y) - center.1;
+            let distance = (dx * dx + dy * dy).sqrt();
+            let d_n = pixel_diff(masked, noblend, x, y);
+            let d_e = pixel_diff(masked, empty, x, y);
+            if distance <= hard {
+                inside_total += 1;
+                if d_n <= 2 && d_e > 2 {
+                    inside_near_noblend += 1;
+                } else if d_e <= 2 && d_n > 2 {
+                    inside_near_empty += 1;
+                }
+            } else if distance > feather {
+                outside_total += 1;
+                if d_e <= 2 {
+                    outside_near_empty += 1;
+                }
+            }
+        }
+    }
+    let share = |count: u64, total: u64| {
+        if total == 0 {
+            f64::NAN
+        } else {
+            count as f64 / total as f64
+        }
+    };
+    (
+        share(inside_near_noblend, inside_total),
+        share(inside_near_empty, inside_total),
+        share(outside_near_empty, outside_total),
+        inside_total,
+        outside_total,
+    )
+}
+
+/// One parametric variant end to end: probe with the member, baseline with
+/// the same group in `masks_history` and a Lab blend blob, the four hard
+/// gates at the best offset, and the region proportions read off the
+/// baseline's masked frame.
+fn run_parametric_variant(
+    binary: &Path,
+    sample: &Sample,
+    variant: &ParametricVariant,
+    work: &Path,
+    empty: &cmp::Image,
+    noblend: &cmp::Image,
+) -> Residual {
+    let sample_file = sample_path(sample).expect("missing CC0 sample");
+    let ours_path = work.join(format!("ours-{}.png", variant.name));
+    let theirs_path = work.join(format!("dt-{}.png", variant.name));
+    let report = develop_probe::run(&parametric_probe_request(&sample_file, &ours_path, variant))
+        .expect("probe");
+    for (id, notices) in &report.notices {
+        assert!(
+            notices.is_empty(),
+            "{}: product {id} rendered with notices: {notices:?}",
+            variant.name
+        );
+    }
+    let doc = xmp::emit_xmp_with_masks(
+        sample.file,
+        &[BlendEntry {
+            encoder: &variant.tonecurve,
+            blend: Some(BlendParams::shaped(
+                BlendColorspace::Lab,
+                100.0,
+                variant.group.formid,
+            )),
+        }],
+        &variant.group,
+    );
+    let xmp_path = work.join(format!("{}-{}.xmp", sample.file, variant.name));
+    std::fs::write(&xmp_path, &doc).expect("write masked xmp");
+    let stdout = run_baseline(
+        binary,
+        &sample_file,
+        Some(&xmp_path),
+        &theirs_path,
+        work,
+        true,
+    );
+    let line = blend_line(&stdout).unwrap_or_else(|| {
+        panic!(
+            "{}: baseline logged no blend line (the parametric form was not folded)",
+            variant.name
+        )
+    });
+    assert!(
+        line.contains("blend with form"),
+        "{}: baseline blended without the form ({line})",
+        variant.name
+    );
+    assert!(
+        line.contains("IOP_CS_LAB, BLEND_CS_LAB"),
+        "{}: blend ran outside Lab ({line})",
+        variant.name
+    );
+    let ours = cmp::read_png(&ours_path).expect("read ours");
+    let theirs = cmp::read_png(&theirs_path).expect("read theirs");
+    assert_eq!(
+        (ours.width, ours.height),
+        (report.width, report.height),
+        "{}: probe size matches its PNG",
+        variant.name
+    );
+    let best = best_alignment(&ours, &theirs);
+    eprintln!(
+        "mask-gate: {} best=({},{}) mean={:.6} max={} p99={} p95={} p50={} in_tol={:.9} ch_delta=[{:.3e},{:.3e},{:.3e}]",
+        variant.name,
+        best.dx,
+        best.dy,
+        best.mean_lsb,
+        best.max_lsb,
+        best.p99,
+        best.p95,
+        best.p50,
+        best.in_tol_frac,
+        (best.mean_ch_a[0] - best.mean_ch_b[0]).abs(),
+        (best.mean_ch_a[1] - best.mean_ch_b[1]).abs(),
+        (best.mean_ch_a[2] - best.mean_ch_b[2]).abs()
+    );
+    assert_four_gates(&ours, &theirs, &best, variant.name);
+
+    let classes = proximity_classes(&theirs, noblend, empty);
+    eprintln!(
+        "mask-gate: {} near-noblend {:.4} luma {:.2} | near-empty {:.4} luma {:.2} | both {:.4} neither {:.4}",
+        variant.name,
+        classes.near_noblend,
+        classes.luma_noblend,
+        classes.near_empty,
+        classes.luma_empty,
+        classes.both,
+        classes.neither
+    );
+    match variant.check {
+        ParametricCheck::Highlight => {
+            assert!(
+                classes.near_noblend >= 0.05 && classes.near_empty >= 0.05,
+                "{}: the mask must carve both classes (noblend {:.4}, empty {:.4})",
+                variant.name,
+                classes.near_noblend,
+                classes.near_empty
+            );
+            assert!(
+                classes.luma_noblend - classes.luma_empty >= 10.0,
+                "{}: the selected band must be brighter by 10/255 (noblend {:.2}, empty {:.2})",
+                variant.name,
+                classes.luma_noblend,
+                classes.luma_empty
+            );
+        }
+        ParametricCheck::Shadow => {
+            assert!(
+                classes.near_noblend >= 0.05 && classes.near_empty >= 0.05,
+                "{}: the mask must carve both classes (noblend {:.4}, empty {:.4})",
+                variant.name,
+                classes.near_noblend,
+                classes.near_empty
+            );
+            assert!(
+                classes.luma_empty - classes.luma_noblend >= 10.0,
+                "{}: the selected band must be darker by 10/255 (noblend {:.2}, empty {:.2})",
+                variant.name,
+                classes.luma_noblend,
+                classes.luma_empty
+            );
+        }
+        ParametricCheck::CircleHighlight => {
+            let (inside_n, inside_e, outside_e, inside_total, outside_total) =
+                circle_classes(&theirs, noblend, empty);
+            eprintln!(
+                "mask-gate: {} circle inside {inside_total}px: near-noblend {inside_n:.4}, near-empty {inside_e:.4}; outside {outside_total}px: near-empty {outside_e:.4}",
+                variant.name
+            );
+            assert!(
+                inside_n >= 0.05 && inside_e >= 0.05,
+                "{}: the parametric factor must vary inside the circle (noblend {inside_n:.4}, empty {inside_e:.4})",
+                variant.name
+            );
+            assert!(
+                outside_e >= 0.99,
+                "{}: the circle must clear everything outside it (near-empty {outside_e:.4})",
+                variant.name
+            );
+        }
+    }
+    best
+}
+
+/// Three parametric variants against the pinned baseline: highlight, shadow
+/// (the open low end), and a circle ∩ highlight minimum fold.
+#[test]
+#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + six masked renders)"]
+fn parametric_matches_baseline() {
+    let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir("parametric");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+
+    // The two references: no module at all, and the same tonecurve with no
+    // blend at all.
+    let empty = work.join("empty.png");
+    run_baseline(&binary, &sample, None, &empty, &work, false);
+    let tonecurve = tonecurve_typical();
+    let noblend_xmp = work.join("noblend.xmp");
+    std::fs::write(&noblend_xmp, xmp::emit_xmp(DNG22.file, &[&tonecurve])).expect("write noblend");
+    let noblend = work.join("noblend.png");
+    run_baseline(&binary, &sample, Some(&noblend_xmp), &noblend, &work, false);
+    let empty_img = cmp::read_png(&empty).expect("empty png");
+    let noblend_img = cmp::read_png(&noblend).expect("noblend png");
+
+    for variant in [
+        parametric_variant(
+            "parametric-highlight",
+            [0.4, 0.6, 1.0, 1.0],
+            false,
+            ParametricCheck::Highlight,
+        ),
+        parametric_variant(
+            "parametric-shadow",
+            [0.0, 0.0, 0.4, 0.6],
+            false,
+            ParametricCheck::Shadow,
+        ),
+        parametric_variant(
+            "parametric-circle-highlight",
+            [0.4, 0.6, 1.0, 1.0],
+            true,
+            ParametricCheck::CircleHighlight,
+        ),
+    ] {
+        run_parametric_variant(&binary, &DNG22, &variant, &work, &empty_img, &noblend_img);
+    }
+
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
+}
+
+/// `develop.set` with the highlight parametric member through the engine,
+/// byte-identical to the probe PNG (22 MP).
+#[test]
+#[ignore = "needs the CC0 22 MP DNG and two 22 MP renders (engine + probe)"]
+fn mask_engine_parametric_export_matches_probe() {
+    use lightamer_cli::raw_input::RawFileSource;
+    use lightamer_engine::{Engine, RenderKind, SharedModuleSource};
+    use serde_json::json;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
+
+    let sample = sample_path(&DNG22).expect("missing CC0 sample");
+    let work = temp_dir("engine-parametric");
+    let prefs_before = work.join("prefs-before.plist");
+    let prefs_after = work.join("prefs-after.plist");
+    export_prefs(&prefs_before);
+    let variant = parametric_variant(
+        "parametric-highlight",
+        [0.4, 0.6, 1.0, 1.0],
+        false,
+        ParametricCheck::Highlight,
+    );
+    let ours = work.join("ours-engine-parametric.png");
+    let probed = work.join("probe-engine-parametric.png");
+
+    let photo = sample.to_string_lossy().into_owned();
+    let mut engine = Engine::open_draft([photo.clone()]);
+    engine.set_input_source(Arc::new(RawFileSource::new()));
+    let source: SharedModuleSource =
+        Arc::new(|id: &str| lightamer_registry::lookup_implemented(id));
+    engine.set_module_source(source);
+    let mask = serde_json::to_value(&variant.spec).expect("mask spec serializes");
+    engine
+        .execute(
+            "develop.set",
+            &json!({
+                "ids": [photo.clone()],
+                "module": "tonecurve",
+                "multi": 0,
+                "patch": develop_probe::tonecurve_params(&variant.tonecurve),
+                "blend": {"opacity": 100.0},
+                "mask": mask
+            }),
+        )
+        .expect("set tonecurve with a parametric mask");
+    let ret = engine
+        .execute("render.request", &json!({"photo": photo, "kind": "export"}))
+        .expect("request");
+    let job = ret
+        .get("job")
+        .and_then(serde_json::Value::as_u64)
+        .expect("job");
+    let start = Instant::now();
+    loop {
+        engine.collect();
+        if engine
+            .job(job)
+            .is_some_and(|info| info.status.is_terminal())
+        {
+            break;
+        }
+        assert!(
+            start.elapsed() < Duration::from_mins(30),
+            "render timed out"
+        );
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let image = engine
+        .rendered_image(&photo, RenderKind::Export)
+        .expect("pixels");
+    let (width, height) = (image.width, image.height);
+    let frame = lightamer_raster::Frame::from_parts(
+        image.to_vec(),
+        lightamer_raster::FrameExtent::new(0, 0, width, height),
+        lightamer_raster::PixelFormat::RgbaF32Premul,
+    )
+    .expect("reframe");
+    develop_probe::write_rgb16_png(&ours, &frame).expect("write png");
+
+    let report =
+        develop_probe::run(&parametric_probe_request(&sample, &probed, &variant)).expect("probe");
+    assert_eq!(
+        (width, height),
+        (report.width, report.height),
+        "engine and probe sizes"
+    );
+    assert_eq!(
+        std::fs::read(&ours).expect("read engine png"),
+        std::fs::read(&probed).expect("read probe png"),
+        "engine export and probe are not byte-identical (parametric)"
+    );
+    eprintln!("mask-gate: engine == probe at {width}x{height} (parametric)");
+    export_prefs(&prefs_after);
+    assert_eq!(
+        std::fs::read(&prefs_before).expect("prefs before"),
+        std::fs::read(&prefs_after).expect("prefs after"),
+        "org.darktable preferences changed"
+    );
+    std::fs::remove_dir_all(&work).ok();
 }
