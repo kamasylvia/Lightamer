@@ -1,0 +1,48 @@
+PASS
+
+# B14-2ag 独立评审：74bbf05a（test(pipeline): pin a distinct cache key for every blend mode）
+
+评审对象：`74bbf05a`，父 `73cd0b21`。只读评审，未改仓库任何文件（本日志除外）。
+
+## 检查过的项
+
+1. **范围**：`git show 74bbf05a --numstat` = `31 0 crates/lightamer-pipeline/src/cache.rs`，恰一个文件、纯追加。
+   `git show 74bbf05a -- '*.rs' | grep -E '^-[^-].*\bfn '` 零行；`-` 行（去掉 `---` 文件头）共 0 行，即非测试代码（`mode_tag` cache.rs:239-252、折键点 cache.rs:186-190、`chain_keys` 全链）逐字节未动。
+   diff 唯一 hunk 落在 `mod tests`（cache.rs:520 起）末尾，新测试 cache.rs:1164-1194。
+2. **测试内容**（cache.rs:1164-1194）：
+   - 遍历 `BlendMode::ALL`（crates/lightamer-blend/src/lib.rs:86-99，12 项，与枚举 51-84 的 12 个 variant 一一对应，含 `Normal2`）。
+   - 每轮用现成 `node`（cache.rs:540）/ `blend_node`（cache.rs:629）/ `geo_pair`（cache.rs:549）搭同一条三节点链 `[mod_a, blend(mod_b,50.0), mod_c]`，模式经 `blend.as_mut().unwrap().mode = mode` 显式写入（含 Normal2 的显式回合），再 `chain_keys(PipeKind::Full, 7, 1, …)`；未新写任何辅助函数。
+   - 上游断言：keys[0] 与 `per_mode[0]` 的 keys[0] 全等，失败消息带模式名。
+   - 两两断言：`enumerate()` + `&per_mode[index+1..]` 的嵌套比较，是真逐对（不是集合大小），keys[1]、keys[2] 各一条，失败消息都写出 `{mode_a:?} and {mode_b:?}` 两个模式名。
+   - 语义推导核对：`mix`（cache.rs:53-60）= 逐字节 `h ^= b; h *= PRIME`，单字节步对累加器是双射（xor 与乘奇素数均可逆），所以在其余折叠字节全同的前提下，tag 字节不同 ⇔ keys[1] 不同。故该测试实际钉死了 11 个非默认模式 tag 的两两互异；Normal2 因 cache.rs:188 的 `blend.mode != BlendMode::Normal2` 整块跳过，其键与全部折了 tag 的模式天然不同，结论不受「Normal2 不折字节」影响。
+   - 关联保护：Normal2 的「零折叠」由 cache.rs:1110-1126 的黄金键 pin 与 cache.rs:1128-1162 的 rekey 测试负责；若有人把 Normal2 也纳入折叠，新测试仍绿但黄金键测试必红，两者互补、无漏检窗。
+   - keys[2] 断言数学上由 keys[1] 互异推出（同一后缀字节再走双射），但它是下游传播的守卫（若下游不再折上游键，keys[2] 会相等），保留合理，不计为冗余缺陷。
+3. **实跑**：见下「实跑读数」。新测试名出现在输出中。
+4. **挑剔面结论**：
+   - 是否该加 `mode_tag` 字节级直钉：**不值**。tag 字节只需「折叠后行为可区分」，字节值本身是任意实现细节；直钉会把 0/1/2… 的分配冻结成第二个契约（还会把 `Bounded=3` 与 `Add=8` 这种无行为意义的互换判红），而行为面已由本测试逐对钉死。
+   - 断言措辞：「upstream moves with {mode:?}」准确；「blend node key shared by A and B」把冲突对写进失败消息，正是本次要补的能力。
+   - `per_mode[0].1[0]` 取基准可读性一般，但同文件既有测试普遍用 `base[i]` 索引风格，属既有惯例，不构成问题。
+
+## 发现
+
+无 error，无 minor。
+
+（已核对但未计为发现的两点：keys[2] 断言的数学冗余性——保留它是下游传播守卫；commit message 称「Darken 5→4 / Average 1→2 反向控制为红」——只读纪律下不能改源码复现突变，仅静态核对了断言结构与消息内容确实会带出冲突对，无法独立复跑该反向控制。）
+
+## 实跑读数
+
+- `CI=1 cargo test -p lightamer-pipeline --lib --locked` → `test result: ok. 185 passed; 0 failed; 4 ignored; 0 measured; 0 filtered out; finished in 21.30s`（21.30s 为测试本体耗时，命令总耗时 34.19s；与本批任务书 185/0/4 一致）。
+- `CI=1 cargo test -p lightamer-pipeline --lib --locked each_blend_mode_gives_its_own_cache_key` → `test cache::tests::each_blend_mode_gives_its_own_cache_key ... ok`，`1 passed; 0 failed; 188 filtered out`（188+1=189 = 185 通过 + 4 忽略，总数自洽）。
+- `CI=1 cargo fmt --all --check` → 干净（无输出，FMT-CLEAN）。
+- 未跑：任何 `#[ignore]` 测试、22MP/61MP 门、`cargo clippy`（任务未要求）。
+
+## 技能偏差
+
+- ohmyrust：三份技能已按要求先读；只读评审、无代码改动，故未跑 `audit`（且本仓 AGENTS 明示 audit 只作参考不作门，对既有代码接近 0 分）。`gate` / `init` / `clean` 按本仓裁定一律不跑。
+- rust-best-practices：「一测一断言」「thiserror」等通用建议与本仓既有裁决不符（本仓不跟一测一断言），按本仓口径执行，不视为问题。
+- ponytail：本提交未引入抽象/依赖，复用了现成测试辅助，符合最小完整改动；无偏差。
+- 未安装或启用任何构建包装器，未改编译 flag。
+
+## 一句话结论
+
+测试范围精确（单文件 +31/-0、产品代码零触碰），逐对比较与失败消息符合要求，实跑 185/0/4 全绿且新测试在列；`mode_tag` 字节级直钉判为不值，本批可接受收口。
