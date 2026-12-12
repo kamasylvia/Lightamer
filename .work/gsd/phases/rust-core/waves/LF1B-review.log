@@ -1,0 +1,45 @@
+PASS / 0 error + 2 minor
+
+# LF1b 只读评审日志
+
+被测面：`git diff 58f02dd6..HEAD`，HEAD = `971d798c`，基线提交 `58f02dd6`。评审实例只读；除本文件外未改动任何文件（`git status --porcelain --untracked-files=no` 为空）。
+
+## 命令读数（复跑于被审 HEAD，均在最后一次改动之后）
+
+| 命令 | 读数 |
+|---|---|
+| `CI=1 cargo fmt --all --check` | 通过（exit 0） |
+| `CI=1 cargo clippy -p lightamer-lensfun --all-targets --locked -- -D warnings -D clippy::perf -D clippy::indexing_slicing -D clippy::unwrap_used -D clippy::expect_used -D clippy::panic -D clippy::todo -D clippy::unimplemented` | 通过，零告警 |
+| `CI=1 RUSTDOCFLAGS="-D warnings" cargo doc -p lightamer-lensfun --no-deps --locked` | 通过（exit 0） |
+| `CI=1 cargo test -p lightamer-lensfun --locked` | 库单测 1 通过；`fields` 6 通过；`pins` 4 通过；`probe` 2 通过 / 1 忽略；doc-test 0 —— 合计 13 通过 / 0 失败 / 1 忽略，逐项与基线一致 |
+| `git diff 58f02dd6..HEAD --stat` | 仅 2 文件：`LF1-REPORT.md`（+3/−2）、`crates/lightamer-lensfun/src/db.rs`（+1/−1） |
+| `git diff 58f02dd6..HEAD -- Cargo.toml Cargo.lock` | 零字节 |
+| `git grep -nE '\b18-53\b' -- crates` | 零命中（exit 1） |
+| `git status --porcelain --untracked-files=no` | 空 |
+
+## 核对通过项（§1 ①-⑤）
+
+① 产品代码 diff 恰为 `crates/lightamer-lensfun/src/db.rs` 一行：旧文 `table at 18-53`，新文 `table at 18-44`（现 `db.rs:617`：`/// refcount (`libs/lensfun/lens.cpp` — table at 18-44, compile/use at`）。无其它产品代码改动。
+
+② `18-44` 对照带行号打印属实：`lens_name_regex[]` 三条表项（`lens.cpp:26-31`、`32-37`、`38-43`），数组收尾 `};` 在 `lens.cpp:44`，45 行空行，46 行起为 `_lf_parse_float`（签名 46-49，体 50-59）。`18-24` 只覆盖到声明行（24 = `} lens_name_regex [] =`）；`18-53` 落在 `_lf_parse_float` 体内，确属越界。doc 注释其余引用同验无误：compile/use 61-92（`regcomp` 72-74、`regexec` 78）、`_lf_lens_regex_refs` 106、默认构造 108-117（`++` 在 116）、析构 119-132（`--`/free 在 130-131）。
+
+③ wave 恰两提交且哈希与要求相符：提交 1 = `99a9b68d`（`fix(lensfun): cite the regex table's real range`），提交 2 = `971d798c`（`docs(rust-core): correct the LF1 report's table range`）。摘要清单（`LF1-REPORT.md:8-9`）与 §5 第 1 条（`:73`）互相一致（均记 99a9b68d、18-53 → 18-44），且与带行号打印的事实一致；细节偏差见 minor 1、minor 2。
+
+④ `Cargo.toml` / `Cargo.lock` diff 零字节。
+
+⑤ 五条命令读数与基线（13 通过 / 0 失败 / 1 忽略）逐项一致。
+
+## Findings
+
+**minor 1 — 摘要清单的「收尾提交」占位悬空，`971d798c` 在报告里零出现。**
+证据：`.work/gsd/phases/rust-core/waves/LF1-REPORT.md:10`：「- 本报告与评审日志的收尾提交（见文末）。」；同文件 §7（85-88 行）通读无任何提交哈希。`git log --oneline 58f02dd6..HEAD` 显示提交 2 = `971d798c`。
+影响：提交 2 在报告内不可追溯（清单只列到 99a9b68d）。提交无法自引其哈希，需塔台在收尾提交或台账面补记，或把占位改为明确的补记约定。
+
+**minor 2 — 「评审这条 finding 与 `4a9ef372` 都不成立」属过度勘误。**
+证据：`LF1-REPORT.md:73`：「**勘误：评审这条 finding 与 `4a9ef372` 都不成立。**」；同段自引的 finding 前提为「文档把正则表写成 “table at 18-24”」。带行号打印：`lens.cpp:24` = `} lens_name_regex [] =`（声明止于此），表体与收尾 `};` 在 25-44——即「18-24 作为表范围不完整」这一核心判断本身成立；不成立的只是替换值（18-53 越界，落进 `_lf_parse_float` 的 46-59）。建议措辞：「finding 指出的偏差属实，但其替换范围 18-53 不对；正解 18-44」。
+附注（不判违反）：同句「评审日志第 63 行与第 97 行是评审实例的原话」所涉文件不在本 lane 允许输入清单内，未交叉核对。
+
+## 限制
+
+- 未读 `LF1-review.log`、执行 lane 中间态与 `/tmp`；未跑下游 crate 测试与任何重门（照任务书 §2）。
+- 本日志首行结论头与末条汇报一致：`PASS / 0 error + 2 minor`。
