@@ -37,9 +37,9 @@ pub struct MaskRequest {
 /// What one run wrote, for callers that want the numbers back.
 #[derive(Debug, Clone)]
 pub struct MaskReport {
-    /// Full frames `(file stem, width, height)` in render order.
+    /// Full frames `(file name, width, height)` in render order.
     pub frames: Vec<(String, u32, u32)>,
-    /// Mask planes `(file stem, width, height)` in render order.
+    /// Mask planes `(file name, width, height)` in render order.
     pub masks: Vec<(String, u32, u32)>,
     /// Comparison strips (empty without `--evidence`).
     pub compares: Vec<PathBuf>,
@@ -483,7 +483,7 @@ fn path_spec() -> MaskSpec {
     }))
 }
 
-/// A ring of corners around the frame center (`mask_gate.rs:1216`).
+/// A ring of corners around the frame center (`mask_gate.rs:1205`).
 #[expect(clippy::cast_precision_loss)]
 // Fixture indices and the ring count are single digits; f32 holds them exactly.
 fn path_loop_corners(count: usize, radius: f32) -> Vec<[f32; 2]> {
@@ -495,7 +495,7 @@ fn path_loop_corners(count: usize, radius: f32) -> Vec<[f32; 2]> {
         .collect()
 }
 
-/// Control points from `_path_catmull_to_bezier` (`mask_gate.rs:1172`): the
+/// Control points from `_path_catmull_to_bezier` (`mask_gate.rs:1157`): the
 /// same f32 expression order.
 fn path_catmull_to_bezier(
     p1: [f32; 2],
@@ -515,7 +515,7 @@ fn path_catmull_to_bezier(
 }
 
 /// A corner loop smoothed the way `_path_init_ctrl_points` does
-/// (`mask_gate.rs:1190`).
+/// (`mask_gate.rs:1175`).
 fn path_smooth_loop(corners: &[[f32; 2]]) -> Vec<PathNode> {
     let n = corners.len();
     let mut nodes: Vec<PathNode> = corners
