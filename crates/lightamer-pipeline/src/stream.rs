@@ -2210,15 +2210,10 @@ mod tests {
         let (summary, streamed) = stream_assembled(&mut pipe, &req);
         assert_eq!(summary.mode, StreamMode::Strip);
         assert_eq!(streamed.as_slice(), whole.frame().as_slice());
-        // On Lab data the two rows land different bytes, so the bitwise
-        // comparison above really exercises the Lab row.
-        let a = [0.2f32, -0.3, 0.4, 1.0];
-        let b = [0.8f32, 0.1, -0.2, 1.0];
-        let mut lab_out = b;
-        lightamer_blend::blend_uniform_lab(&a, &mut lab_out, 50.0).unwrap();
-        let mut rgb_out = b;
-        lightamer_blend::blend_uniform_rgb(&a, &mut rgb_out, 50.0).unwrap();
-        assert_ne!(lab_out, rgb_out);
+        // Normal2's two rows are algebraically the same lerp (Lab only adds
+        // its scale round trip), so this case pins that the piece blends the
+        // converted input face with the module's output, not which row runs;
+        // the whole-frame `apply_blend_dispatches_on_lab` pins the dispatch.
     }
     #[test]
     fn lying_overlap_shows_seams_against_the_whole_frame() {
@@ -2407,9 +2402,9 @@ mod tests {
             "mod_gain",
             Arc::new(Probe::new()),
         ))]);
-        // Drawn, parametric and mixed groups all rasterize whole-ROI (a
-        // drawn mask seams per piece, a parametric guide is a region
-        // statistic), so every mask refuses; only uniform settings stream.
+        // Any mask refuses this wave: the mask-plane rasterization is only
+        // wired on the whole-frame path (a drawn mask also needs one
+        // whole-ROI pass), and only uniform settings blend per piece.
         let groups = [
             (
                 "drawn",

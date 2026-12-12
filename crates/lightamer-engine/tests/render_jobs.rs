@@ -911,6 +911,20 @@ fn real_session_supersede_keeps_only_latest_mask() -> Result<(), Box<dyn std::er
         wait_past_queued(&mut fixture.engine, job1),
         "job1 never started"
     );
+    // Wait until the module is inside `process` (its 300 ms sleep): from
+    // there on no cancel checkpoint follows, so the first generation is
+    // guaranteed to render and deliver late.
+    for _ in 0..10_000 {
+        if calls.load(Ordering::SeqCst) >= 1 {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    assert_eq!(
+        calls.load(Ordering::SeqCst),
+        1,
+        "job1 never reached process"
+    );
     std::thread::sleep(Duration::from_millis(50));
     fixture.engine.execute(
         "develop.set",
