@@ -1238,10 +1238,15 @@ fn run_engine_pair(sample_file: &Path, variant: Variant, work: &Path) {
         (report.width, report.height),
         "{name}: engine and probe sizes"
     );
-    assert_eq!(
-        std::fs::read(&ours).expect("read engine png"),
-        std::fs::read(&probed).expect("read probe png"),
-        "{name}: engine export and probe are not byte-identical"
+    let engine_bytes = std::fs::read(&ours).expect("read engine png");
+    let probe_bytes = std::fs::read(&probed).expect("read probe png");
+    // `assert!` (not `assert_eq!`): a mismatch must not dump two 132 MB
+    // byte vectors into the log (the reverse-control run did exactly that).
+    assert!(
+        engine_bytes == probe_bytes,
+        "{name}: engine export and probe are not byte-identical ({} vs {} bytes)",
+        engine_bytes.len(),
+        probe_bytes.len()
     );
     print_png_sha(&ours);
     print_png_sha(&probed);
