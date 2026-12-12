@@ -1308,28 +1308,21 @@ mod tests {
         assert_eq!(PhotoSettings::from_json(&text).unwrap(), settings);
     }
 
-    /// B14-2a: every mode's wire spelling round-trips through the snapshot
-    /// format; `softlight` is the upstream GUI name, `normal2` writes no key,
-    /// and an unknown (or null) name is a parse error, never a silent
-    /// default.
+    /// B14-2a: whatever serde name each mode carries is what the snapshot
+    /// format writes, and it reads back equal; the spellings themselves are
+    /// pinned in the CLI (`blend_mode_wire_names_are_pinned`), not here.
+    /// `normal2` writes no key, and an unknown (or null) name is a parse
+    /// error, never a silent default.
     #[test]
     fn blend_mode_wire_names_round_trip() {
         use lightamer_blend::{BlendMode, BlendSettings};
-        let names = [
-            "normal2",
-            "average",
-            "difference2",
-            "bounded",
-            "lighten",
-            "darken",
-            "screen",
-            "multiply",
-            "add",
-            "subtract",
-            "overlay",
-            "softlight",
-        ];
-        for (mode, name) in BlendMode::ALL.into_iter().zip(names) {
+        for mode in BlendMode::ALL {
+            let name = serde_json::to_value(mode)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_owned));
+            let Some(name) = name else {
+                unreachable!("every BlendMode serializes to a string");
+            };
             let mut settings = PhotoSettings::default();
             settings.instances.upsert(ModuleInstance {
                 module: "mod_a".to_owned(),

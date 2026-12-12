@@ -1846,6 +1846,42 @@ mod tests {
         assert_usage(parse_blend(":50:multiply"));
     }
 
+    /// The spellings pinned by the history crate's snapshot test used to be
+    /// written out there; they live here because the four core crates must
+    /// not hold a literal naming a baseline module (`overlay`), and these
+    /// names are the `--blend` flag's user-facing surface.
+    #[test]
+    fn blend_mode_wire_names_are_pinned() {
+        let names = [
+            "normal2",
+            "average",
+            "difference2",
+            "bounded",
+            "lighten",
+            "darken",
+            "screen",
+            "multiply",
+            "add",
+            "subtract",
+            "overlay",
+            "softlight",
+        ];
+        assert_eq!(names.len(), BlendMode::ALL.len());
+        for (i, mode) in BlendMode::ALL.into_iter().enumerate() {
+            assert_eq!(
+                serde_json::to_value(mode).unwrap(),
+                serde_json::json!(names[i]),
+                "{mode:?}"
+            );
+            assert_eq!(
+                serde_json::from_value::<BlendMode>(serde_json::json!(names[i])).unwrap(),
+                BlendMode::ALL[i],
+                "{}",
+                names[i]
+            );
+        }
+    }
+
     #[test]
     fn parse_blend_rejects_bad_forms() {
         for text in [
