@@ -676,7 +676,8 @@ Lab/LCH 走 `blend_uniform_lab`；管线 `apply_blend` 按模块输入空间分�
 `pipe->iwidth/iheight` 就是整张 raw 缓冲，装载器在管线内部裁剪）。RAW 输入的未裁剪尺寸与
 装载器裁剪取自 `ImageInfo.raw`（`RawFacts.uncropped_width/height`、`crop_x/crop_y`）；
 非 RAW 输入只有有效区，用 `IdentitySpace`。`CropSpace` 承担装载器裁剪的平移（上游
-rawprepare 的 `distort_transform` 减、`distort_backtransform` 加）。`apply_blend` 在整幅 ROI 上先光栅化
+rawprepare 的 `distort_transform` 减、`distort_backtransform` 加）。`apply_blend` 在输出 ROI（`geo.output`，
+上游 `roi_out`）上先光栅化
 （`rasterize` 在稀疏网格上求值再一次双线性插值，`grid = CLAMP((10·scale+2)/3, 1, 4)`，
 逐行照 `masks/circle.c:1151-1374`、`masks/gradient.c:1238-1386` 与
 `masks/ellipse.c:1790-1998`（值函数 `:1472-1537`）的运算次序），再逐像素
@@ -688,7 +689,8 @@ scratch，成员 opacity 与反转按上游 `_fold_first_maximum`/`dt_masks_comb
 ROI 路不交换长短轴、角度不减 90°，`proportional` 只改外沿（`radius·(1+border)`）；
 羽化比值用上游 `CLIP`（NaN → 0，圆用的是让 NaN 穿透的 `CLAMP`）。
 缓存键：带蒙版节点折 `b"mask"` + `MaskSpec::hash64()`（形状数、kind、每个 float、
-成员 opacity/invert、linear/proportional），没有蒙版的节点键逐位不变。
+成员 opacity/invert、linear/proportional、路径节点数与每节点 state、parametric 的 64+16
+通道值、组算子/组输出反转/组不透明度（非缺省才折）），没有蒙版的节点键逐位不变。
 
 **坐标变换（B14-3a-1 起）**：画出来的蒙版经管线侧的变换链穿过 `flip` / `crop` / `ashift` /
 `lens`（开了校正）。上游对应 = `_dev_distort_transform_locked`（`src/develop/develop.c:3151-3221`）
@@ -696,8 +698,9 @@ ROI 路不交换长短轴、角度不减 90°，`proportional` 只改外沿（`r
 带蒙版节点（含）的每个模块各调一次。管线坐标 → 输入坐标 = 这些模块的 `distort_backtransform`
 逆链序逐个施加、装载器裁剪最后加；输入坐标 → 管线坐标 = 裁剪先减、`distort_transform` 正链序。
 每个模块整批只调一次（`MaskSpace` 的批量方法，缺省实现逐点；`lens` 因此不会一点建一次
-lensfun modifier），每个模块的返回值不看（与上游一致：返回 `false` 的钩子——奇数点、外来
-commit、建不起 modifier 的 `lens`——点不动；零裁剪的 `crop` 返回 `true` 且不动点）。`RoiCtx`
+lensfun modifier），每个模块的返回值不看（与上游一致：`false` 通常表示没动点——奇数点、
+外来 commit、建不起 modifier 的 `lens`——但不保证：`lens` 逐点应用中途出错时会把已处理的点
+写回再返回 `false`。零裁剪的 `crop` 返回 `true` 且不动点）。`RoiCtx`
 取该节点自己的尺寸行记录；记录里的 x/y 是输入相对簿记值，唯一读偏移的是 `crop` 自己重放的
 `roi_out`，区域偏移不重复加。
 B14-1a 的「形状按有效区归一化 + 恒等空间」是坐标架错误（22 MP 门实测：未裁剪 5920×3950、

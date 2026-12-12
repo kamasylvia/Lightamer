@@ -673,7 +673,8 @@ pub struct RoiGeometry {
 /// Maps between the module's input pixels and the input image's.
 ///
 /// Upstream's `dt_dev_distort_transform_plus` / `_backtransform_plus` chain
-/// every distortion module before the blended one (`develop.c:3151-3210`).
+/// every distortion module up to and including the blended one
+/// (`DT_DEV_TRANSFORM_DIR_BACK_INCL`; kernel `develop.c:3151-3221`).
 /// Both hook points work in full-resolution input pixels: the rasterizer
 /// divides region pixels by `RoiGeometry::scale` before calling this trait,
 /// exactly like the C rasterizers (`(grid * i + px) * iscale`).
@@ -1280,7 +1281,7 @@ fn rasterize_circle(
         circ[ix + 14] = centerx - y;
         circ[ix + 15] = centery - x;
     }
-    // One batch per point array, like `circle.c:1305-1307`.
+    // One batch per point array, like `circle.c:1229-1231`.
     space.input_to_roi_points(&mut circ);
 
     let mut xmin = f32::MAX;
@@ -1333,7 +1334,7 @@ fn rasterize_circle(
             points[index * 2 + 1] = (grid * j + py) as f32 * iscale;
         }
     }
-    // One batch per point array, like `circle.c:1294-1311`.
+    // One batch per point array, like `circle.c:1305-1307`.
     space.roi_to_input_points(&mut points);
 
     for j in 0..bbh {

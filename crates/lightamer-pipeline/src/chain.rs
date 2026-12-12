@@ -202,10 +202,11 @@ pub(crate) fn has_drawn_members(spec: &lightamer_blend::MaskSpec) -> bool {
 /// [`MaskSpace::input_to_roi`] is `dt_dev_distort_transform_plus`
 /// (`:4100-4112`): the crop first, then the hooks in chain order. Each
 /// module's return value is ignored, exactly like the kernel (`:3199` /
-/// `:3215`): a hook that does not run (`false`: an odd point count, a
-/// foreign commit, a `lens` that cannot build its modifier) leaves its
-/// points untouched, and so does the zero-crop `crop` hook, which reports
-/// `true` without moving them.
+/// `:3215`): `false` usually means the hook moved nothing (an odd point
+/// count, a foreign commit, a `lens` that cannot build its modifier), but
+/// it is not a promise — `lens` keeps the points it already wrote when a
+/// per-point application fails and then returns `false`. The zero-crop
+/// `crop` hook reports `true` without moving them.
 ///
 /// Per-node [`WireCtx`] comes from that node's own dimensions row record,
 /// like `piece->buf_in` / `buf_out`; the record's x/y are input-relative
@@ -1249,6 +1250,22 @@ mod tests {
         assert_eq!(space.roi_to_input([3.0, 4.0]), [11.0, 11.0]);
         // Forward: the crop first, the chain transform last.
         assert_eq!(space.input_to_roi([11.0, 11.0]), [3.0, 4.0]);
+    }
+
+    #[test]
+    fn chain_space_odd_tail_stays_untouched() {
+        let chain = [committed(
+            "mod_a",
+            FakeHook::module("mod_a", 2.0, 0.0, true),
+        )];
+        let dims = [dim_record(400, 400)];
+        let space = ChainSpace::new(&chain, &dims, 0, 0);
+        // Three values: one pair and an unpaired tail no hook sees.
+        let mut points = [1.0f32, 2.0, 0.0];
+        space.roi_to_input_points(&mut points);
+        assert_eq!(points, [2.0, 2.0, 0.0]);
+        space.input_to_roi_points(&mut points);
+        assert_eq!(points, [1.0, 2.0, 0.0]);
     }
 
     #[test]
