@@ -1,0 +1,55 @@
+PASS / 0 error + 2 minor
+
+# RGP3 独立复核 — gate-runner 两处补丁
+
+基线 `e44e040f351c8efe9135e3f8bc1ccba59aafdb3d`；被测 = `git diff e44e040f..HEAD`（单提交 `051fcfb9 feat(scripts): gate-runner exec --log, fix the CPU limit readout`）。
+
+## 1. 重跑读数（仓库树）
+
+- `uv run python3 -B -m unittest Scripts/tests/test_gate_runner.py` → `Ran 5 tests in 2.556s` / `OK`，退出 0。
+- `uv run python3 Scripts/gate-runner.py` → 打印完整 docstring，Usage 含 `exec [--log] [--tail N] '<shell command>'`，退出 1（无参数 = 用法，与改动前一致）。
+- `uv run python3 Scripts/gate-runner.py exec` → `usage: gate-runner.py exec [--log] [--tail N] '<shell command>'`，退出 1。
+
+## 2. 反向对照（自建副本 `/tmp/rgp3-review/`，写入只用 write/edit）
+
+副本两文件与仓库 `cmp` 逐字节一致后才做变异；变异完成后再 `diff -u` 确认副本与仓库只差预期行。
+
+命令形态说明：任务书给的绝对路径形态 `uv run python3 -B -m unittest /tmp/rgp3-review/Scripts/tests/test_gate_runner.py` 在 CPython 3.13.12 上不可用——`ModuleNotFoundError: No module named '/tmp/...'`，`Ran 1 test` / `FAILED (errors=1)`（`unittest` 的 name 参数不接受绝对路径，与补丁无关）。改用等价的相对形态：`cd /tmp/rgp3-review && uv run python3 -B -m unittest Scripts/tests/test_gate_runner.py`（测试自己按 `__file__` 解析同目录 `../gate-runner.py`，即副本）。
+
+### (a) `host.get("NanoCpus")` 改回 `host.get("NanoCPUs")`
+
+- 副本与仓库 diff = 仅该一行。
+- 读数：`Ran 5 tests in 2.557s` / `FAILED (failures=1)`。
+- 红：**仅** `test_state_reads_nano_cpus`（`AssertionError: None != 3000000000`）；其余 4 绿。
+- 与期望一致。
+
+### (b) 删 `elif args[0] == "--log":` / `keep, args = True, args[1:]` 两行（先还原 (a)）
+
+- 副本与仓库 diff = 仅删除这两行。
+- 读数：`Ran 5 tests in 2.549s` / `FAILED (errors=2)`。
+- 红：`test_exec_log_streams_to_a_file_and_echoes_its_tail`、`test_two_logged_runs_keep_separate_files`，均 `FileNotFoundError` 于 `os.listdir(GATE_DIR)`（文件从未创建）；其余 3 绿。
+- 与期望一致。注：`test_log_takes_no_argument` 在缺 `--log` 解析时照常通过——`--log ../escape 'echo hi'` 变成三个位置参数 → usage、零请求、零文件，故不红。
+
+## 3. 核对结论（全部通过）
+
+- **两文件**：`git diff --name-only e44e040f..HEAD` 恰为 `Scripts/gate-runner.py` 与 `Scripts/tests/test_gate_runner.py`；区间仅一个提交。
+- **无 `--log` 路径与基线一致**：diff 中 `if not keep:` 分支是旧函数体 7 条语句逐条相同、仅整体多 4 空格缩进。机器核对 = 取 `e44e040f:Scripts/gate-runner.py` 与当前文件的 `cmd_exec`，用 `ast` 比较旧函数尾部（usage 检查之后 7 条）与 `If(not keep).body` 的 `ast.dump` 全序列，结果 **True**（守卫表达式 = `not keep`）。测试侧 `test_exec_without_log_writes_no_file` 断言 `GATE_DIR` 未创建、stdout 逐字符等于旧页脚格式 `… exec exit=3 bytes=35`。
+- **文档 / usage 与行为一致**：docstring 头段「exec writes no local file unless given `--log`」、尾段「streamed into `exec-<timestamp>.log` under the gate directory (exclusive create; the name never comes from the command line)… footer gives that path and the file size」，与实现（`_new_log_path()` → `open(…, "xb")` → 边收边写 → 回读尾部 → `log=<path> bytes=<size>`）及测试断言（文件名 `exec-` 前缀/`.log` 后缀、页脚含路径与 `bytes=35`、整文件内容 == stdout 帧）一致。两处 usage 串（docstring 与 `cmd_exec` 的 `sys.exit`）均为 `[--log] [--tail N]`。
+- **日志文件名不取自命令行**：`_new_log_path()` 只用 `GATE_DIR` + `time.time_ns()`，`--log` 分支不消费下一个参数；`test_log_takes_no_argument` 以 `--log ../escape "echo hi"` 反证（usage、零请求、零文件）。
+- **无真实主机名/地址/凭据**：`git diff e44e040f..HEAD` 扫描命中仅 `127.0.0.1`（3 处，测试假服务器）、`fake.ts.net`（测试占位）、docstring 的 `.ts.net` 策略句；无长 base64/密钥样式串；测试 token 为 `test-key`。评审未读任何凭据文件，未对真实 Portainer/Infisical 发请求。
+- **测试为纯标准库、未接门**：imports 全 stdlib（sys / contextlib / importlib.util / io / json / os / struct / tempfile / threading / unittest / urllib.request / http.server / pathlib / unittest.mock），假 Docker API 绑 `127.0.0.1:0` 并显式禁用代理。`git grep -n test_gate_runner`（排除测试文件自身）零命中（rc=1）；`Scripts/ci-*.sh` 只在头注释里引用工具本身，不进任何门。
+- **`NanoCpus` 拼写**：与 Docker Engine API 的 `HostConfig.NanoCpus` 字段一致（旧 `NanoCPUs` 在真实 inspect 里读不到值 → `nano_cpus` 恒 null）；输出键名 `nano_cpus` 未变。仓内无真实 inspect 抓包可交叉核对（`.work` 内 `NanoCpus`/`NanoCPUs` 零命中），该点按 Docker API 文档判断，**未对真机验证**。
+
+## 4. minor（2 条，不阻塞）
+
+1. `--log` 下 stderr 仍写入 `io.BytesIO()` 全量驻留内存，行内注释「a long log never sits in memory」只对 stdout 成立（stderr 行为与改动前一致 = 丢弃，无输出语义影响）。建议：注释收窄为 stdout，或 `err` 改 `open(os.devnull, "wb")`。
+2. 日志文件在第一个远程请求之前创建；`_remote_exec` / `_start_and_wait` 因 HTTP 错误 `sys.exit` 时留下空的 `exec-*.log`。建议：先建 exec 实例（拿到 id）再开文件，或失败路径 `os.unlink`。
+
+非缺陷观察（不计入 minor）：`exec-*.log` 无清理/轮转——工具为手工调用、页脚给出路径，文档未承诺清理；同纳秒文件名撞车会以未捕获 `FileExistsError` 失败，概率可忽略，`xb` 的严格性正是所需语义。
+
+## 5. 未跑 / 限制
+
+- 未跑真机 Portainer（纪律禁止）；`NanoCpus` 真值只按 Docker API 文档判断。
+- 全树 `grep -rn test_gate_runner .` 60 秒超时（仓体量大且含未跟踪目录），接线核对改用 `git grep`（仅跟踪文件）完成。
+- Mimosa 未拦截任何命令。
+- 临时副本 `/tmp/rgp3-review/` 在评审结束后删除；仓库树未改（仅新增本日志文件）。
