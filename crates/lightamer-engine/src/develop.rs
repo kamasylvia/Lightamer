@@ -62,7 +62,7 @@ pub(crate) static SPECS: &[CommandSpec] = &[
                 name: "blend",
                 kind: ParamKind::Object,
                 required: false,
-                doc: "Uniform blend: {\"opacity\": 0-100}; null clears, absent keeps.",
+                doc: "Blend: {\"opacity\": 0-100, \"mode\": name}; null clears, absent keys keep.",
             },
             ParamSpec {
                 name: "mask",
@@ -213,7 +213,7 @@ pub(crate) static SPECS: &[CommandSpec] = &[
                 name: "blend",
                 kind: ParamKind::Object,
                 required: false,
-                doc: "Uniform blend: {\"opacity\": 0-100}; null clears, absent keeps.",
+                doc: "Blend: {\"opacity\": 0-100, \"mode\": name}; null clears, absent keys keep.",
             },
             ParamSpec {
                 name: "mask",
@@ -274,15 +274,34 @@ pub(crate) fn parse_patch(
 
 /// How one `develop.set` call treats the blend setting: the `blend` command
 /// key is absent (keep), explicit `null` (clear back to no blending), or an
-/// object (store). The object carries exactly one number field, `opacity`.
+/// object (store). The object carries a required number field, `opacity`,
+/// and an optional `mode` name; a patch without `mode` keeps the mode the
+/// instance already stores.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum BlendPatch {
     /// No `blend` key: keep the stored setting.
     Keep,
     /// Explicit `null`: clear back to no blending.
     Clear,
-    /// Validated settings to store.
-    Set(lightamer_blend::BlendSettings),
+    /// Validated settings to store; `mode_given` records whether the patch
+    /// named a mode (an explicit `"normal2"` resets, an absent one keeps).
+    Set {
+        settings: lightamer_blend::BlendSettings,
+        mode_given: bool,
+    },
+}
+
+/// The twelve wire names a `blend.mode` may carry, computed from the enum's
+/// serde spelling: the enum is the single source, the engine keeps no table.
+fn blend_mode_names() -> String {
+    lightamer_blend::BlendMode::ALL
+        .iter()
+        .filter_map(|mode| match serde_json::to_value(mode) {
+            Ok(Value::String(name)) => Some(name),
+            _ => None,
+        })
+        .collect::<Vec<_>>()
+        .join(", ")
 }
 
 /// Parses the optional `blend` command key (see [`BlendPatch`]).
@@ -299,24 +318,37 @@ fn parse_blend(cmd: &str, params: &Map<String, Value>) -> Result<BlendPatch, Com
         return Ok(BlendPatch::Clear);
     }
     let Value::Object(obj) = raw else {
-        return Err(bad("must be {\"opacity\": number} or null".to_owned()));
-    };
-    let Some(opacity) = obj.get("opacity") else {
         return Err(bad(
-            "must carry exactly one number field \"opacity\"".to_owned()
+            "must be {\"opacity\": number, \"mode\": name} or null".to_owned()
         ));
     };
-    if obj.len() != 1 {
-        return Err(bad(
-            "must carry exactly one number field \"opacity\"".to_owned()
-        ));
+    if let Some(key) = obj.keys().find(|key| *key != "opacity" && *key != "mode") {
+        return Err(bad(format!(
+            "unknown field \"{key}\"; allowed keys are \"opacity\" and \"mode\""
+        )));
     }
+    let Some(opacity) = obj.get("opacity") else {
+        return Err(bad("must carry a number field \"opacity\"".to_owned()));
+    };
     let Some(number) = opacity.as_f64() else {
         return Err(bad("opacity must be a number".to_owned()));
     };
-    lightamer_blend::BlendSettings::checked(number)
-        .map(BlendPatch::Set)
-        .map_err(|_| bad("blend opacity outside 0-100".to_owned()))
+    let mode = match obj.get("mode") {
+        None => None,
+        Some(raw_mode) => Some(
+            serde_json::from_value::<lightamer_blend::BlendMode>(raw_mode.clone())
+                .map_err(|_| bad(format!("mode must be one of: {}", blend_mode_names())))?,
+        ),
+    };
+    let mut settings = lightamer_blend::BlendSettings::checked(number)
+        .map_err(|_| bad("blend opacity outside 0-100".to_owned()))?;
+    if let Some(mode) = mode {
+        settings.mode = mode;
+    }
+    Ok(BlendPatch::Set {
+        settings,
+        mode_given: mode.is_some(),
+    })
 }
 
 /// How one `develop.set` call treats the drawn mask: absent (keep), explicit
@@ -404,7 +436,7 @@ fn checked_instance(
         });
     }
     let mut blend_settings = match blend {
-        BlendPatch::Set(settings) => Some(settings.clone()),
+        BlendPatch::Set { settings, .. } => Some(settings.clone()),
         BlendPatch::Keep | BlendPatch::Clear => None,
     };
     match mask {
@@ -475,12 +507,19 @@ pub(crate) fn merged_settings(
     match blend {
         BlendPatch::Keep => {}
         BlendPatch::Clear => instance.blend = None,
-        BlendPatch::Set(settings) => {
+        BlendPatch::Set {
+            settings,
+            mode_given,
+        } => {
             let mut settings = settings.clone();
-            // An opacity-only patch keeps the drawn mask the instance
-            // already carries; clearing it takes an explicit "mask": null.
+            // An opacity-only patch keeps the drawn mask and the mode the
+            // instance already carries; clearing or changing either takes
+            // an explicit key.
             if matches!(mask, MaskPatch::Keep) {
                 settings.mask = instance.blend.as_ref().and_then(|old| old.mask.clone());
+            }
+            if !mode_given && let Some(old) = &instance.blend {
+                settings.mode = old.mode;
             }
             instance.blend = Some(settings);
         }
@@ -1605,10 +1644,15 @@ mod tests {
         let mut engine = Engine::open_draft(["a"]);
         engine.set_param_lookup(|_| Some(ParamsDesc::unset()));
         engine.set_flag_lookup(|_| None);
-        let err = engine
-            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 50.0})))
-            .expect_err("flagless blend fails");
-        assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
+        for blend in [
+            json!({"opacity": 50.0}),
+            json!({"opacity": 50.0, "mode": "multiply"}),
+        ] {
+            let err = engine
+                .execute("develop.set", &set_blend("mod_a", blend))
+                .expect_err("flagless blend fails");
+            assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
+        }
         assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
     }
 
@@ -1620,6 +1664,11 @@ mod tests {
             json!({"opacity": -0.5}),
             json!({"opacity": "half"}),
             json!({"opacity": 50.0, "extra": 1}),
+            json!({"opacity": 50.0, "mode": Value::Null}),
+            json!({"opacity": 50.0, "mode": 3}),
+            json!({"opacity": 50.0, "mode": "Screen"}),
+            json!({"opacity": 50.0, "mode": "soft_light"}),
+            json!({"opacity": 50.0, "mode": ""}),
             json!({}),
             json!([50.0]),
             json!(50.0),
@@ -1630,6 +1679,307 @@ mod tests {
             assert!(matches!(err, CommandError::BadParam { .. }), "{err}");
         }
         assert_eq!(engine.photo_len("a"), Some(1), "snapshot unchanged");
+    }
+
+    /// Pins the blend wire the command accepted before any mode key existed
+    /// (B14-2b): the same table must stay green once `mode` lands.
+    #[test]
+    fn parse_blend_pins_the_opacity_only_wire() {
+        fn params(raw: Value) -> serde_json::Map<String, Value> {
+            let mut map = serde_json::Map::new();
+            map.insert("blend".to_owned(), raw);
+            map
+        }
+        fn stored(patch: super::BlendPatch) -> Option<lightamer_blend::BlendSettings> {
+            match patch {
+                super::BlendPatch::Set { settings, .. } => Some(settings),
+                super::BlendPatch::Keep | super::BlendPatch::Clear => None,
+            }
+        }
+        assert!(matches!(
+            super::parse_blend("develop.set", &serde_json::Map::new()),
+            Ok(super::BlendPatch::Keep)
+        ));
+        assert!(matches!(
+            super::parse_blend("develop.set", &params(Value::Null)),
+            Ok(super::BlendPatch::Clear)
+        ));
+        let settings = stored(
+            super::parse_blend("develop.set", &params(json!({"opacity": 50})))
+                .expect("opacity-only object"),
+        )
+        .expect("a stored blend");
+        assert_eq!(settings.opacity.to_bits(), 50.0f32.to_bits());
+        assert_eq!(settings.mode, lightamer_blend::BlendMode::Normal2);
+        assert!(settings.mask.is_none());
+        for bad in [
+            json!([50.0]),
+            json!(50.0),
+            json!("50"),
+            json!({}),
+            json!({"opacity": "half"}),
+            json!({"opacity": 101.0}),
+            json!({"opacity": -0.5}),
+            json!({"opacity": 50.0, "extra": 1}),
+        ] {
+            let err = super::parse_blend("develop.set", &params(bad.clone()))
+                .expect_err("malformed blend refused");
+            assert!(
+                matches!(&err, CommandError::BadParam { key, .. } if key == "blend"),
+                "{bad}: {err}"
+            );
+        }
+    }
+
+    /// The same pin at command level: a patch naming no mode stores the full
+    /// settings a mode-less instance produced before the mode key existed.
+    #[test]
+    fn opacity_only_patch_stores_the_pre_mode_settings() {
+        let mut engine = open_blend_draft();
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 30.0})))
+            .expect("set 30");
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 50.0})))
+            .expect("set 50");
+        assert_eq!(
+            stored_blend(&engine),
+            Some(lightamer_blend::BlendSettings {
+                opacity: 50.0,
+                mode: lightamer_blend::BlendMode::Normal2,
+                mask: None,
+            })
+        );
+    }
+
+    fn blend_mode_name(mode: lightamer_blend::BlendMode) -> String {
+        serde_json::to_value(mode)
+            .ok()
+            .and_then(|value| value.as_str().map(str::to_owned))
+            .expect("serde renames every mode to a string")
+    }
+
+    #[test]
+    fn set_stores_every_blend_mode_name() {
+        use lightamer_blend::BlendMode;
+        let mut engine = open_blend_draft();
+        for mode in BlendMode::ALL {
+            let name = blend_mode_name(mode);
+            engine
+                .execute(
+                    "develop.set",
+                    &set_blend("mod_a", json!({"opacity": 40.0, "mode": name})),
+                )
+                .expect("every wire name is accepted");
+            assert_eq!(stored_blend(&engine).expect("stored").mode, mode, "{name}");
+        }
+        assert_eq!(engine.photo_len("a"), Some(13), "one step per set");
+    }
+
+    #[test]
+    fn opacity_only_patches_keep_the_mode_and_normal2_resets_it() {
+        use lightamer_blend::BlendMode;
+        let mut engine = open_blend_draft();
+        // A fresh instance without a mode key blends normal.
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 50.0})))
+            .expect("plain set");
+        assert_eq!(
+            stored_blend(&engine).expect("stored").mode,
+            BlendMode::Normal2
+        );
+        // Multiply survives a later opacity-only patch.
+        engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 60.0, "mode": "multiply"})),
+            )
+            .expect("mode set");
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 70.0})))
+            .expect("keep set");
+        let stored = stored_blend(&engine).expect("stored");
+        assert_eq!(stored.mode, BlendMode::Multiply);
+        assert_eq!(stored.opacity.to_bits(), 70.0f32.to_bits());
+        // An explicit "normal2" resets, another name switches.
+        engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 70.0, "mode": "normal2"})),
+            )
+            .expect("reset set");
+        assert_eq!(
+            stored_blend(&engine).expect("stored").mode,
+            BlendMode::Normal2
+        );
+        engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 70.0, "mode": "screen"})),
+            )
+            .expect("switch set");
+        assert_eq!(
+            stored_blend(&engine).expect("stored").mode,
+            BlendMode::Screen
+        );
+        // A patch with no blend key at all keeps the mode too.
+        engine
+            .execute("develop.set", &set_params("mod_a", &json!({})))
+            .expect("bare patch");
+        assert_eq!(
+            stored_blend(&engine).expect("stored").mode,
+            BlendMode::Screen
+        );
+    }
+
+    #[test]
+    fn clearing_the_blend_drops_the_mode() {
+        use lightamer_blend::BlendMode;
+        let mut engine = open_blend_draft();
+        engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 50.0, "mode": "overlay"})),
+            )
+            .expect("set");
+        engine
+            .execute("develop.set", &set_blend("mod_a", Value::Null))
+            .expect("clear");
+        assert!(stored_blend(&engine).is_none());
+        // A later set starts from the default mode again.
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 10.0})))
+            .expect("fresh set");
+        assert_eq!(
+            stored_blend(&engine).expect("stored").mode,
+            BlendMode::Normal2
+        );
+    }
+
+    #[test]
+    fn mask_null_keeps_a_non_default_mode() {
+        use lightamer_blend::BlendMode;
+        let mut engine = open_blend_draft();
+        engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 50.0, "mode": "softlight"})),
+            )
+            .expect("mode set");
+        engine
+            .execute("develop.set", &set_mask("mod_a", circle_mask_json(0.25)))
+            .expect("mask set");
+        let stored = stored_blend(&engine).expect("stored");
+        assert!(stored.mask.is_some());
+        assert_eq!(
+            stored.mode,
+            BlendMode::SoftLight,
+            "mask patch kept the mode"
+        );
+        engine
+            .execute("develop.set", &set_mask("mod_a", Value::Null))
+            .expect("mask clear");
+        let stored = stored_blend(&engine).expect("blend survives");
+        assert!(stored.mask.is_none());
+        assert_eq!(
+            stored.mode,
+            BlendMode::SoftLight,
+            "mask clear kept the mode"
+        );
+    }
+
+    #[test]
+    fn set_names_the_legal_modes_on_an_unknown_name() {
+        let mut engine = open_blend_draft();
+        let err = engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 50.0, "mode": "soft_light"})),
+            )
+            .expect_err("soft_light is not a wire name");
+        let (key, reason) = match &err {
+            CommandError::BadParam { key, reason, .. } => (key.clone(), reason.clone()),
+            other => (String::new(), format!("{other}")),
+        };
+        assert_eq!(key, "blend");
+        assert!(reason.contains("softlight"), "{reason}");
+        assert!(reason.contains("normal2"), "{reason}");
+    }
+
+    #[test]
+    fn non_default_modes_write_the_mode_key_in_the_canonical_json() {
+        let mut engine = open_blend_draft();
+        engine
+            .execute("develop.set", &set_blend("mod_a", json!({"opacity": 50.0})))
+            .expect("set");
+        let settings = engine.photo_settings("a").expect("snapshot");
+        let text = settings.canonical_json().expect("canonical");
+        assert!(!text.contains("\"mode\""), "{text}");
+        assert_eq!(
+            lightamer_history::PhotoSettings::from_json(&text).expect("round trip"),
+            *settings
+        );
+        engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 50.0, "mode": "multiply"})),
+            )
+            .expect("mode set");
+        let settings = engine.photo_settings("a").expect("snapshot");
+        let text = settings.canonical_json().expect("canonical");
+        assert!(text.contains("\"mode\":\"multiply\""), "{text}");
+        assert_eq!(
+            lightamer_history::PhotoSettings::from_json(&text).expect("round trip"),
+            *settings
+        );
+    }
+
+    #[test]
+    fn update_interaction_keeps_and_changes_the_mode() {
+        use lightamer_blend::BlendMode;
+        let mut engine = open_blend_draft();
+        engine
+            .execute(
+                "develop.set",
+                &set_blend("mod_a", json!({"opacity": 50.0, "mode": "multiply"})),
+            )
+            .expect("set");
+        engine
+            .execute("develop.beginInteraction", &json!({"id": "a"}))
+            .expect("begin");
+        engine
+            .execute(
+                "develop.updateInteraction",
+                &json!({"id": "a", "module": "mod_a", "patch": {}, "blend": {"opacity": 60.0}}),
+            )
+            .expect("keep update");
+        assert_eq!(
+            stored_blend(&engine).expect("live").mode,
+            BlendMode::Multiply
+        );
+        engine
+            .execute(
+                "develop.updateInteraction",
+                &json!({"id": "a", "module": "mod_a", "patch": {},
+                        "blend": {"opacity": 60.0, "mode": "difference2"}}),
+            )
+            .expect("change update");
+        assert_eq!(
+            stored_blend(&engine).expect("live").mode,
+            BlendMode::Difference2
+        );
+        engine
+            .execute("develop.endInteraction", &json!({"id": "a"}))
+            .expect("end");
+        assert_eq!(
+            stored_blend(&engine).expect("committed").mode,
+            BlendMode::Difference2
+        );
+        assert_eq!(
+            engine.photo_len("a"),
+            Some(3),
+            "set plus one step on commit"
+        );
     }
 
     #[test]
