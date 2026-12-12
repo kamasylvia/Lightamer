@@ -2717,4 +2717,25 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - 塔台的一次定位循环被一个挂死的测试进程卡了 18 分钟：凡是重复跑可能挂的进程，每一次都要带超时。
 
 
+## LF1：`lightamer-lensfun` 里加进程级锁（issue #44；2026-12-12 13:33:29 → 13:53:59，lane 20.5 分钟〔盒 40〕，exit 0；提交 `b1ce8be2` `4a9ef372` `58f02dd6`；塔台收割 14:00 → 14:12）
+
+- **起因**：1c-c-2 的远程全套在 `e44e040f` 上按结果行求和是 1592 通过，期望 1598。逐二进制比对两次日志，少的是 `fields` 的 6 条：这个二进制段错误退出了，没有 `test result:` 行。直接跑它复现——六条测试、4 线程 38 次里 17 次段错误、2 次挂死；只有开库的四条参与，两条不开库的 12 / 12 通过；1 线程 16 / 16 通过。locale（`LC_ALL=C` / `POSIX` / `C.UTF-8` 各 15 / 16、14 / 16、11 / 16 失败）、glibc 的 `MALLOC_CHECK_` / `MALLOC_PERTURB_`、GLib 2.88.0 的目录与通配函数（各 12 / 12 通过）都排除了。macOS 上 130 次零失败。根因在钉版 lensfun 自己的代码：`libs/lensfun/lens.cpp:18-44` 的进程级惰性编译正则表，加 `:106` 一个没有原子操作的引用计数（构造 `++` 在 `:108-117`，析构 `--`、归零释放表在 `:119-132`）；两个线程各加载一个库就撞上。issue #44。
+- **改动**（`b1ce8be2`，只动 `crates/lightamer-lensfun/src/db.rs`，+50 / −22）：原来的 `MLSTR_LOCK` 并成一把进程级 `FFI_LOCK`，经 `lock_ffi()` 取，包住 `load_dir`、`load_bytes`、`find_lenses_ext`、`Drop for LensfunDb`、`OwnedLens::copy_of`（`lf_lens_new` 与 `lf_lens_copy` 同一临界区）、`Drop for OwnedLens` 与 `mlstr_field`。`load_dir` 的文档与锁上方的注释改成真实原因。公开 API、清单、锁文件零变化。`find_cameras_ext` 与修正器的调用不碰这些状态，不包。
+- **塔台核对（对着钉版带行号的打印）**：读正则表的唯一入口是 `lfLens::GuessParameters`（`lens.cpp:246-342`，调 `_lf_parse_lens_name` 在 `:261`）；调它的只有两处——解析器对每个 `<lens>` 调的 `lfLens::Check`（`lens.cpp:344-346`，调用点 `database.cpp:587`）和 `lfDatabase::FindLenses`（栈上临时 `lfLens`，`database.cpp:1187`、`:1193`）；`lf_lens_guess_parameters`（`lens.cpp:1494`）crate 没绑。两处都在锁内。锁序：五处取实例锁的地方里，四处（`load_dir`、`load_bytes`、`find_lenses_ext`、库析构）在进程级锁之内，第五处 `find_cameras_ext` 只取实例锁；五处 `mlstr_field` 调用都在不持实例锁的句柄方法里；持进程级锁的几段不再调任何取这把锁的函数。没有「先实例锁、后进程级锁」的路径，没有重入。
+- **评审**：lane 自审 `PASS / 0 error + 3 minor`（`LF1-review.log`，103 行，首行与报告一致）。三条都是行号 / 因果精度，lane 已处置。
+- **塔台读数（`58f02dd6`）**：`CI=1 cargo test -p lightamer-lensfun --locked` 11 秒——库单测 1、`fields` 6、`pins` 4、`probe` 2 通过 / 1 忽略、doc-test 0，合计 13 通过 / 0 失败 / 1 忽略（与基线相同）；`tiling_roi_oracle` 11 通过；`lens_link` 1 通过；fmt、clippy（全套脚本那套参数）、rustdoc 全过、零告警。`git diff 27b04145..58f02dd6 -- Cargo.toml Cargo.lock crates/lightamer-lensfun/Cargo.toml crates/lightamer-lensfun/build.rs crates/lightamer-lensfun/src/ffi.rs` 为空；`db.rs` 没有增删任何 `pub` 项。
+- **本机不红是预期**：lane 把 `load_dir` 上的锁去掉连跑 3 次 `fields`，3 / 3 通过。macOS 上这个竞态不露头，所以这个修复在本机没有能红的门；**真正的门在 Linux 容器**——重建后的二进制 4 线程 100 次零失败，再去掉 `load_dir` 的锁确认崩溃回来。
+- **两处订正**：①**塔台任务书写错了读表的入口**。任务书与 issue #44 的初稿说读正则表的是 `_lf_lens_name_compare`（`:1307`）和 `_lf_lens_parameters_compare`（`:1291`）；它们只比字符串和浮点，不碰表。lane 读源码后报了这处偏差，塔台对着钉版核过属实，issue #44 正文已改并留了一条更正说明。代码注释本来就按事实写，不用改。②**评审 finding 1 是错的，lane 照着改出了 `4a9ef372`**。finding 说表在 `lens.cpp:18-53`（条目 25–52、收尾在 53 行），把注释从不完整的 18-24「改」成 18-53；带行号一打，表只有三条（26–43 行），`};` 在 44 行，45 行空行，46 行起是 `_lf_parse_float`。评审指出的偏差属实，它给的替换值不属实；lane 和评审两边都没打印就写了。评审日志原文保留不改，由 LF1b 订正（见下节）。
+- **远程复验**：未跑（远程线关着，可用内存在 11–12 GiB 一带，线是 12）。脚本与等线循环已备好（`lf1-verify.sh`：同步 → 重建 → 修复版 100 次 → 去锁 12 次 → 还原 20 次），线开即起，读数另行入账。**#44 在拿到「100 次零失败 + 去锁崩溃回来」之前不关。**
+
+
+## LF1b：订正 `FFI_LOCK` 文档里的表行号（2026-12-12 14:03:38 → 14:13:08，lane 9.5 分钟〔盒 10〕，exit 0，无孤儿；提交 `99a9b68d` `971d798c` `1248dfd3`；塔台收割 14:13 → 14:14）
+
+- **改动**：`crates/lightamer-lensfun/src/db.rs:617` 的 `table at 18-53` 改成 `table at 18-44`（`99a9b68d`，产品代码恰好一行）；`LF1-REPORT.md` 的提交清单与 §5 第 1 条改成勘误（`971d798c` 与 `1248dfd3`，后者的评审 minor 又修了两处措辞）。`4a9ef372` 提交正文里的错话不改写，用新提交订正。
+- **评审**：`PASS / 0 error + 2 minor`（`LF1B-review.log`，45 行，首行与 lane 汇报一致）：minor 1 = 摘要清单里 `971d798c` 不可追溯；minor 2 = 「评审 finding 与 `4a9ef372` 都不成立」说过头了，finding 指出的偏差属实、错的只是替换值。两条都按评审改了，比塔台任务书的措辞更准。
+- **lane 报的偏差（两条，都合理）**：报告措辞按上面 minor 2 落笔；收尾提交含报告与评审日志两个文件（评审的两处修改要有去处）。
+- **塔台读数（`1248dfd3`）**：`db.rs:617` 对带行号的打印核过；`git diff 58f02dd6..1248dfd3 -- crates apps xtask Cargo.toml Cargo.lock` 恰好一行；crate 测试 13 通过 / 0 失败 / 1 忽略，fmt、clippy、rustdoc 全过；两份文件 UTF-8 合法、无隐私串；树干净、暂存区空。
+- **遗留**：评审实例给的行号此前被当成事实采信——以后收割时「因评审而改的每一处」单独对一次带行号的打印（任务书里的「谁调用谁」同理，先 `grep` 调用点再打印上下文）。
+
+
 
