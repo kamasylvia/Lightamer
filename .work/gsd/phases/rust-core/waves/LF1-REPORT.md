@@ -5,7 +5,8 @@
 提交清单：
 
 - `b1ce8be2` `fix(lensfun): serialize lensfun's process-global lens state` —— 主改动，`crates/lightamer-lensfun/src/db.rs`。
-- `4a9ef372` `fix(lensfun): cite the full regex table range` —— 评审 finding 1 的注释行号修正（同文件一行）。
+- `4a9ef372` `fix(lensfun): cite the full regex table range` —— 评审 finding 1 的注释行号修正（同文件一行）；这次修正本身把范围写错了（18-53 不对），已由 `99a9b68d` 订正。
+- `99a9b68d` `fix(lensfun): cite the regex table's real range` —— 把 `FFI_LOCK` 文档里的表范围订正为 `lens.cpp:18-44`（同文件一行）。
 - 本报告与评审日志的收尾提交（见文末）。
 
 验证读数（均在最后一次改动之后）：
@@ -69,7 +70,7 @@
 
 逐条处置：
 
-1. **minor — `db.rs` 的 `FFI_LOCK` 文档把正则表写成 “table at 18-24”**：属实，数组字面量与收尾在 `lens.cpp:18-53`。已修（`4a9ef372`，一行注释）；评审日志里的被测 HEAD `b1ce8be2` 不受影响。
+1. **minor — `db.rs` 的 `FFI_LOCK` 文档把正则表写成 “table at 18-24”**：**勘误：评审这条 finding 与 `4a9ef372` 都不成立。** `lens_name_regex[]` 只有三条表项，整个数组占 `libs/lensfun/lens.cpp:18-44`（`};` 在 44 行，45 行空行，46 行起是 `_lf_parse_float`）；18-24 只覆盖到声明结束，18-53 则越过数组吃进下一个函数。评审日志第 63 行与第 97 行是评审实例的原话，保留不改；实际订正 = 提交 `99a9b68d`（`db.rs` 一行注释，18-53 → 18-44）。
 2. **minor — 本报告 §3 原写「制造者比较走 `_lf_mlstrcmp` → `lf_mlstr_get`」**：属实不成立；`_lf_mlstrcmp`（`auxfun.cpp:408-439`）不调 `lf_mlstr_get`，find_lenses 不碰语言缓存。已删掉该因果（本报告 §3 第 3 条），合并锁的正当理由改为「同一类进程级状态 + 两路径从不同时持锁」（§3 末段）。代码注释本来只把语言缓存挂在 `lf_mlstr_get` 上，无需改。
 3. **minor — 本报告两处行号精度**：modifier 构造函数体到 `modifier.cpp:253`（非 232），`GuessParameters` 的 C 包装调用在 `lens.cpp:1494`（1492 是签名行）。已在 §3 改正。
 
