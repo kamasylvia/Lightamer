@@ -1077,4 +1077,22 @@ mod tests {
         assert_eq!(cache.evict_oldest_except(&HashSet::new()), Some(1));
         assert!(cache.peek(1).is_none());
     }
+
+    /// B14-2a pin: the exact chain keys of a three-node chain whose middle
+    /// node blends at 50% with no mode. Folding a mode must never move the
+    /// default's keys.
+    #[test]
+    fn blend_without_mode_keeps_the_b14_2a_chain_keys() {
+        let nodes = vec![node("mod_a"), blend_node("mod_b", 50.0), node("mod_c")];
+        let geos = vec![geo_pair(8), geo_pair(8), geo_pair(8)];
+        let keys = chain_keys(PipeKind::Full, 7, 1, &nodes, &geos);
+        assert_eq!(
+            keys,
+            [
+                11172879007033934165,
+                232273417262754009,
+                11921633161269611910,
+            ]
+        );
+    }
 }

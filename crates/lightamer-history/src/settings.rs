@@ -1272,4 +1272,28 @@ mod tests {
         let only = settings.instances.get("mod_a", 0).unwrap();
         assert_eq!(only.params.get("p_int"), Some(&SettingValue::Int(2)));
     }
+
+    /// B14-2a pin: a blend without a mode writes these exact bytes today.
+    /// The mode key must never appear for the default, so old snapshots keep
+    /// their byte identity and their hash.
+    #[test]
+    fn blend_without_mode_serializes_the_b14_2a_baseline() {
+        use lightamer_blend::BlendSettings;
+        let mut settings = PhotoSettings::default();
+        settings.instances.upsert(ModuleInstance {
+            module: "mod_a".to_owned(),
+            multi: 0,
+            name: None,
+            enabled: true,
+            params: std::collections::BTreeMap::new(),
+            blend: Some(BlendSettings::checked(50.0).unwrap()),
+        });
+        let text = settings.canonical_json().unwrap();
+        assert_eq!(
+            text,
+            r#"{"format_version":1,"process":1,"instances":[{"module":"mod_a","multi":0,"name":null,"enabled":true,"params":{},"blend":{"opacity":50.0}}]}"#
+        );
+        assert!(!text.contains("mode"), "{text}");
+        assert_eq!(PhotoSettings::from_json(&text).unwrap(), settings);
+    }
 }
