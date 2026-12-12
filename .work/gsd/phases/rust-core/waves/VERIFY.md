@@ -2680,4 +2680,41 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **遗留**：①测试没有接进任何门，接不接由用户裁；②独占创建没有测试（要测得在测试里接管 `time.time_ns` 之后预置同名文件或符号链接）；③`exec-*.log` 没有清理或轮转；④#42 的其余三条（`ci-build.sh` 失败时退出码仍是 0、`ci-test.sh` 的 `failed=` 多算、`ci-setup.sh` 补样张软链）没排。
 
 
+## B14-1c-c-2：parametric 成员接线 + XMP 行 + 22 MP 整链门 + CLI 旗标（2026-12-12 09:20:17 → 11:11:18；lane 111 分钟〔盒 150〕，exit 0；提交 `ecd59dfe` `2e38c284` `6dedf25e` `8321c7d1` `f6d0b943`〔评审 minor〕`e44e040f`〔报告 + 两份评审日志〕；塔台收割 11:11 起，**本机重门与全套还没跑**）
+
+- **交付**：`crates/lightamer-pipeline/src/render.rs` 的 `apply_blend` 改走 `rasterize_with_guides`，引导图取模块的输入面 / 输出面，非 Lab 上的 parametric 成员类型化拒绝（`2e38c284`）；`apps/lightamer-cli/src/xmp.rs` 写出 parametric 成员行（340 字节，类型位 `1<<9`；`ecd59dfe`，对照架新片段 `blend_parametric_point.inc` 逐字取自钉版 `blend.h:241-254`）；CLI `--mask-parametric in:…[;out:…]`（`6dedf25e`）；两道新门 `parametric_matches_baseline`（highlight / shadow / circle∩highlight）与 `mask_engine_parametric_export_matches_probe`（`8321c7d1`）。六条新测试进全套（xmp 3 条、管线集成 2 条、CLI 可执行 1 条），两道新门是 `#[ignore]`。
+- **评审**：设计评审（动代码前）首行 `GO`、10 条，采纳 8 条；issue 5 与任务书冲突，按任务书；issue 1（纯 parametric 组撞画形几何门）进遗留，由 2g 关闭。自审 `PASS / 0 error + 6 minor`：minor 2 / 3 / 4 / 6 落在 `f6d0b943`；minor 1 与设计 issue 1 是同一件事；minor 5 是提交 `2e38c284` 的信息引错了上游行（代码注释是对的），不改。设计评审日志原写在 `/tmp`，由 lane 移进 `waves/`。
+- **lane 自己跑的门**（`f6d0b943` 上）：`parametric_matches_baseline` 三个变体都过——highlight 偏移 (0,0)、均值 0.004010 LSB、最大 4；shadow 均值 0.004390、最大 24；circle∩highlight 均值 0.002967、最大 3；容差内占比都是 1.0。引擎门 `engine == probe at 5760x3840`，7.18 秒。峰值 RSS：整链门 2.57 GB，引擎门 3.10 GB。每道门前后 `org.darktable` 偏好逐字节相同。全套 `CI=1 Scripts/rust-test.sh` 1624 通过 / 0 失败 / 68 忽略（10 分 10 秒，峰值 2.68 GB），相对基线 +6 通过、+2 忽略。
+- **塔台收割**：六个提交的边界、隐私、UTF-8 核查干净；单元级反向对照 7 处红，另自挑 2 处。**塔台自己跑的 13 道 22 MP 门、全套和十项静态门还没跑**——本机线从上午到下午一直关着（可用内存 3.6–4.9 GiB，门槛 6 GiB；swap 已用约 6 GB），等线的链挂了三个多小时没等到，收割 2g 时停掉，与本批及 2g 的重门放在同一条链上重挂。
+- **远程读数**（容器 `lightamer-ci`，3 核，产品树 = `e44e040f`）：同步时 977 个文件比对、11 个改、2 个增，与 `git diff --name-status bb56fe72^..e44e040f` 的集合相等。构建 `b1cc2b`：check 48 秒、无操作 check 1 秒、`--all-targets` check 33 秒、测试构建 175 秒，四步 rc 都是 0（12:14:40 → 12:19:02）。lint `b1cc2l` 七步全绿（fmt 3 秒、clippy 41 秒、rustdoc 4 秒、layers 1、no-iop-names 1、ashift-manual 0、oracle-symbols 34 秒）。全套 `b1cc2t`：`test rc=101 seconds=1219`，按 `test result:` 行求和是 178 组、1592 通过 / 9 失败 / 68 忽略。
+  - **这个和不是全部读数。** 1c-c-2 的 6 条新测试在 Linux 上都过了（逐二进制比对：CLI 库 108 → 111，CLI 可执行 14 → 15，新二进制 `parametric_render` 2 条），忽略 66 → 68 是两道新门。通过数没涨，是因为 `lightamer-lensfun` 的 `fields` 二进制这次段错误退出、没有结果行，求和时被静默丢掉了。那个二进制这次没有重编（修改时间 12-10 23:56），是既存的间歇性崩溃，与本批无关；复现率、根因和修法见 issue #44。
+  - 9 个失败与上次（`87a24b66`）的环境性九条同名。
+- **偏差**：lane 一处机械替换用了裸 `python3`。门的首跑失败是断言放错了变体（全帧的「两类各 ≥ 5%」套到了圆变体上），四道硬门首跑即过，amend 归位后二跑通过。lane 自报收工 11:15，塔台的进程读数是 11:11:18 退出。
+- **遗留**：①模块级的 `mask_combine`（INV / INCL）两个位 `BlendParams` 里没有，parametric 平面固定按 0 求——将来给 `BlendParams` 加这两个位时必须同批带进 parametric 平面；②塔台自己跑的门与全套（见上）；③`lightamer-blend` 文档里的行号纰漏在 #43。
+
+
+## B14-1c-c-2g：蒙版几何门只对画形成员启用（2026-12-12 12:16:17 → 12:40:48；lane 24.5 分钟〔盒 60〕，exit 0；提交 `53f26d05` `877e8bc0` `02980e54`〔评审 minor 的改名〕`ad2d2c90`〔报告 + 评审日志〕；本机全套未跑）
+
+- **起因**：1c-c-2 的设计评审 issue 1 与自审 minor 1。`chain.rs` 的 `MaskGeometry` 门和 `render.rs` 的 `full_frame` 门都按「有蒙版」判，纯 parametric 组不读图像坐标，却也成了类型化拒绝（CLI 经 `develop-probe --crop … --mask-parametric …` 可达）。这是塔台加的补门小批。
+- **改动**（三个源码文件，另加报告与评审日志）：`chain.rs` 新增 `pub(crate) fn has_drawn_members(&MaskSpec) -> bool`，任一成员不是 `Shape::Parametric` 即为真；`build_chain` 的几何门由「有蒙版」收窄为「有蒙版且有画形成员」；`apply_blend` 的 `full_frame` 门加同一个谓词。决定是否传引导图的 `has_parametric` 不动。无蒙版、纯画形的行为逐字节不变；混合组两道门（几何、Lab）都保留；纯 parametric 组豁免几何门，Lab 门照旧。
+- **测试**：新增四条——`chain::tests::a_parametric_only_mask_is_exempt_from_the_geometry_gates`（四例）、`render::tests::apply_blend_exempts_a_parametric_only_mask_from_the_geometry_gate`、`tests/parametric_render.rs` 的 `mixed_group_refuses_a_non_lab_blend` 与 `mixed_group_blends_through_the_lab_guides`。
+- **评审**：lane 的自审实例 `PASS / 0 error + 1 minor`——局部量 `masked` 在收窄后装的是「有画形成员」，改名 `drawn`，落在 `02980e54`。评审实例自己做了三组反向对照，读数在 `B141CC2G-review.log`。
+- **塔台收割**：
+  - `CI=1 cargo test -p lightamer-pipeline --locked`：258 通过 / 0 失败 / 4 忽略（8 组，50 秒，无警告），与 lane 自报一致。反向对照全部还原之后又跑一遍，逐条测试的状态与第一遍相同。
+  - 反向对照（就地改坏 → 跑整个 crate → 还原，每次比对逐条测试状态的集合）：(a) `drawn` 改回「有蒙版就算」→ 只有一条红，`a_parametric_only_mask_is_exempt_from_the_geometry_gates`（`chain.rs:1030`）；(b) `full_frame` 门改回无条件 → 只有一条红，`apply_blend_exempts_a_parametric_only_mask_from_the_geometry_gate`（`render.rs:2433`）；(c) 塔台自挑，谓词的 `.any` 换成 `.all`（混合组不再受几何门管）→ 两条红（`chain.rs:1048`、`render.rs:2476`，都是混合组那条断言）；(d) 塔台自挑，谓词去掉否定 → 四条红，其中两条是既有的几何门测试（`a_drawn_mask_behind_a_distorting_module_is_refused`，`chain.rs:945`；`apply_blend_refuses_a_mask_off_the_identity_geometry`，`render.rs:2360`）——画形蒙版那两道门没有被放空。收尾 `git diff --quiet HEAD` 通过。
+  - 边界五个文件，源码 diff 里没有被删掉的函数声明；产品目录下没有 lane 留下的未跟踪文件；两份 lane 文件隐私扫描零命中、UTF-8 合法。
+  - 收割中的一次自查更正：塔台这一轮写的 UTF-8 检查用了裸常量 `FB_CROAK | LEAVE_SRC`，而 `-MEncode` 并不导出它们，数值是 0，检查等于没做（坏字节也报合法）。改成全名 `Encode::FB_CROAK`，连同一好一坏两个对照重做之后，本会话经手或接受的 13 个文件全部合法。
+- **偏差**：lane 做反向对照 (a) 的改坏时用了一次 `perl -0pi`（任务书禁用的命令行替换），随后用编辑工具还原并核过 diff。
+- **遗留**：三条溢出文案（`mask width overflows` 等）仍无测试——帧的宽高构造时即非负，实际走不到，按任务书只记一笔。2g 之后的本机全套与静态门没跑（本机线关着），挂在链上。带混合组的 22 MP 链级变体与 61 MP 门没碰。
+
+
+## 远程门观察（2026-12-12，跑 1c-c-2 的远程全套时记下；都不是产品问题）
+
+- `ci-test.sh` 的结果文件要到整套跑完才有内容，没有 START 行。守望脚本不能把「空文件」当成调用失败，要按进程组是否还活着判活（`watch-test.sh`）。
+- 助手的汇总行看不到崩溃的测试二进制：没有 `test result:` 行的组在求和时被静默丢掉，这次丢的是 `fields` 的 6 条（#44）。汇总应当把「启动了、没有结果行」的二进制单独列出来，记进 #42。
+- runner 的 `exec --log` 落盘文件在长命令结束前是空的，看不了进度；长命令要么自己写进度文件，要么拆开跑。
+- 容器的 init 是 `sleep infinity`，不回收僵尸进程：`[cargo] <defunct>` 一个，加上这次塔台停掉的那个 `fields` 僵尸。无害，记一笔。
+- 塔台的一次定位循环被一个挂死的测试进程卡了 18 分钟：凡是重复跑可能挂的进程，每一次都要带超时。
+
+
 
