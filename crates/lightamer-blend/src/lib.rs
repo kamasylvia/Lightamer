@@ -81,7 +81,8 @@ pub enum BlendMode {
 impl BlendMode {
     /// Every mode in upstream GUI-table order
     /// (`src/develop/blend_gui.c:59-145` filtered to these twelve): unit
-    /// tests, gates, and the panel description iterate this.
+    /// tests and gates iterate this (the panel description arrives with the
+    /// engine-command / XMP lane).
     pub const ALL: [BlendMode; 12] = [
         BlendMode::Normal2,
         BlendMode::Average,
@@ -452,6 +453,10 @@ fn scale_pixel(px: Pixel, scale: Pixel) -> Pixel {
 
 /// Rescales a solved scaled-Lab pixel and stamps the mask value: upstream's
 /// `_blend_Lab_rescale(tb, out + j)` followed by `out[j + 3] = m`.
+///
+/// The fourth lane of `tb` is never read (upstream overwrites `out[j + 3]`
+/// unconditionally too), so callers may pass the scaled or a zeroed alpha
+/// interchangeably; the returned fourth lane is always `m`.
 #[inline]
 fn finish_lab(tb: Pixel, m: f32) -> Pixel {
     let [n0, n1, n2, _] = scale_pixel(tb, LAB_RESCALE);

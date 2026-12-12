@@ -1282,8 +1282,6 @@ unsafe extern "C" {
         out: *mut f32,
         mask: *const f32,
         stride: usize,
-        min: *const f32,
-        max: *const f32,
     );
     fn oracle_blend_rgb_bounded(
         a: *const f32,
@@ -8309,22 +8307,20 @@ pub fn probe_blend_rgb_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32
 /// Verbatim `_blend_normal_unbounded` over Lab
 /// (`src/develop/blends/blendif_lab.c:371-394`) with `_blend_Lab_scale` /
 /// `_blend_Lab_rescale` (`:327-341`): scale → lerp → rescale, `out[3] = mask`
-/// per pixel. Same face contract as [`probe_blend_rgb_normal`]. `min`/`max`
-/// ride zeroed: the unbounded leg never reads them.
+/// per pixel. Same face contract as [`probe_blend_rgb_normal`]. The door
+/// bakes the entry's fixed bounds (`{0,-1,-1,0}` / `{1,1,1,1}`); the
+/// unbounded row never reads them.
 #[expect(unsafe_code)]
 pub fn probe_blend_lab_normal(a: &[f32], b: &[f32], out: &mut [f32], mask: &[f32], stride: usize) {
-    let unused = [0.0f32; 4];
     unsafe {
-        // SAFETY: same sizing contract as the RGB probe; the zeroed
-        // bounds outlive the call and are never read by this leg.
+        // SAFETY: same sizing contract as the RGB probe; the door fills the
+        // bounds from the compilation unit's constants.
         oracle_blend_lab_normal(
             a.as_ptr(),
             b.as_ptr(),
             out.as_mut_ptr(),
             mask.as_ptr(),
             stride,
-            unused.as_ptr(),
-            unused.as_ptr(),
         );
     }
 }
