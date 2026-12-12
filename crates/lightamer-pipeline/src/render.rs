@@ -1140,13 +1140,16 @@ fn apply_blend(
             // Masks are normalized in the uncropped frame; the loader crop is
             // the only transform this wave models (B14-3a owns the rest). A
             // preceding geometry module (or a scaled region) would need that
-            // chain, so refuse instead of rendering wrong coordinates.
+            // chain, so refuse instead of rendering wrong coordinates. Only
+            // drawn members read image points; a parametric member reads the
+            // module's own input / output pixels, so a pure parametric group
+            // is exempt.
             let full_frame = geo.input.x == 0
                 && geo.input.y == 0
                 && geo.input.scale.to_bits() == 1.0f32.to_bits()
                 && i32::try_from(image.width).is_ok_and(|w| geo.input.width == w)
                 && i32::try_from(image.height).is_ok_and(|h| geo.input.height == h);
-            if !full_frame {
+            if !full_frame && crate::chain::has_drawn_members(spec) {
                 return Err(fail(format!(
                     "node '{}' has a drawn mask on a geometry or scaled region; \
                      mask coordinate transforms land in B14-3a",
@@ -2356,6 +2359,127 @@ mod tests {
         )
         .unwrap_err();
         assert!(matches!(err, RenderError::Frame { .. }), "{err:?}");
+    }
+
+    /// An 8x8 Lab frame whose L runs with x (`L = (x + 0.5) * 100 / 8`),
+    /// a/b neutral, alpha one.
+    #[expect(clippy::cast_precision_loss)] // test frame is small; the conversion is exact
+    fn lab_gradient_8() -> Frame {
+        let (width, height) = (8u32, 8u32);
+        let mut pixels = vec![0.0f32; (width * height * 4) as usize];
+        for y in 0..height {
+            for x in 0..width {
+                let at = ((y * width + x) * 4) as usize;
+                pixels[at] = (x as f32 + 0.5) * 100.0 / width as f32;
+                pixels[at + 3] = 1.0;
+            }
+        }
+        Frame::from_parts(
+            pixels,
+            extent(0, 0, width, height),
+            PixelFormat::RgbaF32Premul,
+        )
+        .unwrap()
+    }
+
+    fn parametric_member(range: [f32; 4]) -> lightamer_blend::MaskShapeSettings {
+        use lightamer_blend::mask::{ParametricColorspace, ParametricShape, Shape};
+        let mut parameters = [0.0f32; 64];
+        for channel in parameters.as_chunks_mut::<4>().0 {
+            *channel = [0.0, 0.0, 1.0, 1.0];
+        }
+        parameters[0..4].copy_from_slice(&range);
+        lightamer_blend::MaskShapeSettings {
+            shape: Shape::Parametric(ParametricShape {
+                blendif: 1,
+                parameters,
+                boost: [0.0; 16],
+                colorspace: ParametricColorspace::Lab,
+                channel: 0,
+                in_out: 0,
+                disabled: 0,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    #[test]
+    fn apply_blend_exempts_a_parametric_only_mask_from_the_geometry_gate() {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        let module =
+            Arc::new(FakeScale::new("mod_a", 1, 1).with_colors(ColorSpace::Lab, ColorSpace::Lab));
+        let node = |mask: lightamer_blend::MaskSpec| crate::chain::CommittedNode {
+            id: "mod_a".to_owned(),
+            multi: 0,
+            module: module.clone(),
+            data: Arc::new(crate::fakes::FakeCommit),
+            blend: Some(lightamer_blend::BlendSettings {
+                opacity: 100.0,
+                mask: Some(mask),
+            }),
+        };
+        let input = lab_gradient_8();
+        let image = ImageInfo::new(8, 8, ColorSpace::Lab);
+        let offset = super::NodeGeometry {
+            input: geom(1, 0, 8, 8),
+            output: geom(1, 0, 8, 8),
+        };
+        let pure = node(lightamer_blend::MaskSpec::new(vec![parametric_member([
+            0.4, 0.6, 1.0, 1.0,
+        ])]));
+        let mut out = input.clone();
+        super::apply_blend(&pure, &input, &mut out, &offset, &image)
+            .expect("a parametric-only mask is exempt from the geometry gate");
+        // The mask plane reads the input L ((x + 0.5) * 12.5): below 40 the
+        // range is off, above 60 it is full, and the feather is partial.
+        for y in 0..8 {
+            for x in 0..8 {
+                let mask = out.as_slice()[(y * 8 + x) * 4 + 3];
+                if x <= 2 {
+                    assert_eq!(mask.to_bits(), 0.0f32.to_bits(), "({x}, {y}): clear");
+                } else if x >= 5 {
+                    assert_eq!(mask.to_bits(), 1.0f32.to_bits(), "({x}, {y}): full");
+                } else {
+                    assert!(
+                        mask > 0.0 && mask < 1.0,
+                        "({x}, {y}): the feather must be partial, got {mask}"
+                    );
+                }
+            }
+        }
+        // The identity geometry renders the very same plane bit for bit.
+        let identity = super::NodeGeometry {
+            input: geom(0, 0, 8, 8),
+            output: geom(0, 0, 8, 8),
+        };
+        let mut full = input.clone();
+        super::apply_blend(&pure, &input, &mut full, &identity, &image)
+            .expect("identity geometry renders");
+        for (offset, identity) in out.as_slice().iter().zip(full.as_slice()) {
+            assert_eq!(offset.to_bits(), identity.to_bits());
+        }
+        // One drawn member in the group restores the geometry gate.
+        let mixed = node(lightamer_blend::MaskSpec::new(vec![
+            MaskShapeSettings {
+                shape: Shape::Circle(CircleShape {
+                    center: [0.5, 0.5],
+                    radius: 0.2,
+                    border: 0.05,
+                }),
+                opacity: 1.0,
+                invert: false,
+            },
+            parametric_member([0.4, 0.6, 1.0, 1.0]),
+        ]));
+        let mut out = input.clone();
+        let err = super::apply_blend(&mixed, &input, &mut out, &offset, &image).unwrap_err();
+        let detail = match err {
+            RenderError::Frame { detail } => Some(detail),
+            _ => None,
+        };
+        let detail = detail.expect("the mixed group is a typed frame refusal");
+        assert!(detail.contains("drawn mask on a geometry"), "{detail}");
     }
 
     #[test]

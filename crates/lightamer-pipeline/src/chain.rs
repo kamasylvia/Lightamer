@@ -142,7 +142,8 @@ pub enum ChainError {
     /// A drawn mask may only carry the loader crop as its transform, but a
     /// module before it (or the masked module itself) moves points: its
     /// coordinates would be wrong. Module coordinate transforms land in
-    /// B14-3a; refuse instead of rendering a wrong mask.
+    /// B14-3a; refuse instead of rendering a wrong mask. Only drawn members
+    /// are gated: a parametric member reads pixels, not coordinates.
     MaskGeometry {
         /// The masked module.
         id: String,
@@ -225,6 +226,23 @@ fn transforms_points(
         .any(|(after, before)| after.to_bits() != before.to_bits())
 }
 
+/// Whether `spec` has at least one drawn member — a circle, gradient,
+/// ellipse or path.
+///
+/// The geometry gates (the [`build_chain`] mask probe and the blend step's
+/// full-frame check) exist for drawn shapes, whose coordinates are image
+/// points. A parametric member reads the module's own input / output pixels
+/// instead (upstream `src/develop/masks/parametric.c:166-269` builds its
+/// guide from the module roi and applies no point transform), so a pure
+/// parametric group is exempt. The predicate lives here because
+/// `lightamer-blend` is frozen this wave: the spec deliberately grows no
+/// such method.
+pub(crate) fn has_drawn_members(spec: &lightamer_blend::MaskSpec) -> bool {
+    spec.shapes
+        .iter()
+        .any(|member| !matches!(member.shape, lightamer_blend::mask::Shape::Parametric(_)))
+}
+
 /// Commits every node in order, threading one chain state through.
 ///
 /// `state` starts from the caller (the pipe seeds it from the image) and
@@ -266,7 +284,8 @@ pub fn build_chain<L: ModuleLookup>(
         let masked = node
             .blend
             .as_ref()
-            .is_some_and(|blend| blend.mask.is_some());
+            .and_then(|blend| blend.mask.as_ref())
+            .is_some_and(has_drawn_members);
         if masked {
             // Shapes land in the uncropped frame; the loader crop is modeled
             // from the sensor facts, not by a module transform, and a real
@@ -933,6 +952,108 @@ mod tests {
         let err = build_chain(
             &lookup,
             &[masked_node("mod_lens")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ChainError::MaskGeometry { ref id, .. } if id == "mod_lens"),
+            "{err}"
+        );
+    }
+
+    fn parametric_member() -> lightamer_blend::MaskShapeSettings {
+        use lightamer_blend::mask::{ParametricColorspace, ParametricShape, Shape};
+        let mut parameters = [0.0f32; 64];
+        for channel in parameters.as_chunks_mut::<4>().0 {
+            *channel = [0.0, 0.0, 1.0, 1.0];
+        }
+        lightamer_blend::MaskShapeSettings {
+            shape: Shape::Parametric(ParametricShape {
+                blendif: 1,
+                parameters,
+                boost: [0.0; 16],
+                colorspace: ParametricColorspace::Lab,
+                channel: 0,
+                in_out: 0,
+                disabled: 0,
+            }),
+            opacity: 1.0,
+            invert: false,
+        }
+    }
+
+    fn parametric_masked_node(id: &str) -> PipeNode {
+        let mut blended = blend_node(id, 100.0);
+        if let Some(settings) = &mut blended.blend {
+            settings.mask = Some(lightamer_blend::MaskSpec::new(vec![parametric_member()]));
+        }
+        blended
+    }
+
+    fn mixed_masked_node(id: &str) -> PipeNode {
+        use lightamer_blend::mask::{CircleShape, MaskShapeSettings, Shape};
+        let mut blended = blend_node(id, 100.0);
+        if let Some(settings) = &mut blended.blend {
+            settings.mask = Some(lightamer_blend::MaskSpec::new(vec![
+                MaskShapeSettings {
+                    shape: Shape::Circle(CircleShape {
+                        center: [0.5, 0.5],
+                        radius: 0.2,
+                        border: 0.05,
+                    }),
+                    opacity: 1.0,
+                    invert: false,
+                },
+                parametric_member(),
+            ]));
+        }
+        blended
+    }
+
+    #[test]
+    fn a_parametric_only_mask_is_exempt_from_the_geometry_gates() {
+        let lookup = table(vec![
+            Arc::new(FakeScale::new("mod_a", 1, 1)),
+            Arc::new(FakeScale::new("mod_lens", 1, 1).with_distort()),
+        ]);
+        // Parametric members read pixels, not coordinates: no geometry gate
+        // even after a point-moving module.
+        build_chain(
+            &lookup,
+            &[node("mod_lens"), parametric_masked_node("mod_a")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .expect("a parametric-only mask is exempt behind a distorter");
+        // Nor on the distorting module itself.
+        build_chain(
+            &lookup,
+            &[parametric_masked_node("mod_lens")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .expect("a parametric-only mask is exempt on a distorter");
+        // One drawn member in the group restores the gate.
+        let err = build_chain(
+            &lookup,
+            &[node("mod_lens"), mixed_masked_node("mod_a")],
+            &image(),
+            &mut PipeState::from_image(&image()),
+            PipeKind::Full,
+        )
+        .unwrap_err();
+        assert!(
+            matches!(err, ChainError::MaskGeometry { ref id, ref distorter }
+                if id == "mod_a" && distorter == "mod_lens"),
+            "{err}"
+        );
+        let err = build_chain(
+            &lookup,
+            &[mixed_masked_node("mod_lens")],
             &image(),
             &mut PipeState::from_image(&image()),
             PipeKind::Full,
