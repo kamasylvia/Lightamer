@@ -81,8 +81,8 @@ pub enum BlendMode {
 impl BlendMode {
     /// Every mode in upstream GUI-table order
     /// (`src/develop/blend_gui.c:59-145` filtered to these twelve): unit
-    /// tests and gates iterate this (the panel description arrives with the
-    /// engine-command / XMP lane).
+    /// tests and gates iterate this, and the panel combo lists the same
+    /// twelve in the same order.
     pub const ALL: [BlendMode; 12] = [
         BlendMode::Normal2,
         BlendMode::Average,
