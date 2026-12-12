@@ -5,11 +5,13 @@ API proxy.
 The endpoint and the container are pinned. The Portainer address is not in
 this file: it comes from the environment variable named by ORIGIN_ENV and is
 checked before use (plain http, a host under `.ts.net`, nothing else in the
-URL). Redirects are refused. The tool writes no local file: `exec` keeps the
-output in memory and echoes its tail. `put` takes a bare name, never a path,
-and finds the tar as `<name>.tar` inside one fixed directory (`lightamer-gate`
-under the local temp directory). The remote directory must be a normalised
-absolute path under `/tmp` or `/mnt/lightamer` (the named volume).
+URL). Redirects are refused. `exec` writes no local file unless given
+`--log`: then it streams the output into one file in the gate directory, named
+by the tool and created exclusively, and echoes that file's tail. `put` takes
+a bare name, never a path, and finds the tar as `<name>.tar` inside one fixed
+directory (`lightamer-gate` under the local temp directory). The remote
+directory must be a normalised absolute path under `/tmp` or
+`/mnt/lightamer` (the named volume).
 
 Secrets stay in the environment and are never printed:
   PORTAINER_URL_QNAP               the Portainer address (see ORIGIN_ENV)
@@ -21,14 +23,17 @@ hands it to curl on stdin (`--config -`).
 
 Usage (Python 3, standard library only):
   python3 gate-runner.py state
-  python3 gate-runner.py exec [--tail N] '<shell command>'
+  python3 gate-runner.py exec [--log] [--tail N] '<shell command>'
   python3 gate-runner.py put <tar-name> <dir-in-container>
   python3 gate-runner.py start '<shell command>'
 
 `exec` runs the command to completion, echoes the last `--tail` bytes of its
-output and exits with the remote exit code. `start` runs it detached (setsid +
-nohup) and returns at once; put redirects in the command itself. `put` creates
-the directory, then uploads the tar into it with curl (urllib breaks on ~29 MB).
+output and exits with the remote exit code. With `--log` the output is streamed
+into `exec-<timestamp>.log` under the gate directory (exclusive create; the name
+never comes from the command line) and the footer gives that path and the file
+size. `start` runs it detached (setsid + nohup) and returns at once; put
+redirects in the command itself. `put` creates the directory, then uploads the
+tar into it with curl (urllib breaks on ~29 MB).
 """
 import io
 import json
@@ -38,6 +43,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -151,21 +157,49 @@ def _start_and_wait(exec_id, out, err, timeout):
 
 
 def cmd_exec(args):
-    tail, rest = 2000, []
+    tail, rest, keep = 2000, [], False
     while args:
         if args[0] == "--tail" and len(args) > 1:
             tail, args = int(args[1]), args[2:]
+        elif args[0] == "--log":
+            keep, args = True, args[1:]
         else:
             rest.append(args.pop(0))
     if len(rest) != 1:
-        sys.exit("usage: gate-runner.py exec [--tail N] '<shell command>'")
+        sys.exit("usage: gate-runner.py exec [--log] [--tail N] '<shell command>'")
+    if not keep:
+        exec_id = _remote_exec(["sh", "-lc", rest[0]])
+        out = io.BytesIO()
+        code = _start_and_wait(exec_id, out, io.BytesIO(), 3600)
+        data = out.getvalue()
+        sys.stdout.write(data[-tail:].decode("utf-8", "replace"))
+        print(f"\n[gate-runner] exec exit={code} bytes={len(data)}")
+        sys.exit(0 if code == 0 else 1)
+    # Streamed to the file as it arrives: a long log never sits in memory.
+    # The exec is created first, so an HTTP failure leaves no empty log.
     exec_id = _remote_exec(["sh", "-lc", rest[0]])
-    out = io.BytesIO()
-    code = _start_and_wait(exec_id, out, io.BytesIO(), 3600)
-    data = out.getvalue()
-    sys.stdout.write(data[-tail:].decode("utf-8", "replace"))
-    print(f"\n[gate-runner] exec exit={code} bytes={len(data)}")
+    with open(_new_log_path(), "xb") as out, open(os.devnull, "wb") as err:
+        log_path = out.name
+        code = _start_and_wait(exec_id, out, err, 3600)
+    with open(log_path, "rb") as saved:
+        saved.seek(0, os.SEEK_END)
+        size = saved.tell()
+        saved.seek(max(0, size - tail))
+        sys.stdout.write(saved.read().decode("utf-8", "replace"))
+    print(f"\n[gate-runner] exec exit={code} log={log_path} bytes={size}")
     sys.exit(0 if code == 0 else 1)
+
+
+def _new_log_path():
+    """A fresh log file in the gate directory, named by the tool.
+
+    The name comes from the clock, not from the command line, so nothing a
+    caller types ever reaches `open`. The file is created exclusively: a
+    leftover of the same name, or a symbolic link planted there, makes the
+    open fail instead of being followed.
+    """
+    os.makedirs(GATE_DIR, exist_ok=True)
+    return os.path.join(GATE_DIR, f"exec-{time.time_ns()}.log")
 
 
 def cmd_state():
@@ -179,7 +213,7 @@ def cmd_state():
         "started_at": state.get("StartedAt"),
         "restart_count": info.get("RestartCount"),
         "memory_bytes": host.get("Memory"),
-        "nano_cpus": host.get("NanoCPUs"),
+        "nano_cpus": host.get("NanoCpus"),
         "mounts": [
             {"source": m.get("Source"), "destination": m.get("Destination"), "rw": m.get("RW")}
             for m in info.get("Mounts", [])
