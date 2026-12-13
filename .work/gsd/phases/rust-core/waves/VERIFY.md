@@ -2985,3 +2985,66 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **裁决**：上面 B14-2c 段里记的那条偏离（lane 在 G4 红着时照跑了门），塔台报给用户的处置是「3a-2 的任务书写明四门任何一门红就等、不绕，派发脚本加 G4 条件」，用户答复「按你的做法来」。**守卫四门任何一门红都等，不绕；G4 例外不给。** 规矩写进了 `AGENTS.md` 的「机器级并发上限」一节。
 - **眼下的阻塞**：13:07–18:15 等线脚本采了 309 拍，没有一拍是开的。可用内存有几次到了 6.5–7.3 GiB（门线有时是开的），但 Data 卷可用一直在 14.9–21.4 GB 之间，够不到 25 GB。占用者是用户自己的另一个应用在 `/private/tmp` 下的临时文件（合计约 69 GB；不是本仓的，不碰）。塔台自己的两个旧临时目录（2026-12-10 的收割产物，读数早已入账）合计约 1.9 GB，清掉也不够开门。按 18:15 的读数（可用 17.4 GB），要 3a-2 起跑还得腾出约 8 GB——这一步只有用户能做。
 
+## B14-3a-2：画出来的蒙版穿过几何模块的 22 MP 整链门、分块与缓存（2026-12-14 01:09:27 → 03:27:04，lane 137.5 分钟〔盒 180〕，exit 0，无孤儿；提交 `9fdf5b8d` `20021522` `9efef650`；塔台收割 03:27 起，本节写于 04:19）
+
+- **派发**：2026-12-13 裁定守卫红不绕后，3a-2 挂在带 G4 条件（Data ≥ 25600 MB）的等线脚本上；用户于 12-14 01:00 前腾出磁盘空间（Data 27.3 GB），01:09:27 门线与 G4 同开，等待器派出；基 `c48b3dd1`，默认路由（探针回 `OK`）。
+- **做了什么**（报告 `B143A2-REPORT.md`）：
+  - `9fdf5b8d`：`apps/lightamer-cli/src/develop_probe.rs` 拆出 `prepare` / `render_pipe` / `finish_probe` 与新公开辅助 `render_with_pipe(pipe, req)`（`run` 仍单次解码、`render_chain` 保持薄包装、四个 demo 零改动、`ProbeRequest` 零新字段）；新门 `apps/lightamer-cli/tests/mask_transform_gate.rs`（1518 行，八条 `#[ignore]`：`reachability_probe`、flip5 / ashift rot3 / lens auto / crop+Lab tonecurve 四道 22 MP 整链门、`tiled_masked_chain_matches_untiled`、`mask_edit_rekeys_the_masked_node_and_downstream_only`、`engine_exports_match_the_probe_with_a_mask`）。
+  - `20021522`：一审 3 error + 8 minor 处置 + `docs/ORACLE-BASELINE.md` §22、`docs/PIPELINE.md` 收口句、`apps/lightamer-cli/README.md` 新门一行、`B143A2-REPORT.md` 与 `B143A2-design-review.log`。
+  - `9efef650`：两份自审日志入库 + 二审 5 minor 注释与文档订正（含 `develop_probe.rs` / `mask_transform_gate.rs` 共 16 行注释修改）。
+- **lane 的读数**：
+  - 八条门 release 单线程全绿：`gates3.log` 142.53 秒、`gates4.log` 146.50 秒（`9fdf5b8d` 前）、`gates5.log` 144.23 秒（`20021522` 后）；跑前均过 `Scripts/machine-guard.sh`，`memory_pressure` 空闲 61–66%；每门首次基线前 / 末次后 `defaults export org.darktable` 逐字节相等。
+  - 四道整链门（最优偏移均 `(0,0)`、覆盖率 1.0，16 位 LSB）：flip5 + 蒙版 exposure（3840×5760）mean 0.002181 / max 1 / in_tol 1.0；ashift rot3 + 蒙版 exposure（5953×4136）mean 0.149104 / max 40251 / p99 1 / in_tol 0.999999553；lens auto + 蒙版 exposure（5760×3840）mean 0.002359 / max 1 / in_tol 1.0；crop + 蒙版 tonecurve（Lab，2880×1920）mean 0.003173 / max 4 / in_tol 1.0。
+  - 判别与正对照：基线去掉几何后，flip / crop / ashift 尺寸均变为 5760×3840；lens 同尺寸 mean 2351.421522 / max 65535 / p99 9676；flip 蒙版级正对照（同几何、圆心换到 (0.65, 0.30)）mean 695.393833 / max 17335 / p99 12484。
+  - 引擎两对（flip5 + 蒙版 exposure、crop + 蒙版 tonecurve）：与探针 PNG 逐字节相同（带两边长度的 `assert!`）。
+  - 分块差图（`Pipe::with_budget_and_floor`）：① lens 1.1 GB 预算 → lens 9 次 process，带蒙版 untiled/tiled 差 **max 119 / mean 0.089343 / p99 1**，无蒙版对照 **max 119 / mean 0.088681 / p99 1**——**产品级读数**：接缝属 lens 逐块重采样，与蒙版无关，本 lane 不修复，门用粗上限 `max <= 1024`（1 LSB8）；② crop + tonecurve 580 MB 全整幅（`calls == 1`），差 0 / 0 / 0——同尺寸节点缺省 factor 2 等于 `check_footprints` 下界，结构上不可分块。
+  - 缓存：同一 `Full` 管（6 GiB / 8 槽 / 3 GiB 面额），首次全 miss；次轮改圆半径 0.12 → 0.14，上游四节点（rawprepare / temperature / highlights / demosaic）`hit=true calls=0`，exposure 与下游（colorin / colorout）`hit=false calls=1`，PNG 字节不同。
+  - 反向对照（lane 日志 `rev1`–`rev3` 已核）：① `ChainSpace` 两个批量方法改恒等 → 四门全红（`mask_transform_gate.rs:370`：flip 660.589564 / ashift 75.686597 / lens 137.157879 / crop 436.986001）；② 探针链丢 flip → flip 门在链序断言红（7 id vs 8 id）；③ 引擎 `merged_settings` 丢 flip orientation → 引擎对在尺寸断言红（(5760,3840) vs (3840,5760)）。
+  - 全套 `CI=1 Scripts/rust-test.sh` **未跑**（由下方本机链与远程链补齐）。
+- **评审**：设计评审 `GO`（129 行，D1–D8 逐条，四条必修全部落实）；一审 `3 error + 8 minor`（143 行，三处 error = 陈旧分块注释、引擎字面量缺同源注释、文件头内存线不实）；二审 `PASS / 0 error + 5 minor`（113 行，三 error 全闭，5 minor 均在 `9efef650` 处置；其中第 13 条二审误判 `colorout` factor 为 2，塔台核 `crates/lightamer-pipeline/src/render.rs:612-617` 与 `crates/lightamer-iop-color/src/modules/colorout/mod.rs:498-504` 证实 `colorout` 默认 Lab 输入带 RGB→Lab 转换，factor 确为 3，lane 在 `9efef650` 改回「own conversion makes its factor 3」正确）。
+- **塔台核过的**（`9efef650`）：
+  - 范围：三个提交 = 9 个文件（+2250 / -2），全在任务书允许清单里；`crates/**` 与 `apps/lightamer-cli/src/bin/**` 零 diff；无 `omp -p` 残留。
+  - 文档与编码：9 个文件 UTF-8 有效（`files=9 invalid=0`）；新增 2079 行杂散字符 0、短路径 `waves/` 0、隐私词 0（仅代码 `.skip_while(|token| *token != "[export]")` 一处误报）；三条提交说明隐私词 0、`fixes`/`closes` 0、`refs #32` 3 条。
+  - 带行号源码抽查：`develop_probe.rs` `run`（`:610-628`）、`prepare`（`:639-684`）、`finish_probe`（`:689-725`）、`render_with_pipe`（`:739-751`）；`mask_transform_gate.rs` 八条 `#[ignore]`（`:781/:878/:928/:975/:1023/:1132/:1265/:1414`）、`pin_lensfun_db` SAFETY（`:146-151`）、四硬门（`:361-384`）、偏好保护（`:124-134`）、预算常量（`:1113/:1119`）、lens 接缝上限 `1024`（`:1183-1186`、`:1210`）、引擎带长度 `assert!`（`:1458-1463`、`:1509-1514`）。
+  - 上游对照：核 `crates/lightamer-iop-geom/src/modules/lens/mod.rs:1208-1232` 对上游 `lens.cc`——`IOP_FLAGS_ALLOW_TILING | IOP_FLAGS_TILING_FULL_ROI` 与 `_tiling_callback_lf`（factor 4.5 / +1.0 暗角、maxbuf 1.5、overlap 4、align 1）逐字一致；但上游自己分块是否也有同一接缝**未量过**。
+  - 独立复跑：见下方「远程链：树 `9efef650`」与「B14 波收口本机验证链」——八条 22 MP 门、全套与静态门均由塔台亲跑全绿，读数与 lane 报告逐位一致。
+  - lane 遗留的 `/tmp/b143a2-*` 22 个临时文件（228 KB，含 `b143a2-chain.rs.bak`，与 `HEAD:crates/lightamer-pipeline/src/chain.rs` hash 相同）：核对完日志后已清。
+- **偏差（lane 自报）**：
+  - 设计评审前两次（max / high）无输出被杀，第三次（low）返回 GO，且第三次运行中即开始写代码（四条必修在跑门前全部落实）。
+  - §2.2 与 §2.3 合成一个代码提交。
+  - `exposure` 不可分块、「lens 与 exposure 都 >1」不可达、lens 分块非逐位（max 119）；`mask_num` 实测不是该基线二进制的渲染前提（不替换仍 `blend with form`），替换作为语义卫生保留。
+  - 塔台任务书失准两处：反向对照 #2 误预测红在尺寸（实红链序）；分块预期写「exposure 可自分、lens+exposure 都 >1、lens 差 0/0/0」。
+- **偏差（塔台记）**：
+  - 一审日志首行写 `3 error + 8 minor`，缺 `PASS /` / `FAIL /` 前缀。
+  - `mask_transform_gate.rs:1181-1182` 注释写「upstream has the same seam class」——未量过。
+  - `mask_transform_gate.rs:1114-1115`（以及设计评审与二审）把 `crop (0.25, 0.25, 0.75, 0.75)` 输出按 0.75² = 4320×2880（199 MB）算成 crop footprint 553 MB、tonecurve fit 门 398 MB；实际输出是 2880×1920（88.5 MB），对应 442.4 MB 与 176.9 MB——580 MB 下全整幅的结论不变，只是注释算式偏大。
+  - `mask_transform_gate.rs:836-839` 与 `:864-867` 两段关于 `mask_num` 的注释几乎逐字重复。
+  - `B143A2-REPORT.md` §0 漏列 `20021522`、最终耗时仍写 `gates4` 146.50 秒（未更新为 `20021522` 后 `gates5` 的 144.23 秒）、§2 写门文件 1502 行（实际 1518 行）；`9efef650` 标题写 `docs(rust-core)` 但含 16 行源码注释；lane 未清 `/tmp/b143a2-*`。
+- **遗留**：lens 分块接缝（max 119，无蒙版对照复现）是产品级发现，波后汇报时定是否单开 issue。
+
+## 远程链：树 `9efef650`（B14-3a-2 的树；2026-12-14 03:29:49 → 03:52:31，链 22.7 分钟；同步 → 构建 → lint → 全套）
+
+- **来由**：B14-3a-2 收割的独立静态门与全套读数（lane 未跑全套；本机验证链同时在跑）。源码包（1201 项、9,574,400 字节）03:29 传进容器；守卫首次采样远程线即开，03:29:49 起跑。
+- **同步**：文件 1006，变了 2（`apps/lightamer-cli/README.md`、`apps/lightamer-cli/src/develop_probe.rs`），新增 1（`apps/lightamer-cli/tests/mask_transform_gate.rs`），删除 0（03:29:59 完成）。`docs/` 与账本不在源码包里。
+- **构建**（`ci-build.sh`，四步全 rc 0）：check 22 秒、无操作 check 0 秒、`--all-targets` check 8 秒、测试构建 75 秒；03:31:44 `DONE`。
+- **lint 七项全 rc 0**（03:32:07 `DONE`）：fmt 3 秒、clippy 12 秒、rustdoc 5 秒、layers 1 秒、`check-no-iop-names` 0 秒、ashift-manual 1 秒、oracle-symbols 1 秒。
+- **全套**：1224 秒；182 个程序段（`Running` 154 + `Doc-tests` 28），逐段核对每段恰有一条 `test result:`（`sections with two result lines=0`），崩溃信号 0 条；**1655 通过 / 11 失败 / 79 忽略**——与派前算的预期逐个数相同。比 `a8a7cedc` 那轮多一个程序段（新的集成测试二进制 `mask_transform_gate`，八条都是 `#[ignore]`，所以通过数不变、忽略数 71 → 79）；失败仍是那 11 个环境性的，名单逐个相同。逐二进制读数与上一轮相同：`lightamer-blend` 64 / 0、`lightamer-pipeline` 197 / 0 / 4、`lightamer-engine` 126 / 0、`render_jobs` 19 / 0。
+- **两道混合逐位门的首处不符**：与前三轮同一处（`rgb Average uniform opacity 0: pixel 16 lane 0: 0e0 vs -0e0`；`lab Multiply uniform opacity 100: pixel 25 lane 0: 0e0 vs -0e0`）。
+- **口径**：含 B14-3a-2 的树，远程全套 = 1655 / 11 / 79（182 段）。
+
+## B14 波收口本机验证链：树 `9efef650`（2026-12-14 03:27:58 → 04:16:29，48.5 分钟；26 道 22 MP 门 → 两个演示 → 本机全套 → 11 项静态门，全部 rc 0）
+
+- **资源线**：03:27:58 起跑（load 1.79、avail 6.50 GiB、free 64%、Data 26184 MB、`GUARD PASS`）；26 道门、演示、全套各步启动前均重新过 `Scripts/machine-guard.sh` + 门线（avail 6.26–7.97 GiB、free 54–65%）。
+- **26 道 22 MP 门（release、单线程，03:27:58 → 03:51:10，23.2 分钟，ran=26 red=0）**：
+  - `mask_gate` 13 条全绿（含 `parametric_matches_baseline` 50.92 s、峰值 RSS 4.64 GiB 落在 `mask_engine_group_invert_export_matches_probe`）；
+  - `blend_gate` 2 条全绿；
+  - `blend_mode_gate` 3 条全绿（`blend_mode_engine_export_matches_probe` 13.23 s / 2.98 GiB、`blend_modes_lab_match_baseline` 176.85 s / 2.83 GiB / 14 变体、`blend_modes_rgb_match_baseline` 151.15 s / 3.17 GiB / 14 变体）；
+  - `mask_transform_gate` 8 条全绿（1.14–3.58 GiB；四门读数、我方 PNG sha256 前缀 `0ccd4353` / `48cd3f83` / `f2e74094` / `a46231d1`、判别、flip 蒙版正对照 695.393833、分块 lens 9 次 max 119 mean 0.089343 / bare max 119 mean 0.088681 / tonecurve 0/0/0、缓存 4 hit + 3 miss、引擎两对逐字节、`mask_num` 对照仍 `blend with form` 与 lane 报告逐位一致）；
+  - 偏好 `defaults export org.darktable` 首尾 sha256 均为 `f6e5d8859900317f`（逐字节相同）；临时目录残留 0 个；
+  - **峰值 RSS 口径修正**：`b14-gates.sh` 汇总行因 awk 列提取 bug 印成 `0.00GiB`；塔台直接解析 26 份门日志中 `/usr/bin/time -l` 的 `maximum resident set size`，真实最高峰 = **4.64 GiB**（远低于 8 GiB 门）。
+- **两个演示（03:51:10 → 03:53:54，2.7 分钟，rc 0）**：`rust-b14-blend-demo` exit 0（50 s）、`rust-b14-mask-demo` exit 0（113 s）；跑完跟踪面空 `[]`（缩略图与证据逐字节不变）。
+- **本机全套 `CI=1 Scripts/rust-test.sh`（03:54:15 → 04:07:20，13.1 分钟，exit 0）**：fmt OK、clippy OK、`oracle-symbols OK: 3 archives, 522 global symbols, no duplicates`；**1683 通过 / 0 失败 / 79 忽略**。187 个测试程序段（157 `Running` 测试二进制 + 30 `Doc-tests`；原始日志第 6 行的 `Running target/debug/xtask check-oracle-symbols` 不产出 `test result:`，剔除后 187 段对 187 条 `test result:` 逐段恰一条、0 崩溃）。
+- **十一项静态门（04:07:20 → 04:16:28，9.1 分钟，全 exit 0）**：`doc` 115 s（31 crates）、`layers` 1 s（31 crates）、`order-sync` 0 s（97 modules）、`no-iop-names` 1 s（97 names, 4 roots clean）、`ashift-manual` 0 s（13 manual fields）、`oracle-symbols` 97 s（3 archives, 522 global symbols）、`deny` 34 s（advisories/bans/licenses/sources ok）、`budget` 297 s（`target/ = 21913MB`, overall PASS）、`oracle-fragments` 3 s、`oracle-pin` 0 s（all dt fragments at `0217b5f1d5`）、`oracle-blend-params` 0 s。
+- **塔台欠的 6 处真图级反向对照**：04:18 测得 `avail_GiB=5.23 < 6.00`（门线关，尽管 G4 开 Data 27229 MB），未偷跑；若本轮收口后再测门线打开则补做并另行入账，否则带状态入波后汇报。
+
+
