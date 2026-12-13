@@ -729,7 +729,9 @@ fn finish_probe(
 /// same summary as [`run`]. The integration gates use it to force tiling
 /// (`Pipe::with_budget_and_floor`) and to render twice through one cache.
 /// The final frame always comes from the dimensions row for `PipeKind::Export`,
-/// like [`run`]; the pipe's own kind only changes its budget and cache quota.
+/// like [`run`]; the pipe's own kind still reaches the chain commit (kind-gated
+/// module behavior), so a caller that swaps the kind gets that kind's chain but
+/// the Export-shaped frame the request asked for.
 ///
 /// # Errors
 ///

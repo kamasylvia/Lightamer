@@ -1,0 +1,143 @@
+3 error + 8 minor
+
+审的对象：`9fdf5b8d`（`develop_probe.rs` 重构 + `apps/lightamer-cli/tests/mask_transform_gate.rs`）、工作区里的
+`docs/ORACLE-BASELINE.md` §22 / `docs/PIPELINE.md` 收口句 / `apps/lightamer-cli/README.md` 新增行，以及
+`.work/gsd/phases/rust-core/waves/B143A2-REPORT.md`。没有跑渲染、没有跑 22 MP 门、没有碰基线二进制；只读
+`git show` / read / grep。没读设计评审日志。
+
+======================================================================
+error
+======================================================================
+
+1. `apps/lightamer-cli/tests/mask_transform_gate.rs:1110-1112` 与 `:1202-1204` —— 两处注释还是被废弃的
+   「factor 3」设计，和同一个函数里的断言正面冲突。
+   - `1110-1112`：`/// Crop-footprint (553 MB) plus slack, still below `tonecurve`'s 3× frame (597 MB)`
+     —— 门自己筛字省了：`tiling::decide`（`crates/lightamer-pipeline/src/tiling.rs:143-146`）的 fit 门是
+     `factor × frame ≤ 预算` 才 **不分块**，而 `TilingReq::default_for`（`crates/lightamer-iop-traits/src/tiling.rs:39-45`）
+     对同尺寸节点给 factor 2。若 `tonecurve` 真有 3× 面（597 MB），580 MB **小于**它，按这条注释自己的口径它
+     反而应该分块。注释里的窗口算式是自相矛盾的。
+   - `1202-1204`：`// The Lab leg: ... the conversion before tonecurve lifts its tiling factor to 3, so
+     560 MB tiles it while the crop (factor 1.5625) and colorin (factor 2) stay whole.` —— 「tiles it」与
+     `:1228-1236` 的断言（`tonecurve` 的 `process_calls == 1`，「a same-size masked node must stay whole-frame」）
+     相反；也不存在 `convert_before` 节点（`colorin` 是同尺寸的格式转换，不抬 factor），报告 §1 第 4 条与
+     `docs/ORACLE-BASELINE.md:685-688` 已经写明这条实测结论。
+   - 修法：把 `1110-1112` 改成实测口径（预算只需覆盖每个节点的输入+输出 footprint；同尺寸节点的 2× frame 永远
+     ≤ 已放行的 footprint 下界，所以 `tonecurve` 不可能分块），把 `1202-1204` 改成「Lab 腿用同一预算，断言
+     `tonecurve` 的 calls = 1、差图 0/0/0」；「560」与常量 580 也对不上，一并删掉。
+
+2. `apps/lightamer-cli/tests/mask_transform_gate.rs:1416-1422`（flip 手写字面量）与 `:1462-1469`（crop 手写字面量）
+   —— 报告声称的「同源注释」在代码里不存在。
+   - `.work/gsd/phases/rust-core/waves/B143A2-REPORT.md:85` 写「flip/crop 的字面量 patch 与
+     `develop_probe.rs:438/446` 同源」，`:155` 又写「flip/crop 字面量的同源注释已加」；但
+     `grep -n "develop_probe.rs" apps/lightamer-cli/tests/mask_transform_gate.rs` 零命中。`flip_params`
+     （`apps/lightamer-cli/src/develop_probe.rs:438`）与 `crop_params`（`:446`）是 `pub(crate)`，测试够不着，
+     所以才手写，这条指向正是唯一能防漂移的东西。
+   - 修法：在 `1417` 上方加一行注释指向 `develop_probe::flip_params`（`{"orientation":{"type":"int","value":5}}`
+     与它逐键相同），在 `1462` 上方加一行指向 `develop_probe::crop_params`（六个键与它逐键相同）。顺带：
+     `engine_set` 的圆心/半径/羽化（`:1386-1393`）是 `circle_fixture()` 组数的第三份拷贝，建议从同一常量取，
+     或至少注释指向 `circle_fixture`（`:409-421`）。
+
+3. `apps/lightamer-cli/tests/mask_transform_gate.rs:50-54` —— 「一次只持有一对 22 MP 图」这句是假的。
+   - `a`/`b` 被后续同名 `let` 遮蔽（`:1168-1169`、`:1196-1197`、`:1237-1238`），按 Rust 的 drop 作用域语义，
+     被遮蔽的绑定要到函数结束才释放，所以 `tiled_masked_chain_matches_untiled` 末尾同时活着三对
+     `cmp::Image`（6 × 132 MB ≈ 792 MB），再加上两条 `Pipe` 的 plane cache。文件头承诺的「one full-frame
+     image pair at a time」不成立；本仓有 8–9 GB 内存线与 12 GB 顶机前科，这种自述应当与代码一致。
+   - 修法：每条腿比完立刻 `drop(a); drop(b);`（或把每条腿包进 `{}` 块），或把文件头这句改成实际上限。
+
+======================================================================
+minor
+======================================================================
+
+4. `apps/lightamer-cli/tests/mask_transform_gate.rs:835-838` —— 不替换 `mask_num` 的对照，注释仍写
+   「the masked entry must not log `blend with form`. A rejection also counts」，实测已被证伪（`:862-866` 的
+   实测注释自相矛盾地写着「still logs `blend with form`」，报告 §1 第 5 条与 `docs/ORACLE-BASELINE.md:648-651`
+   同口径）。改成「这条对照的读数是开放的：被拒或仍 `blend with form` 都记录；实测是后者，所以门不靠
+   `mask_num` 归属」。
+
+5. `apps/lightamer-cli/src/develop_probe.rs:727-735` —— `render_with_pipe` 的文档没写它把最终帧按
+   `PipeKind::Export` 算（`prepare` 里 `final_frame_for(..., PipeKind::Export, ...)`），而缓存腿
+   （`mask_transform_gate.rs:1260`）传的是 `Full` 管子；`build_chain` 的 `kind` 会到达每个 commit
+   （`crates/lightamer-pipeline/src/chain.rs:291-306,389`），有 kind 门控腿的模块（如 `crop` 的 exporting 臂）
+   一旦进这条腿就会出现帧不匹配。今天这条腿没有 crop，所以只是潜在坑。加一行「frame is computed for
+   `PipeKind::Export`, mirroring `run`」即可。
+
+6. `apps/lightamer-cli/tests/mask_transform_gate.rs:145-152` —— `pin_lensfun_db` 的 SAFETY 只说了「同一进程唯一
+   lens 消费者、各门钉同一个值」，没写 `std::env::set_var` 安全所依赖的单线程前提（`Command::spawn` 会读环境）。
+   文件头与 README 都要求 `--test-threads=1`，把这一句写进 SAFETY（`flip_crop_gate.rs:374-383` 也有同样的欠账，
+   但本门至少要把自己的前提写清）。
+
+7. `apps/lightamer-cli/tests/mask_transform_gate.rs:964-965` —— ashift 门的 `expected_size` 传 `None`，而
+   `docs/ORACLE-BASELINE.md:665` 与报告 §3.1 都钉了 5953×4136。其余三门都断言了尺寸，ashift 只靠
+   「与基线同尺寸」隐式覆盖。改成 `Some((5953, 4136))`，与另三门对齐。
+
+8. `apps/lightamer-cli/tests/mask_transform_gate.rs:1428-1429` —— 引擎对把参数与 blend/mask 拆成两次
+   `develop.set`，依赖「`patch: {}` 是空合并而不是把参数重置为默认」。这一条没有注释，而 `mask_gate.rs:829-850`
+   的同类门是一次调用带全 patch+blend+mask。要么加一行说明 `develop.set` 的 patch 是偏更新（`{}` 无操作），
+   要么照 `mask_gate` 合并成一次调用。
+
+9. `docs/ORACLE-BASELINE.md:685` 与 `:701`、`B143A2-REPORT.md:13-17` —— 读数口径不齐：
+   - `:685` 写「crop + 蒙版 tonecurve 580 MB：所有节点 `calls=1`」，但门只断言了 `tonecurve` 的 `calls == 1`
+     （`mask_transform_gate.rs:1228-1236`），其余节点只经 `print_trace` 打印。要么断言全部节点，要么把文档
+     改成「`tonecurve` 的 calls=1（trace 打印其余节点）」。
+   - `:701` 写「八条 release 单线程合计 142.53 s」，报告 §0 同时给 149.50 / 142.53 / 146.50 三个总数，没说哪一轮
+     是最终完整轮。两处取同一个数（并注明是首轮还是最终轮）。
+
+10. `apps/lightamer-cli/README.md:23` —— 措辞与覆盖面：「四道四硬门」读不通（应为「四道门各自的四硬门」）；
+     罗列里漏了 `reachability_probe`（ORACLE §22 把它算在八条里）。一行内补齐即可。
+
+11. `.work/gsd/phases/rust-core/waves/B143A2-REPORT.md:6-9` —— 报告把文档/报告/评审日志列为第二个提交，
+     但当前 `git status` 里 `docs/ORACLE-BASELINE.md`、`docs/PIPELINE.md`、`apps/lightamer-cli/README.md` 是已改未提交，
+     `B143A2-REPORT.md` 与 `B143A2-review.log` 是未跟踪。按报告自己的计划这不算缺陷，但收割时必须确认那个
+     `docs(rust-core): record the B14-3a-2 lane` 提交真的落下来，否则本波的读数只活在未跟踪文件里。
+
+======================================================================
+已核过、无问题的项（对应任务书的逐条检查）
+======================================================================
+
+- **`run` 逐字节不变**：与 `git show HEAD~1:apps/lightamer-cli/src/develop_probe.rs` 的旧 `run` 对照，
+  `started` 仍在最前、`decode_file`/`chain`/`apply_blends`/`apply_mask`/`final_frame_for` 顺序不变，
+  `export_pipe` 的参数（image 尺寸 + final_out 尺寸）与旧 `render_chain` 内的构造逐值相同；
+  `finish_probe` 的四个 `println!` 格式串与旧 `run` 逐字相同；`total_ms` 仍从 `started` 起算。
+- **`run` 不二次解码**：`run` = `prepare` + `export_pipe` + `render_pipe` + `finish_probe`，没有走
+  `render_with_pipe`（后者会再 `prepare` 一次）。
+- **`render_chain` 零行为变化 / 四个调用者零改动**：新体 = `export_pipe` + `render_pipe`，与旧体逐行等价
+  （`cancel`、`RenderRequest` 六个字段、`last_trace` 投影、`rendered.frame().clone()` 全同）；调用者是
+  `ashift_demo.rs:290`、`crop_demo.rs:127`、`curve_demo.rs:342`、`lens_demo.rs:187` 四个，`9fdf5b8d` 未触
+  （`--stat` 只两文件），签名与 tag 未变。
+- **唯一新增公开项**：`render_with_pipe` 有文档注释与 `# Errors`；`prepare`/`render_pipe`/`finish_probe`/`Prepared`
+  都是私有。`ProbeRequest` 零新字段（`develop_probe.rs:31-71` 与 `base_request` 的 13 个字段逐一对应）。
+- **两边参数同源**：四门的几何/被蒙版模块都用同一函数或同一字面量构造（`rot3()`、`free_box()`、
+  `tone_rgb_linked()`、`FlipParams::from_bits(5)`+`req.flip=Some(5)`、`manual_plus_1ev()`+`Some(1.0)` 与
+  `exposure_params(1.0)` 的七个键逐值相同）；`MaskSpec` 与 `MaskGroup` 由同一个 `circle` 变量构造
+  （`:330-346`），组数 (0.30, 0.65, r 0.12, border 0.04) 一致。
+- **`mask_num` 替换**：预计数 = `1 + members.len()` = 2，替换后计数 = 2，`xmp.rs:1292-1316` 的
+  `emit_mask_row` 确实硬编码 `"0"`；几何条目在前、带蒙版条目在后的构造正确。
+- **判别与正对照**：去几何的基线按尺寸或 mean ≥ 1.0 判落（`:717-736`）；flip 的蒙版级正对照是基线对基线
+  （同几何、圆心 (0.65, 0.30)），不比几何差，语义正确。
+- **四硬门 + 覆盖率 + sha + 偏好 + 临时目录**：`assert_four_gates`（位深/通道/尺寸/mean<1/in_tol>0.9999/
+  三通道均差<1/255）与 `mask_gate.rs:667-691` 同口径；覆盖率另判 ≥0.99；`print_png_sha` 对两边都打印；
+  `prefs_pair`/`assert_prefs_unchanged` 在每条门前导出、最后比字节；`remove_dir_all` 只在断言通过后执行，
+  失败保留现场。`xmp_with_geometry` 的第二个计数断言不是空转——`replace` 若因模板漂移打不中，这里会归零。
+- **SAFETY 与 unsafe 面**：`#![allow(unsafe_code)]` 与 `flip_crop_gate.rs:21-22` 同形，workspace 是
+  `unsafe_code = "deny"`（可被 allow 覆盖，不是 forbid），只有一处 `set_var`，注释在场（前提欠一句，见 minor 6）。
+- **分块预算**：lens 1.1 GB 落在「lens 的 footprint 下界 707.8 MB ~ lens 的 4.5× fit 门 1.59 GB」之间，
+  且让 colorout 的 1.06 GB 不再分块——`check_footprints`（`crates/lightamer-pipeline/src/render.rs:985-1021`）
+  与 `decide`（`tiling.rs:143-146`）的算式对得上；同尺寸节点不可分块的结构论证成立（footprint 下界 2F 与
+  fit 门 2F 相等），门用 `calls == 1` 钉住。900 MB → 1.1 GB 的偏离报告 §1 有记。
+- **缓存演示**：首轮 `all(!hit)`；第二轮 `exposure` 之前全 `hit` 且 `process_calls == 0`、`exposure` 与其后
+  全 `!hit`；两次 PNG 字节不等；`masked_at = 4 of 7` 与链序一致。
+- **引擎两对**：`flip` 用 `exposure_params`，`tonecurve` 用公开的 `tonecurve_params`；逐字节断言用带两边
+  长度的 `assert!`（Vec 的 `assert_eq!` 会打印整包字节，这里没有沿用 `mask_gate` 的坏形态）。
+- **内存 / 隐私 / 隔离**：一次一门一对全帧；样张只经 `sample_path` 定位 `~/Library/.../TestRAW` 下的 CC0
+  单个文件，不列目录、不读用户照片；基线用 `--configdir/--cachedir/--tmpdir` + 空 `XDG_DATA_HOME` 隔离，
+  `defaults export` 只读不写真实域。
+- **文档与实跑一致性**：ORACLE §22 的四个 mean（0.002181 / 0.149104 / 0.002359 / 0.003173）、max/p99/p95、
+  in_tol、三通道差、判别（lens 2351.421522 / 65535 / 9676）、正对照（695.393833 / 17335 / 12484）、
+  分块差（119 / 0.089343 / 1 与 119 / 0.088681 / 1）、缓存（4 of 7）、引擎逐字节尺寸，与报告 §3 和代码里的
+  `printf` 字段逐一对应；PIPELINE 收口句与 §22 同结论；README 的命令行（`--test mask_transform_gate`）与文件名一致。
+- **报告章节**：0 摘要 / 1 偏差 / 2 设计 / 3 读数（3.1–3.7）/ 4 评审 / 5 技能偏差 / 6 遗留齐全；§1 记录的
+  exposure 不可分块、`mask_num` 非渲染前提、lens 接缝、预算数字与代码一致。
+- **不构成问题的既有形态**：`Residual`/`best_alignment`/`assert_four_gates`/`export_prefs`/`run_baseline`
+  与 `mask_gate.rs` 重复 ~150 行——是本仓各门文件自持机件的既有惯例（`blend_mode_gate.rs` 同形），不按
+  ponytail 判缺陷；`pin_lensfun_db` 与 `flip_crop_gate.rs` 逐字相同，跨测试二进制共享需上提 `tests/common`，
+  属可选清理。

@@ -1,0 +1,113 @@
+PASS / 0 error + 5 minor
+
+审的对象：`HEAD` = `20021522 fix(cli): address the first mask-transform review`，其父 = `9fdf5b8d`。
+只读 `git show` / read / grep，没有跑渲染、没有跑门、没有碰基线二进制、没有改仓库文件；未读图。
+上一轮日志（`B143A2-review.log`，3 error + 8 minor）是唯一对照输入。三份技能已读
+（ohmyrust / rust-best-practices / ponytail），本仓口径（公开项写文档注释、错误类型手写、
+不跟「一测一断言」）优先。
+
+三个 error 全部闭合；八条 minor 里七条闭合，minor ①（`mask_num` 措辞）未改，且报告 §4 声称
+已处置。修复另带出四处文字性缺陷（两处仍是旧 factor 3 的算式、`render_with_pipe` 新增的一句
+把 kind 的影响说小了、报告 §0 的提交描述与 `HEAD` 不符），都不影响行为，按 minor 记。
+
+======================================================================
+三个 error
+======================================================================
+
+1. `apps/lightamer-cli/tests/mask_transform_gate.rs:1109-1113`（原 1110-1112）—— **已处置，算式与
+   代码相符。** 新注释：`crop` footprint 553 MB（`5760×3840×16 = 353.9 MB` + `4320×2880×16 =
+   199.1 MB`，与设计评审 `B143A2-design-review.log:61` 的两个数一致）在 580 MB 内；
+   `tonecurve` 的 fit 门 `2 × 199 MB = 398 MB`（`TilingReq::default_for`
+   `crates/lightamer-iop-traits/src/tiling.rs:40-45` 对同尺寸给 factor 2）低于 580 MB，所以全整幅；
+   「没有换算节点」与 `:1222-1227` 的 `calls == 1` 断言同口径。旧的「597 MB 3× 面」窗口已不在
+   这里出现。
+2. `:1206-1207`（原 1202-1204）—— **已处置。** Lab 腿改为「crop 缩小帧；580 MB 下每节点全整幅
+   （见预算注释），trace 钉住这个读数」；「560 MB tiles it」与 factor 3 全删，不再与
+   `:1222-1236` 的 `calls == 1` 相反。
+3. `:1422`、`:1469` —— **已处置。** 两行分别指向 `develop_probe.rs:438`（`flip_params`）与
+   `:446`（`crop_params`）；`grep -n "develop_probe.rs" mask_transform_gate.rs` 命中 2 处。
+   字面量逐键核对：flip = `{"orientation":{"type":"int","value":5}}` 与 `flip_params(5)` 相同；
+   crop 的 `cx/cy/cw/ch = 0.25/0.25/0.75/0.75`、`ratio_n/ratio_d = -1/-1` 与 `free_box()`
+   （`:440-449`）逐值相同，`crop_params` 只是把同一组值包成 `{"type":…,"value":…}`。
+   （上轮 error ② 里「顺带」建议的 `engine_set` 圆心/半径/羽化注释未加——那是建议不是条目，不计。）
+4. `:48-54` —— **已处置。** 文件头不再声称「一次只持有一对」，改为四门最多四张 22 MP RGB PNG
+   ≈ 528 MB、分块腿每对 `diff_stats` 后立刻释放。分块腿三对 PNG 全部在 `diff_stats` 之后
+   `drop(a); drop(b);`（`:1175-1176` lens、`:1205-1206` lens-bare、`:1247-1248` crop），
+   `drop` 之后只读 `max/mean/p99`，没有再用 `a`/`b`；`:1309-1314` 的缓存腿只 `std::fs::read`
+   压缩 PNG 字节，不持解码图。
+   注（不是缺陷）：`run_gate` 实际同时最多 3 张（`control_image` 在 `:699-716` 的 if 块内，
+   块尾即释放；`bare_image` 在 `:731` 才读），所以「at most four / two pairs」是保守上限，
+   不是假述——上轮的错在「声称一对而实际六张」，这次不会。
+
+======================================================================
+八条 minor
+======================================================================
+
+5. `apps/lightamer-cli/tests/mask_transform_gate.rs:836-839` —— **未处置。** 原文未改：仍写
+   「The `mask_num` patch is the fixture's premise … so the masked entry must not log
+   `blend with form`. A rejection also counts.」而同一函数 `:863-866` 的实测注释写「基线在
+   `mask_num` 全 0 时仍记 `blend with form`」，`docs/ORACLE-BASELINE.md:650-651` 与报告 §1
+   （同文件 `:41-45`）都写「替换是语义卫生，不是渲染前提」。两处正面相反。
+   报告 `:164` 的「minor ① `mask_num` 对照注释按实测措辞」与代码不符。
+   修法：把 `:836-839` 改成「这条对照的读数是开放的：被拒或仍 `blend with form` 都记录；实测是
+   后者，所以门不靠 `mask_num` 归属，替换只为语义正确」，并把报告 §4 的 minor ① 行同步。
+6. `apps/lightamer-cli/src/develop_probe.rs:731-732` —— **部分处置，并引入一句错话。** 第一句
+   「最终帧按 `PipeKind::Export` 的行算，同 `run`」正确（`prepare` 里 `final_frame_for(...,
+   PipeKind::Export, ...)`）；第二句「the pipe's own kind only changes its budget and cache
+   quota」与代码相反：`build_chain` 把 kind 交给每个 commit（`crates/lightamer-pipeline/src/
+   chain.rs:291-306`、调用点 `render.rs:423`），`final_frame_for` 自己的文档（`chain.rs:389-391`）
+   也写着「kind-gated legs like crop's exporting arm read it」，而这句话恰好抹掉了它想警示的风险
+   （`Full` 管子 + Export 帧会把 kind 门控模块的帧算错）。
+   修法：删掉「only」句，或改成「kind 也会到每个 commit（crop 的 exporting 臂就是 kind 门控）；
+   这条腿因此只适合无 kind 门控模块的链」。
+7. `:146-149` —— **已处置。** `pin_lensfun_db` 的 SAFETY 补上「runs single-threaded
+   (`--test-threads=1`)」，这正是 `std::env::set_var` 不安全所依赖的前提；文件头 `:40-46` 与
+   README 的命令行都带 `--test-threads=1`，自洽。
+8. `:965` —— **已处置。** ashift 门传 `Some((5953, 4136))`；与报告 §3.1（`B143A2-REPORT.md:96`）
+   和 `docs/ORACLE-BASELINE.md:665` 的 ashift 输出（同一占位 = 5953×4136）、以及
+   `B102-REPORT.md:200` 的 rot3 `out (0,0,5953,4136,1.0)` 三方一致。
+9. `:1438-1440`、`:1491` —— **已处置。** 两处都注明空 `patch` 是合并而非重置，并指向
+   「engine `merged_settings`」；`crates/lightamer-engine/src/develop.rs:501-503` 逐键
+   `insert`，`{}` 确为空操作。
+10. `docs/ORACLE-BASELINE.md:685`、`:702` —— **已处置。** `:685` 改成「trace 里八个节点全
+    `calls=1`（断言钉住 `tonecurve` 的那一行）」——与门只断言 `tonecurve`（`:1228-1236`）一致；
+    `:702` 改成「八条 release 单线程合计 146.50 s（过程轮 142.53 s）」，与报告 §0（`:14-16`）
+    同两个数、同一归属（最终轮 / 过程轮）。
+11. `apps/lightamer-cli/README.md:23` —— **已处置。** 「四道四硬门」改为「四道整链门（四硬门 +
+    基线侧判别 + flip 蒙版级正对照）」，并列里补上「`-d pipe` 可达性」；`run_baseline_raw`
+    `:180-182` 确有 `-d pipe`，措辞有代码支撑。
+12. 文档/报告是否进提交 —— **部分处置。** `HEAD` 已带 `docs/ORACLE-BASELINE.md`（+63）、
+    `docs/PIPELINE.md`、`apps/lightamer-cli/README.md`、`B143A2-REPORT.md`、
+    `B143A2-design-review.log`，读数不再只活在未跟踪文件里。但 `B143A2-review.log` 仍未跟踪，
+    且报告 §0（`:6-11`）描述的是一个并不存在的 `docs(rust-core): record the B14-3a-2 lane`
+    提交、并称其中含「两份评审日志」；实际提交信息是 `fix(cli): address the first mask-transform
+    review`，只含设计评审日志。
+    修法：收割时把 `B143A2-review.log` 与本文件一并加入，并把 §0 的提交清单改成实际提交。
+
+======================================================================
+修复带出的文字缺陷（抽查）
+======================================================================
+
+13. `apps/lightamer-cli/tests/mask_transform_gate.rs:1109-1110`（`LENS_TILE_BUDGET` 注释）——
+    **旧 factor 3 残留，与新注释自相矛盾。** 仍写「`colorout`'s 3× frame (1.06 GB) still fits」；
+    `colorout` 没有自定义 `tiling`（trait 默认实现 `crates/lightamer-iop-traits/src/module.rs:
+    186-189` → `default_for`，同尺寸 factor = 2），fit 门是 `2F = 707.8 MB`，不是 1.06 GB。
+    结论「只有 lens 分块」不受影响（707.8 MB ≤ 1.1 GB 同样成立）。
+    修法：改成「`colorout` 的 fit 门 2F = 707.8 MB 仍低于预算」。
+14. `B143A2-REPORT.md:55-57` —— **同一旧 factor 3 残留。** 预算段落仍写「tonecurve 用 580 MB
+    （crop footprint 553 MB 与 3× 面 597 MB 之间）」，与 `:1109-1113` 新注释的「fit 门
+    2 × 199 MB = 398 MB」相反（新注释末句还明说「an earlier "factor 3" reading was wrong」）。
+    修法：改写成「553 MB footprint、398 MB fit 门，580 MB 落在两者之间」。
+15. 其它抽查（无问题）：`drop(a)` 之后无再用（三腿逐行核）；ashift 期望尺寸与实测一致
+    （见第 8 条）；报告 §0/§3 与 ORACLE §22 的耗时与 `calls` 口径一致（见第 10 条）；本次修复
+    不触渲染路径、不触四个 demo 调用者、不新增公开项（`--stat` 只有注释、`drop` 与一个断言
+    实参），没有发现编译层面的新问题（只读静态核对，未编译——按任务书不跑构建）。
+
+======================================================================
+未做 / 风险
+======================================================================
+
+- 按任务书没有跑门、没有跑渲染，也没有读图；ashift 与四门读数只能与已入库报告、ORACLE §22、
+  B102-REPORT 交叉核对，未复跑验证。
+- 上一轮 minor ①（`mask_num` 注释）仍是唯一一条「代码与自己的实测注释相反」的遗留；它在纯
+  注释面，不影响门的行为，但报告里「全部处置」的说法必须先改，否则与本文件冲突。

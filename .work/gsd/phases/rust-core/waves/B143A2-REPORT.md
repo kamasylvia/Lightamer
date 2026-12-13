@@ -53,8 +53,9 @@
 - **clippy 驱动的小修**：`engine_set` 的 patch 改传引用、可达性用例加类型别名、判别分支改
   `==` + else、let-chain 合并、`raw{line}`；均为等价改写，最后又跑了一轮八条门（全绿）。
 - **预算数字**：lens 由评审建议的 900 MB 改为 **1.1 GB**（同窗口 707.8 MB–1.59 GB，且让
-  `colorout` 的 3× frame 1.06 GB 不再分块，接缝归因干净）；tonecurve 用 **580 MB**（crop
-  footprint 553 MB 与 3× 面 597 MB 之间），实测该节点 calls=1。
+  `colorout` 自身的转换使它 factor 3（1.06 GB）仍在预算下、不分块，接缝归因干净）；tonecurve
+  用 **580 MB**（crop footprint 553 MB 之上；同尺寸节点 factor 2 的 fit 门 398 MB 之下，
+  故全整幅），实测该节点 calls=1。
 
 ## 2 设计
 
@@ -165,8 +166,15 @@ ashift 的 max 40251 是极少数边缘像素（p99=1、p95=1、均值 0.149）�
     ③ `pin_lensfun_db` 的 SAFETY 补单线程前提；④ ashift 门补 `Some((5953, 4136))`；
     ⑤ 引擎空 `patch: {}` 合并注释；⑥ ORACLE 的 calls 断言措辞与耗时；⑦ README 措辞与可达性门；
     ⑧ 文档/报告/日志进收尾提交。
-- **自审第二轮**（`B143A2-review-2.log`）：结论与处置见收尾提交前的最后一段（本轮以第一轮
-  报告为对照输入，只审 fix 提交与文档）。
+- **自审第二轮**（`B143A2-review-2.log`）：**PASS / 0 error + 5 minor**。三个 error 全部闭合；
+  5 条 minor 全部处置（收尾提交）：
+  - `mask_num` 对照注释与实测相反 → 改为实测措辞（不替换仍 `blend with form`；替换是历史 1
+    的语义卫生）。
+  - `render_with_pipe` 的「kind 只影响预算与缓存」不准确 → 改为「kind 仍到达链提交（kind 门控
+    模块行为），最终帧按 Export 计算」。
+  - `LENS_TILE_BUDGET` 注释的 `colorout` 3× 算式 → 注明那是 `colorout` 自身转换的 factor 3；
+    报告 §1 删掉按错误 factor 3 写的「597 MB」区间。
+  - 本轮日志由评审实例自己写，随收尾提交入库；报告 §0 的提交清单随之成立。
 
 ## 5 技能偏差
 

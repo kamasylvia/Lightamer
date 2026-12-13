@@ -833,9 +833,10 @@ fn reachability_probe() {
         }
     }
 
-    // The `mask_num` patch is the fixture's premise: without it the mask rows
-    // point at the geometry entry (history 0), which cannot blend, so the
-    // masked entry must not log `blend with form`. A rejection also counts.
+    // Measured: the pinned baseline still logs `blend with form` with every
+    // `mask_num` left at 0, so it does not gate this fixture on the row's
+    // entry number. The patch stays because the masked entry is history 1;
+    // the four-gate agreement, not the row number, proves the fixture.
     let doc = xmp::emit_xmp_with_masks(
         DNG22.file,
         &[
@@ -1106,8 +1107,9 @@ fn print_trace(pipe: &Pipe, label: &str) {
 /// node only tiles when `factor × output` exceeds the budget. At 22 MP the
 /// same-size `exposure` (factor 2) can therefore never tile (its footprint
 /// minimum equals the fit bound); `lens` (factor 4.5) can. 1.1 GB sits in
-/// lens's window (707.8 MB .. 1.59 GB) while `colorout`'s 3× frame
-/// (1.06 GB) still fits, so only `lens` tiles.
+/// lens's window (707.8 MB .. 1.59 GB) while `colorout`'s own conversion
+/// makes its factor 3 (1.06 GB), still below the budget, so only `lens`
+/// tiles.
 const LENS_TILE_BUDGET: u64 = 1_100_000_000;
 /// At 580 MB the `crop` footprint (553 MB) fits, while `tonecurve`'s fit
 /// bound (2 × 199 MB = 398 MB) is below it — so every node stays whole-frame
