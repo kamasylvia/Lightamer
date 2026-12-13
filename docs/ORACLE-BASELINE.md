@@ -640,3 +640,66 @@ DNG 上声明形状（0.5/0.5，r 0.25，b 0.05）→ 圆心 **(2820, 1879)**、
 `apps/lightamer-cli/tests/mask_gate.rs` 的 `ellipse_matches_baseline`（22 MP 两档 + 区域
 正对照）与 `mask_engine_ellipse_export_matches_probe`（引擎 == 探针逐字节）。
 黄金 `fixtures/oracle/expected-g13-exposure-ellipse.xmp`。
+
+## 22 画出来的蒙版穿过几何模块（B14-3a-2，2026-12-14）
+
+**门**：`apps/lightamer-cli/tests/mask_transform_gate.rs`（八条 `#[ignore]`：四道 22 MP 整链门、
+可达性读数、分块差图、缓存命中、引擎两对）。蒙版夹具 = 圆 (0.30, 0.65)、半径 0.12、羽化 0.04
+（按未裁剪 5920×3950 归一化；离轴，避开 flip/转置的不动点）。基线 XMP = 几何条目在前（旧式默认
+blend）+ 带蒙版条目在后（`BlendParams::shaped`，RGB display 或 Lab）；`emit_mask_row` 硬编码
+`mask_num="0"`，门内把两条历史的蒙版行替换为 1 并断言命中数 = 1 + 成员数。实测：不替换时基线
+仍记 `blend with form`（该二进制不按 `mask_num` 归属这一夹具），替换是语义卫生，不是渲染前提。
+
+**基线链序（`-d pipe` 原始行，flip 变体）**：`get dimensions` → `rawprepare`(100, 5920×3950 →
+5760×3840) → `highlights`(500) → `demosaic`(900) → `flip`(1900, 5760×3840 → 3840×5760) →
+`pipe starting`（3840×5760）→ `finalscale`(8900)；回程 ROI IN = flip → demosaic → highlights →
+rawprepare。非几何模块（temperature / exposure / colorin / colorout）不出现在 ROI 表；exposure
+的混合行在 flip 之后：`... [export] exposure ... 3840x5760 ... IOP_CS_RGB, BLEND_CS_RGB_DISPLAY`。
+四个几何的 `-d pipe` 日志都出现 `blend with form`。
+
+**四道门读数**（最优偏移均 (0,0)，覆盖率 1.0；16 位 LSB）：
+
+| 门 | 输出 | mean | max | p99 | p95 | in_tol | 三通道均差 |
+|---|---|---|---|---|---|---|---|
+| flip 5 + 蒙版 exposure | 3840×5760 | 0.002181 | 1 | 0 | 0 | 1.000000000 | 2.7e-9 / 1.2e-8 / 7.2e-9 |
+| ashift rot3 + 蒙版 exposure | 5953×4136 | 0.149104 | 40251 | 1 | 1 | 0.999999553 | 1.7e-7 / 1.2e-7 / 9.4e-8 |
+| lens auto + 蒙版 exposure | 5760×3840 | 0.002359 | 1 | 0 | 0 | 1.000000000 | 2.8e-9 / 1.2e-8 / 8.4e-9 |
+| crop + 蒙版 tonecurve（Lab） | 2880×1920 | 0.003173 | 4 | 0 | 0 | 1.000000000 | 1.6e-8 / 1.8e-8 / 2.0e-9 |
+
+ashift 的 max 40251 落在极少数边缘像素（p99 = 1、均值 0.149），四硬门按定义通过。
+
+**判别**（同一蒙版、同一带蒙版模块，基线去掉几何条目）：
+- flip：尺寸 3840×5760 对 5760×3840；crop：2880×1920 对 5760×3840；ashift：5953×4136 对 5760×3840。
+- lens（同尺寸）：mean **2351.421522**、max 65535、p99 9676。
+- 蒙版级正对照（flip 同几何、圆心换到 (0.65, 0.30)）：mean **695.393833**、max 17335、p99 12484。
+
+**引擎两对**：`develop.set` 的 flip 5 + 蒙版 exposure、crop + 蒙版 tonecurve，导出与探针链
+**逐字节**相同（带两边长度的 `assert!`）：3840×5760 与 2880×1920。
+
+**分块差图**（`Pipe::with_budget_and_floor`）：
+- lens 1.1 GB（lens 9 次 process；demosaic / exposure / colorin / colorout 各 1 次）：带蒙版
+  untiled 对 tiled 的 PNG **max 119 / mean 0.089343 / p99 1**；去掉蒙版与 exposure 的对照
+  **max 119 / mean 0.088681 / p99 1**。结论：lens 的分块不是逐位——逐块重采样的网格在块边界
+  重启（与蒙版无关；同一接缝在无蒙版对照里复现）。任务书预期的 0/0/0 不成立，门用 max ≤ 1024
+  （1 LSB8）的接缝上限。
+- crop + 蒙版 tonecurve 580 MB：trace 里八个节点全 `calls=1`（断言钉住 `tonecurve` 的那一行），
+  差图 **0 / 0 / 0**。结构原因：同尺寸节点的
+  缺省 tiling factor = 2，`check_footprints` 的下界（输入+输出 = 2F）恰好等于 `decide` 的 fit
+  门（2F ≤ 预算），所以这类节点恒不分块；「只有 exposure 自己被分块」不可达。
+- 「lens 与 exposure 两行都 >1」同样不可达：exposure 即上述同尺寸节点。实测 trace 里 lens 9 次、
+  exposure 1 次。
+
+**缓存命中**（同一个 `Full` 管子，6 GiB 预算 / 8 槽 / 3 GiB 面额；链 = 带圆蒙版的 exposure，
+无几何）：第二次渲染 rawprepare / temperature / highlights / demosaic `hit=true calls=0`；
+exposure（半径 0.12 → 0.14）、colorin、colorout `hit=false calls=1`；两次 PNG 字节不同。
+
+**反向对照**（临时改 → 跑门 → `git checkout --` 还原）：
+1. `ChainSpace` 两个批量方法改恒等：四道门全红——flip mean 660.589564（in_tol 0.899274）、
+   ashift 75.686597（0.972261）、lens 137.157879（0.963578）、crop 436.986001（0.874808）。
+2. 探针链丢掉 flip 节点：flip 门在链序断言红（7 个 id 对 8 个）。
+3. 引擎 `merged_settings` 不写 flip 的 orientation：引擎对在尺寸断言红（5760×3840 对 3840×5760）。
+
+**耗时与机器线**：八条 release 单线程合计 146.50 s（过程轮 142.53 s）；每次门跑前 `Scripts/machine-guard.sh` 通过、
+`memory_pressure` 空闲 61–66%。基线 PNG 的 sha 逐次不同（PNG 元数据块），像素门才是证据；我方
+PNG 的 sha 跨轮稳定（flip `48cd3f83…`、ashift `0ccd4353…`、crop `a46231d1…`）。每条门在首次
+基线前与最后一次后 `defaults export org.darktable`，两份逐字节相同（全部通过）。

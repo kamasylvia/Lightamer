@@ -728,6 +728,8 @@ fn finish_probe(
 /// cache survive across calls), writing the same 16-bit PNG and printing the
 /// same summary as [`run`]. The integration gates use it to force tiling
 /// (`Pipe::with_budget_and_floor`) and to render twice through one cache.
+/// The final frame always comes from the dimensions row for `PipeKind::Export`,
+/// like [`run`]; the pipe's own kind only changes its budget and cache quota.
 ///
 /// # Errors
 ///

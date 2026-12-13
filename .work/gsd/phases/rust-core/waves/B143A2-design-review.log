@@ -1,0 +1,129 @@
+GO
+
+# B14-3a-2 设计评审（只读；实读源码与任务书；未跑 cargo / 渲染 / 基线；未读图）
+
+评审对象：`.work/gsd/phases/rust-core/waves/B143A2-prompt.md` §0–§2、`B143-preflight.md` §3–§5、`B143A1-REPORT.md`，以及树上已落纸的实现：
+`apps/lightamer-cli/tests/mask_transform_gate.rs`（1295 行，已含四道门 + 可达性 + 分块 + 缓存 + 引擎对）、
+`apps/lightamer-cli/src/develop_probe.rs`（`run` 已拆成 `prepare` / `render_pipe` / `finish_probe`，`render_with_pipe` 在 `:735`）。
+即：产品侧的唯一新增（`render_with_pipe`）已经实现，评审按「设计 + 实读代码」双轨判，D1–D8 逐条给结论与定位。
+
+结论：**GO**，但 D2 / D4 / D8 各有一条「跑门之前先改」的必修（见文末清单），D1 / D3 / D5 / D6 / D7 为「成立，附条件」。
+
+---
+
+## D1 两条历史的 `mask_num="0"` 替换 + 几何条目排在前
+
+**结论：成立，采用替换方案；不要改成「带蒙版条目放第 0 条」。**
+
+依据（实读）：
+- `apps/lightamer-cli/src/xmp.rs:1303` 把 `darktable:mask_num="0"` 写死；该字符串在整个写端只此一处（`grep mask_num` 在 `apps/lightamer-cli/src` 只命中 `:1303`），所以「命中数 = 1 + 成员数」是精确的、可断言的。
+- `xmp.rs:865-866`：历史条目号 = `entries.iter().enumerate()` 的 `darktable:num`；`xmp.rs:859`：`history_end = entries.len()`。因此 `[几何, 带蒙版]` 时带蒙版条目的 `num` 恰是 1，蒙版行必须写 1 —— 替换是语义正确的，不是凑数。
+- 实现处 `mask_transform_gate.rs:465-502`：先断言原串命中 `rows = 1 + members.len()` 次，再断言替换后 `mask_num="1"` 命中同数；失败即红。这是可机检的，不依赖基线运气。
+- 「几何条目在前」不影响渲染：基线的模块次序由 `iop_order`（`v50_order`，预检 §1.1）决定，不由 XMP 历史条目的书写次序决定；几何在前的意义是「照抄一次自然的编辑时序（先 flip 后 exposure）」，并且把 `mask_num` 的手术集中在一处。
+- 关键的一点：**「替换对了」本身已被可达性门间接证过**——几何条目（flip / crop / ashift / lens）都不带 `SUPPORTS_BLENDING`（预检 §7 订正条），所以 `blend with form` 只可能来自带蒙版的那一条；`mask_transform_gate.rs:727-731` 对四个几何逐个断言 `blend with form`，`run_gate` 的 `:592-601` 同样断言。若 `mask_num` 指错条目，这一行不可能出现（或基线报 `stored blend params rejected`，`:190-198` 已断言其不出现）。
+- 反方案（蒙版条目放 0）虽也能让 `mask_num="0"` 正确，但它把「蒙版行必须指到自己的历史条目」这条规矩藏起来，且让夹具的编辑时序与真实 dt 历史相反；一旦将来有第二条带蒙版的条目就会失效。不取。
+
+附带要求（非阻塞）：
+- 可达性那一步值得再加一个**对照读数**：同一个 XMP 不替换（`mask_num` 全 0）跑一次，看 `blend with form` 是否消失或静默落到 flip。若两次逐字节相同，说明基线根本没按 `mask_num` 归属，整条夹具的前提要重判（这比「命中了 1 次」更强）。目前 `reachability_probe`（`:681-739`）没有这一条。
+
+## D2 判别：基线去掉几何 → 尺寸不同或 `mean_lsb ≥ 1.0`
+
+**结论：可接受，但判别力只证到「几何条目被基线吃了」，没证到「蒙版位置被比较」；加一条蒙版级对照（至少 flip 一道）。**
+
+依据与问题：
+- 实现 `mask_transform_gate.rs:626-660`：尺寸不同只打印，尺寸相同才 `assert!(mean ≥ 1.0)`；`best_alignment` 只扫 ±1px（`:305-322`）。对 flip / crop 尺寸必然不同（3840×5760 vs 5760×3840；4320×2880 vs 5760×3840），对 ashift / lens 整幅几何不同、均值远超 1。四条判别都能红——「门能失败」成立。
+- 但这四条提出的都是**几何级**差异：把几何去掉，整幅画面就变了，与蒙版落在哪里无关。所以它证明不了「蒙版错位时门会红」。真正证明这一点的是 D7①（把 `ChainSpace` 改恒等、尺寸不变、只有蒙版错位）——那一条在反向对照里，不在门里。门本身对蒙版有牙齿（我方与基线是两套独立实现，蒙版错位门就红），所以不是漏洞，但「判别」这一节的说服力比任务书以为的弱。
+- 另注意：`xmp_without_geometry`（`:503-519`）是单条目，`mask_num="0"` 天然正确，不要再套替换（否则断言命中数会红）。
+
+建议（各 1 次基线渲染，时间允许就做 flip 一道）：基线与门用**同一几何**、只把圆的圆心镜像（如 (0.70,0.35)）→ 断言四硬门不过。这才是蒙版级的「门能失败」正对照，成本最低。
+
+## D3 `run` 的切法（`render_with_pipe`）
+
+**结论：成立；实读的落法比任务书设想的更好（保留 `render_chain` 薄包装，四个 demo 调用者零改动），三点必须守住。**
+
+依据：
+- 原 `run` 的后半段 = `render_chain`（`develop_probe.rs:507-524`）自己建 `export_pipe` 再 render + `last_trace`。现在 `render_chain` 只做「建管 + 转发 `render_pipe`」，`run`（`:593-612`）= `prepare` + `export_pipe` + `render_pipe` + `finish_probe`；`render_with_pipe`（`:735-747`）= `prepare` + `render_pipe` + `finish_probe`。`run` **没有**调用 `render_with_pipe`，不存在二次解码。✓
+- 任务书写「`render_chain` 的五个 demo 调用者改为 export_pipe+render_pipe」——实读是四个（`ashift_demo.rs:290`、`crop_demo.rs:127`、`curve_demo.rs:342`、`lens_demo.rs:187`），且**不需要改**：`render_chain` 保持签名就是最小改动，也符合 §0 第 4 条「只许加一个很小的公开辅助函数」。按现状不动。
+- 必须守住的点：
+  1. `run` 的输出/打印逐字节不变：`finish_probe` 的五行打印（`:698-720`）与旧 `run` 的逐行一致，`total_ms` 由 `started` 从 `prepare` 之前起算（`:594`、`:742`），保持不变。✓ 报告里按 §0 要求单列该函数并给「行为不变」的证据（既有门 + 探针单测）。
+  2. `render_with_pipe` 的文档注释写清「管子由调用方拥有，预算与缓存跨调用存活」「同 `run` 同 PNG 同打印」（`:729-734` 已写）。公开项写文档注释，符合本仓口径。
+  3. `render_pipe` 用 `input_id: 1 / process: 1`（`:541-546`），跨两次调用必须一致，否则缓存演示的命中全废——现状一致 ✓；缓存演示的两次请求也不得改这两个值（`ProbeRequest` 里没有这两个字段，安全）。
+
+## D4 分块差图：exposure 不可自分的结论与预算数字
+
+**结论：「同尺寸 exposure 结构上不能分块」成立，且比任务书说的更宽——任务书 §2.3 要求的「lens 与 exposure 两行处理次数都大于 1」在同一预算下同样不可达。预算数字合法但余量太小，必须改大（必修 1）。**
+
+依据：
+- `crates/lightamer-pipeline/src/render.rs:989-1021`：每节点 `input + output + 2×floor ≤ cap`；`floor = 0` 时即 `2F`。
+- `crates/lightamer-pipeline/src/tiling.rs:140-146`：`factor×frame + overhead ≤ budget → NoTiling`。
+- `exposure` 没有覆写 `tiling`（全仓 `fn tiling` 只在 finalscale / highlights / overexposed / cacorrectrgb / lens / demosaic 六处），走 `lightamer-iop-traits/src/module.rs:186-189` → `TilingReq::default_for`（`crates/lightamer-iop-traits/src/tiling.rs:33-57`），同尺寸时 `factor = 1 + out/in = 2`。于是：要分块需 `budget < 2F`，要过 footprint 需 `cap ≥ 2F`；**矛盾**。exposure 恒不分块，与任务书要求的「只有 exposure 自己被分块」和「lens 与 exposure 都 >1」都不可能。
+- 可分的两个：`lens`（`crates/lightamer-iop-geom/src/modules/lens/mod.rs:1208-1230`：`factor 4.5`、`maxbuf 1.5`、`overlap 4`）与 `tonecurve`（`crates/lightamer-iop-display/src/modules/tonecurve/mod.rs:117` 带 TILING；`render.rs:615-619` 的 `convert` 给它 `+1` → `factor 3`）。
+- 数字：`5760×3840×16 = 353,894,400` ✓；crop 0.75² 后 `4320×2880×16 = 199,065,600` ✓。
+- 窗口：
+  - lens：`2F = 707,788,800 < B < 4.5F = 1,592,524,800`。现状 `LENS_TILE_BUDGET = 2F + 12,000,000 = 719,788,800`（门 `:941`）——**合法但只有 12 MB 余量**，且 `available = B - 2F` 只有 12 MB，`settle_tile_size` 会缩到 ~400×270 的瓦片、约 15×15 = 225 次 lens `process`（`tiling.rs:226-266`），既慢又贴着 footprint 下限。
+  - tonecurve：真实下界不是 `2F'`（398.1 MB）而是 **crop 节点的 footprint** `F + F' = 552,960,000`；上界 `3F' = 597,196,800`。现状 `TONECURVE_TILE_BUDGET = 2F' + 160,000,000 = 558,131,200`（门 `:944`）——离下界只 **5.2 MB**，一次就够红。
+- 另有一条要写进注释的风险（现在没写）：小预算下早段的整幅节点（demosaic/highlights）`resident = 2F > budget` → `available` 饱和为 0 → `singlebuffer = 0` → 瓦片收缩到 0 → `tiles_x·tiles_y ≫ MAX_TILES`（`tiling.rs:196-198`）→ **回落 NoTiling**。这是设计好的安全网，但必须在报告里说明「trace 里 demosaic 的 calls = 1 是回退、不是漏跑」；若某个整幅节点因此 `OutOfBudget`，就得抬预算而不是改断言。
+
+**必修 1**：`LENS_TILE_BUDGET` 取 `900_000_000`（仍在窗口内，lens 约 16 次 process），`TONECURVE_TILE_BUDGET` 取 `580_000_000`（离 crop footprint 27 MB、离 tonecurve 3F' 17 MB）。改完把窗口算式写进常量注释（现有注释只说「553 MB plus slack」，没写上下界）。
+
+## D5 缓存命中演示（同一管子渲两次，半径 0.12→0.14）
+
+**结论：可行，2 GiB 够用；只补一条「第一次必须全 miss」的断言（已有）与一句注释。**
+
+依据：
+- `render_inner` 不清缓存（`render.rs:414-475`），每节点完成即入缓存（`:709`），`alloc_room` 的淘汰只动「本次运行未命中的条目」（`:1043-1065`，`evict_oldest_except(protected)`），而命中键在命中时刻就插进 `protected`（`:539`）。所以第二次渲染里上游命中面**不可能**被淘汰，`CACHE_BUDGET = 2 GiB`（门 `:945`）够：首轮驻留约 1.55 GB（mosaic 三面 ~44 MB + demosaic/exposure/colorin/colorout 四面 ~1.42 GB），次轮新分配的面靠淘汰陈旧面（exposure 旧面、colorin、colorout）腾位，命中面受保护。
+- `NodeReport.hit / process_calls` 是 pub（`render.rs:62-76`），`Pipe::last_trace` 是 pub（`:341`）；门自己持有 `&mut Pipe`，在 `render_with_pipe` 返回后读 trace（`:1070-1110`）——路径成立。
+- 首次全 miss 断言（`:1077-1080`）、半径改写后 PNG 字节不等（`:1103-1107`）都在。`render_with_pipe` 每次都会重新解码（`prepare`），这一点应在门头注释点明（峰值 = 一份解码面 + 管缓存，不是两份），门头 `:36-40` 已写内存线，补一句解码即可。
+- 命名：测试函数 `mask_edit_rekeys_the_masked_node_and_downstream_only` 与 pipeline 侧小图同名测试（`render.rs:5500` 起）重名但不同 crate，无冲突；报告里引用时带 crate 与行号，避免混淆。
+
+## D6 引擎两对（flip5+蒙版 exposure；crop+蒙版 tonecurve）
+
+**结论：成立；`flip_params` / `crop_params` 是 `pub(crate)`，实现已用字面量绕开——要注明同源，并预埋「次序」这条排查线。**
+
+依据：
+- `develop_probe.rs:406` `tonecurve_params` 是 pub → 第二对真的同源（门 `:1258` 用它）。`flip_params :438`、`crop_params :446`、`lens_params :469` 都是 `pub(crate)`，集成测试够不着；门在 `:1226-1240`、`:1262-1274` 里手写四键 / 六键 patch，这正是 §0 第 4 条范围内唯一可行的做法（把两个函数改 pub 会超出「只许加一个辅助函数」）。**但是**：手写字面量必须带注释指向 `develop_probe.rs:438/446` 作为唯一真相源，否则将来参数键改名时门会静默变成「设了空的 flip」——目前 flip 处没有这条注释。
+- 引擎合并用 `merged_settings`（`crates/lightamer-engine/src/develop.rs:479-506`）逐键写进实例，blend/mask 走独立分支；引擎的链序由注册表/iop order 决定，而探针链是手写（`develop_probe.rs:160-208`）。exposure-only 的引擎对已经逐字节过（`mask_gate.rs:802-903`），flip / crop 是第一次在引擎侧走几何模块——若这一对红，**先查引擎的节点次序与 flip 的 orientation 是否进实例**，再怀疑像素。
+- 逐字节断言用带长度的 `assert!`（`:1249-1256`、`:1280-1288`）✓，符合教训 ⑥。
+
+## D7 反向对照三处
+
+**结论：成立；按任务书「至少 flip 与 crop」执行，不要为 ashift / lens 硬挤时间。**
+
+依据：
+- ① 把 `ChainSpace` 两个批量方法改恒等（`crates/lightamer-pipeline/src/chain.rs:266-284`）：flip 门的尺寸不变（几何模块仍在跑）而蒙版落在 ROI 坐标 → 均值必大；crop 同理。**这才是蒙版级判别**（补 D2 的缺口）。四道门逐道跑 = 4 次门运行（每次 3 次渲染）+ 每处一次 pipeline/测试二进制重建；任务书 §3 的「不砍」清单只要求「至少 flip 与 crop 两道」，就按两道跑，ashift/lens 如实写「未跑 + 原因」。
+- ② `flip` 旗标被丢 → 探针尺寸 5760×3840 vs 基线 3840×5760，`run_gate` 的 `:590-599` 尺寸断言红。✓
+- ③ 引擎 `merged_settings` 不写 `orientation` → 引擎侧尺寸对不上探针，`:1249` 尺寸断言先红（比字节断言更早、更清楚）。✓
+- 纪律：每处还原后 `git status` 必须干净，**并且下一次跑门前要重新构建**（否则你测的是上一次的二进制）——这条要写进报告的执行记录。
+
+## D8 顺序与时间盒
+
+**结论：顺序合理；两处调整（必修 2、3）。**
+
+- 顺序（§2.1 可达性 → 写门 → 四道门 → 分块/缓存 → 引擎对 → 反向对照 → 文档）正确：可达性决定 `mask_num` 夹具是否成立（D1），门决定判别表，反向对照必须最后（会改产品代码）。
+- **必修 2**：可达性那一步补「不替换 `mask_num`」的对照读数（见 D1 附带要求），1 次基线渲染，决定整条夹具的前提是否成立；同时把 `-d pipe` 前十个模块名照抄进报告（`pipe_module_order` `:209-222` 的抽取逻辑要自己对一眼日志格式，抽错就退回人工抄）。
+- **必修 3**：`reachability_probe` 的 `#[ignore]` 注释写着「diagnostic; deleted before the gate commit」。**建议保留**：它是唯一能复现 §2.1 读数的地方（基线模块次序 + `mask_num` 前提），其它门都不打印基线次序；`#[ignore]` 不增加全套负担。若坚持删，报告里必须把它的读数与 XMP 原文一起落盘。
+- 时间盒：渲染量估算约 37 次 22 MP（可达性 4 + 四道门 12 + 分块 4 + 缓存 2 + 引擎 4 + 反向对照 11），按每次 25–60 s 约 25–35 分钟纯渲染，加上 4 次重建、G4 等待与两次评审，180 分钟偏紧但可行。最大的超时点是 D7① 的四道门——按必修 4 收窄到两道。
+- 机器守卫：每道门/演示前 `Scripts/machine-guard.sh` + `memory_pressure` ≥ 50%；G4 红就等，不挪 `TMPDIR`、不改脚本副本（B14-3a-2 任务书 §0.6 与仓级裁决一致）。门失败留下的 `lightamer-mask-transform-gate-*` 临时目录（每个几百 MB）退出前删净；没跑过的门文件不提交。
+
+---
+
+## 动工（跑门）之前必修清单
+
+1. **D4 预算**：`LENS_TILE_BUDGET` → `900_000_000`；`TONECURVE_TILE_BUDGET` → `580_000_000`；常量注释写清两条窗口与「早段整幅节点会回退 NoTiling」的解释。
+2. **D8 可达性**：补一次「`mask_num` 不替换」的基线对照，证明基线按 `mask_num` 归属；否则夹具前提未证。
+3. **D8 `reachability_probe`**：保留（或删前把读数与 XMP 落盘进报告）。
+4. **D7①**：只跑 flip 与 crop 两道（任务书允许），ashift / lens 如实写未跑。
+
+## 建议（非阻塞）
+
+- D2 加一条蒙版级正对照（同几何、镜像圆心），至少 flip 一道；这是「门能失败」最直接的证据。
+- D6 给 flip / crop 的手写字面量加同源注释（`develop_probe.rs:438/446`）。
+- D5 门头补一句「`render_with_pipe` 每次重新解码」。
+- 报告 §1 偏差里写清：任务书 §2.3 的「lens 与 exposure 两行都 >1」「只有 exposure 自己被分块」两句**都不可达**（本评审 D4 的结构论证），实际以 lens 与 tonecurve 两组替代，并给出每节点 calls 的实测打印。
+
+## 技能口径
+
+- `ohmyrust`：只取知识（未跑 `init`/`clean`/`gate`，未装工具）；本评审未执行其脚本。
+- `rust-best-practices`：本仓口径优先（公开项文档注释、错误手写、不跟「一个测试一个断言」）——`render_with_pipe` 的文档注释与门内多断言写法符合。
+- `ponytail`：最小完整改动——`render_chain` 保留薄包装、不动四个 demo 调用者，是本设计里最省的一条；门文件已把共享机件内联，没有新增抽象或依赖。
+- 本评审只读：除 `read` / `grep` 外未执行命令，未跑 cargo / 渲染 / `darktable-cli`，未读任何图片，未改任何文件（本日志除外）。

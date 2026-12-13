@@ -20,4 +20,5 @@
 - 门：`cargo test -p lightamer-cli --test default_chain`（B9-3：合成小帧默认链组成 + 转置 + 全表问答计数，常跑）。
 - 门：`cargo test -p lightamer-cli --test default_gate -- --ignored`（B9-3：61 MP 引擎默认导出对基线 ×2 + 引擎几何对探针，需样张与内存线，单线程）。
 - 门：`cargo test --release -p lightamer-cli --test mask_gate -- --ignored --nocapture --test-threads=1`（B14-1a/1b/1c：22 MP 蒙版整链门；B14-1c-c-2 的 `parametric_matches_baseline`（highlight / shadow / circle∩highlight）与 `mask_engine_parametric_export_matches_probe` 需要钉版基线二进制与 CC0 样张，单线程）。
+- 门：`cargo test --release -p lightamer-cli --test mask_transform_gate -- --ignored --nocapture --test-threads=1`（B14-3a-2：22 MP 画出来的蒙版穿过 `flip` / `ashift` / `lens` / `crop` 的四道整链门（四硬门 + 基线侧判别 + flip 蒙版级正对照），加 `-d pipe` 可达性、分块差图、缓存命中与引擎两对逐字节；读数见 `docs/ORACLE-BASELINE.md` §22）。
 - 单独跑测试：`cargo test -p lightamer-cli`。

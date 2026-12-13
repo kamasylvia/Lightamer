@@ -48,10 +48,10 @@
 //! Every gate exports `org.darktable` preferences before its first and after
 //! its last `darktable-cli` run and requires the pair byte-identical;
 //! baseline runs are isolated (`--configdir/--cachedir/--tmpdir` plus an
-//! empty `XDG_DATA_HOME`). The tiled/cache legs build their own
-//! `Pipe::with_budget_and_floor`, so they hold one full-frame image pair at a
-//! time (two 22 MP 16-bit RGB PNGs ≈ 264 MB); the four-gate legs likewise
-//! read one pair at a time.
+//! empty `XDG_DATA_HOME`). A four-gate body holds at most four 22 MP 16-bit
+//! RGB PNGs at once (ours, the baseline, the discriminant and the flip mask
+//! control; ≈ 528 MB); the tiling legs drop each decoded pair right after
+//! `diff_stats`, so at most two pairs are ever live (≈ 264 MB each pair).
 
 #![allow(clippy::indexing_slicing, clippy::unwrap_used, clippy::expect_used)]
 #![allow(clippy::cast_precision_loss, clippy::cast_sign_loss)]
@@ -143,8 +143,9 @@ fn pin_lensfun_db() {
         .join("data")
         .join("db");
     assert!(db.is_dir(), "nail db missing: {}", db.display());
-    // SAFETY: this test binary is the only `lens` consumer in its process;
-    // every gate pins the same value.
+    // SAFETY: this test binary is the only `lens` consumer in its process,
+    // it runs single-threaded (`--test-threads=1`), and every gate pins the
+    // same value.
     unsafe {
         std::env::set_var("LIGHTAMER_LENSFUN_DB", &db);
     }
@@ -961,7 +962,7 @@ fn masked_exposure_behind_ashift_matches_baseline() {
             "colorin",
             "colorout",
         ],
-        None,
+        Some((5953, 4136)),
         None,
     );
     assert_prefs_unchanged(&before, &after, &work);
@@ -1108,8 +1109,11 @@ fn print_trace(pipe: &Pipe, label: &str) {
 /// lens's window (707.8 MB .. 1.59 GB) while `colorout`'s 3× frame
 /// (1.06 GB) still fits, so only `lens` tiles.
 const LENS_TILE_BUDGET: u64 = 1_100_000_000;
-/// Crop-footprint (553 MB) plus slack, still below `tonecurve`'s 3× frame
-/// (597 MB) and above `crop`/`colorin`'s 2× frames.
+/// At 580 MB the `crop` footprint (553 MB) fits, while `tonecurve`'s fit
+/// bound (2 × 199 MB = 398 MB) is below it — so every node stays whole-frame
+/// and the `calls == 1` assertion below pins that. There is no conversion
+/// node before `tonecurve`, so its factor stays 2 (an earlier "factor 3"
+/// reading was wrong).
 const TONECURVE_TILE_BUDGET: u64 = 580_000_000;
 /// `Full` (8 cache slots, byte cap = budget/2): the 22 MP chain's seven
 /// planes need more than `Export`'s 4 slots; 6 GiB leaves a 3 GiB cache cap,
@@ -1168,6 +1172,8 @@ fn tiled_masked_chain_matches_untiled() {
     let a = cmp::read_png(&lens_req.out).expect("read untiled lens");
     let b = cmp::read_png(&tiled_req.out).expect("read tiled lens");
     let (max, mean, p99) = diff_stats(&a, &b);
+    drop(a);
+    drop(b);
     eprintln!("mask-transform-gate: tiling lens+exposure max={max} mean={mean:.6} p99={p99}");
     // Measured: the lens leg is not bit-exact across tiles (its per-tile
     // resampling grid restarts at each tile; upstream has the same seam
@@ -1196,12 +1202,13 @@ fn tiled_masked_chain_matches_untiled() {
     let a = cmp::read_png(&bare_untiled_req.out).expect("read bare untiled");
     let b = cmp::read_png(&bare_tiled_req.out).expect("read bare tiled");
     let (max, mean, p99) = diff_stats(&a, &b);
+    drop(a);
+    drop(b);
     eprintln!("mask-transform-gate: tiling lens-bare max={max} mean={mean:.6} p99={p99}");
     assert!(max <= 1024, "bare lens tiling seam grew (max {max})");
 
-    // The Lab leg: `crop` shrinks the frame, and the conversion before
-    // `tonecurve` lifts its tiling factor to 3, so 560 MB tiles it while the
-    // crop (factor 1.5625) and `colorin` (factor 2) stay whole.
+    // The Lab leg: `crop` shrinks the frame; at 580 MB every node stays
+    // whole-frame (see the budget comment) and the trace pins that reading.
     let mut tone_req = base_request(&sample_file, &work.join("untiled-crop.png"));
     tone_req.crop = Some(free_box());
     tone_req.tonecurve = Some(tone_rgb_linked());
@@ -1237,6 +1244,8 @@ fn tiled_masked_chain_matches_untiled() {
     let a = cmp::read_png(&tone_req.out).expect("read untiled crop");
     let b = cmp::read_png(&tiled_req.out).expect("read tiled crop");
     let (max, mean, p99) = diff_stats(&a, &b);
+    drop(a);
+    drop(b);
     eprintln!("mask-transform-gate: tiling tonecurve max={max} mean={mean:.6} p99={p99}");
     assert_eq!(
         (max, mean, p99),
@@ -1410,6 +1419,7 @@ fn engine_exports_match_the_probe_with_a_mask() {
     let engine_png = work.join("engine-flip.png");
     let probe_png = work.join("probe-flip.png");
     let (width, height) = run_engine_export(&sample_file, &engine_png, |engine, photo| {
+        // Mirrors `develop_probe::flip_params` (develop_probe.rs:438).
         engine_set(
             engine,
             photo,
@@ -1425,7 +1435,9 @@ fn engine_exports_match_the_probe_with_a_mask() {
             false,
         );
         // The blend/mask patch rides a separate call so the params patch and
-        // the mask patch stay the same JSON shapes the mask gates use.
+        // the mask patch stay the same JSON shapes the mask gates use; the
+        // empty patch merges without touching the params written above
+        // (engine `merged_settings`).
         engine_set(engine, photo, "exposure", &serde_json::json!({}), true);
     });
     let mut req = base_request(&sample_file, &probe_png);
@@ -1454,6 +1466,7 @@ fn engine_exports_match_the_probe_with_a_mask() {
     let tone = tone_rgb_linked();
     let tone_patch = develop_probe::tonecurve_params(&tone);
     let (width, height) = run_engine_export(&sample_file, &engine_png, |engine, photo| {
+        // Mirrors `develop_probe::crop_params` (develop_probe.rs:446).
         engine_set(
             engine,
             photo,
@@ -1475,6 +1488,7 @@ fn engine_exports_match_the_probe_with_a_mask() {
             &serde_json::Value::Object(tone_patch.clone()),
             false,
         );
+        // Empty patch = merge-only; see the exposure pair above.
         engine_set(engine, photo, "tonecurve", &serde_json::json!({}), true);
     });
     let mut req = base_request(&sample_file, &probe_png);
