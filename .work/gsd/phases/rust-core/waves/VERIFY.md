@@ -2970,3 +2970,13 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **没验的**：**塔台没有在 22 MP 上重跑任何一道门、演示，也没做真图级的反向对照**（12:24–12:35 本机可用 4.35–4.58 GiB、门线关；G4 也红）。lane 的四处反向对照只有它的报告为证；lane 的本机全套读数（1683 / 0 / 71）塔台没有复跑。这些欠在本机链里（G4 与门线都要开）。
 - **遗留**：判别的证明边界（两路共用同一个 `BlendMode → 码 → 行函数` 映射，同错时四硬门与判别都绿；同一性由 B14-2a 的规格门钉着）；`bounded` 在导出钳位之内与 `normal2` 分不开，只报数。
 
+## 远程链：树 `a8a7cedc`（B14-2c 的树；2026-12-13 12:40:33 → 13:03:03，链 22.5 分钟；同步 → 构建 → lint → 全套）
+
+- **来由**：B14-2c 收割后欠的静态门读数——lane 的本机全套是在 G4 红的时候跑的，塔台另取一份独立的。源码包（1200 项）12:39 传进容器；守卫 12:40 第一次采样远程线就开（三拍 12 GiB），当次起跑。
+- **同步**：文件 1005，变了 3（`apps/lightamer-cli/README.md`、`apps/lightamer-cli/src/blend_demo.rs`、`apps/lightamer-cli/tests/blend_demo.rs`），新增 1（`apps/lightamer-cli/tests/blend_mode_gate.rs`），删除 0（12:40:38 完成）。演示脚本与 `docs/` 不在源码包里。
+- **构建**（`ci-build.sh`，四步全 rc 0）：check 18 秒、无操作 check 1 秒、`--all-targets` check 8 秒、测试构建 78 秒；12:42:24 `DONE`。
+- **lint 七项全 rc 0**（12:42:50 `DONE`）：fmt 3 秒、clippy 16 秒、rustdoc 4 秒、layers 1 秒、`check-no-iop-names`、ashift-manual 1 秒、oracle-symbols 1 秒。
+- **全套**：1213 秒；181 个程序段（`Running` 153 + `Doc-tests` 28），逐段核对每段恰有一条 `test result:`，崩溃信号 0 条；**1655 通过 / 11 失败 / 71 忽略**——与派前算的预期逐个数相同。比 `d2a7e05a` 那轮多一个程序段（新的集成测试二进制 `blend_mode_gate`，三条都是 `#[ignore]`，所以通过数不变、忽略数 68 → 71）；失败仍是那 11 个环境性的，名单逐个相同。逐二进制读数与上一轮相同：`lightamer-blend` 64 / 0、`lightamer-pipeline` 197 / 0 / 4、`lightamer-engine` 126 / 0、`render_jobs` 19 / 0。
+- **两道混合逐位门的首处不符**：与上一轮同一处。
+- **口径**：含 B14-2c 的树，远程全套 = 1655 / 11 / 71。
+
