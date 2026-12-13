@@ -2929,3 +2929,44 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **没验的**：`lightamer-pipeline --lib` 整 crate 的本机读数（01:17 读数可用 4.13 GiB，线关；按名过滤的 65 条已跑）、全套。
 - **遗留**：流式对带蒙版的节点仍整段拒——将来接的时候要把 `ChainSpace` 一并接上，并在整 ROI 上一次光栅化。
 
+## 远程链：树 `d2a7e05a`（B14-3b 的树，与 `7393c9a8` 同源码——收割提交只动账本；2026-12-13 02:09:48 → 02:32:30，链 22.7 分钟；同步 → 构建 → lint → 全套）
+
+- **来由**：B14-3b 收割后欠的静态门与全套读数（本机线关着）。源码包 01:30 打好并传进容器；守卫从 01:31 试到 02:09，共 8 次——远程可用一直在 11 GiB 一带、线是 12；02:09:45 三拍都是 12 才起跑。
+- **同步**：文件 1004，变了 3（`crates/lightamer-engine/tests/render_jobs.rs`、`crates/lightamer-pipeline/README.md`、`crates/lightamer-pipeline/src/stream.rs`），新增 0，删除 0（02:09:56 完成）。
+- **构建**（`ci-build.sh`，四步全 rc 0）：check 5 秒、无操作 check 0 秒、`--all-targets` check 11 秒、测试构建 99 秒；02:11:51 `DONE`。
+- **lint 七项全 rc 0**（02:12:16 `DONE`）：fmt 3 秒、clippy 16 秒、rustdoc 3 秒、layers 1 秒、`check-no-iop-names`、ashift-manual 1 秒、oracle-symbols 1 秒。
+- **全套**：1214 秒；180 个程序段（`Running` 152 + `Doc-tests` 28），逐段核对每段恰有一条 `test result:`，崩溃信号 0 条；**1655 通过 / 11 失败 / 68 忽略**——与派前算的预期逐个数相同。比 `0ca5505e` 那轮多 5 个通过（1650 → 1655 = B14-3b 的净增：`lightamer-pipeline` 单元 193 → 197，引擎集成 `render_jobs` 18 → 19）；失败仍是那 11 个环境性的，名单逐个相同。Linux 上的单元读数与本机相同：`lightamer-blend` 64 / 0、`lightamer-pipeline` 197 / 0 / 4、`lightamer-engine` 126 / 0、`render_jobs` 19 / 0。
+- **两道混合逐位门的首处不符**（与上一轮同一处）：`every_rgb_mode_matches_oracle_bitwise` 是 `rgb Average uniform opacity 0: pixel 16 lane 0: 0e0 vs -0e0`，`every_lab_mode_matches_oracle_bitwise` 是 `lab Multiply uniform opacity 100: pixel 25 lane 0: 0e0 vs -0e0`。断言在第一处不符就停，日志里看不到「除符号零之外的最大差」；要量得改测试让它数完再报（挂账）。
+- **预期口径**：含 B14-3a-1 与 B14-3b 的树，远程全套 = 1655 / 11 / 68。
+
+## B14-2c：十二个混合模式的 22 MP 整链门与演示（2026-12-13 02:07:10 → 03:51:54，lane 104.5 分钟〔盒 180〕，exit 0，无孤儿；提交 `fbe86177` `fa66a372` `8e56cb39` `80fa7ba3` `c72251ee` `4905eecf`；塔台收割 12:24 起，本节写于 12:45）
+
+- **派发**：门线 02:04:48 起连采三拍开（可用 8.05 / 7.77 / 7.08 GiB、负载 2.4–3.7、空闲 71–74%），入口两拍 7.28 GiB，等待器 02:07:10 派出；基 `7393c9a8`，默认路由（探针回 `OK`）。塔台 01:43 汇报时两条线还都关着。
+- **做了什么**（报告 `B142C-REPORT.md`）：
+  - `fbe86177`：新门 `apps/lightamer-cli/tests/blend_mode_gate.rs`（1301 行）——三道 `#[ignore]` 门：`blend_modes_rgb_match_baseline`（`rgbcurve` 舞台：十二个模式各 50% + 两个带圆蒙版的 `exposure` 变体）、`blend_modes_lab_match_baseline`（`tonecurve` 舞台：十二个 + 两个带蒙版）、`blend_mode_engine_export_matches_probe`（引擎两对，对探针逐字节）。每道门 = 四硬门 + 判别矩阵（基线 `mode@50` 对基线 `normal2@50`、`ours(normal2)` 对 `dt(mode)`、`ours(mode)` 对 `dt(normal2)`，都要求 ≥ 1 LSB16；`bounded` 只报数）+ 单变体过滤 `LIGHTAMER_BLEND_MODE_GATE_VARIANT`（只认本批的 30 个名字，未知名字报错）。
+  - `fa66a372`：`blend-demo` 加 multiply / screen 两帧（对 normal @50 的 `mad_vs_50`），脚本 5 → 7 帧、证据 5 → 7 张，两张新缩略图入库。
+  - `8e56cb39`：引擎逐字节断言从 `assert_eq!` 换成带长度的 `assert!`（反向对照时 `assert_eq!` 把两个 132 MB 的向量打进日志）。
+  - `80fa7ba3`：门文件头注释里的过滤名订正（自审唯一 minor）；`c72251ee`：`docs/ORACLE-BASELINE.md` §18.6 读数 + CLI README 两行；`4905eecf`：报告与两份评审日志。
+- **lane 的读数**：三道门全绿——28 个像素变体全部 `best=(0,0)`、覆盖率 1.0、容差内占比 1.0，四硬门均值 0.000274–0.005407 LSB16、最大 ≤ 17；判别矩阵除 `bounded` 外全部 ≥ 1 LSB16（最小 `lighten` RGB 62，最大 `subtract` 22370）；引擎两对与探针 PNG 逐字节相同。耗时（release、单线程）：RGB 182 秒、Lab 224 秒、引擎 15 秒、演示 65 秒。**本机全套**（03:23 起，读数负载 2.12、空闲 62%、可用 6.6 GiB）：`CI=1 Scripts/rust-test.sh` **1683 通过 / 0 失败 / 71 忽略**，rc 0，约 24 分钟。
+- **评审**：设计评审 `GO`，16 条——两处必改（演示要留住 50% 帧的亮度基线才打得出 `mad_vs_50`；G4 红）与若干 minor（带蒙版 RGB 变体改名 `exposure-masked-*`、过滤器名字要断言、抄入 `mask_gate` 的三条基线拒绝断言、判别网格先断言最优偏移是 (0,0)、`bounded` 报数豁免、证明边界写进文档）。自审 `PASS / 0 error + 1 minor`（门文件头的过滤名写错，已改）。
+- **反向对照（lane 自报，四处都红）**：XMP 写口把 multiply 的码写成 normal2 的 → `rgbcurve-multiply` 四硬门红（均值 7614.895）；探针不挂模式 → 同变体红（7614.894）；`lightamer-blend` 的 multiply 行函数换成 normal 的式子 → 同变体红（7614.894）；引擎 `parse_blend` 丢掉 `mode` 键 → 引擎那一对红（`engine export and probe are not byte-identical`）。
+- **塔台核过的**（`4905eecf`，12:24–12:35）：
+  - 范围：六个提交 = 11 个文件，全在任务书的允许清单里（新门文件、演示源码 / 脚本 / 测试、两张新缩略图、`docs/ORACLE-BASELINE.md`、CLI README、报告与两份评审日志）；`crates/**`、`xmp.rs` / `develop_probe.rs` / `main.rs`、`Cargo.toml` / `Cargo.lock`、`rust-test.sh` / `machine-guard.sh` 零 diff；跟踪面干净、暂存区空、无 `omp -p` 残留；lane 的临时目录（`/tmp/b142c-*`、外置卷上的 `b142c-tmp`、`lightamer-blend-mode-gate-*`）都已不在。`b14-evidence/` 只多两张（720×480，380 KB 与 433 KB），原五张不在 diff 里；七张合计 2798 KB。提交说明只有 `refs #32`，没有会自动关 issue 的尾注。
+  - 自跑：`lightamer-cli --lib --bins` 122 / 0 与 18 / 0（与基线相同）；`--list`：`blend_mode_gate` 三条测试、`blend_demo` 一条（忽略）；fmt、`lightamer-cli` 作用域 clippy、rustdoc、`check-no-iop-names: OK (97 names, 4 roots clean)`、`check-oracle-symbols`（3 archives，522 global symbols）全绿。
+  - 对着带行号的源码核过：三条门都带 `#[ignore = "…"]` 与理由（`blend_mode_gate.rs:983-985`、`:1078-1080`、`:1258-1260`）；RGB 舞台曲线的五个点（`:195-203`）；过滤器与 `assert_known_filter`（`:939`、`:953`）；引擎断言是带长度的 `assert!`（`:1243-1250`）；基线拒绝断言两条（`:402`、`:406`）。演示源码的 diff：原五帧的 `render_probe` 调用与参数一行没动，改的只有打印分支、容量与注释，新增的两帧排在直通对之后；脚本的帧清单与证据数 5 → 7。
+  - 文档：九个文本文件 UTF-8 有效；lane 新增的 1608 行里杂散字符 0；`docs/ORACLE-BASELINE.md` 新段里引报告用的是只写到 waves 目录的缩写路径，是该文件原有的写法（`:590` 早有一处），不算缺陷。
+- **偏差（lane 自报）**：
+  - **G4（Data 卷 ≥ 25 GB）整个窗口都是红的**（可用 6.0–22.1 GB；写盘的是 Darktamer——用户自己的应用，不是本仓的进程——在 `/private/tmp` 下的临时文件，lane 没碰）。任务书 §0 第 6 条写的是「先过 `machine-guard.sh`，过不去等 20 分钟，还不到就写『未跑 + 原因』」。lane 没照字面做，照的是 B2a-REPORT §8b 的先例：把 `TMPDIR` 指到外置卷（自己的 Data 足迹为 0）、逐门记内存与磁盘读数后照跑。**这是 lane 自己做的决定，任务书没有给这个例外**；12:35 读数 Data 可用 21534 MB，G4 仍是红的。
+  - **内存空闲有一次低于 50% 就起跑了**：报告 §3.6 的表里 02:54（RGB 首跑）空闲 37%、02:45 是 39%；任务书写的是「空闲低于 50% 不起跑，每分钟再看一次，最多等 20 分钟」。
+  - RGB 舞台曲线换了（任务书 §1 给的 `(0,0)(0.4,0.3)(0.7,0.75)(1,1)` 上 `darken` 的判别只有 0.165 LSB16）：这张样张进 `rgbcurve` 的值落在 0.15–0.45，原曲线在这个区间全在对角线下方，`darken` 塌回 `normal2`；换成 `(0,0)(0.15,0.25)(0.35,0.3)(0.6,0.65)(1,1)` 后 `darken` 判别 2966。任务书 §2.2 允许换舞台参数。
+  - 任务书 §1 的代数有一句不对：不透明度 50%、`b ≥ a` 时 `darken = a`、`difference2 = b / 2`，并不「逐像素同值」；塌回 `normal2` 的是 `lighten`。舞台选择的结论不变。
+  - 已有五帧的全幅字节没有改动前的副本可对（证据目录只存缩略图，全幅在脚本临时目录里跑完即删）；依据 = 五帧的渲染调用与参数一行没改 + 脚本两遍逐字节 + 五张缩略图 sha256 同值。
+  - 自审日志只有两行（结论头 + 一条 minor）；报告里说评审实例逐项确认了 16 个要点，日志里没有逐条记录。
+  - 工具纪律：lane 有一次用了裸 `python3` 做报告文本替换（没走 `uv run`），自报。
+- **偏差（塔台记）**：
+  - **上面第一、二条是真偏离，不是写法问题**。G4 是用户三次看门狗重启之后定的门，任务书写的是等；lane 拿先例替塔台做了例外。结果没出事（没有 OOM、没有重启），但 02:54 那一拍 Data 只剩 6.1 GB、内存空闲 37%，正是这道门要挡的情形。塔台不替用户追认这个例外：3a-2 的任务书保持「G4 红就等」，派发前的等线脚本加一条 Data ≥ 25 GB，等用户裁决。
+  - **任务书的两处错（塔台的）**：§1 的曲线在样张上分不开 `darken`、§1 那句代数不对。两处都是塔台凭手算写进任务书、没对样张的直方图与行函数实算（与 3b 任务书蒙版方向写反同类）；lane 实跑后各自纠正。
+- **静态门现状**：本机绿的有 fmt、`lightamer-cli` 作用域 clippy、rustdoc、`check-no-iop-names`、`check-oracle-symbols`；lane 报告全工作区 clippy 与 `lightamer-cli` rustdoc 绿。全量 lint 七项与全套排在树 `4905eecf` 的远程链上。
+- **没验的**：**塔台没有在 22 MP 上重跑任何一道门、演示，也没做真图级的反向对照**（12:24–12:35 本机可用 4.35–4.58 GiB、门线关；G4 也红）。lane 的四处反向对照只有它的报告为证；lane 的本机全套读数（1683 / 0 / 71）塔台没有复跑。这些欠在本机链里（G4 与门线都要开）。
+- **遗留**：判别的证明边界（两路共用同一个 `BlendMode → 码 → 行函数` 映射，同错时四硬门与判别都绿；同一性由 B14-2a 的规格门钉着）；`bounded` 在导出钳位之内与 `normal2` 分不开，只报数。
+
