@@ -3047,4 +3047,17 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **十一项静态门（04:07:20 → 04:16:28，9.1 分钟，全 exit 0）**：`doc` 115 s（31 crates）、`layers` 1 s（31 crates）、`order-sync` 0 s（97 modules）、`no-iop-names` 1 s（97 names, 4 roots clean）、`ashift-manual` 0 s（13 manual fields）、`oracle-symbols` 97 s（3 archives, 522 global symbols）、`deny` 34 s（advisories/bans/licenses/sources ok）、`budget` 297 s（`target/ = 21913MB`, overall PASS）、`oracle-fragments` 3 s、`oracle-pin` 0 s（all dt fragments at `0217b5f1d5`）、`oracle-blend-params` 0 s。
 - **塔台欠的 6 处真图级反向对照**：04:18 测得 `avail_GiB=5.23 < 6.00`（门线关，尽管 G4 开 Data 27229 MB），未偷跑；若本轮收口后再测门线打开则补做并另行入账，否则带状态入波后汇报。
 
+## B14 波塔台手做 22 MP 真图级反向对照（2026-12-14 04:23:02 → 04:39:41，16.6 分钟；树 `9bd58748`，6/6 红并全部逐字节还原 + 复绿）
+
+- **资源线**：04:22 起门线回升到 `avail_GiB=6.18–6.61`、`free=58–61%`、`Data_avail_MB=27161–27183`，每处启动前均过 `Scripts/machine-guard.sh`（`GUARD PASS`）。逐条 `Edit` 改坏 → 跑单一目标（`CI=1`，release 单线程）→ `Edit` 还原 → `git hash-object <file> == HEAD:<file>` 校验并清理失败测试留下的临时目录。
+- **六处读数**（完整日志 `/tmp/tower-2g-harvest-20261212/rev-controls-b14.log`）：
+  1. **RC-1（B14-3a-2，`crates/lightamer-pipeline/src/chain.rs:266-284`）**：`ChainSpace` 两个批量方法改空操作 → `mask_transform_gate::masked_exposure_behind_flip_matches_baseline` 红在 `mask_transform_gate.rs:371:5`（`flip5-masked-exposure: mean_lsb 660.589563937717`、`in_tol=0.899274375`，16.00 s，exit 101）。
+  2. **RC-2（B14-2c ①，`apps/lightamer-cli/src/xmp.rs:170`）**：`BlendMode::Multiply => 0x04` 改 `0x18` → `blend_mode_gate::blend_modes_rgb_match_baseline`（`LIGHTAMER_BLEND_MODE_GATE_VARIANT=rgbcurve-multiply`）红在 `blend_mode_gate.rs:565:5`（`rgbcurve-multiply: hard gate 2: mean_lsb 7614.894765082466`，11.44 s，exit 101）。
+  3. **RC-3（B14-2c ②，`apps/lightamer-cli/src/develop_probe.rs:294`）**：`apply_blends` 丢 `mode` 改写 `Normal2` → 同变体红在 `blend_mode_gate.rs:565:5`（`mean_lsb 7614.893689884138`，11.62 s，exit 101）。
+  4. **RC-4（B14-2c ③，`crates/lightamer-blend/src/lib.rs:303-305`）**：`mix_rgb_multiply` 换回 normal 公式 → 同变体红在 `blend_mode_gate.rs:565:5`（`mean_lsb 7614.891898087866`，11.65 s，exit 101）。
+  5. **RC-5（B14-2c ④，`crates/lightamer-engine/src/develop.rs:345-347`）**：`parse_blend` 不把 `mode` 写入 `settings.mode` → `blend_mode_gate::blend_mode_engine_export_matches_probe`（`LIGHTAMER_BLEND_MODE_GATE_VARIANT=engine-exposure-multiply`）红在 `blend_mode_gate.rs:1245:5`（`106692491 vs 104473366 bytes`，6.40 s，exit 101）。
+  6. **RC-6（B14-1c-c-2，`crates/lightamer-pipeline/src/render.rs:1241`）**：`guides.as_ref()` 改传 `None` → `mask_gate::parametric_matches_baseline` 红在 `mask_gate.rs:677:5`（`parametric-highlight: mean_lsb 2812.9336740300687`、`in_tol=0.101012159`，30.19 s，exit 101）。
+- **还原、重编与卫生**：六个文件全部还原并通过 `git hash-object == HEAD:<file>` 逐字节校验（`ALL 6 RESTORED EXACT`），跟踪面空；`CI=1 cargo test --release -p lightamer-cli --test mask_transform_gate --test blend_mode_gate --test mask_gate --no-run` 确认重编发生（`lightamer-pipeline` / `lightamer-engine` / `lightamer-cli`，2m 43s）；还原后复跑 `blend_mode_engine_export_matches_probe`（`engine-exposure-multiply`，7.25 s）与 `mask_engine_parametric_export_matches_probe`（7.20 s）均通过；`defaults export org.darktable` 首尾逐字节相同（`f6e5d8859900317f`）；临时目录残留 0 个。
+
+
 
