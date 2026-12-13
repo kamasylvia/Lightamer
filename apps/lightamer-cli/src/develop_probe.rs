@@ -517,6 +517,23 @@ pub(crate) fn render_chain(
         u32::try_from(final_out.width).unwrap_or(u32::MAX),
         u32::try_from(final_out.height).unwrap_or(u32::MAX),
     )?;
+    render_pipe(&mut pipe, image, input, nodes, final_out, tag)
+}
+
+/// One render of already-committed `nodes` through `pipe` (the caller owns
+/// the pipe so its budget and plane cache survive across calls).
+///
+/// # Errors
+///
+/// Render failures, tagged with `tag`.
+fn render_pipe(
+    pipe: &mut Pipe,
+    image: &ImageInfo,
+    input: &Frame,
+    nodes: &[PipeNode],
+    final_out: lightamer_geom::Roi,
+    tag: &str,
+) -> Result<ChainOutput, Error> {
     let cancel = || false;
     let request = RenderRequest {
         nodes,
@@ -592,6 +609,34 @@ pub fn write_rgb16_png(path: &Path, frame: &Frame) -> Result<(), Error> {
 /// Decode, chain-commit, render, or PNG-write failures.
 pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
     let started = Instant::now();
+    let prepared = prepare(req)?;
+    let mut pipe = export_pipe(
+        prepared.image.width,
+        prepared.image.height,
+        u32::try_from(prepared.final_out.width).unwrap_or(u32::MAX),
+        u32::try_from(prepared.final_out.height).unwrap_or(u32::MAX),
+    )?;
+    let out = render_pipe(
+        &mut pipe,
+        &prepared.image,
+        &prepared.input,
+        &prepared.nodes,
+        prepared.final_out,
+        "develop-probe",
+    )?;
+    finish_probe(req, out, started)
+}
+
+/// The half of [`run`] that precedes the render: decode, chain commit,
+/// blend and mask wiring, and the dimensions row's final frame.
+struct Prepared {
+    image: ImageInfo,
+    input: Frame,
+    nodes: Vec<PipeNode>,
+    final_out: lightamer_geom::Roi,
+}
+
+fn prepare(req: &ProbeRequest) -> Result<Prepared, Error> {
     let decoded = decode_file(&req.input)
         .map_err(|err| Error(format!("develop-probe: decode failed: {err}")))?;
     let extent = lightamer_raster::FrameExtent::new(0, 0, decoded.meta.width, decoded.meta.height);
@@ -630,7 +675,22 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
         &base,
     )
     .map_err(|err| Error(format!("develop-probe: final frame failed: {err}")))?;
-    let out = render_chain(&image, &input, &nodes, final_out, "develop-probe")?;
+    Ok(Prepared {
+        image,
+        input,
+        nodes,
+        final_out,
+    })
+}
+
+/// The half of [`run`] that follows the render: the 16-bit PNG, the printed
+/// summary and the report. `started` is the caller's clock so `run` and
+/// [`render_with_pipe`] report the same span.
+fn finish_probe(
+    req: &ProbeRequest,
+    out: ChainOutput,
+    started: Instant,
+) -> Result<ProbeReport, Error> {
     let (frame, trace) = (out.frame, out.trace);
     write_rgb16_png(&req.out, &frame)?;
     let report = ProbeReport {
@@ -662,6 +722,28 @@ pub fn run(req: &ProbeRequest) -> Result<ProbeReport, Error> {
     }
     println!("develop-probe: total {:.1} ms", report.total_ms);
     Ok(report)
+}
+
+/// Renders one probe request through a caller-owned pipe (budget and plane
+/// cache survive across calls), writing the same 16-bit PNG and printing the
+/// same summary as [`run`]. The integration gates use it to force tiling
+/// (`Pipe::with_budget_and_floor`) and to render twice through one cache.
+///
+/// # Errors
+///
+/// Decode, chain-commit, render, or PNG-write failures.
+pub fn render_with_pipe(pipe: &mut Pipe, req: &ProbeRequest) -> Result<ProbeReport, Error> {
+    let started = Instant::now();
+    let prepared = prepare(req)?;
+    let out = render_pipe(
+        pipe,
+        &prepared.image,
+        &prepared.input,
+        &prepared.nodes,
+        prepared.final_out,
+        "develop-probe",
+    )?;
+    finish_probe(req, out, started)
 }
 
 #[cfg(test)]
