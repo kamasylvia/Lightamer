@@ -19,6 +19,7 @@
 #include "vector_ops.inc"
 #include "mat3inverse.inc"
 #include "colorspaces_apply.inc"
+#include "sum3f.inc"
 #include "colorspaces_xy.inc"
 #include "colorspaces_prophoto.inc"
 #include "colorspaces_hsv.inc"

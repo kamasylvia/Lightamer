@@ -2367,7 +2367,7 @@ fn hotpixels_planes(flags: u32) -> usize {
 
 /// Floats per pixel demosaic reads: 4 for a monochrome small-RAW (the
 /// mono leg copies its 4-wide input whole), 1 otherwise — the same flag
-/// read `commit_params` makes (`demosaic.c:1744` via `dt_image_is_mono_sraw`).
+/// read `commit_params` makes (`demosaic.c:1731` via `dt_image_is_mono_sraw`).
 /// Demosaic always writes 4-wide.
 fn demosaic_planes(flags: u32) -> usize {
     if flags & (DT_IMAGE_S_RAW | DT_IMAGE_MONOCHROME) == DT_IMAGE_S_RAW | DT_IMAGE_MONOCHROME {
@@ -3881,7 +3881,7 @@ impl ColorFacts {
 }
 
 /// colorin parameters, field for field the v8 struct's scalars
-/// (`colorin.c:83-94`): profile type + file, intent, gamut-clip profile,
+/// (`colorin.c:84-95`): profile type + file, intent, gamut-clip profile,
 /// blue mapping, working profile, and the RGB-output flag.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ColorParams {
@@ -6660,7 +6660,7 @@ pub fn overexposed_tiling(rin: Roi, rout: Roi) -> Result<[f32; 5], OracleError> 
 }
 
 /// Order codes for the gaussian entries, mirroring `dt_gaussian_order_t`
-/// (`src/common/gaussian.h:24-29` @ `0217b5f1d5`).
+/// (`src/common/gaussian.h:24-29` @ `932be3daa`).
 pub const GAUSS_ZERO: i32 = 0;
 /// First-derivative order (`DT_IOP_GAUSSIAN_ONE`).
 pub const GAUSS_ONE: i32 = 1;
@@ -9447,7 +9447,7 @@ pub fn probe_mask_path_pts(
     Ok((points, border))
 }
 
-/// Verbatim `_path_get_mask_roi` (`src/develop/masks/path.c:5467-5827`) with
+/// Verbatim `_path_get_mask_roi` (`src/develop/masks/path.c:5466-5826`) with
 /// `_path_bounding_box_raw` (`:4881`), `_path_crop_to_roi` (`:5271`) and
 /// `_path_falloff_roi` (`:5430`), and the loader crop as the chain's one
 /// transform.
@@ -9582,7 +9582,7 @@ pub fn probe_mask_path_bounding_box_raw(
     Ok(out)
 }
 
-/// Verbatim `_path_falloff_roi` (`src/develop/masks/path.c:5430-5463`): one
+/// Verbatim `_path_falloff_roi` (`src/develop/masks/path.c:5430-5462`): one
 /// falloff segment, clipped to the buffer, with the two one-pixel-offset
 /// writes that close integer-rounding gaps.
 ///

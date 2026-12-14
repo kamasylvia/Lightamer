@@ -40,6 +40,7 @@
 
 #include "iopprofile_luminance.inc"
 #include "colorspaces_luminance.inc"
+#include "sum3f.inc"
 #include "rgb_norms.inc"
 #include "iopprofile_uncompensate.inc"
 

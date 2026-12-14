@@ -18,11 +18,8 @@
 
 #include <stdarg.h>
 
-// x86_64 takes the SSE arm of upstream/vector_ops.inc (math.h:506-536); the
-// pinned darktable gets the intrinsics from common/sse.h:19-21.
-#ifdef __SSE__
-#include <xmmintrin.h>
-#endif
+// `vector_ops.inc` dropped its SSE arm at the UP3-2 pin (math.h:516-538), and
+// no other fragment here uses x86 intrinsics, so <xmmintrin.h> is gone.
 // C++ before C++23 has no `_Thread_local` keyword (clang accepts it as an
 // extension, GCC does not); the three C++ TUs include this header.
 #if defined(__cplusplus) && __cplusplus < 202302L && !defined(_Thread_local)
@@ -41,7 +38,7 @@ typedef unsigned int guint; // glib: `guint` is `unsigned int` (the gain-map cen
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define CLAMP(x, low, high) (((x) > (high)) ? (high) : (((x) < (low)) ? (low) : (x)))
-// Float clamp (`src/common/math.h:83` @ 0217b5f1d5): pure ternary, no
+// Float clamp (`src/common/math.h:94` @ 932be3daa): pure ternary, no
 // assignment; the crop commit passes side-effect-free values.
 #define CLAMPF(a, mn, mx) ((a) >= (mn) ? ((a) <= (mx) ? (a) : (mx)) : (mn))
 // Absolute value (glib `ABS`, same ternary shape as MIN/MAX above): the
@@ -65,7 +62,7 @@ struct _GList
 // single-threaded.
 #define DT_OMP_FOR(clauses)
 #define DT_OMP_FOR_SIMD(clauses)
-// Capped-thread loop (`src/common/darktable.h:136-139` @ 0217b5f1d5): empty
+// Capped-thread loop (`src/common/darktable.h:136-139` @ 932be3daa): empty
 // without OpenMP, like the loop macros above (the imagebuf copies use it).
 #define DT_OMP_FOR_CAP_THREADS(max_threads, clauses)
 // Matches a no-OpenMP upstream build too (`src/common/darktable.h`): the
@@ -80,13 +77,13 @@ struct _GList
 // macros above (the box-mean templates use it).
 #define DT_OMP_SIMD(clauses)
 // Alignment hints the laplacian reconstruction passes on its buffers
-// (`src/common/darktable.h:189`); the cacheline width arrives via
+// (`src/common/darktable.h:205`); the cacheline width arrives via
 // `highlights_simd.inc`, included before any use in both TUs.
 #define DT_IS_ALIGNED(x) __builtin_assume_aligned(x, DT_CACHELINE_BYTES)
-// CPU-dispatch cloning (`src/common/darktable.h:155`): empty off x86, which
+// CPU-dispatch cloning (`src/common/darktable.h:171`): empty off x86, which
 // is the branch ARM64 macOS takes upstream (`interpolate_bilinear`).
 #define __DT_CLONE_TARGETS__
-// Timing snapshot (`src/common/darktable.h:522-526`): the perf log is
+// Timing snapshot (`src/common/darktable.h:538-542`): the perf log is
 // silent here, so the timers only need to exist; `dt_ioppr_transform_image_colorspace`
 // prints through them.
 typedef struct
@@ -98,14 +95,14 @@ static inline void dt_get_perf_times(dt_times_t *t)
 {
   (void)t;
 }
-// Raw timing snapshot (`src/common/darktable.h:779`): the interpolation
+// Raw timing snapshot (`src/common/darktable.h:811`): the interpolation
 // perf print reads through `_show_2_times` into the silent `dt_print`, so
 // this logs nothing here either.
 static inline void dt_get_times(dt_times_t *t)
 {
   (void)t;
 }
-// Perf line (`src/common/darktable.h:795`): silent, like `dt_print`.
+// Perf line (`src/common/darktable.h:811`): silent, like `dt_print`.
 static inline void dt_show_times_f(const dt_times_t *start, const char *prefix,
                                    const char *suffix, ...)
 {
@@ -123,7 +120,7 @@ static inline double dt_get_lap_utime(double *time)
   (void)time;
   return 0.0;
 }
-// Debug wall time (`src/common/darktable.h:753-756`): the lens grid builder
+// Debug wall time (`src/common/darktable.h:769-772`): the lens grid builder
 // only feeds it to the silent perf log, so the stub answers 0.0 (matching
 // the `unmuted = 0` rest state).
 static inline double dt_get_debug_wtime(void)
@@ -144,10 +141,10 @@ static inline size_t dt_cacheline_chunks(const size_t npixels, const size_t nthr
          * ((((npixels + nthreads - 1) / nthreads) + (ORACLE_CACHELINE_PIXELS - 1))
             / ORACLE_CACHELINE_PIXELS);
 }
-// Clamp to unit (`src/common/math.h:76`); the one call site passes a
+// Clamp to unit (`src/common/math.h:87`); the one call site passes a
 // side-effect-free argument.
 #define CLIP(x) (((x) >= 0) ? ((x) <= 1 ? (x) : 1) : 0)
-// Clamp with an explicit range (`src/common/darktable.h:306`), same shape.
+// Clamp with an explicit range (`src/common/darktable.h:322`), same shape.
 #define G_MAXINT INT_MAX
 #define g_free free
 #define g_malloc(size) malloc(size)
@@ -160,7 +157,7 @@ static inline size_t dt_cacheline_chunks(const size_t npixels, const size_t nthr
 // glib list walk (`glib.h`): next/prev with NULL tolerated.
 #define g_list_next(l) ((l) ? (l)->next : NULL)
 #define g_list_previous(l) ((l) ? (l)->prev : NULL)
-// 2π float (`src/common/math.h:61`, all digits).
+// 2π float (`src/common/math.h:72`, all digits).
 #define DT_2PI_F 6.28318530717958647693f
 // Image-buffer size vocabulary (`src/common/imagebuf.h:46-60`): what
 // `dt_iop_alloc_image_buffers` decodes. Values copied, comments trimmed.
@@ -194,11 +191,11 @@ typedef struct
 typedef enum
 {
   DT_DEBUG_ALWAYS = 0,
-  DT_DEBUG_IMAGEIO = 1 << 18, // src/common/darktable.h:386 (gain-map diagnostics use it)
+  DT_DEBUG_IMAGEIO = 1 << 18, // src/common/darktable.h:402 (gain-map diagnostics use it)
   DT_DEBUG_PERF = 1 << 4,
   DT_DEBUG_DEV = 1 << 0, // log gate only (value unread; dt_print is silent)
-  DT_DEBUG_TILING = 1 << 23, // src/common/darktable.h:391 (the demosaic tiling report uses it)
-  DT_DEBUG_VERBOSE = 1 << 24, // src/common/darktable.h:392 (same report)
+  DT_DEBUG_TILING = 1 << 23, // src/common/darktable.h:407 (the demosaic tiling report uses it)
+  DT_DEBUG_VERBOSE = 1 << 24, // src/common/darktable.h:408 (same report)
   DT_DEBUG_PIPE = 1 << 25,
   DT_DEBUG_PARAMS = 1 << 6, // log gate only (value unread: dt_print is silent)
 } dt_debug_dummy_t;
@@ -224,9 +221,9 @@ typedef enum
 } dt_image_flags_subset_t;
 
 // --- highlights vocabulary (values from upstream, citations each) ---
-typedef uint64_t dt_hash_t; // src/common/darktable.h:832
-typedef int32_t dt_mask_id_t; // src/common/darktable.h:181
-#define BLEND_RASTER_ID (0) // src/common/darktable.h:184
+typedef uint64_t dt_hash_t; // src/common/darktable.h:848
+typedef int32_t dt_mask_id_t; // src/common/darktable.h:197
+#define BLEND_RASTER_ID (0) // src/common/darktable.h:200
 // Display-passthrough bit (src/develop/pixelpipe.h:89): the oracle pipe
 // never sets it (`mask_display` stays 0), so `process` never takes the
 // passthrough leg.
@@ -241,16 +238,16 @@ typedef int dt_dev_pixelpipe_display_mask_t;
 // OpenCL-device none (`src/common/darktable.h`): the current-profile lookup
 // names it in its silent log call.
 #define DT_DEVICE_NONE -2
-// Upstream `dt_print_pipe` is a logging macro (`src/common/darktable.h:557-558`):
+// Upstream `dt_print_pipe` is a logging macro (`src/common/darktable.h:573-574`):
 // silent here, like `dt_print`.
 #define dt_print_pipe(...) ((void)0)
-// CPU device id (`src/common/darktable.h:190`): the demosaic gain-map legs
+// CPU device id (`src/common/darktable.h:206`): the demosaic gain-map legs
 // pass it as the device; the map lookup stays NULL so it never dispatches.
 #define DT_DEVICE_CPU -1
 // Mebibyte (`src/common/math.h:28`): only feeds the silent demosaic tiling
 // report's allmem/avail print.
 #define DT_MEGA 1048576lu
-// Aligned free (`src/common/darktable.h:667-668`): plain `free` off Windows and
+// Aligned free (`src/common/darktable.h:683-684`): plain `free` off Windows and
 // off debug builds, which is this build.
 #define dt_free_align(A) free(A)
 // Mipmap size (`src/common/mipmap_cache.h:28-45`, values copied): the
@@ -295,7 +292,7 @@ typedef float dt_aligned_pixel_t[4]; // src/common/dttypes.h:60
 // glib declaration guards (`glib.h`): empty here, like every other glib form.
 #define G_BEGIN_DECLS
 #define G_END_DECLS
-// Float pi (`src/common/math.h:50` @ 0217b5f1d5, all digits).
+// Float pi (`src/common/math.h:72` @ 932be3daa, all digits).
 #define M_PI_F 3.14159265358979323846f
 // White-balance state (`dt_dev_wb_t`, `src/develop/format.h:32-39`): the one
 // verbatim struct this shim includes instead of copying, because the pipe
@@ -532,7 +529,7 @@ static inline float dt_hdr_hlg_scene_scale(const float y)
   return 0.0f;
 }
 
-typedef int32_t dt_imgid_t; // src/common/darktable.h:165
+typedef int32_t dt_imgid_t; // src/common/darktable.h:197
 typedef void dt_iop_params_t; // src/develop/pixelpipe.h:120
 
 // --- image facts (subset of dt_image_t, src/common/image.h): exactly the
@@ -588,7 +585,7 @@ typedef struct dt_image_t
   int profile_hsm_hue_div, profile_hsm_sat_div, profile_hsm_val_div;
   int profile_hsm_encoding;
   // EXIF orientation in flip bits (`dt_image_orientation_t`,
-  // `src/common/image.h:274` @ 0217b5f1d5): the flip commit reads it via
+  // `src/common/image.h:274` @ 932be3daa): the flip commit reads it via
   // `dt_image_orientation` when params carry NULL. Plain `int`: the enum
   // arrives in a later verbatim include, and -1/0..7 cross it exactly.
   int orientation;
@@ -626,7 +623,7 @@ typedef struct dt_color_encoding_t
   float headroom;
 } dt_color_encoding_t;
 
-// Pthread mutex wrapper (`src/common/dtpthread.h` @ 0217b5f1d5): declared
+// Pthread mutex wrapper (`src/common/dtpthread.h` @ 932be3daa): declared
 // up here because the pipe struct below embeds one (`busy_mutex`).
 typedef struct dt_pthread_mutex_t
 {
@@ -650,7 +647,7 @@ typedef struct dt_dev_pixelpipe_t
   // so the segmentation slot budget counts the tile's own pixels.
   int32_t iwidth, iheight;
   float iscale;
-  // Tiling flag (`src/develop/pixelpipe_hb.h:320` @ 0217b5f1d5): the
+  // Tiling flag (`src/develop/pixelpipe_hb.h:320` @ 932be3daa): the
   // geometry phase never tiles here (FALSE), while the tile oracle entry
   // sets TRUE per call so `clip_and_zoom_tile` legs run verbatim.
   gboolean tiling;
@@ -675,9 +672,9 @@ typedef struct dt_dev_pixelpipe_t
   // Output levels (`dt_imageio_levels_t`, `src/imageio/imageio_common.h`):
   // dither's FSAUTO arm reads the channel/precision bits; the chain runs set
   // them from the caller, defaulting to RGB + 8-bit like the pipe init
-  // (`src/develop/pixelpipe_hb.c:306` @ 0217b5f1d5).
+  // (`src/develop/pixelpipe_hb.c:306` @ 932be3daa).
   int32_t levels;
-  // Dimensions-row vocabulary (`src/develop/pixelpipe_hb.h` @ 0217b5f1d5):
+  // Dimensions-row vocabulary (`src/develop/pixelpipe_hb.h` @ 932be3daa):
   // the verbatim `dt_dev_pixelpipe_get_dimensions` locks `busy_mutex`
   // (`:294`), walks the `iop`/`nodes` stacks (`:343`/`:280`), and calls
   // each module's `modify_roi_out` (see below). Only the dims probe fills
@@ -698,8 +695,8 @@ typedef struct dt_dev_pixelpipe_iop_t
   int colors;
   dt_iop_roi_t buf_in;
   // Full-frame output anchor (`piece->buf_out`, `src/develop/pixelpipe_hb.h:102`
-  // @ 0217b5f1d5): the flip `modify_roi_in` scales it by the render roi's
-  // scale (`flip.c:338-339`); the dims probe writes both anchors.
+  // @ 932be3daa): the flip `modify_roi_in` scales it by the render roi's
+  // scale (`flip.c:412-412`); the dims probe writes both anchors.
   dt_iop_roi_t buf_out;
   gboolean process_tiling_ready;
   dt_iop_buffer_dsc_t dsc_in;
@@ -707,7 +704,7 @@ typedef struct dt_dev_pixelpipe_iop_t
   uint8_t xtrans[6][6]; // same, X-Trans table
   gboolean process_cl_ready; // cleared for 4Bayer (temperature commit)
   dt_dev_pixelpipe_linear_t linear; // published linear pass (exposure commit writes it)
-  // Histogram request bits (`imageop.h:193` @ 0217b5f1d5): the rgbcurve
+  // Histogram request bits (`imageop.h:193` @ 932be3daa): the rgbcurve
   // commit sets/clears `DT_REQUEST_ON`; only the bits matter here (GUI-only
   // bookkeeping), so the field is a plain int, not the upstream enum.
   int request_histogram;
@@ -739,7 +736,7 @@ typedef struct dt_develop_t
   GList *allprofile_info; // colorin's work profile info list (src/common/iop_profile.c)
   GList *iop_order_list; // always NULL here; the order-lookup stub ignores it
   GList *iop; // module stack (always NULL here; the first-instance stub ignores it)
-  // Late-scaling switch (`src/develop/develop.h:400-405` @ 0217b5f1d5):
+  // Late-scaling switch (`src/develop/develop.h:400-405` @ 932be3daa):
   // finalscale's gui-fullpipe gate reads `enabled`; always FALSE here, so
   // the gate stays off.
   struct
@@ -795,7 +792,7 @@ typedef struct dt_iop_module_t
                   const dt_iop_roi_t *const);
   void (*modify_roi_in)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
                         const dt_iop_roi_t *const, dt_iop_roi_t *);
-  // Output sizing (`src/iop/iop_api.h:240-243` @ 0217b5f1d5): the dims probe
+  // Output sizing (`src/iop/iop_api.h:240-243` @ 932be3daa): the dims probe
   // wires each stage's renamed verbatim callback here. Note the const
   // placement mirrors `modify_roi_in` above (mutable out first).
   void (*modify_roi_out)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
@@ -806,19 +803,19 @@ typedef struct dt_iop_module_t
   void (*output_format)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_t *,
                         struct dt_dev_pixelpipe_iop_t *, dt_iop_buffer_dsc_t *);
   int (*flags)(void);
-  // Middle-grey switch (`imageop.h:217` @ 0217b5f1d5): the rgbcurve commit
+  // Middle-grey switch (`imageop.h:217` @ 932be3daa): the rgbcurve commit
   // and init write it; only the stored bit matters here (GUI-only).
   gboolean histogram_middle_grey;
-  // Histogram request bits (`imageop.h:193` @ 0217b5f1d5): the rgbcurve init
+  // Histogram request bits (`imageop.h:193` @ 932be3daa): the rgbcurve init
   // sets them on the module; like the piece field, a plain int.
   int request_histogram;
 } dt_iop_module_t;
 
-// Histogram request bits (`pixelpipe.h:63-69` @ 0217b5f1d5): the rgbcurve
+// Histogram request bits (`pixelpipe.h:63-69` @ 932be3daa): the rgbcurve
 // commit/init set them; only the bits matter here (GUI-only bookkeeping).
 #define DT_REQUEST_ON (1 << 0)
 #define DT_REQUEST_EXPANDED (1 << 2)
-// Module default init (`imageop.c` @ 0217b5f1d5): allocates blendop
+// Module default init (`imageop.c` @ 932be3daa): allocates blendop
 // defaults upstream; here a no-op (the rgbcurve probe pre-points
 // `default_params` at its own stack struct, which is the only state `init`
 // reads). The pipe predicates come from their verbatim fragments
@@ -887,17 +884,17 @@ void dt_iop_piece_clear_raster(struct dt_dev_pixelpipe_iop_t *piece, float *mask
 // highlights commit's GUI block, which short-circuits on the detached GUI.
 gboolean dt_image_altered(const dt_imgid_t imgid);
 // --- laplacian decls (stubs/stubs.c unless noted): pure interfaces ---
-// Unreachable-marker (`src/common/darktable.h:990`): the box-mean
+// Unreachable-marker (`src/common/darktable.h:1006`): the box-mean
 // dispatcher calls it for unsupported channel counts, which never arrive.
 void dt_unreachable_codepath(void);
-// Debug-dump switch (`src/common/darktable.h:495`): always NULL here, so the
-// PFM-dump legs never run. `unmuted` (`src/common/darktable.h:449`) gates
+// Debug-dump switch (`src/common/darktable.h:511`): always NULL here, so the
+// PFM-dump legs never run. `unmuted` (`src/common/darktable.h:465`) gates
 // the demosaic tiling report; always 0 here, so the report stays silent.
-// `develop` (`src/common/darktable.h:456`) anchors finalscale's
+// `develop` (`src/common/darktable.h:472`) anchors finalscale's
 // gui-fullpipe gate (`darktable.develop->late_scaling.enabled`); the chain
 // runs always point it at their own dev, whose switch stays FALSE.
 // Plugin lock, release shape (`src/common/dtpthread.h:383-386,413-443` @
-// 0217b5f1d5): plain pthread calls (the debug-only reporting/timing layer
+// 932be3daa): plain pthread calls (the debug-only reporting/timing layer
 // is compiled out upstream too). Inline in the header so no out-of-line
 // copy perturbs binaries that never lock; semantics equal a real lock on
 // the shared `darktable.plugin_threadsafe` object.
@@ -909,7 +906,7 @@ static inline void dt_pthread_mutex_unlock(dt_pthread_mutex_t *mutex)
 {
   pthread_mutex_unlock(&mutex->mutex);
 }
-// `dt_sys_resources_t` (`src/common/darktable.h:408-416`): only `level` is
+// `dt_sys_resources_t` (`src/common/darktable.h:424-432`): only `level` is
 // read, by `_maximum_number_tiles`; the rest of the struct has no reader.
 typedef struct dt_sys_resources_t
 {
@@ -926,10 +923,10 @@ typedef struct
   dt_sys_resources_t dtresources; // tiling_callback entry reads `level`
 } dt_darktable_t;
 extern dt_darktable_t darktable;
-// PFM dump (`src/common/darktable.h:582-587`): dead behind the NULL switch.
+// PFM dump (`src/common/darktable.h:598-603`): dead behind the NULL switch.
 void dt_dump_pfm(const char *filename, const void *data, const int width, const int height,
                  const int bpp, const char *modname);
-// Aligned allocation (`src/common/darktable.h:605`): provided by the stubs
+// Aligned allocation (`src/common/darktable.h:621`): provided by the stubs
 // (`stubs.c`), zeroing on success — same alignment/rounding/failure shape as
 // upstream, unlike upstream's uninitialized contents (README "Uninitialized
 // memory reads as zero"). The C++ box-mean TU calls through this
@@ -953,7 +950,7 @@ gboolean dt_iop_alloc_image_buffers(struct dt_iop_module_t *const module,
 const char *dt_dev_pixelpipe_type_to_str(const int pipe_type);
 
 // --- UP1-a decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
-// Trouble-badge clear (`src/develop/imageop.h:585` @ 0217b5f1d5): silent here.
+// Trouble-badge clear (`src/develop/imageop.h:585` @ 932be3daa): silent here.
 void dt_iop_clear_module_trouble_message(dt_iop_module_t *self);
 // GUI mutex (`src/develop/imageop.h:348-354`): no-op; every call site
 // short-circuits on the detached GUI / NULL gui_data first.
@@ -970,7 +967,7 @@ void dt_dng_gain_map_apply(const struct dt_dng_gain_map_t *gm, const dt_image_t 
                            const float *const in, float *const out, const int width,
                            const int height, const float x0, const float y0, const float step);
 // --- demosaic decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
-// Available memory (`src/common/darktable.h:568`): fixed 8 GiB here, so the
+// Available memory (`src/common/darktable.h:584`): fixed 8 GiB here, so the
 // oracle never tiles (test tiles are kilobytes; upstream would not tile
 // them either at this budget).
 size_t dt_get_available_mem(void);
@@ -992,11 +989,11 @@ int dt_conf_get_int(const char *name);
 // The display name every oracle module reports (`self->name()` in log-gated
 // branches). GUI-free, constant.
 const char *oracle_module_name(void);
-// AMaZE entry (`src/iop/demosaic.c:335-340`, defined in `amaze.cc`):
+// AMaZE entry (`src/iop/demosaic.c:329-334`, defined in `amaze.cc`):
 // unreachable (the AMAZE arm is never selected here).
 void amaze_demosaic(const float *const in, float *out, const int width, const int height,
                     const uint32_t filters, const float procmin);
-// Approximated-zoom legs (`src/develop/imageop_math.h:80-97`): unreachable
+// Approximated-zoom legs (`src/develop/imageop_math.h:91-108`): unreachable
 // (the oracle always demosaics full scale, never the zoom shortcut).
 void dt_iop_clip_and_zoom_demosaic_passthrough_monochrome_f(float *out, const float *const in,
                                                             const struct dt_iop_roi_t *const roi_out,
@@ -1051,7 +1048,7 @@ void dt_image_cache_read_release(dt_image_t *img);
 // answered from access(2) — the registry the tests build holds real paths.
 #define G_FILE_TEST_IS_REGULAR 1
 gboolean g_file_test(const char *filename, int test);
-// Input-format gate (`src/develop/imageop.c:4648`): every oracle run hands
+// Input-format gate (`src/develop/imageop.c:4655`): every oracle run hands
 // colorin 4-channel buffers, so the TRUE branch is the exact answer here.
 gboolean dt_iop_have_required_input_format(const int required_ch, struct dt_iop_module_t *self,
                                            const int colors, const void *const ivoid,
@@ -1061,7 +1058,7 @@ gboolean dt_iop_have_required_input_format(const int required_ch, struct dt_iop_
 // two names only (see stubs.c).
 int dt_ioppr_get_iop_order(GList *list, const char *op, int multi_priority);
 // Flush-zero helpers (`src/develop/imageop.h:690-701`, no-SSE2 leg) and the
-// alpha copy (`src/develop/imageop_math.h:149`, unreachable: `mask_display`
+// alpha copy (`src/develop/imageop_math.h:160`, unreachable: `mask_display`
 // stays 0) plus the ROI copy (unreachable: the gate always takes TRUE).
 unsigned int dt_mm_enable_flush_zero(void);
 void dt_mm_restore_flush_zero(const unsigned int mode);
@@ -1075,7 +1072,7 @@ gboolean dt_iop_module_is_skipped(struct dt_develop_t *dev, struct dt_iop_module
 gboolean dt_iop_has_focus(const struct dt_iop_module_t *module);
 gboolean dt_iop_module_modifies_roi_out(const struct dt_iop_module_t *module);
 // Log-gate helpers of `dt_ioppr_transform_image_colorspace`
-// (`src/develop/imageop.c:4553,4626`), both verbatim fragments.
+// (`src/develop/imageop.c:4560,4626`), both verbatim fragments.
 const char *dt_iop_get_instance_id(const struct dt_iop_module_t *module);
 const char *dt_iop_colorspace_to_name(const dt_iop_colorspace_type_t type);
 // Profile registry and info (`src/common/colorspaces.c`, `src/common/iop_profile.c`):
@@ -1130,7 +1127,7 @@ dt_iop_order_iccprofile_info_t *dt_ioppr_set_pipe_input_profile_info(
     dt_develop_t *dev, dt_dev_pixelpipe_t *pipe, dt_colorspaces_color_profile_type_t type,
     const char *filename, const int intent, const dt_colormatrix_t matrix_in);
 // The CPU RGB <-> Lab conversion the chain runs between disagreeing stages
-// (`src/common/iop_profile.c:1135`), verbatim in iopprofile_tu.c.
+// (`src/common/iop_profile.c:1148`), verbatim in iopprofile_tu.c.
 void dt_ioppr_transform_image_colorspace(struct dt_iop_module_t *self,
                                          const float *const image_in, float *const image_out,
                                          const int width, const int height,
@@ -1138,7 +1135,7 @@ void dt_ioppr_transform_image_colorspace(struct dt_iop_module_t *self,
                                          const dt_iop_colorspace_type_t cst_to,
                                          dt_iop_colorspace_type_t *converted_cst,
                                          const dt_iop_order_iccprofile_info_t *const profile_info);
-// The pipe-position profile lookup (`src/common/iop_profile.c:955`) plus
+// The pipe-position profile lookup (`src/common/iop_profile.c:968`) plus
 // the output setter (`:841`) and the RGB conversion (`:1230`) with its
 // device variant (`:1286`), verbatim in overexposed_tu.c. The scope
 // (histogram) lookup is glue in that TU: the pinned per-call test value.

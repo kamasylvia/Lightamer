@@ -6,8 +6,7 @@ static void _path_falloff_roi(float *buffer,
                               const int bh)
 {
   // segment length
-  const int l = sqrtf((p1[0] - p0[0]) * (p1[0] - p0[0])
-                      + (p1[1] - p0[1]) * (p1[1] - p0[1])) + 1;
+  const int l = dt_fast_hypotf(p1[0] - p0[0], p1[1] - p0[1]) + 1;
 
   const float lx = p1[0] - p0[0];
   const float ly = p1[1] - p0[1];

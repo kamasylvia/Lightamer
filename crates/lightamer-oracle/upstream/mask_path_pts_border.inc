@@ -106,7 +106,7 @@ static int _path_get_pts_border(dt_develop_t *dev,
           const int kn = (k + N) % (int)nb;
           const float tx = corner_xy[kn * 2]     - corner_xy[kp * 2];
           const float ty = corner_xy[kn * 2 + 1] - corner_xy[kp * 2 + 1];
-          const float len = sqrtf(tx * tx + ty * ty);
+          const float len = dt_fast_hypotf(tx, ty);
 
           // the wide chord is only a valid tangent while it still points the
           // way the path locally runs. Across a spike or notch narrower than
@@ -119,7 +119,7 @@ static int _path_get_pts_border(dt_develop_t *dev,
           const int kn1 = (k + 1) % (int)nb;
           const float lx = corner_xy[kn1 * 2]     - corner_xy[kp1 * 2];
           const float ly = corner_xy[kn1 * 2 + 1] - corner_xy[kp1 * 2 + 1];
-          const float llen = sqrtf(lx * lx + ly * ly);
+          const float llen = dt_fast_hypotf(lx, ly);
           const gboolean agrees = len > 0.0f && llen > 0.0f
             && (tx * lx + ty * ly) / (len * llen) >= 0.5f;  // within ~60 degrees
 

@@ -21,7 +21,7 @@ static inline float equivalent_sigma_at_step(const float sigma, const unsigned i
   if(s == 0)
     return sigma;
   else
-    return sqrtf(sqf(equivalent_sigma_at_step(sigma, s - 1)) + sqf(exp2f((float)s) * sigma));
+    return dt_fast_hypotf(equivalent_sigma_at_step(sigma, s - 1), exp2f((float)s) * sigma);
 }
 DT_OMP_DECLARE_SIMD(aligned(buf, indices, result:64))
 static inline void sparse_scalar_product(const dt_aligned_pixel_t buf, const size_t indices[BSPLINE_FSIZE],

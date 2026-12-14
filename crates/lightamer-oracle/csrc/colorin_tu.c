@@ -51,5 +51,6 @@
 #include "colorin_hsm.inc"
 #include "colorin_commit_hsm.inc"
 #include "colorin_tonecurve.inc"
+#include "sum3f.inc"
 #include "colorin_process.inc"
 #include "colorin_pipe.inc"

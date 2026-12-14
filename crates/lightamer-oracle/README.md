@@ -122,7 +122,7 @@ observed in this oracle's runs:
 | `dt_get_debug_wtime` | monotonic wall time (gated by `unmuted`) | constant 0.0 | only feeds the silent lens perf log (`unmuted` is 0 here) |
 | `dt_pthread_mutex_lock/unlock` + `darktable.plugin_threadsafe` | release-build pthread calls | same pthread calls (inline in the shim) on a statically initialized mutex | identical semantics; the verbatim lens pairs serialize lensfun access like upstream |
 | md path callees (7, TU-local) | embedded-metadata correction | `abort()` | no oracle run selects the md method; linked because the verbatim dispatch takes every address |
-| lens `reload_defaults` GUI tail | combobox + message reset behind `if(g)` | dropped (mid-function cut at lens.cc:3931) | `gui_data` is NULL, so the tail is dead on both sides |
+| lens `reload_defaults` GUI tail | combobox + message reset behind `if(g)` | dropped (mid-function cut at lens.cc:3934) | `gui_data` is NULL, so the tail is dead on both sides |
 | `lfDatabase` lifecycle | `init_global` loads at startup, `cleanup_global` frees | entries receive a caller-owned handle | each entry wires `global_data.db` per call, like one chain stage |
 | `dt_alloc_aligned` | `posix_memalign`, contents uninitialized | zeroed on success (stub in `stubs.c`) | defined behavior below: uninitialized memory reads as zero |
 
@@ -167,10 +167,13 @@ consuming it moves in the same wave. A fragment shared with modules that
 move later stays behind, marked `pending=<wave>` in the manifest naming
 the wave that moves it. UP1-a..UP1-c moved all four modules to
 `679d594f5d`; UP2-a moved every fragment to `0217b5f1d5` (and rawspeed to
-`b94b92bf6`) and retired no waits because none were left:
-`tools/extract.sh --pins` lists that single pin (plus the rawspeed `rs`
-line, which pins rawspeed, not darktable), and `--pincheck` fails on any
-other `rev` or any leftover `pending=` marker. The next re-pin sets a new
+`b94b92bf6`); UP3-2 moved every non-flip fragment to `932be3daa` (rawspeed
+`0247e2382`), leaving the five changed `flip` fragments at the old pin,
+marked `pending=UP3-3`, until that wave re-transcribes them.
+`tools/extract.sh --pins` lists the pins (plus the rawspeed `rs` line,
+which pins rawspeed, not darktable), and `--pincheck` fails on any `rev`
+other than `NEW_PIN`, any `pending=` value other than `UP3-3`, and any
+count other than the five admitted waits. The next re-pin sets a new
 `NEW_PIN` and repeats the wave rule above.
 
 ## License
@@ -391,7 +394,7 @@ GPL-3.0-or-later.
 - Glue, not verbatim: the seven unreachable md stubs, the TU-local tiling
   struct, the `extern "C"` `dt_interpolation_new` declaration, the
   `LF_VERSION` pre-0.3.95 lock, the defaults' closing brace (mid-function
-  cut: the fragment ends at lens.cc:3931, the GUI tail stays out), the
+  cut: the fragment ends at lens.cc:3934, the GUI tail stays out), the
   autoscale/modifier probes (behind the upstream bypass guard on mismatch),
   and the entry storage (automatic shells; committed data, grids, and row
   buffers on the heap like upstream).
@@ -529,7 +532,7 @@ zero-initialize by construction.
   `oracle_ashift_roi`, `oracle_ashift_distort`, `oracle_ashift_process`; the chain row is
   `"ashift"` (full-frame `run_ashift` / `run_ashift_crop` entries).
 - `chain.c` now writes `piece.buf_in` before `modify_roi_out` and `piece.buf_out` after it
-  (upstream's dimensions row, `pixelpipe_hb.c:4073/4094`), and mirrors both into the process
+  (upstream's dimensions row, `pixelpipe_hb.c:4072/4094`), and mirrors both into the process
   phase. No earlier module reads `buf_in` in `modify_roi_out`, so their behavior is unchanged.
 - New shim surface: `dt_iop_module_t.name` (`self->name()` in ashift's insane-data log) plus
   `oracle_module_name`, `dt_conf_get_int` (autocrop preference, GUI-only).
@@ -749,8 +752,8 @@ zero-initialize by construction.
   `:258-272`, `:633-654`, `:656-714`, `:716-821`, `:823-896`, `:899-1123`,
   `:1126-1132`), the dynbuf/intbuf inline API and the path point struct
   (`masks.h:171-175`, `:266-274`, `:670`, `:551-557`, `:1496-1708`, `:559-565`,
-  `:1738-1821`), `feqf` (`common/math.h:130-135`) and the two list helpers
-  (`common/darktable.h:917-930`, `:938-942`). `extract.sh`'s `mask` entry gains
+  `:1738-1821`), `feqf` (`common/math.h:141-146`) and the two list helpers
+  (`common/darktable.h:933-946`, `:938-942`). `extract.sh`'s `mask` entry gains
   17 fragments (20 -> 37 lines, manifest 409 -> 426).
 - The self-intersection bitmap scan is still compiled verbatim here
   (`mask_path_self_intersection.inc`); only the Rust side stubs it for
@@ -856,7 +859,7 @@ zero-initialize by construction.
   fragments (52 -> 63 lines, manifest 441 -> 452; the `--pins` total-guard
   moves with it).
 - `_blendif_lch` (`blendif_lab.c:133-150`) and `dt_Lab_2_LCH`
-  (`colorspaces_inline_conversions.h:803-816`) are compiled **only for the
+  (`colorspaces_inline_conversions.h:689-702`) are compiled **only for the
   linker**: the Rust transcription refuses an active C or h channel
   (`BlendError::MaskInvalid`), and neither fragment is probed. The
   `blendif_lab.c:19-27` `#pragma GCC optimize(... "fast-math" ...)` block is

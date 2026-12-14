@@ -648,7 +648,7 @@ void dt_mm_restore_flush_zero(const unsigned int mode)
   (void)mode;
 }
 
-// Alpha copy (`src/develop/imageop_math.h:149`): unreachable — the pipe's
+// Alpha copy (`src/develop/imageop_math.h:160`): unreachable — the pipe's
 // `mask_display` stays 0, so the gated call never runs.
 void dt_iop_alpha_copy(const void *const ivoid, void *const ovoid, const int width,
                        const int height)
@@ -695,7 +695,7 @@ gboolean dt_iop_module_is_skipped(struct dt_develop_t *dev, struct dt_iop_module
   return FALSE;
 }
 
-// Module focus (`src/develop/imageop.c:2868-2875` @ 0217b5f1d5): FALSE —
+// Module focus (`src/develop/imageop.c:2875-2882` @ 932be3daa): FALSE —
 // upstream returns FALSE whenever `gui_attached` is unset, and the oracle
 // dev is zeroed, so this equals the upstream value on every oracle run.
 // The verbatim crop commit calls it for the basic-pipe focus shortcut.
@@ -705,7 +705,7 @@ gboolean dt_iop_has_focus(const struct dt_iop_module_t *module)
   return FALSE;
 }
 
-// Roi-out-modified predicate (`src/develop/imageop.c:4714`): value never
+// Roi-out-modified predicate (`src/develop/imageop.c:4721`): value never
 // read — `darktable.unmuted` is 0, so the dims debug gate short-circuits
 // before calling it. Present only to satisfy the verbatim link.
 gboolean dt_iop_module_modifies_roi_out(const struct dt_iop_module_t *module)
@@ -714,7 +714,7 @@ gboolean dt_iop_module_modifies_roi_out(const struct dt_iop_module_t *module)
   return FALSE;
 }
 
-// Module default init (`imageop.c` @ 0217b5f1d5): allocates blendop defaults
+// Module default init (`imageop.c` @ 932be3daa): allocates blendop defaults
 // upstream; here a no-op (the rgbcurve probe pre-points `default_params` at
 // its own stack struct, the only state `init` reads).
 void dt_iop_default_init(dt_iop_module_t *self)

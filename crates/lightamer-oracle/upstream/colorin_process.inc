@@ -4,7 +4,7 @@ static inline void _apply_blue_mapping(const float *const in, float *const out)
   out[1] = in[1];
   out[2] = in[2];
 
-  const float YY = out[0] + out[1] + out[2];
+  const float YY = sum3f(out);
   if(YY > 0.0f)
   {
     const float zz = out[2] / YY;

@@ -12,11 +12,11 @@
 // Verbatim upstream arithmetic and docs: indices are constant-bounded
 // loops and the comparisons are the exact ones the C code makes.
 // Lab / XYZ / ProPhoto / HSV conversions, transcribed from darktable's
-// `colorspaces_inline_conversions.h` @ 0217b5f1d5 (Copyright (C)
+// `colorspaces_inline_conversions.h` @ 932be3daa (Copyright (C)
 // 2017-2023 darktable developers). Modified for Lightamer: 2026-12-02
 // transcribed to Rust for colorin's Lab-output and DNG-look legs.
 
-/// D50 white point (`d50`, `colorspaces_inline_conversions.h:163`).
+/// D50 white point (`d50`, `colorspaces_inline_conversions.h:49`).
 pub const D50: [f32; 4] = [0.9642, 1.0, 0.8249, 0.0];
 /// Inverse D50 white point (`d50_inv`, same line).
 pub const D50_INV: [f32; 4] = [1.0 / 0.9642, 1.0, 1.0 / 0.8249, 0.0];
@@ -32,7 +32,9 @@ pub fn xyz_to_lab(xyz: [f32; 4]) -> [f32; 4] {
         f[i] = if x > EPSILON {
             x.cbrt()
         } else {
-            (KAPPA * x + 16.0) / 116.0
+            // `(kappa * x + 16) * (1 / 116)`, not `/ 116`: the rounded
+            // reciprocal is what upstream multiplies by (1 ulp apart).
+            (KAPPA * x + 16.0) * (1.0 / 116.0)
         };
     }
     let coeff = [116.0f32, 500.0, -200.0, 0.0];

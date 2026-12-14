@@ -639,7 +639,9 @@ fn lens_fisheye_and_compact_runs() {
         out.grid_vig,
         out.filter_id
     );
-    assert_eq!(hash_pixels(&out.pixels), 0x9929ff3ee03a1b15);
+    // UP3-2 pin: lens.cc asks lensfun per pixel now, so the step-1 rows
+    // (`_lens_grid_eval` with n > 1) move by the row/single-pixel difference.
+    assert_eq!(hash_pixels(&out.pixels), 0x704ad18476f38227);
     assert_eq!(out.mods_done, 0x1b, "fisheye needs the geometry leg");
     assert_eq!((out.grid_coords, out.grid_vig), (1, 1));
     assert_eq!(out.filter_id, INTERP_BICUBIC);

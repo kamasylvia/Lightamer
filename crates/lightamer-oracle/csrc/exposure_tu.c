@@ -26,7 +26,7 @@
 // Compile-only declarations for the unreached histogram arms (RGB/Lab/LCh
 // workers come along with the verbatim `dt_histogram_helper` switch but
 // never run: every gate passes `IOP_CS_RAW`). Signatures mirror upstream
-// (`iop_profile.h:569`, `colorspaces_inline_conversions.h:804`); the
+// (`iop_profile.h:576`, `colorspaces_inline_conversions.h:690`); the
 // definitions abort because the switch takes every worker's address, which
 // keeps the call sites linked.
 static float dt_ioppr_compensate_middle_grey(const float x, const void *profile_info)

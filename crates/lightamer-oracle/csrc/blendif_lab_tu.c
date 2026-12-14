@@ -3,13 +3,13 @@
 // probes the `mask_oracle` gate compares against `lightamer-blend`'s
 // `blendif` transcription.
 //
-// Fragments (byte-for-byte upstream `0217b5f1d5`):
+// Fragments (byte-for-byte upstream `932be3daa`):
 // `dt_develop_blendif_process_parameters` (`src/develop/blend.c:162-217`),
 // `_blendif_compute_factor` / `_blendif_lab_l` / `_lab_a` / `_lab_b` /
 // `_blendif_lch` / `_blendif_combine_channels` / `dt_develop_blendif_lab_make_mask`
 // (`src/develop/blends/blendif_lab.c:60-324`), `clamp_simd`
 // (`src/develop/openmp_maths.h:83-87`), and the `_blendif_lch` link
-// dependency `dt_Lab_2_LCH` (`src/common/colorspaces_inline_conversions.h:803-816`).
+// dependency `dt_Lab_2_LCH` (`src/common/colorspaces_inline_conversions.h:689-702`).
 //
 // `_blendif_lch` and `dt_Lab_2_LCH` are compiled **only so the TU links**:
 // this wave transcribes the L channel, and an edit that activates C or h is
@@ -43,7 +43,7 @@
 
 // `blendif_lab.c:36-37` (not extracted: above the function ranges).
 #define DT_BLENDIF_LAB_CH 4
-// Upstream `src/common/math.h:58`; only `_blendif_lch` reads it.
+// Upstream `src/common/math.h:69`; only `_blendif_lch` reads it.
 #define M_SQRT2_F 1.41421356237309504880f
 // Upstream `src/common/dttypes.h:56`; dropped like the shim's other hints.
 #define DT_ALIGNED_ARRAY
@@ -70,6 +70,7 @@ void dt_iop_image_mul_const(float *buf, const float mul_value, const size_t widt
 
 #include "blendif_process_parameters.inc"
 #include "blendif_clamp_simd.inc"
+#include "mask_fast_hypot.inc"
 #include "blendif_lab_to_lch.inc"
 #include "blendif_lab_factor.inc"
 #include "blendif_lab_l.inc"

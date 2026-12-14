@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Glue: the verbatim iop_profile.c profile-info machinery colorin's commit
-// calls. Upstream dropped the GCC optimize pragma at the 0217b5f1d5 pin, so
+// calls. Upstream dropped the GCC optimize pragma at the 932be3daa pin, so
 // the oracle's own -ffp-contract=off / -fno-fast-math apply here as well.
 #include "dt_shim.h"
 

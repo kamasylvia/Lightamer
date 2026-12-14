@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/lens.cc @ 0217b5f1d5
+// Transcribed from darktable src/iop/lens.cc @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-04 transcribed to Rust (the lensfun
 // sampling grids; the OpenCL upload leg is not transcribed).
 //! Lensfun sampling grids for `lens`: sparse lensfun values, bilinear rows.
 //!
-//! Upstream anchors (`src/iop/lens.cc` @ `0217b5f1d5`): the four grid
+//! Upstream anchors (`src/iop/lens.cc` @ `932be3daa`): the four grid
 //! defines plus `_lens_grid_eval/_lens_coords_finite/_lens_grid_build/
-//! _lens_grid_row/_lens_grids` (`:1104-1392`). The cache is gone: every
+//! _lens_grid_row/_lens_grids` (`:1104-1394`). The cache is gone: every
 //! `process` rebuilds fresh, which is the single-round behavior the oracle
 //! computes. `buffer` is always false (the CPU leg): step-1 grids carry no
 //! data and rows evaluate through the shared modifier.
@@ -53,6 +53,11 @@ pub struct AlignedF32 {
     /// Window length in floats.
     len: usize,
 }
+
+/// One pixel's worth of 16-byte-aligned scratch: lensfun refuses the
+/// `&mut out[6..]` window a row loop would hand it (24 bytes off).
+#[repr(C, align(16))]
+struct Aligned6([f32; 6]);
 
 impl AlignedF32 {
     /// Allocates an aligned window of `len` floats.
@@ -106,7 +111,10 @@ pub struct Grids {
 }
 
 /// `_lens_grid_eval`: lensfun's values for `n` pixels of a row, `stride`
-/// floats each. `out` must be 16-byte aligned (an [`AlignedF32`] window).
+/// floats each. lensfun is asked one pixel at a time into an aligned
+/// scratch: its whole-row call drifts by up to ~0.3 px (and differs
+/// bitwise), and `&mut out[6..]` is 24 bytes off, which the seat's
+/// alignment gate refuses.
 fn eval(
     modifier: &Modifier<'_>,
     vig: bool,
@@ -121,9 +129,17 @@ fn eval(
             .sample_vignetting(x as f32, y as f32, n as u32, out)
             .map_err(map)
     } else {
-        modifier
-            .apply_subpixel_geometry(x as f32, y as f32, n as u32, 1, out)
-            .map_err(map)
+        let len = (n as usize) * 6;
+        assert!(out.len() >= len, "lens grid eval needs {len} floats");
+        let mut pixel = Aligned6([0.0; 6]);
+        for k in 0..n {
+            modifier
+                .apply_subpixel_geometry((x + k) as f32, y as f32, 1, 1, &mut pixel.0)
+                .map_err(map)?;
+            let off = (k as usize) * 6;
+            out[off..off + 6].copy_from_slice(&pixel.0);
+        }
+        Ok(())
     }
 }
 

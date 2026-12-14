@@ -414,9 +414,9 @@ static dt_iop_colorspace_type_t oracle_raw_colorspace(dt_iop_module_t *self, dt_
   return IOP_CS_RAW;
 }
 
-// demosaic answers RGB on output (`demosaic.c:589-593`); its input is RAW
+// demosaic answers RGB on output (`demosaic.c:583-587`); its input is RAW
 // for every non-mono-sRAW run, which is every oracle run
-// (`demosaic.c:582-587`).
+// (`demosaic.c:576-581`).
 static dt_iop_colorspace_type_t demosaic_output_colorspace(dt_iop_module_t *self,
                                                            dt_dev_pixelpipe_t *pipe,
                                                            dt_dev_pixelpipe_iop_t *piece)
@@ -533,7 +533,7 @@ static void fill_image(dt_image_t *img, const oracle_facts *facts, float exif_is
   img->load_status = DT_IMAGEIO_OK;
   img->camera_missing_sample = FALSE;
   // No DNG-embedded matrix on this path (ARW carries none): invalid, like
-  // upstream's fresh-image init (`src/common/image.c:2232`). NAN matches
+  // upstream's fresh-image init (`src/common/image.c:2237`). NAN matches
   // `dt_mark_colormatrix_invalid` without dragging its header here.
   for(int k = 0; k < 9; k++) img->d65_color_matrix[k] = (float)NAN;
   img->exif_iso = exif_iso;
@@ -542,7 +542,7 @@ static void fill_image(dt_image_t *img, const oracle_facts *facts, float exif_is
 // Temperature extras: as-shot white balance plus the rawspeed color matrix
 // (row-major 3x3; row 3 stays zero, like upstream's short-matrix pad in
 // `imageio_rawspeed.cc:266-276`). A NULL matrix marks the adobe slot
-// invalid, like upstream's failed-lookup init (`image.c:2252`).
+// invalid, like upstream's failed-lookup init (`image.c:2257`).
 static void fill_temp_extras(dt_image_t *img, const float *wb, const float *xyz, int has_xyz)
 {
   memcpy(img->wb_coeffs, wb, sizeof(img->wb_coeffs));
@@ -879,7 +879,7 @@ static int run_impl_display(const char **names, const void **params_list, int co
   {
     stages[i].rin = cur;
     // The dimensions row writes piece->buf_in before roi_out and
-    // piece->buf_out after (pixelpipe_hb.c:4073/4094); ashift reads buf_in.
+    // piece->buf_out after (pixelpipe_hb.c:4072/4094); ashift reads buf_in.
     stages[i].piece.buf_in = cur;
     if(!stages[i].piece.enabled)
       stages[i].rout = cur;

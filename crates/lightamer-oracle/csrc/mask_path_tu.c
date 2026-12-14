@@ -3,7 +3,7 @@
 // helper it calls) and the ROI rasterizer (`_path_get_mask_roi` with its
 // bounding-box, crop and falloff helpers; B14-1b'-3).
 //
-// The .inc fragments are byte-for-byte upstream (`0217b5f1d5`): the path.c
+// The .inc fragments are byte-for-byte upstream (`932be3daa`): the path.c
 // geometry slices listed in tools/extract.sh, the dynbuf/intbuf inline API
 // and the path point struct from masks.h, `feqf` from common/math.h, and the
 // two glib list helpers from common/darktable.h.

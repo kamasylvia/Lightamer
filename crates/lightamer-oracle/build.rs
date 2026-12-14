@@ -141,6 +141,7 @@ const UPSTREAM_SOURCES: &[&str] = &[
     "upstream/pipe_final_pred.inc",
     "upstream/processed_max.inc",
     "upstream/strlcpy_fixed.inc",
+    "upstream/sum3f.inc",
     "upstream/vector_ops.inc",
     "upstream/wb_correction.inc",
     "upstream/wb_late.inc",

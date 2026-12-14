@@ -12,12 +12,12 @@
 // Verbatim upstream arithmetic and docs: indices are constant-bounded
 // loops and the comparisons are the exact ones the C code makes.
 // ICC profile machinery for colorin, transcribed from darktable's
-// `src/common/colorspaces.c` and `src/common/iop_profile.c` @ 0217b5f1d5
+// `src/common/colorspaces.c` and `src/common/iop_profile.c` @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-02 transcribed to Rust (built-in profile construction, the
 // matrix/tone-curve extraction, and the profile-info half colorin reads;
 // display/soft-proof/registry code stays out).
-// Modified for Lightamer: 2026-12-02 re-pinned to 0217b5f1d5
+// Modified for Lightamer: 2026-12-02 re-pinned to 932be3daa
 // (`extrapolate_lut` blends through `mixf`; upstream dropped the iop_profile
 // optimize pragma, so the oracle compiles that file with its strict flags).
 
@@ -31,7 +31,7 @@ pub use lcms2::{Intent, PixelFormat, Profile};
 
 use crate::matrix::{Mat3, inv3_flat, inv3_padded, mul, transpose};
 
-/// Tone-curve LUT size (`LUT_SAMPLES`, `colorin.c:66`).
+/// Tone-curve LUT size (`LUT_SAMPLES`, `colorin.c:67`).
 pub const LUT_SAMPLES: usize = 0x10000;
 
 /// `TYPE_RGBA_FLT` (`lcms2.h`: PT_RGB 4, float, RGBA).
@@ -486,7 +486,7 @@ pub fn unbounded_coeffs(luts: &[Option<Vec<f32>>; 3], lutsize: usize) -> ([[f32;
     (coeffs, nonlinear > 0)
 }
 
-/// Mix, verbatim `mixf` (`math.h:143-150`): endpoint early exits keep
+/// Mix, verbatim `mixf` (`math.h:154-161`): endpoint early exits keep
 /// `a == 0`/`a == 1` bit-exact, everything else is one fused multiply-add.
 fn mixf(x: f32, y: f32, a: f32) -> f32 {
     if a == 0.0 {
@@ -498,7 +498,7 @@ fn mixf(x: f32, y: f32, a: f32) -> f32 {
     a.mul_add(y - x, x)
 }
 
-/// `extrapolate_lut` (`iop_profile.h:328-339`).
+/// `extrapolate_lut` (`iop_profile.h:335-346`).
 #[must_use]
 pub fn extrapolate_lut(lut: &[f32], v: f32, lutsize: usize) -> f32 {
     #[expect(clippy::cast_precision_loss)]
@@ -514,7 +514,7 @@ pub fn extrapolate_lut(lut: &[f32], v: f32, lutsize: usize) -> f32 {
     let l2 = lut[t + 1];
     mixf(l1, l2, f)
 }
-/// `dt_iop_estimate_exp` (`imageop_math.h:106-138`).
+/// `dt_iop_estimate_exp` (`imageop_math.h:117-149`).
 #[must_use]
 pub fn estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
     let x0 = x[3];
@@ -541,13 +541,13 @@ pub fn estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
     [1.0 / x0, y0, g]
 }
 
-/// `dt_iop_eval_exp` (`imageop_math.h:141-144`).
+/// `dt_iop_eval_exp` (`imageop_math.h:152-155`).
 #[must_use]
 pub fn eval_exp(coeff: [f32; 3], x: f32) -> f32 {
     coeff[1] * (x * coeff[0]).powf(coeff[2])
 }
 
-/// `dt_ioppr_apply_trc` (`iop_profile.h:361-374`).
+/// `dt_ioppr_apply_trc` (`iop_profile.h:368-381`).
 fn apply_trc(
     input: [f32; 4],
     luts: &[Option<Vec<f32>>; 3],
@@ -570,7 +570,7 @@ fn apply_trc(
     out
 }
 
-/// `dt_ioppr_encode_rgb` (`iop_profile.h:389-405`): the output TRC.
+/// `dt_ioppr_encode_rgb` (`iop_profile.h:396-412`): the output TRC.
 #[must_use]
 pub fn encode_rgb(input: [f32; 4], info: &ProfileInfo) -> [f32; 4] {
     let mut out = apply_trc(input, &info.lut_out, &info.unbounded_out, info.lutsize);
@@ -578,7 +578,7 @@ pub fn encode_rgb(input: [f32; 4], info: &ProfileInfo) -> [f32; 4] {
     out
 }
 
-/// `dt_ioppr_decode_rgb` (`iop_profile.h:371-387`): the input TRC.
+/// `dt_ioppr_decode_rgb` (`iop_profile.h:378-394`): the input TRC.
 #[must_use]
 pub fn decode_rgb(input: [f32; 4], info: &ProfileInfo) -> [f32; 4] {
     let mut out = apply_trc(input, &info.lut_in, &info.unbounded_in, info.lutsize);
@@ -677,7 +677,7 @@ pub fn is_xyz(profile: &Profile) -> bool {
     profile.color_space() == lcms2::ColorSpaceSignature::XYZData
 }
 
-/// RGB norm selector (`dt_iop_rgb_norms_t`, `rgb_norms.h:22-31`).
+/// RGB norm selector (`dt_iop_rgb_norms_t`, `rgb_norms.h:23-32`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum RgbNorm {
     /// `DT_RGB_NORM_NONE`.
@@ -698,7 +698,7 @@ pub enum RgbNorm {
 
 impl RgbNorm {
     /// Maps a stored norm code; unknown codes read as average, like
-    /// upstream's trailing `else` leg (`rgb_norms.h:70`).
+    /// upstream's trailing `else` leg (`rgb_norms.h:71`).
     #[must_use]
     pub fn from_code(code: i32) -> Self {
         match code {
@@ -709,14 +709,14 @@ impl RgbNorm {
             5 => Self::Norm,
             6 => Self::Power,
             // 3 and unknown codes read as average, like upstream's
-            // trailing `else` leg (`rgb_norms.h:70`).
+            // trailing `else` leg (`rgb_norms.h:71`).
             _ => Self::Average,
         }
     }
 }
 
 /// Luminance with constant camera coefficients
-/// (`dt_camera_rgb_luminance`, `colorspaces_inline_conversions.h:827-830`):
+/// (`dt_camera_rgb_luminance`, `colorspaces_inline_conversions.h:713-716`):
 /// the `LUMINANCE` leg when no work profile is attached.
 #[must_use]
 pub fn camera_luminance(pixel: [f32; 4]) -> f32 {
@@ -724,7 +724,7 @@ pub fn camera_luminance(pixel: [f32; 4]) -> f32 {
 }
 
 /// Matrix luminance with an optional TRC decode
-/// (`dt_ioppr_get_rgb_matrix_luminance`, `iop_profile.h:430-453`): the
+/// (`dt_ioppr_get_rgb_matrix_luminance`, `iop_profile.h:437-460`): the
 /// `LUMINANCE` leg when a work profile is attached. A `None` channel reads
 /// as linear, which is upstream's `lut[c][0] < 0` marker leg (`apply_trc`
 /// passes the channel through; `curve_luts` stores `None` exactly for
@@ -743,14 +743,18 @@ pub fn matrix_luminance(pixel: [f32; 4], info: &ProfileInfo) -> f32 {
     }
 }
 
-/// Pixel norm (`dt_rgb_norm`, `rgb_norms.h:33-72`). `MAX` reads through
+/// The float nearest to 1/3 (`DT_ONE_THIRD`, `math.h:31-42`): upstream's
+/// `mean3f` multiplies by it; dividing by 3 lands 1 ulp away for some sums.
+const DT_ONE_THIRD: f32 = f32::from_bits(0x3eaa_aaab); // 0x1.555556p-2f
+
+/// Pixel norm (`dt_rgb_norm`, `rgb_norms.h:34-73`). `MAX` reads through
 /// `f32::max` twice: same maxNum semantics as upstream's `fmaxf` nesting
 /// (a NaN input picks the other lane on both sides; NaN payload bits may
 /// still differ, so gates keep NaN out).
 #[must_use]
 pub fn rgb_norm(pixel: [f32; 4], norm: RgbNorm, profile: Option<&ProfileInfo>) -> f32 {
     match norm {
-        RgbNorm::None | RgbNorm::Average => (pixel[0] + pixel[1] + pixel[2]) / 3.0,
+        RgbNorm::None | RgbNorm::Average => (pixel[0] + pixel[1] + pixel[2]) * DT_ONE_THIRD,
         RgbNorm::Luminance => match profile {
             Some(info) => matrix_luminance(pixel, info),
             None => camera_luminance(pixel),
@@ -773,7 +777,7 @@ pub fn rgb_norm(pixel: [f32; 4], norm: RgbNorm, profile: Option<&ProfileInfo>) -
 }
 
 /// Middle-grey uncompensation (`dt_ioppr_uncompensate_middle_grey`,
-/// `iop_profile.h:584-598`): the rgbcurve `compensate_middle_grey` leg.
+/// `iop_profile.h:591-605`): the rgbcurve `compensate_middle_grey` leg.
 /// `Lab(x * 100, 0, 0)` through XYZ, the transposed output matrix, and the
 /// output TRC, returning the red channel. The HDR transfer leg is dead
 /// here: the oracle's `dt_colorspaces_hdr_transfer` answers NONE and
@@ -787,7 +791,7 @@ pub fn uncompensate_middle_grey(x: f32, info: &ProfileInfo) -> f32 {
     encode_rgb(linear, info)[0]
 }
 /// Middle-grey compensation (`dt_ioppr_compensate_middle_grey`,
-/// `iop_profile.h:569-581`): the GUI-histogram direction of rgbcurve's
+/// `iop_profile.h:576-588`): the GUI-histogram direction of rgbcurve's
 /// `compensate_middle_grey` switch. The pipe direction uses the reverse leg
 /// above; this forward function only feeds the oracle gate. Grey `x`
 /// through the input TRC, the transposed input matrix, and XYZ-to-Lab,

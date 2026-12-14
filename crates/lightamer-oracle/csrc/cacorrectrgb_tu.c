@@ -28,7 +28,7 @@
 #include "highlights_bilinear.inc"
 #include "cacorrectrgb_types.inc"
 
-// Tiling-needs struct (`src/develop/tiling.h:25-41` @ 0217b5f1d5): the
+// Tiling-needs struct (`src/develop/tiling.h:25-41` @ 932be3daa): the
 // callback writes the seven verbatim fields; layout copied with the
 // citation, like every enumerator value in the shim (overexposed-TU shape).
 typedef struct dt_develop_tiling_t

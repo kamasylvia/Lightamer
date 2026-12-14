@@ -3,7 +3,7 @@
 // (`group.c`, `imagebuf.c`), with non-static pure forwarding wrappers for
 // the two upstream functions that are `static` in this translation unit.
 //
-// The .inc fragments are byte-for-byte upstream (`0217b5f1d5`):
+// The .inc fragments are byte-for-byte upstream (`932be3daa`):
 // `dt_masks_combine_maximum/minimum/difference/sum/exclusion/product/screen`
 // and `both_positive` (`masks/group.c:643-785,905-964`),
 // `_fold_first_maximum` (`:967-991`), and `dt_iop_image_fill/invert/mul_const`

@@ -28,6 +28,10 @@ static gboolean _tiling_requirements(dt_iop_module_t *self,
   // green equilibration
   if(greens) avail -= psize;
 
+  // the OpenCL Markesteijn code works in internal bands using about this much for its buffers
+  if(gpu && (method == DT_IOP_DEMOSAIC_MARKESTEIJN || method == DT_IOP_DEMOSAIC_MARKESTEIJN_3))
+    avail -= (int64_t)256 * DT_MEGA;
+
   int64_t untiled_avail = avail;
   if(dual) untiled_avail -= psize * 5;
 
@@ -36,11 +40,12 @@ static gboolean _tiling_requirements(dt_iop_module_t *self,
   switch(method)
   {
     case DT_IOP_DEMOSAIC_MARKESTEIJN_3:
-      perpix = 48;
+      // the OpenCL code bands internally, see process_markesteijn_cl()
+      perpix = gpu ? 4 : 48;
       border = 18;
       break;
     case DT_IOP_DEMOSAIC_MARKESTEIJN:
-      perpix = 25;
+      perpix = gpu ? 4 : 25;
       border = 12;
       break;
     case DT_IOP_DEMOSAIC_FDC:

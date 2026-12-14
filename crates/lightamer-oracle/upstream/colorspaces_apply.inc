@@ -33,7 +33,7 @@ static inline void dt_XYZ_to_Lab(const dt_aligned_pixel_t XYZ, dt_aligned_pixel_
   for_each_channel(i)
   {
     const float x = XYZ[i] * d50_inv[i];
-    f[i] = x > epsilon ? cbrtf(x) : (kappa * x + 16.0f) / 116.0f;
+    f[i] = x > epsilon ? cbrtf(x) : (kappa * x + 16.0f) * (1.0f / 116.0f);
   }
 //  Lab[0] = 116.0f * f[1] - 16.0f;
 //  Lab[1] = 500.0f * (f[0] - f[1]);

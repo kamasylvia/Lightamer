@@ -27,11 +27,11 @@ static inline float dt_rgb_norm(const float *in, const int norm, const dt_iop_or
   }
   else if (norm == DT_RGB_NORM_AVERAGE)
   {
-    return (in[0] + in[1] + in[2]) / 3.0f;
+    return mean3f(in);
   }
   else if (norm == DT_RGB_NORM_SUM)
   {
-    return in[0] + in[1] + in[2];
+    return sum3f(in);
   }
   else if (norm == DT_RGB_NORM_NORM)
   {
@@ -46,5 +46,5 @@ static inline float dt_rgb_norm(const float *in, const int norm, const dt_iop_or
     const float sum = R + G + B;
     return sum != 0.0f ? (in[0] * R + in[1] * G + in[2] * B) / sum : 0.0f;
   }
-  else return (in[0] + in[1] + in[2]) / 3.0f;
+  else return mean3f(in);
 }

@@ -337,6 +337,57 @@ fn synthetic_primaries_and_gradients_are_bitwise() {
     }
 }
 
+/// Lab-output cmatrix leg: `output_rgb = false` runs `dt_XYZ_to_Lab` on
+/// every pixel, and a dark ramp lands in its `x <= epsilon` branch, where
+/// upstream multiplies by the rounded `1 / 116` (a plain `/ 116` is 1 ulp
+/// away for some inputs).
+#[test]
+fn lab_output_matrix_path_is_bitwise_in_the_dark_leg() {
+    let Some(sample) = RawSample::open(SAMPLE) else {
+        skip!(Corpus, "missing {SAMPLE}");
+        return;
+    };
+    let Some(image) = sample.facts() else {
+        skip!(Corpus, "no pipe facts for {SAMPLE}");
+        return;
+    };
+    let oracle_facts = facts_for_oracle(&image, None);
+    let mut oracle_params = default_oracle_params();
+    oracle_params.output_rgb = false;
+    let module = lightamer_iop_color::lookup_implemented("colorin").expect("implemented");
+    let params = json!({"output_rgb": {"type": "bool", "value": false}})
+        .as_object()
+        .cloned()
+        .expect("object");
+    let side = 64u32;
+    let mut input = Vec::new();
+    for y in 0..side {
+        for x in 0..side {
+            let fx = x as f32 / (side - 1) as f32;
+            let fy = y as f32 / (side - 1) as f32;
+            input.extend_from_slice(&[0.02 * fx, 0.02 * fy, 0.001 * fx * fy, 1.0]);
+        }
+    }
+    let roi = Roi::new(
+        0,
+        0,
+        i32::try_from(side).expect("side"),
+        i32::try_from(side).expect("side"),
+        1.0,
+    );
+    let (ours, _, rout) = run_ours(&module, &params, &image, &input, roi, PipeKind::Full);
+    let (theirs, _) = oracle::run_colorin(
+        &oracle_facts,
+        &oracle_params,
+        oracle::PipeType::Full,
+        &input,
+        to_oracle_roi(roi),
+        to_oracle_roi(rout),
+    )
+    .expect("oracle run");
+    assert_bitwise("lab-dark", &ours, &theirs);
+}
+
 #[test]
 fn tiled_rows_match_the_whole_tile() {
     let Some(sample) = RawSample::open(SAMPLE) else {

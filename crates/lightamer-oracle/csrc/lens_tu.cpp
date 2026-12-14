@@ -49,7 +49,7 @@ extern "C" {
 // interpolation type. Signature from `src/common/interpolation.h:108`.
 extern "C" const dt_interpolation_t *dt_interpolation_new(enum dt_interpolation_type type);
 
-// Tiling-needs struct (`src/develop/tiling.h:25-41` @ 0217b5f1d5): the
+// Tiling-needs struct (`src/develop/tiling.h:25-41` @ 932be3daa): the
 // callback writes five of the seven fields; layout copied with the
 // citation, like every enumerator value in the shim.
 struct dt_develop_tiling_t
@@ -68,7 +68,7 @@ struct dt_develop_tiling_t
 
 // Embedded-metadata callees: unreachable (no oracle run selects the md
 // method), aborting like the exposure TU's `_show_computed`. Signatures
-// copied from the unextracted definitions (lens.cc:2879/2945/2971/3017/
+// copied from the unextracted definitions (lens.cc:2882/2945/2971/3017/
 // 3047/3090/3255); note the lf/md distort signature difference.
 static void _commit_params_md(dt_iop_module_t *self, dt_iop_lens_params_t *p,
                               dt_dev_pixelpipe_t *pipe, dt_dev_pixelpipe_iop_t *piece)
@@ -159,7 +159,7 @@ static void _modify_roi_in_md(dt_iop_module_t *self, dt_dev_pixelpipe_iop_t *pie
 #include "lens_sanitize.inc"
 #include "lens_defaults.inc"
 // Mid-function cut: the extracted defaults end at the md block's closing
-// brace (lens.cc:3931); the GUI tail (3933-3949) is dropped, which equals
+// brace (lens.cc:3934); the GUI tail (3933-3949) is dropped, which equals
 // the `g == NULL` path. This brace closes the verbatim function.
 }
 #undef process

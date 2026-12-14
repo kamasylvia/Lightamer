@@ -30,7 +30,7 @@
 #include "ashift_math.inc"
 #include "ashift_fma.inc"
 
-// `mat3inv` (`src/common/matrices.c:85-88` @ 0217b5f1d5), defined in the
+// `mat3inv` (`src/common/matrices.c:85-88` @ 932be3daa), defined in the
 // colorspaces TU through `mat3inverse.inc`.
 extern int mat3inv(float *const dst, const float *const src);
 // Interpolation entry points (`src/common/interpolation.h:100-108`), defined

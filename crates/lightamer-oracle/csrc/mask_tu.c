@@ -3,7 +3,7 @@
 // direct-entry probes the `mask_oracle` gate compares against the Rust
 // rasterizer.
 //
-// The .inc fragments are byte-for-byte upstream (`0217b5f1d5`):
+// The .inc fragments are byte-for-byte upstream (`932be3daa`):
 // `_circle_get_mask_roi` (masks/circle.c), `_fill_mask` and
 // `_ellipse_get_mask_roi` (masks/ellipse.c), `dt_gradient_lookup` and
 // `_gradient_get_mask_roi` (masks/gradient.c), and the helpers they call

@@ -4,10 +4,10 @@ Each file below is byte-for-byte lines from the pinned source, extracted by
 `../tools/extract.sh` (`<module> [--check]`). Ranges are 1-based inclusive
 source lines; concatenated ranges join at line boundaries.
 
-Darktable pin: every `dt` fragment at `0217b5f1d5` (UP2-a re-pinned the
-whole manifest; `--pincheck` asserts zero pending). rawspeed rev:
-`b94b92bf65996b7364b1f62950578fefea1fd299` (workspace
-`external/rawspeed` submodule).
+Darktable pin: every `dt` fragment at `932be3daa` (UP3-2 re-pinned the
+whole manifest; `--pincheck` admits exactly the five `flip` fragments that
+wait on UP3-3). rawspeed rev: `0247e2382cabbb3bb3f74b482e208e027a6c41b8`
+(workspace `external/rawspeed` submodule).
 
 ## rawprepare
 
@@ -24,7 +24,7 @@ whole manifest; `--pincheck` asserts zero pending). rawspeed rev:
 | `rawprepare_commit.inc` | `src/iop/rawprepare.c` | `79f724de` | 797-907 (`commit_params`) |
 | `rawprepare_pipe.inc` | `src/iop/rawprepare.c` | `79f724de` | 909-918 (`init_pipe`/`cleanup_pipe`) |
 | `rawprepare_defaults.inc` | `src/iop/rawprepare.c` | `79f724de` | 920-944 (`reload_defaults`) |
-| `image_predicates.inc` | `src/common/image.c` | `f6f2e34e` | 178-181 (`dt_image_is_raw`), 188-192 (`dt_image_is_mono_sraw`), 267-270 (`dt_image_is_rawprepare_supported`) |
+| `image_predicates.inc` | `src/common/image.c` | `c5f19866` | 178-181 (`dt_image_is_raw`), 188-192 (`dt_image_is_mono_sraw`), 267-270 (`dt_image_is_rawprepare_supported`) |
 | `rawspeed_crop.inc` | `src/imageio/imageio_rawspeed.cc` | `178eb830` | 144-152 (`dt_rawspeed_crop_dcraw_filters`) |
 | `dng_gainmap_struct.inc` | `src/common/dng_opcode.h` | `48019419` | 27-45 (`dt_dng_gain_map_t`, complete type for `_check_gain_maps`) |
 | `shift_dcraw.inc` | `src/librawspeed/metadata/ColorFilterArray.cpp` | `f349c81a` | 143-170 (`ColorFilterArray::shiftDcrawFilter`) |
@@ -56,7 +56,7 @@ not pixels).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `piece_cfa.inc` | `src/develop/pixelpipe_hb.c` | `ed901b83` | 1682-1697 (`dt_dev_prepare_piece_cfa`) |
+| `piece_cfa.inc` | `src/develop/pixelpipe_hb.c` | `3a60dc62` | 1682-1697 (`dt_dev_prepare_piece_cfa`) |
 | `pipe_predicates.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 369-380 (`dt_pipe_is_full/thumb/export`) |
 | `pipe_type_enum.inc` | `src/develop/pixelpipe.h` | `104e1776` | 41-60 (`dt_dev_pixelpipe_type_t`) |
 
@@ -70,27 +70,27 @@ chain's colorspace gate covers what `dt_dev_prepare_piece_cfa` needs).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `temperature_defs.inc` | `src/iop/temperature.c` | `9f94d78d` | 47-62 (temp/tint limits, preset tags; `D65_LATE` removed) |
-| `temperature_types.inc` | `src/iop/temperature.c` | `9f94d78d` | 66-74 (params struct, now with `late_correction`), 76-98 (gui-data struct, type only: conversions name it), 100-103 (commit data struct, `preset` dropped) |
-| `temperature_array.inc` | `src/iop/temperature.c` | `9f94d78d` | 215-229 (params/array helpers) |
-| `temperature_ignore.inc` | `src/iop/temperature.c` | `9f94d78d` | 231-266 (`_ignore_missing_wb`) |
-| `temperature_spectrum.inc` | `src/iop/temperature.c` | `9f94d78d` | 311-433 (`spd` typedef, blackbody/daylight spectra, temp-to-XYZ) |
-| `temperature_convert.inc` | `src/iop/temperature.c` | `9f94d78d` | 436-532 (XYZ-temp search, xyz/temp/mul conversions) |
-| `temperature_process.inc` | `src/iop/temperature.c` | `9f94d78d` | 534-728 (`scaled_copy_4wide`, `_update_pipe_dsc`, `_own_coeffs`, `_params_mode`, `_wb_from_params`, `process`) |
-| `temperature_commit.inc` | `src/iop/temperature.c` | `9f94d78d` | 776-817 (`commit_params`) |
-| `temperature_pipe.inc` | `src/iop/temperature.c` | `9f94d78d` | 819-832 (`init_pipe`/`cleanup_pipe`) |
-| `temperature_coeffs.inc` | `src/iop/temperature.c` | `9f94d78d` | 1484-1613 (bogus daylight, matrix prep, `_find_coeffs`) |
+| `temperature_defs.inc` | `src/iop/temperature.c` | `c5df57e4` | 47-62 (temp/tint limits, preset tags; `D65_LATE` removed) |
+| `temperature_types.inc` | `src/iop/temperature.c` | `c5df57e4` | 66-74 (params struct, now with `late_correction`), 76-98 (gui-data struct, type only: conversions name it), 100-103 (commit data struct, `preset` dropped) |
+| `temperature_array.inc` | `src/iop/temperature.c` | `c5df57e4` | 215-229 (params/array helpers) |
+| `temperature_ignore.inc` | `src/iop/temperature.c` | `c5df57e4` | 231-266 (`_ignore_missing_wb`) |
+| `temperature_spectrum.inc` | `src/iop/temperature.c` | `c5df57e4` | 311-433 (`spd` typedef, blackbody/daylight spectra, temp-to-XYZ) |
+| `temperature_convert.inc` | `src/iop/temperature.c` | `c5df57e4` | 436-532 (XYZ-temp search, xyz/temp/mul conversions) |
+| `temperature_process.inc` | `src/iop/temperature.c` | `c5df57e4` | 534-728 (`scaled_copy_4wide`, `_update_pipe_dsc`, `_own_coeffs`, `_params_mode`, `_wb_from_params`, `process`) |
+| `temperature_commit.inc` | `src/iop/temperature.c` | `c5df57e4` | 776-817 (`commit_params`) |
+| `temperature_pipe.inc` | `src/iop/temperature.c` | `c5df57e4` | 819-832 (`init_pipe`/`cleanup_pipe`) |
+| `temperature_coeffs.inc` | `src/iop/temperature.c` | `c5df57e4` | 1484-1613 (bogus daylight, matrix prep, `_find_coeffs`) |
 | `temperature_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-165 (`FC`), 203-215 (`FCNxtrans`) |
 | `temperature_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 57 (`DT_ALIGNED_PIXEL`), 67 (SIMD lanes), 89-109 (channel loops) |
 | `temperature_colormatrix.inc` | `src/common/dttypes.h` | `c1d907c4` | 226-254 (colormatrix validity) |
-| `temperature_isnormal.inc` | `src/common/math.h` | `dea92cbe` | 117-120 (`dt_isnormal`) |
-| `temperature_feqf.inc` | `src/common/math.h` | `dea92cbe` | 130-135 (`feqf`, for `_params_mode` via `dt_dev_equal_chroma`) |
+| `temperature_isnormal.inc` | `src/common/math.h` | `93c0356d` | 128-131 (`dt_isnormal`) |
+| `temperature_feqf.inc` | `src/common/math.h` | `93c0356d` | 141-146 (`feqf`, for `_params_mode` via `dt_dev_equal_chroma`) |
 | `temperature_d65.inc` | `src/common/colorspaces.h` | `fe8c98fa` | 43-46 (`D50xyY`, `D65xyY`; colorin needs both) |
 | `temperature_matrices.inc` | `src/common/colorspaces.c` | `de989996` | 2637-2782 (pseudoinverse, conversion matrices) |
-| `temperature_matrix_pred.inc` | `src/common/image.c` | `f6f2e34e` | 261-265 (`dt_image_is_matrix_correction_supported`) |
+| `temperature_matrix_pred.inc` | `src/common/image.c` | `c5f19866` | 261-265 (`dt_image_is_matrix_correction_supported`) |
 | `temperature_preview_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-392 (`dt_pipe_is_preview`; kept for the pin record, no caller left in this TU since `commit_params` dropped its preview leg) |
-| `temperature_equal_chroma.inc` | `src/develop/develop.c` | `7dd6090a` | 4382-4388 (`dt_dev_equal_chroma`, for `_params_mode`) |
-| `temperature_wb_neutral.inc` | `src/develop/develop.c` | `7dd6090a` | 4431-4440 (`dt_dev_wb_set_neutral`, pipe/chroma init) |
+| `temperature_equal_chroma.inc` | `src/develop/develop.c` | `c25934e8` | 4494-4500 (`dt_dev_equal_chroma`, for `_params_mode`) |
+| `temperature_wb_neutral.inc` | `src/develop/develop.c` | `c25934e8` | 4543-4552 (`dt_dev_wb_set_neutral`, pipe/chroma init) |
 | `temperature_wb_struct.inc` | `src/develop/format.h` | `71bd682b` | 32-39 (`dt_dev_wb_t`) |
 | `temperature_cie_tables.inc` | `src/external/cie_colorimetric_tables.c` | `051340d0` | 1-230 (full data tables) |
 
@@ -124,13 +124,13 @@ its SSE header chain in.
 | `highlights_refavg.inc` | `src/iop/hlreconstruct/segbased.c` | `907a527d` | 196-232 (`_calc_refavg`, opposed's only segment-file dependency) |
 | `highlights_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (`FC`, channel defines, processed max/min), 203-215 (`FCNxtrans`), 218-225 (`fcol`) |
 | `highlights_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 43-51 (cacheline sizes), 56-57 (align defines), 65-67 (SIMD lanes), 89-109 (channel loops), 261-269 (`max3f`/`min3f`) |
-| `highlights_alloc.inc` | `src/common/darktable.h` | `ddd30bdd` | 605-670 (aligned alloc family, free macro) |
-| `highlights_hash.inc` | `src/common/darktable.h` | `ddd30bdd` | 830-831, 833-843 (`dt_hash`; the `dt_hash_t` typedef at 832 lives in the shim, which the stubs share) |
+| `highlights_alloc.inc` | `src/common/darktable.h` | `b77cc71b` | 621-686 (aligned alloc family, free macro) |
+| `highlights_hash.inc` | `src/common/darktable.h` | `b77cc71b` | 846-847, 849-859 (`dt_hash`; the `dt_hash_t` typedef at 832 lives in the shim, which the stubs share) |
 | `highlights_copy.inc` | `src/common/imagebuf.c` | `0791c030` | 143-242 (`dt_iop_image_copy`, `dt_iop_copy_image_roi`) |
 | `highlights_fast_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 365-368 (`dt_pipe_is_fast`) |
 | `highlights_ds.inc` | `src/iop/highlights.c` | `3cd89703` | 46-48 (`DS_FACTOR`, `MAX_NUM_SCALES`) |
 | `highlights_laplacian.inc` | `src/iop/hlreconstruct/laplacian.c` | `0b104a59` | 1-691 (CPU path: interpolate/mask, remosaic, guided laplacians, heat diffusion, wavelet driver, `process_laplacian_bayer`; the OpenCL tail compiles out) |
-| `highlights_bspline.inc` | `src/common/bspline.h` | `6f70b239` | 28-52 (B-spline defines, `equivalent_sigma_at_step`), 69-139 (separable blur passes), 178-220 (`decompose_2D_Bspline`) |
+| `highlights_bspline.inc` | `src/common/bspline.h` | `23edcc2f` | 28-52 (B-spline defines, `equivalent_sigma_at_step`), 69-139 (separable blur passes), 178-220 (`decompose_2D_Bspline`) |
 | `highlights_dwt.inc` | `src/common/dwt.h` | `67704f36` | 78-98 (`dwt_interleave_rows`) |
 | `highlights_bilinear.inc` | `src/common/fast_guided_filter.h` | `dfc7a0a8` | 91-150 (`interpolate_bilinear`) |
 | `highlights_noise.inc` | `src/develop/noise_generator.h` | `b3451f1a` | 22-27 (noise enum), 30-66 (`splitmix32`, `rol32`, `xoshiro128plus`), 135-267 (SIMD noise legs, `dt_noise_generator_simd`) |
@@ -138,8 +138,8 @@ its SSE header chain in.
 | `highlights_boxmean_tpl.inc` | `src/common/box_filters.cc` | `eb0864d9` | 19-20 (system includes), 28-38 (`MAX_VECT`), 43-127 (moving-sum primitives), 179-382 (horizontal/vertical blur, `_box_mean`) |
 | `highlights_boxmean.inc` | `src/common/box_filters.cc` | `eb0864d9` | 598-627 (`dt_box_mean` dispatcher) |
 | `highlights_imgbuf.inc` | `src/common/imagebuf.c` | `0791c030` | 28-140 (`dt_iop_alloc_image_buffers`) |
-| `highlights_thread.inc` | `src/common/darktable.h` | `ddd30bdd` | 803-810, 821-828 (thread count/number), 852-861, 871-875 (per-thread alloc), 891-892 (`dt_get_perthread`) |
-| `highlights_math.inc` | `src/common/math.h` | `dea92cbe` | 339-347 (`sqf`, `fcube`) |
+| `highlights_thread.inc` | `src/common/darktable.h` | `b77cc71b` | 819-826, 837-844 (thread count/number), 868-877, 887-891 (per-thread alloc), 907-908 (`dt_get_perthread`) |
+| `highlights_math.inc` | `src/common/math.h` | `93c0356d` | 350-358 (`sqf`, `fcube`) |
 | `highlights_segmentation.inc` | `src/iop/hlreconstruct/segmentation.c` | `770a736d` | 1-665 (whole file: morphological closing, scanline floodfill, segment table) |
 | `highlights_segcand.inc` | `src/iop/hlreconstruct/segbased.c` | `907a527d` | 62-194 (rebuild overview, plane defines, std-dev/weight/candidate search; `_calc_refavg` at 196-232 stays in `highlights_refavg.inc` to avoid a duplicate definition) |
 | `highlights_segbased.inc` | `src/iop/hlreconstruct/segbased.c` | `907a527d` | 234-776 (gradients, rings, Poisson tail, border extend, `_process_segmentation`) |
@@ -147,8 +147,9 @@ its SSE header chain in.
 | `highlights_distance.inc` | `src/common/distance_transform.c` | `07eed9e1` | 59-155 (1-D pass, `dt_image_distance_transform`; the repo-relative includes stay out) |
 | `highlights_gauss.inc` | `src/common/gaussian.c` | `04a6e8ab` | 90-125 (9x9 coefficients), 550-622, 625-704, 706-785 (1/2/4-wide kernels; the dispatcher names all three), 787-811 (`dt_gaussian_fast_blur`) |
 | `highlights_poisson.inc` | `src/develop/noise_generator.h` | `b3451f1a` | 95-108 (scalar `poisson_noise`) |
-| `highlights_segmath.inc` | `src/common/math.h` | `dea92cbe` | 83 (`CLAMPF`), 130-135 (`feqf`), 138-141 (`sqrf`), 432-438 (fast hypot, single `sqrtf` leg), 440-453 (`scharr_gradient`) |
-| `mixf.inc` | `src/common/math.h` | `dea92cbe` | 143-150 (`mixf`; the highlights and colorin TUs define it once each) |
+| `highlights_segmath.inc` | `src/common/math.h` | `93c0356d` | 94 (`CLAMPF`), 141-146 (`feqf`), 149-152 (`sqrf`), 443-449 (fast hypot, single `sqrtf` leg), 451-464 (`scharr_gradient`) |
+| `mixf.inc` | `src/common/math.h` | `93c0356d` | 154-161 (`mixf`; the highlights and colorin TUs define it once each) |
+| `sum3f.inc` | `src/common/math.h` | `93c0356d` | 31-42 (`DT_ONE_THIRD`, `sum3f`, `mean3f`) |
 | `highlights_fill.inc` | `src/common/imagebuf.c` | `0791c030` | 273-313 (`dt_iop_image_fill`) |
 | `highlights_wb_correction.inc` | `src/develop/format.h` | `71bd682b` | 41-55 (`dt_dev_wb_get_rgb_correction`) |
 | `highlights_wb_late.inc` | `src/develop/format.h` | `71bd682b` | 98-108 (`dt_dev_wb_late_correction`) |
@@ -180,26 +181,26 @@ pieces the segmentation driver names.
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `demosaic_types.inc` | `src/iop/demosaic.c` | `34ab7258` | 53-54 (method masks), 56-78 (method enum), 117-123 (green-eq enum), 125-133 (smoothing enum), 135-142 (LMMSE enum), 144-174 (params struct), 176-201 (gui-data struct, type only: `process` names it), 291-307 (commit data struct) |
-| `demosaic_methodstr.inc` | `src/iop/demosaic.c` | `34ab7258` | 80-115 (`_method_str`; its own fragment so the glue build stays warning-clean) |
-| `demosaic_fullscale.inc` | `src/iop/demosaic.c` | `34ab7258` | 309-332 (`_get_thumb_quality`, `_demosaic_full`) |
-| `demosaic_roi.inc` | `src/iop/demosaic.c` | `34ab7258` | 612-634 (`modify_roi_out`/`modify_roi_in`) |
-| `demosaic_tiling.inc` | `src/iop/demosaic.c` | `34ab7258` | 636-757 (`_tiling_requirements`) |
-| `demosaic_gainmap.inc` | `src/iop/demosaic.c` | `34ab7258` | 763-788 (`_gain_map`, `_apply_gain_map`; the lookup stays NULL) |
-| `demosaic_process.inc` | `src/iop/demosaic.c` | `34ab7258` | 811-1133 (`process`, CPU path) |
-| `demosaic_commit.inc` | `src/iop/demosaic.c` | `34ab7258` | 1736-1829 (`commit_params`) |
-| `demosaic_pipe.inc` | `src/iop/demosaic.c` | `34ab7258` | 1831-1840 (`init_pipe`/`cleanup_pipe`) |
-| `demosaic_defaults.inc` | `src/iop/demosaic.c` | `34ab7258` | 1842-1873 (`reload_defaults`) |
+| `demosaic_types.inc` | `src/iop/demosaic.c` | `26ac1aba` | 53-54 (method masks), 56-78 (method enum), 117-123 (green-eq enum), 125-133 (smoothing enum), 135-142 (LMMSE enum), 144-174 (params struct), 176-201 (gui-data struct, type only: `process` names it), 285-301 (commit data struct) |
+| `demosaic_methodstr.inc` | `src/iop/demosaic.c` | `26ac1aba` | 80-115 (`_method_str`; its own fragment so the glue build stays warning-clean) |
+| `demosaic_fullscale.inc` | `src/iop/demosaic.c` | `26ac1aba` | 303-326 (`_get_thumb_quality`, `_demosaic_full`) |
+| `demosaic_roi.inc` | `src/iop/demosaic.c` | `26ac1aba` | 606-628 (`modify_roi_out`/`modify_roi_in`) |
+| `demosaic_tiling.inc` | `src/iop/demosaic.c` | `26ac1aba` | 630-756 (`_tiling_requirements`) |
+| `demosaic_gainmap.inc` | `src/iop/demosaic.c` | `26ac1aba` | 762-787 (`_gain_map`, `_apply_gain_map`; the lookup stays NULL) |
+| `demosaic_process.inc` | `src/iop/demosaic.c` | `26ac1aba` | 810-1132 (`process`, CPU path) |
+| `demosaic_commit.inc` | `src/iop/demosaic.c` | `26ac1aba` | 1723-1816 (`commit_params`) |
+| `demosaic_pipe.inc` | `src/iop/demosaic.c` | `26ac1aba` | 1818-1827 (`init_pipe`/`cleanup_pipe`) |
+| `demosaic_defaults.inc` | `src/iop/demosaic.c` | `26ac1aba` | 1829-1860 (`reload_defaults`) |
 | `demosaic_basics.inc` | `src/iop/demosaicing/basics.c` | `7154e8a9` | 19-24 (`SWAP`), 26-147 (`pre_median_b`, `pre_median`, `color_smoothing`), 149-234 (green equilibration, local + full average) |
 | `demosaic_passthrough.inc` | `src/iop/demosaicing/passthrough.c` | `b2ac3e83` | 20-59 (`passthrough_monochrome`, `passthrough_color`) |
 | `demosaic_ppg.inc` | `src/iop/demosaicing/ppg.c` | `466be376` | 20-225 (`demosaic_ppg`, the RCD pre-pass) |
 | `demosaic_rcd.inc` | `src/iop/demosaicing/rcd.c` | `fea2566a` | 47-396 (RCD tiles, border defines, `_safe_in`, `demosaic_box3`, `_cardinal_eps`, `rcd_demosaic`; the fast-math pragmas are gone upstream) |
-| `demosaic_variance.inc` | `src/iop/demosaicing/capture.c` | `47b744f1` | 44-72 (`_get_variance_threshold`, the defaults helper `reload_defaults` needs; the sharpen legs stay out) |
-| `demosaic_monopred.inc` | `src/common/image.c` | `f6f2e34e` | 183-186 (`dt_image_is_monochrome`) |
+| `demosaic_variance.inc` | `src/iop/demosaicing/capture.c` | `57b4d74a` | 44-72 (`_get_variance_threshold`, the defaults helper `reload_defaults` needs; the sharpen legs stay out) |
+| `demosaic_monopred.inc` | `src/common/image.c` | `c5f19866` | 183-186 (`dt_image_is_monochrome`) |
 | `demosaic_fcn.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (`FC`, color tags, processed min/max getters), 203-226 (`FCNxtrans`, `fcol`) |
-| `demosaic_math.inc` | `src/common/math.h` | `dea92cbe` | 130-135 (`feqf`), 137-141 (`sqrf`), 143-150 (`mixf`) |
-| `demosaic_rcddefs.inc` | `src/common/darktable.h` | `ddd30bdd` | 285-287 (`DT_RCD_TILESIZE`) |
-| `demosaic_alloc.inc` | `src/common/darktable.h` | `ddd30bdd` | 636-640 (`dt_alloc_align_float`), 646-651 (`dt_calloc_align_float`) |
+| `demosaic_math.inc` | `src/common/math.h` | `93c0356d` | 141-146 (`feqf`), 148-152 (`sqrf`), 154-161 (`mixf`) |
+| `demosaic_rcddefs.inc` | `src/common/darktable.h` | `b77cc71b` | 301-303 (`DT_RCD_TILESIZE`) |
+| `demosaic_alloc.inc` | `src/common/darktable.h` | `b77cc71b` | 652-656 (`dt_alloc_align_float`), 662-667 (`dt_calloc_align_float`) |
 | `demosaic_imagealloc.inc` | `src/common/imagebuf.h` | `85c95405` | 26-32 (`dt_iop_image_alloc`) |
 | `demosaic_simd.inc` | `src/common/dttypes.h` | `c1d907c4` | 43-51 (cacheline width), 57 (aligned-pixel attribute), 65-67 (SIMD channel count), 89-109 (`for_each_channel`), 261-270 (`max3f`/`min3f`) |
 | `demosaic_pipepred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 409-412 (`dt_pipe_no_mask_display`) |
@@ -217,14 +218,14 @@ legs (the oracle always runs full scale).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `colorin_types.inc` | `src/iop/colorin.c` | `4946acf0` | 62-68 (ICC name length, LUT sizes), 74-81 (normalize enum), 83-94 (v8 params struct) |
-| `colorin_data.inc` | `src/iop/colorin.c` | `4946acf0` | 111-141 (commit data struct) |
-| `colorin_desc.inc` | `src/iop/colorin.c` | `4946acf0` | 159-216 (`default_group`, `flags`, colorspace callbacks, `_resolve_work_profile`) |
-| `colorin_hsm.inc` | `src/iop/colorin.c` | `4946acf0` | 219-324 (`_lookup_hsm`, sRGB helpers, `_process_dng_look`) |
-| `colorin_commit_hsm.inc` | `src/iop/colorin.c` | `4946acf0` | 326-366 (`_commit_hsm`) |
-| `colorin_tonecurve.inc` | `src/iop/colorin.c` | `4946acf0` | 795-842 (`lerp_lut`, `_lerp_lut`, `_apply_tone_curves`; LUT interpolation through `mixf`) |
-| `colorin_process.inc` | `src/iop/colorin.c` | `4946acf0` | 1063-2042 (`_apply_blue_mapping`, cmatrix fast/bm/proper legs, lcms2 proper/bm, `_process_rgb_matrix`, `process`, `commit_params`) |
-| `colorin_pipe.inc` | `src/iop/colorin.c` | `4946acf0` | 2044-2087 (`init_pipe`/`cleanup_pipe`) |
+| `colorin_types.inc` | `src/iop/colorin.c` | `0f25a99d` | 63-69 (ICC name length, LUT sizes), 75-82 (normalize enum), 84-95 (v8 params struct) |
+| `colorin_data.inc` | `src/iop/colorin.c` | `0f25a99d` | 112-142 (commit data struct) |
+| `colorin_desc.inc` | `src/iop/colorin.c` | `0f25a99d` | 160-217 (`default_group`, `flags`, colorspace callbacks, `_resolve_work_profile`) |
+| `colorin_hsm.inc` | `src/iop/colorin.c` | `0f25a99d` | 220-325 (`_lookup_hsm`, sRGB helpers, `_process_dng_look`) |
+| `colorin_commit_hsm.inc` | `src/iop/colorin.c` | `0f25a99d` | 327-367 (`_commit_hsm`) |
+| `colorin_tonecurve.inc` | `src/iop/colorin.c` | `0f25a99d` | 796-843 (`lerp_lut`, `_lerp_lut`, `_apply_tone_curves`; LUT interpolation through `mixf`) |
+| `colorin_process.inc` | `src/iop/colorin.c` | `0f25a99d` | 1064-2043 (`_apply_blue_mapping`, cmatrix fast/bm/proper legs, lcms2 proper/bm, `_process_rgb_matrix`, `process`, `commit_params`) |
+| `colorin_pipe.inc` | `src/iop/colorin.c` | `0f25a99d` | 2045-2088 (`init_pipe`/`cleanup_pipe`) |
 | `colorspaces_const.inc` | `src/common/colorspaces.c` | `de989996` | 48-97 (D65 XYZ, primaries, prequantized Rec709) |
 | `colorspaces_matrix.inc` | `src/common/colorspaces.c` | `de989996` | 99-251 (`_colorspaces_get_matrix_from_profile` + direction wrappers) |
 | `colorspaces_create.inc` | `src/common/colorspaces.c` | `de989996` | 252-333 (Lab profile, prequantized primaries, `_create_lcms_profile`) |
@@ -237,41 +238,41 @@ legs (the oracle always runs full scale).
 | `colorspaces_equal.inc` | `src/common/colorspaces.c` | `de989996` | 2454-2488 (base-name/profile equality) |
 | `colorspaces_registry.inc` | `src/common/colorspaces.c` | `de989996` | 2603-2635 (`_get_profile`, `dt_colorspaces_get_profile`) |
 | `colorspaces_primaries.inc` | `src/common/colorspaces.c` | `de989996` | 2852-2927 (XYZ-to-xy, primaries/whitepoint read, transposed primaries matrix) |
-| `colorspaces_apply.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 140-225 (transposed/row matrix apply, XYZ<->Lab) |
-| `colorspaces_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 458-489 (ProPhoto conversions) |
-| `colorspaces_labprofile.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 602-629 (Lab<->ProPhoto, RGB->Lab) |
-| `colorspaces_hsv.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 632-774 (hue helpers, RGB<->HSV) |
-| `colorspaces_xy.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 264-288 (D65/D50 XYZ-to-xyY) |
-| `iopprofile_statics.inc` | `src/common/iop_profile.c` | `0d6639e4` | 38-53 (nonmatrix marker, LUT clear; upstream dropped the optimize pragma) |
-| `iopprofile_unbounded.inc` | `src/common/iop_profile.c` | `0d6639e4` | 311-344 (`_init_unbounded_coeffs`) |
-| `iopprofile_init.inc` | `src/common/iop_profile.c` | `0d6639e4` | 432-578 (profile-info init/cleanup/generate) |
-| `iopprofile_list.inc` | `src/common/iop_profile.c` | `0d6639e4` | 579-683 (list lookup, new/free/add) |
-| `iopprofile_workpipe.inc` | `src/common/iop_profile.c` | `0d6639e4` | 728-754 (`dt_ioppr_set_pipe_work_profile_info`) |
-| `iopprofile_inline.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 327-405 (extrapolate/eval, TRC apply, decode/encode RGB; `extrapolate_lut` through `mixf`) |
+| `colorspaces_apply.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 26-111 (transposed/row matrix apply, XYZ<->Lab) |
+| `colorspaces_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 344-375 (ProPhoto conversions) |
+| `colorspaces_labprofile.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 488-515 (Lab<->ProPhoto, RGB->Lab) |
+| `colorspaces_hsv.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 518-660 (hue helpers, RGB<->HSV) |
+| `colorspaces_xy.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 150-174 (D65/D50 XYZ-to-xyY) |
+| `iopprofile_statics.inc` | `src/common/iop_profile.c` | `d869afe1` | 38-53 (nonmatrix marker, LUT clear; upstream dropped the optimize pragma) |
+| `iopprofile_unbounded.inc` | `src/common/iop_profile.c` | `d869afe1` | 311-344 (`_init_unbounded_coeffs`) |
+| `iopprofile_init.inc` | `src/common/iop_profile.c` | `d869afe1` | 432-578 (profile-info init/cleanup/generate) |
+| `iopprofile_list.inc` | `src/common/iop_profile.c` | `d869afe1` | 579-683 (list lookup, new/free/add) |
+| `iopprofile_workpipe.inc` | `src/common/iop_profile.c` | `d869afe1` | 728-754 (`dt_ioppr_set_pipe_work_profile_info`) |
+| `iopprofile_inline.inc` | `src/common/iop_profile.h` | `8e4824d8` | 334-412 (extrapolate/eval, TRC apply, decode/encode RGB; `extrapolate_lut` through `mixf`) |
 | `padded_matrix.inc` | `src/common/dttypes.h` | `c1d907c4` | 113-224 (transpose, pack/repack, matrix product, matrix transpose) |
-| `vector_ops.inc` | `src/common/math.h` | `dea92cbe` | 506-536 (vector min/max), 738-798 (mul/div/clip helpers) |
+| `vector_ops.inc` | `src/common/math.h` | `93c0356d` | 516-538 (vector min/max), 734-794 (mul/div/clip helpers) |
 | `mat3inverse.inc` | `src/common/matrices.c` | `ce0f0450` | 22-51 (`mat3SSEinv`), 80-88 (`mat3inv` float wrapper) |
 | `estimate_exp.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 100-145 (`dt_iop_estimate_exp`, `dt_iop_eval_exp`) |
 | `processed_max.inc` | `src/develop/imageop_math.h` | `5a44a62e` | 162-180 (channel defines, processed max/min) |
 | `wb_correction.inc` | `src/develop/format.h` | `71bd682b` | 41-56 (`dt_dev_wb_get_rgb_correction`) |
 | `wb_late.inc` | `src/develop/format.h` | `71bd682b` | 98-108 (`dt_dev_wb_late_correction`) |
 | `pipe_final_pred.inc` | `src/develop/pixelpipe_hb.h` | `925780b0` | 389-408 (preview/image-final predicates) |
-| `copy_pixel.inc` | `src/common/darktable.h` | `ddd30bdd` | 907-911 (`copy_pixel`) |
-| `strlcpy_fixed.inc` | `src/common/utility.c` | `9cb7dc54` | 365-376 (`dt_strlcpy_fixed_to_fixed`) |
+| `copy_pixel.inc` | `src/common/darktable.h` | `b77cc71b` | 923-927 (`copy_pixel`) |
+| `strlcpy_fixed.inc` | `src/common/utility.c` | `68829bce` | 365-376 (`dt_strlcpy_fixed_to_fixed`) |
 
 ## colorout
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `colorout_defs.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 44-45 (`DT_IOP_COLOR_ICC_LEN`, `LUT_SAMPLES`) |
-| `colorout_data.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 51-81 (commit data struct) |
-| `colorout_types.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 89-94 (v5 params struct) |
-| `colorout_desc.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 119-159 (`default_group`, `flags`, the three colorspace callbacks) |
-| `colorout_lerp.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 307-331 (`_lerp_u_lut`, `_lerp_lut`) |
-| `colorout_process.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 457-595 (tone-curve fast path, cmatrix linear/tonecurve/dispatch, `_transform_lcms`) |
-| `colorout_tooutput.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 598-768 (gamut/proof helpers, `_encode`, `_to_output`) |
-| `colorout_build.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 807-927 (`_matrix_like_lcms`, `_matrix_path`, `_encoding_scale`, `_delete_transforms`, `_create_transforms`) |
-| `colorout_unbounded.inc` | `src/iop/colorout.c` | `8cdc7ec9` | 1306-1320 (the unbounded-fit loop, included inside the glue commit) |
+| `colorout_defs.inc` | `src/iop/colorout.c` | `043546be` | 44-45 (`DT_IOP_COLOR_ICC_LEN`, `LUT_SAMPLES`) |
+| `colorout_data.inc` | `src/iop/colorout.c` | `043546be` | 51-81 (commit data struct) |
+| `colorout_types.inc` | `src/iop/colorout.c` | `043546be` | 89-94 (v5 params struct) |
+| `colorout_desc.inc` | `src/iop/colorout.c` | `043546be` | 119-159 (`default_group`, `flags`, the three colorspace callbacks) |
+| `colorout_lerp.inc` | `src/iop/colorout.c` | `043546be` | 307-331 (`_lerp_u_lut`, `_lerp_lut`) |
+| `colorout_process.inc` | `src/iop/colorout.c` | `043546be` | 457-595 (tone-curve fast path, cmatrix linear/tonecurve/dispatch, `_transform_lcms`) |
+| `colorout_tooutput.inc` | `src/iop/colorout.c` | `043546be` | 598-768 (gamut/proof helpers, `_encode`, `_to_output`) |
+| `colorout_build.inc` | `src/iop/colorout.c` | `043546be` | 807-927 (`_matrix_like_lcms`, `_matrix_path`, `_encoding_scale`, `_delete_transforms`, `_create_transforms`) |
+| `colorout_unbounded.inc` | `src/iop/colorout.c` | `043546be` | 1306-1320 (the unbounded-fit loop, included inside the glue commit) |
 
 Deliberately not extracted: GUI, OpenCL (`process_cl`, `_bake_clut`), the
 export-request/publication blocks (`_request_output`, `_publish_output`),
@@ -294,15 +295,15 @@ Not extracted: the mask/channel display arms (`_write_pixel`,
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `iopprofile_hdr.inc` | `src/common/iop_profile.c` | `0d6639e4` | 54-85 (`_transform_hdr_lcms`) |
-| `iopprofile_lcms2rgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 87-168 (`_transform_from_to_rgb_lab_lcms2`) |
-| `iopprofile_lcms2.inc` | `src/common/iop_profile.c` | `0d6639e4` | 263-297 (`_transform_lcms2` dispatch) |
-| `iopprofile_matrix.inc` | `src/common/iop_profile.c` | `0d6639e4` | 345-379 (`_transform_rgb_to_lab_matrix`, `_transform_lab_to_rgb_matrix`) |
-| `iopprofile_matrixdispatch.inc` | `src/common/iop_profile.c` | `0d6639e4` | 403-429 (`_transform_matrix` dispatch) |
-| `iopprofile_transform.inc` | `src/common/iop_profile.c` | `0d6639e4` | 1134-1214 (`dt_ioppr_transform_image_colorspace`) |
-| `iop_instance_id.inc` | `src/develop/imageop.c` | `f393c354` | 4553-4558 (`dt_iop_get_instance_id`) |
-| `iop_colorspace_name.inc` | `src/develop/imageop.c` | `f393c354` | 4626-4646 (`dt_iop_colorspace_to_name`) |
-| `colorspaces_lablinear.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 228-255 (`dt_Lab_to_linearRGB`, used by the dead tonecurve arm) |
+| `iopprofile_hdr.inc` | `src/common/iop_profile.c` | `d869afe1` | 54-85 (`_transform_hdr_lcms`) |
+| `iopprofile_lcms2rgb.inc` | `src/common/iop_profile.c` | `d869afe1` | 87-168 (`_transform_from_to_rgb_lab_lcms2`) |
+| `iopprofile_lcms2.inc` | `src/common/iop_profile.c` | `d869afe1` | 263-297 (`_transform_lcms2` dispatch) |
+| `iopprofile_matrix.inc` | `src/common/iop_profile.c` | `d869afe1` | 345-379 (`_transform_rgb_to_lab_matrix`, `_transform_lab_to_rgb_matrix`) |
+| `iopprofile_matrixdispatch.inc` | `src/common/iop_profile.c` | `d869afe1` | 403-429 (`_transform_matrix` dispatch) |
+| `iopprofile_transform.inc` | `src/common/iop_profile.c` | `d869afe1` | 1147-1227 (`dt_ioppr_transform_image_colorspace`) |
+| `iop_instance_id.inc` | `src/develop/imageop.c` | `b01329ce` | 4560-4565 (`dt_iop_get_instance_id`) |
+| `iop_colorspace_name.inc` | `src/develop/imageop.c` | `b01329ce` | 4633-4653 (`dt_iop_colorspace_to_name`) |
+| `colorspaces_lablinear.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 114-141 (`dt_Lab_to_linearRGB`, used by the dead tonecurve arm) |
 
 ## interpolation
 
@@ -321,8 +322,8 @@ Not extracted: the mask/channel display arms (`_write_pixel`,
 | `interpolation_plan.inc` | `src/common/interpolation.c` | `226be3cb` | 753-976 (`_prepare_resampling_plan`) |
 | `interpolation_resample.inc` | `src/common/interpolation.c` | `226be3cb` | 978-1220 (`_roundToNextPowerOfTwo`, `_resample`, `dt_interpolation_resample{,_roi,_tile}`) |
 | `interpolation_types.inc` | `src/common/interpolation.h` | `ec8561a4` | 26-55 (`dt_interpolation_type`, `dt_interpolation_t`) |
-| `vector_sin.inc` | `src/common/math.h` | `dea92cbe` | 801-836 (`dt_vector_sin`) |
-| `alloc_align_float.inc` | `src/common/darktable.h` | `ddd30bdd` | 636-640 (`dt_alloc_align_float`) |
+| `vector_sin.inc` | `src/common/math.h` | `93c0356d` | 797-828 (`dt_vector_sin`) |
+| `alloc_align_float.inc` | `src/common/darktable.h` | `b77cc71b` | 652-656 (`dt_alloc_align_float`) |
 
 Not extracted: `dt_interpolation_compute_sample` (single-sample; no Rust
 counterpart this wave), the OpenCL path (`_resample_cl`,
@@ -365,7 +366,7 @@ from `_tiling_factor`; the gate compares field by field), `distort_mask`,
 | `dither_pipe.inc` | `src/iop/dither.c` | `ba3675d5` | 746-755 (`init_pipe`/`cleanup_pipe`) |
 | `tea.inc` | `src/common/tea.h` | `6823f5b8` | 49-77 (`TEA_ROUNDS`, `encrypt_tea`, `tpdf`) |
 | `imageio_levels.inc` | `src/imageio/imageio_common.h` | `55f7df6f` | 43-58 (`dt_imageio_levels_t`) |
-| `dither_math.inc` | `src/common/math.h` | `dea92cbe` | 102-105 (`dt_isnan`), 413-421 (`dt_log2f`) |
+| `dither_math.inc` | `src/common/math.h` | `93c0356d` | 113-116 (`dt_isnan`), 424-432 (`dt_log2f`) |
 
 Not extracted: `name`/`aliases`/`description`, `default_group`/`flags`/
 `default_colorspace`, `legacy_params`, `init_presets`, the GUI
@@ -382,15 +383,15 @@ Not extracted: `name`/`aliases`/`description`, `default_group`/`flags`/
 | `overexposed_process.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 115-307 (`process`: the four clipping arms) |
 | `overexposed_tiling.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 382-393 (`tiling_callback`) |
 | `overexposed_commit.inc` | `src/iop/overexposed.c` | `8d6b6bce` | 413-417 (`commit_params`: the Full-pipe gate) |
-| `iopprofile_matrixrgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 381-401 (`_transform_matrix_rgb`) |
-| `iopprofile_rgb2rgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 170-261 (`_transform_rgb_to_rgb_lcms2`), 299-308 (`_transform_lcms2_rgb`) |
-| `iopprofile_current.inc` | `src/common/iop_profile.c` | `0d6639e4` | 955-978 (`dt_ioppr_get_pipe_current_profile_info`) |
-| `iopprofile_pipeget.inc` | `src/common/iop_profile.c` | `0d6639e4` | 923-937 (input/work/output pipe getters) |
-| `iopprofile_outpipe.inc` | `src/common/iop_profile.c` | `0d6639e4` | 843-874 (`dt_ioppr_set_pipe_output_profile_info`) |
-| `iopprofile_rgb.inc` | `src/common/iop_profile.c` | `0d6639e4` | 1216-1308 (`_same_content`, `dt_ioppr_transform_image_colorspace_rgb`, `dt_ioppr_device_to_output`) |
+| `iopprofile_matrixrgb.inc` | `src/common/iop_profile.c` | `d869afe1` | 381-401 (`_transform_matrix_rgb`) |
+| `iopprofile_rgb2rgb.inc` | `src/common/iop_profile.c` | `d869afe1` | 170-261 (`_transform_rgb_to_rgb_lcms2`), 299-308 (`_transform_lcms2_rgb`) |
+| `iopprofile_current.inc` | `src/common/iop_profile.c` | `d869afe1` | 968-991 (`dt_ioppr_get_pipe_current_profile_info`) |
+| `iopprofile_pipeget.inc` | `src/common/iop_profile.c` | `d869afe1` | 936-950 (input/work/output pipe getters) |
+| `iopprofile_outpipe.inc` | `src/common/iop_profile.c` | `d869afe1` | 856-887 (`dt_ioppr_set_pipe_output_profile_info`) |
+| `iopprofile_rgb.inc` | `src/common/iop_profile.c` | `d869afe1` | 1229-1321 (`_same_content`, `dt_ioppr_transform_image_colorspace_rgb`, `dt_ioppr_device_to_output`) |
 | `overexposed_devtypes.inc` | `src/develop/develop.h` | `42fb9b3a` | 51-56 (scheme enum), 92-98 (clipping-mode enum) |
 | `colorspaces_encoding.inc` | `src/common/colorspaces.h` | `fe8c98fa` | 216-228 (`dt_color_encoding_same_content`) |
-| `alloc1_align_type.inc` | `src/common/darktable.h` | `ddd30bdd` | 621-625 (`dt_alloc1_align_type`) |
+| `alloc1_align_type.inc` | `src/common/darktable.h` | `b77cc71b` | 637-641 (`dt_alloc1_align_type`) |
 
 Not extracted: `name`, the commented key-accel stubs, `process_cl`,
 `init_global`/`cleanup_global`, `init_pipe`/`cleanup_pipe` (NULL data),
@@ -412,7 +413,7 @@ helpers, for the luminance modes.
 | `gaussian_blur.inc` | `src/common/gaussian.c` | `04a6e8ab` | 199-351 (`dt_gaussian_blur`) |
 | `gaussian_blur4c.inc` | `src/common/gaussian.c` | `04a6e8ab` | 353-502 (`dt_gaussian_blur_4c`) |
 | `gaussian_free.inc` | `src/common/gaussian.c` | `04a6e8ab` | 541-548 (`dt_gaussian_free`) |
-| `gaussian_clampf.inc` | `src/common/math.h` | `dea92cbe` | 83-83 (`CLAMPF`) |
+| `gaussian_clampf.inc` | `src/common/math.h` | `93c0356d` | 94 (`CLAMPF`) |
 
 Not extracted: the 9x9 direct convolution (`_calc_9x9_gauss_coeffs` +
 `dt_gaussian_fast_blur`, the highlights-private family), the Young-van
@@ -429,9 +430,9 @@ Vliet helpers, the memory-size helpers, and the OpenCL path.
 | `cacorrect_defaults.inc` | `src/iop/cacorrect.c` | `c46c8918` | 1724-1732 (`reload_defaults`) |
 | `cacorrect_commit.inc` | `src/iop/cacorrect.c` | `c46c8918` | 1734-1745 (`commit_params`) |
 | `cacorrect_pipe.inc` | `src/iop/cacorrect.c` | `c46c8918` | 1747-1757 (`init_pipe`/`cleanup_pipe`) |
-| `cacorrect_median9.inc` | `src/common/math.h` | `dea92cbe` | 349-382 (`median9f`) |
+| `cacorrect_median9.inc` | `src/common/math.h` | `93c0356d` | 360-393 (`median9f`) |
 | `cacorrect_scaled_copy.inc` | `src/common/imagebuf.c` | `0791c030` | 244-271 (`dt_iop_image_scaled_copy`) |
-| `cacorrect_bayer_pred.inc` | `src/common/image.c` | `f6f2e34e` | 194-200 (`dt_image_is_bayerRGB`) |
+| `cacorrect_bayer_pred.inc` | `src/common/image.c` | `c5f19866` | 194-200 (`dt_image_is_bayerRGB`) |
 
 Not extracted: `name`/`description`/`default_group`/`flags`/
 `default_colorspace` (metadata, not pixels), `legacy_params` (v1
@@ -450,7 +451,7 @@ carried `processed_max`/`demosaic_math`/`gaussian_clampf`/
 | `cacorrectrgb_fcn.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 207-261 (`normalize_manifolds`), 263-508 (`DT_CACORRECTRGB_MAX_EV_DIFF` + `get_manifolds`), 510-577 (`apply_correction`), 579-635 (`reduce_artifacts`), 637-670 (`reduce_chromatic_aberrations`) |
 | `cacorrectrgb_process.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 672-694 (`process`, CPU path) |
 | `cacorrectrgb_tiling.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 696-718 (`tiling_callback`) |
-| `cacorrectrgb_defaults.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 889-897 (param sets), 909-909 (closing brace; the GUI block 898-908 stays out) |
+| `cacorrectrgb_defaults.inc` | `src/iop/cacorrectrgb.c` | `c79e9525` | 889-897 (param sets), 909 (closing brace; the GUI block 898-908 stays out) |
 
 Not extracted: `commit_params` (glue copies `sizeof` bytes instead —
 `params_size` is always the introspected struct size and no TU carries
@@ -480,7 +481,7 @@ channel macros, and `interpolate_bilinear` reuse the already carried
 | `exposure_hist_types.inc` | `src/develop/pixelpipe.h` | `104e1776` | 100-106 (collection params), 109-119 (histogram stats) |
 | `exposure_hist_roi.inc` | `src/common/histogram.h` | `7a502efa` | 34-37 (`dt_histogram_roi_t`) |
 | `exposure_exif_sentinel.inc` | `src/common/image.h` | `93bb2cd5` | 137 (`DT_EXIF_TAG_UNINITIALIZED`) |
-| `exposure_sqrt2.inc` | `src/common/math.h` | `dea92cbe` | 58 (`M_SQRT2_F`, read by the unreached LCh worker) |
+| `exposure_sqrt2.inc` | `src/common/math.h` | `93c0356d` | 69 (`M_SQRT2_F`, read by the unreached LCh worker) |
 
 Not extracted: `white2exposure` (:45, GUI-only), `legacy_params`
 (:157-309), `init_presets` (:310-344), `process_cl` (:521-547),
@@ -497,30 +498,30 @@ reuse the already carried `temperature_preview_pred`/
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `lens_types.inc` | `src/iop/lens.cc` | `74a50f10` | 51-52 (`MAXKNOTS`, `VIGSPLINES`), 67-284 (method/modflag/lenstype/mode enums, params, gui structs, global data, grid + grid cache + commit data structs) |
-| `lens_helpers.inc` | `src/iop/lens.cc` | `74a50f10` | 330-380 (`_have_embedded_metadata`, lenstype/modflag converters), 405-428 (`_lenstype_from_lensfun_lenstype`; the GUI-only `_shading_overcorrected` stays out) |
-| `lens_modifier.inc` | `src/iop/lens.cc` | `74a50f10` | 1012-1057 (`_get_modifier`) |
-| `lens_autoscale.inc` | `src/iop/lens.cc` | `74a50f10` | 1059-1102 (`_get_autoscale_lf`) |
-| `lens_grid.inc` | `src/iop/lens.cc` | `74a50f10` | 1104-1114 (grid comment + step/tolerance defines), 1117-1392 (`_lens_grid_eval`, `_lens_coords_finite`, `_lens_grid_build`, `_lens_grid_row`, cache free/release, `_lens_grids`) |
-| `lens_process.inc` | `src/iop/lens.cc` | `74a50f10` | 1394-1643 (`_process_lf`, CPU path) |
-| `lens_tiling_lf.inc` | `src/iop/lens.cc` | `74a50f10` | 1833-1846 (`_tiling_callback_lf`) |
-| `lens_distort.inc` | `src/iop/lens.cc` | `74a50f10` | 1848-1887 (`_distort_transform_lf`) |
-| `lens_backtransform.inc` | `src/iop/lens.cc` | `74a50f10` | 1889-1927 (`_distort_backtransform_lf`) |
-| `lens_distort_mask.inc` | `src/iop/lens.cc` | `74a50f10` | 1930-2010 (`_distort_mask_lf`) |
-| `lens_modroi.inc` | `src/iop/lens.cc` | `74a50f10` | 2012-2118 (`_modify_roi_in_lf`) |
-| `lens_commit_lf.inc` | `src/iop/lens.cc` | `74a50f10` | 2120-2237 (`_commit_params_lf`) |
-| `lens_vignette.inc` | `src/iop/lens.cc` | `74a50f10` | 2240-2305 (vignette spline init/eval, `_preprocess_vignette`) |
-| `lens_commit_vig.inc` | `src/iop/lens.cc` | `74a50f10` | 2930-2943 (`_commit_params_vig`) |
-| `lens_tiling_vg.inc` | `src/iop/lens.cc` | `74a50f10` | 2958-2969 (`_tiling_callback_vg`) |
-| `lens_modroi_vg.inc` | `src/iop/lens.cc` | `74a50f10` | 3345-3352 (`_modify_roi_in_vg`) |
-| `lens_process_dispatch.inc` | `src/iop/lens.cc` | `74a50f10` | 3355-3401 (`process`, CPU dispatch) |
-| `lens_dispatch.inc` | `src/iop/lens.cc` | `74a50f10` | 3504-3598 (`tiling_callback`, `distort_transform`/`backtransform`, `distort_mask`, `modify_roi_in`) |
-| `lens_commit.inc` | `src/iop/lens.cc` | `74a50f10` | 3602-3670 (`_get_method`, `commit_params`) |
-| `lens_pipe.inc` | `src/iop/lens.cc` | `74a50f10` | 3672-3694 (`init_pipe`/`cleanup_pipe`) |
-| `lens_sanitize.inc` | `src/iop/lens.cc` | `74a50f10` | 3782-3811 (`_lens_sanitize`) |
-| `lens_defaults.inc` | `src/iop/lens.cc` | `74a50f10` | 3813-3931 (`reload_defaults` up to the md block; the GUI tail 3933-3949 stays out and the TU supplies the closing brace — the first mid-function cut) |
-| `lens_hypot.inc` | `src/common/math.h` | `dea92cbe` | 184-207 (`hypotf_refined`) |
-| `lens_strlcpy.inc` | `src/common/utility.c` | `9cb7dc54` | 359-363 (`dt_strlcpy_to_fixed`) |
+| `lens_types.inc` | `src/iop/lens.cc` | `45187640` | 51-52 (`MAXKNOTS`, `VIGSPLINES`), 67-284 (method/modflag/lenstype/mode enums, params, gui structs, global data, grid + grid cache + commit data structs) |
+| `lens_helpers.inc` | `src/iop/lens.cc` | `45187640` | 330-380 (`_have_embedded_metadata`, lenstype/modflag converters), 405-428 (`_lenstype_from_lensfun_lenstype`; the GUI-only `_shading_overcorrected` stays out) |
+| `lens_modifier.inc` | `src/iop/lens.cc` | `45187640` | 1012-1057 (`_get_modifier`) |
+| `lens_autoscale.inc` | `src/iop/lens.cc` | `45187640` | 1059-1102 (`_get_autoscale_lf`) |
+| `lens_grid.inc` | `src/iop/lens.cc` | `45187640` | 1104-1113 (grid comment + step/tolerance defines), 1116-1394 (`_lens_grid_eval`, `_lens_coords_finite`, `_lens_grid_build`, `_lens_grid_row`, cache free/release, `_lens_grids`) |
+| `lens_process.inc` | `src/iop/lens.cc` | `45187640` | 1396-1645 (`_process_lf`, CPU path) |
+| `lens_tiling_lf.inc` | `src/iop/lens.cc` | `45187640` | 1836-1849 (`_tiling_callback_lf`) |
+| `lens_distort.inc` | `src/iop/lens.cc` | `45187640` | 1851-1890 (`_distort_transform_lf`) |
+| `lens_backtransform.inc` | `src/iop/lens.cc` | `45187640` | 1892-1930 (`_distort_backtransform_lf`) |
+| `lens_distort_mask.inc` | `src/iop/lens.cc` | `45187640` | 1933-2013 (`_distort_mask_lf`) |
+| `lens_modroi.inc` | `src/iop/lens.cc` | `45187640` | 2015-2121 (`_modify_roi_in_lf`) |
+| `lens_commit_lf.inc` | `src/iop/lens.cc` | `45187640` | 2123-2240 (`_commit_params_lf`) |
+| `lens_vignette.inc` | `src/iop/lens.cc` | `45187640` | 2243-2308 (vignette spline init/eval, `_preprocess_vignette`) |
+| `lens_commit_vig.inc` | `src/iop/lens.cc` | `45187640` | 2933-2946 (`_commit_params_vig`) |
+| `lens_tiling_vg.inc` | `src/iop/lens.cc` | `45187640` | 2961-2972 (`_tiling_callback_vg`) |
+| `lens_modroi_vg.inc` | `src/iop/lens.cc` | `45187640` | 3348-3355 (`_modify_roi_in_vg`) |
+| `lens_process_dispatch.inc` | `src/iop/lens.cc` | `45187640` | 3358-3404 (`process`, CPU dispatch) |
+| `lens_dispatch.inc` | `src/iop/lens.cc` | `45187640` | 3507-3601 (`tiling_callback`, `distort_transform`/`backtransform`, `distort_mask`, `modify_roi_in`) |
+| `lens_commit.inc` | `src/iop/lens.cc` | `45187640` | 3605-3673 (`_get_method`, `commit_params`) |
+| `lens_pipe.inc` | `src/iop/lens.cc` | `45187640` | 3675-3697 (`init_pipe`/`cleanup_pipe`) |
+| `lens_sanitize.inc` | `src/iop/lens.cc` | `45187640` | 3785-3814 (`_lens_sanitize`) |
+| `lens_defaults.inc` | `src/iop/lens.cc` | `45187640` | 3816-3934 (`reload_defaults` up to the md block; the GUI tail 3933-3949 stays out and the TU supplies the closing brace — the first mid-function cut) |
+| `lens_hypot.inc` | `src/common/math.h` | `93c0356d` | 195-218 (`hypotf_refined`) |
+| `lens_strlcpy.inc` | `src/common/utility.c` | `68829bce` | 359-363 (`dt_strlcpy_to_fixed`) |
 
 Not extracted: `legacy_params` (:430-1011, B12), the whole embedded-metadata
 path (A-36; the TU aborts its seven callees), the OpenCL path, `init_global`/
@@ -535,7 +536,7 @@ mirror,kernels}` fragments (no new lines).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `tiling_reserve.inc` | `src/develop/tiling.c` | `f726c487` | 36-36 (`RESERVE`) |
+| `tiling_reserve.inc` | `src/develop/tiling.c` | `f726c487` | 36 (`RESERVE`) |
 | `tiling_align.inc` | `src/develop/tiling.c` | `f726c487` | 59-72 (`_align_up`/`_align_down`/`_align_close`) |
 | `tiling_maximum.inc` | `src/develop/tiling.c` | `f726c487` | 81-84 (`_maximum_number_tiles`) |
 | `tiling_nm.inc` | `src/develop/tiling.c` | `f726c487` | 105-504 (`_nm_fitness`, Hutt notice, coefficients, `_simplex`) |
@@ -555,15 +556,15 @@ the caller-side fit check), the OpenCL paths, and the module metadata.
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `flip_types.inc` | `src/iop/flip.c` | `79518546` | 44-49 (params + commit data structs) |
-| `flip_corners.inc` | `src/iop/flip.c` | `79518546` | 56-69 (`get_corner`/`adjust_aabb`) |
-| `flip_backtransform.inc` | `src/iop/flip.c` | `79518546` | 183-212 (`backtransform`) |
-| `flip_distort.inc` | `src/iop/flip.c` | `79518546` | 214-281 (`distort_transform`/`distort_backtransform`) |
-| `flip_roi_out.inc` | `src/iop/flip.c` | `79518546` | 299-313 (`modify_roi_out`) |
-| `flip_roi_in.inc` | `src/iop/flip.c` | `79518546` | 315-350 (`modify_roi_in`) |
-| `flip_process.inc` | `src/iop/flip.c` | `79518546` | 354-370 (`process`, CPU path) |
-| `flip_commit.inc` | `src/iop/flip.c` | `79518546` | 410-425 (`commit_params`) |
-| `flip_pipe.inc` | `src/iop/flip.c` | `79518546` | 427-440 (`init_pipe`/`cleanup_pipe`) |
+| `flip_types.inc` | `src/iop/flip.c` | `b1f85be5` | 44-49 (params + commit data structs) |
+| `flip_corners.inc` | `src/iop/flip.c` | `79518546` | 56-69 (`get_corner`/`adjust_aabb`), *pending UP3-3* |
+| `flip_backtransform.inc` | `src/iop/flip.c` | `79518546` | 183-212 (`backtransform`), *pending UP3-3* |
+| `flip_distort.inc` | `src/iop/flip.c` | `79518546` | 214-281 (`distort_transform`/`distort_backtransform`), *pending UP3-3* |
+| `flip_roi_out.inc` | `src/iop/flip.c` | `b1f85be5` | 384-398 (`modify_roi_out`) |
+| `flip_roi_in.inc` | `src/iop/flip.c` | `79518546` | 315-350 (`modify_roi_in`), *pending UP3-3* |
+| `flip_process.inc` | `src/iop/flip.c` | `79518546` | 354-370 (`process`, CPU path), *pending UP3-3* |
+| `flip_commit.inc` | `src/iop/flip.c` | `b1f85be5` | 483-498 (`commit_params`) |
+| `flip_pipe.inc` | `src/iop/flip.c` | `b1f85be5` | 500-513 (`init_pipe`/`cleanup_pipe`) |
 | `flip_buffers.inc` | `src/imageio/imageio.c` | `1cfc9599` | 881-929 (`dt_imageio_flip_buffers`) |
 | `flip_orientation.inc` | `src/common/image.h` | `93bb2cd5` | 139-155 (orientation enum), 644-647 (`dt_image_orientation`) |
 
@@ -578,16 +579,16 @@ half; the database migration stays out), and the GUI (:511+).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `cropgeom_types.inc` | `src/iop/crop.c` | `d13376a7` | 45 (`MIN_CROP_SIZE`), 60-68 (params), 111-117 (commit data) |
-| `cropgeom_reduce.inc` | `src/iop/crop.c` | `d13376a7` | 304-321 (`_reduce_aligners`) |
-| `cropgeom_offset.inc` | `src/iop/crop.c` | `d13376a7` | 454-464 (`_get_crop_offset`) |
-| `cropgeom_distort.inc` | `src/iop/crop.c` | `d13376a7` | 466-508 (`distort_transform`/`distort_backtransform`) |
-| `cropgeom_roi_out.inc` | `src/iop/crop.c` | `d13376a7` | 520-577 (`modify_roi_out`) |
-| `cropgeom_roi_in.inc` | `src/iop/crop.c` | `d13376a7` | 579-595 (`modify_roi_in`) |
-| `cropgeom_process.inc` | `src/iop/crop.c` | `d13376a7` | 597-605 (`process`, CPU path) |
-| `cropgeom_commit.inc` | `src/iop/crop.c` | `d13376a7` | 620-659 (`commit_params`) |
-| `cropgeom_pipe.inc` | `src/iop/crop.c` | `d13376a7` | 716-729 (`init_pipe`/`cleanup_pipe`) |
-| `cropgeom_sensor.inc` | `src/common/image.c` | `f6f2e34e` | 1505-1510 (`dt_image_get_sensor_ratio`) |
+| `cropgeom_types.inc` | `src/iop/crop.c` | `b9972ac2` | 45 (`MIN_CROP_SIZE`), 60-68 (params), 111-117 (commit data) |
+| `cropgeom_reduce.inc` | `src/iop/crop.c` | `b9972ac2` | 304-321 (`_reduce_aligners`) |
+| `cropgeom_offset.inc` | `src/iop/crop.c` | `b9972ac2` | 454-464 (`_get_crop_offset`) |
+| `cropgeom_distort.inc` | `src/iop/crop.c` | `b9972ac2` | 466-508 (`distort_transform`/`distort_backtransform`) |
+| `cropgeom_roi_out.inc` | `src/iop/crop.c` | `b9972ac2` | 520-577 (`modify_roi_out`) |
+| `cropgeom_roi_in.inc` | `src/iop/crop.c` | `b9972ac2` | 579-595 (`modify_roi_in`) |
+| `cropgeom_process.inc` | `src/iop/crop.c` | `b9972ac2` | 597-605 (`process`, CPU path) |
+| `cropgeom_commit.inc` | `src/iop/crop.c` | `b9972ac2` | 620-659 (`commit_params`) |
+| `cropgeom_pipe.inc` | `src/iop/crop.c` | `b9972ac2` | 716-729 (`init_pipe`/`cleanup_pipe`) |
+| `cropgeom_sensor.inc` | `src/common/image.c` | `c5f19866` | 1510-1515 (`dt_image_get_sensor_ratio`) |
 
 Not extracted: the introspection line (:43, same reason as flip), the GUI
 enums (:47-58), `legacy_params` (:169-302, B12), the GUI box helpers
@@ -603,8 +604,8 @@ declaration; pipe predicates and `DT_CACHELINE_BYTES` reuse
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `dims_get.inc` | `src/develop/pixelpipe_hb.c` | `ed901b83` | 4053-4103 (`dt_dev_pixelpipe_get_dimensions`) |
-| `dims_skip.inc` | `src/develop/pixelpipe_hb.c` | `ed901b83` | 2300-2307 (`_skip_piece_on_tags`) |
+| `dims_get.inc` | `src/develop/pixelpipe_hb.c` | `3a60dc62` | 4052-4102 (`dt_dev_pixelpipe_get_dimensions`) |
+| `dims_skip.inc` | `src/develop/pixelpipe_hb.c` | `3a60dc62` | 2300-2307 (`_skip_piece_on_tags`) |
 
 Not extracted: anything else in `pixelpipe_hb.c`. `dt_pipe_is_basic` reuses
 `pipe_canvas_pred.inc` (381-388, already carried).
@@ -613,23 +614,23 @@ Not extracted: anything else in `pixelpipe_hb.c`. `dt_pipe_is_basic` reuses
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `ashift_types.inc` | `src/iop/ashift.c` | `1bb51b41` | 87 (`DEFAULT_F_LENGTH`), 94 (`MAX_SAVED_LINES`), 169-173 (`homodir`), 242-253 (`mode`/`crop` enums), 272-291 (params), 431-444 (commit data) |
-| `ashift_math.inc` | `src/common/math.h` | `dea92cbe` | 244-257 (`mat3mulv`), 258-277 (`mat3mul`), 842-845 (`deg2radf`) |
-| `ashift_fma.inc` | `src/iop/ashift.c` | `1bb51b41` | 652-662 (`_mat3mulv_fma`) |
-| `ashift_homography.inc` | `src/iop/ashift.c` | `1bb51b41` | 806-1032 (`MAT3SWAP`, `_homography`, `#undef`) |
-| `ashift_neutral.inc` | `src/iop/ashift.c` | `1bb51b41` | 1037-1051 (`_isneutral`) |
-| `ashift_distort.inc` | `src/iop/ashift.c` | `1bb51b41` | 1054-1127 (`distort_transform` / `distort_backtransform`) |
-| `ashift_roi.inc` | `src/iop/ashift.c` | `1bb51b41` | 1194-1337 (`modify_roi_out` / `modify_roi_in`) |
-| `ashift_process.inc` | `src/iop/ashift.c` | `1bb51b41` | 3491-3498, 3501-3502, 3569-3623 (`process`, CPU path minus the GUI preview cache block) |
-| `ashift_commit.inc` | `src/iop/ashift.c` | `1bb51b41` | 5668-5706 (`commit_params`) |
-| `ashift_defaults.inc` | `src/iop/ashift.c` | `1bb51b41` | 5737-5770 (`reload_defaults`, default-value half) |
-| `ashift_pipe.inc` | `src/iop/ashift.c` | `1bb51b41` | 5708-5722 (`init_pipe` / `cleanup_pipe`) |
+| `ashift_types.inc` | `src/iop/ashift.c` | `9d41ed81` | 87 (`DEFAULT_F_LENGTH`), 94 (`MAX_SAVED_LINES`), 169-173 (`homodir`), 242-253 (`mode`/`crop` enums), 272-291 (params), 431-444 (commit data) |
+| `ashift_math.inc` | `src/common/math.h` | `93c0356d` | 255-268 (`mat3mulv`), 269-288 (`mat3mul`), 834-837 (`deg2radf`) |
+| `ashift_fma.inc` | `src/iop/ashift.c` | `9d41ed81` | 652-662 (`_mat3mulv_fma`) |
+| `ashift_homography.inc` | `src/iop/ashift.c` | `9d41ed81` | 811-1037 (`MAT3SWAP`, `_homography`, `#undef`) |
+| `ashift_neutral.inc` | `src/iop/ashift.c` | `9d41ed81` | 1042-1056 (`_isneutral`) |
+| `ashift_distort.inc` | `src/iop/ashift.c` | `9d41ed81` | 1059-1132 (`distort_transform` / `distort_backtransform`) |
+| `ashift_roi.inc` | `src/iop/ashift.c` | `9d41ed81` | 1199-1342 (`modify_roi_out` / `modify_roi_in`) |
+| `ashift_process.inc` | `src/iop/ashift.c` | `9d41ed81` | 3496-3503, 3506-3507, 3549-3603 (`process`, CPU path minus the GUI preview cache block) |
+| `ashift_commit.inc` | `src/iop/ashift.c` | `9d41ed81` | 5617-5655 (`commit_params`) |
+| `ashift_defaults.inc` | `src/iop/ashift.c` | `9d41ed81` | 5686-5719 (`reload_defaults`, default-value half) |
+| `ashift_pipe.inc` | `src/iop/ashift.c` | `9d41ed81` | 5657-5671 (`init_pipe` / `cleanup_pipe`) |
 
-Not extracted: the LSD/NMS solver and automatic cropping (`:1342-2997`),
-`distort_mask` (`:1129-1191`, no chain/trait slot), the GUI preview cache
-block inside `process` (`:3504-3567`, gui_data is NULL in every oracle
-run) and its GUI pointer (`:3499`), the OpenCL path, `legacy_params`, the
-GUI reset tail of `reload_defaults` (`:5771+`, the TU closes the function
+Not extracted: the LSD/NMS solver and automatic cropping (`:1347-3002`),
+`distort_mask` (`:1134-1196`, no chain/trait slot), the GUI preview cache
+block inside `process` (`:3509-3547`, gui_data is NULL in every oracle
+run) and its GUI pointer (`:3504`), the OpenCL path, `legacy_params`, the
+GUI reset tail of `reload_defaults` (`:5720+`, the TU closes the function
 after the default fill), and the module metadata. `mat3inv` reuses
 `mat3inverse.inc`'s definition through an `extern` declaration (that file
 also defines `mat3SSEinv`/`mat3inv_float`, so including it here would
@@ -658,10 +659,10 @@ answers empty for the warp key and therefore falls back to
 | `draw_curve_life.inc` | `src/gui/draw.h` | `b493bade` | 605-627 (`dt_draw_curve_new`, `dt_draw_curve_destroy`) |
 | `draw_curve_points.inc` | `src/gui/draw.h` | `b493bade` | 629-637 (`dt_draw_curve_set_point`), 736-744 (`dt_draw_curve_add_point`) |
 | `draw_curve_calc.inc` | `src/gui/draw.h` | `b493bade` | 639-671 (`dt_draw_curve_smaple_values`, `dt_draw_curve_calc_values`) |
-| `rgb_norms.inc` | `src/common/rgb_norms.h` | `d8f6afff` | 22-31 (norm enum), 33-72 (`dt_rgb_norm`) |
-| `iopprofile_luminance.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 426-453 (`dt_ioppr_get_rgb_matrix_luminance`) |
-| `colorspaces_luminance.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 827-830 (`dt_camera_rgb_luminance`) |
-| `iopprofile_uncompensate.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 583-598 (`dt_ioppr_uncompensate_middle_grey`) |
+| `rgb_norms.inc` | `src/common/rgb_norms.h` | `58b25822` | 23-32 (norm enum), 34-73 (`dt_rgb_norm`) |
+| `iopprofile_luminance.inc` | `src/common/iop_profile.h` | `8e4824d8` | 433-460 (`dt_ioppr_get_rgb_matrix_luminance`) |
+| `colorspaces_luminance.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 713-716 (`dt_camera_rgb_luminance`) |
+| `iopprofile_uncompensate.inc` | `src/common/iop_profile.h` | `8e4824d8` | 590-605 (`dt_ioppr_uncompensate_middle_grey`) |
 
 Not extracted: `dt_draw_curve_calc_value` (`draw.h:713-734`, the GUI picker
 direct evaluation; `interpolate_set`/`interpolate_val` probes cover the same
@@ -684,7 +685,7 @@ functions, so `chain.c` and the Rust `run_*` vocabulary are untouched.
 | `rgbcurve_lut.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 1673-1744 (`_generate_curve_lut`, middle-grey uncompensation, 0x10000 tables, right-side extrapolation) |
 | `rgbcurve_commit.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 1746-1774 (`commit_params`, preview-histogram legs, type-change flags, node clamp, work-profile reset) |
 | `rgbcurve_process.inc` | `src/iop/rgbcurve.c` | `ab68ace1` | 1872-1946 (`process`, independent/linked arms, ratio, alpha passthrough) |
-| `iopprofile_compensate.inc` | `src/common/iop_profile.h` | `bcbb22ad` | 569-581 (`dt_ioppr_compensate_middle_grey`) |
+| `iopprofile_compensate.inc` | `src/common/iop_profile.h` | `8e4824d8` | 576-588 (`dt_ioppr_compensate_middle_grey`) |
 
 Not extracted: `init_presets` (body-specific presets), the OpenCL kernel,
 and the GUI. Reused from already carried fragments: `dt_draw_curve_*`
@@ -725,7 +726,7 @@ probes and no chain stage.
 | `tonecurve_commit.inc` | `src/iop/tonecurve.c` | `66bade6d` | 733-852 (`commit_params`, 16-bit tables, Lab scaling, XYZ/RGB L-table rewrite, fits) |
 | `tonecurve_initpipe.inc` | `src/iop/tonecurve.c` | `66bade6d` | 861-887 (`init_pipe` malloc plus identity tables) |
 | `tonecurve_init.inc` | `src/iop/tonecurve.c` | `66bade6d` | 932-949 (`init` shipped defaults) |
-| `tonecurve_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 602-617 (`dt_Lab_to_prophotorgb` + `dt_prophotorgb_to_Lab` wrappers) |
+| `tonecurve_prophoto.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 488-503 (`dt_Lab_to_prophotorgb` + `dt_prophotorgb_to_Lab` wrappers) |
 
 Not extracted: machine presets (`preset_camera_curves`/`init_presets`), the
 OpenCL kernel (`process_cl`), and the GUI. Reused from already carried
@@ -783,12 +784,12 @@ IEEE already).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `blend_version.inc` | `src/develop/blend.h` | `f96a17de` | 31-31 (`DEVELOP_BLEND_VERSION`) |
+| `blend_version.inc` | `src/develop/blend.h` | `f96a17de` | 31 (`DEVELOP_BLEND_VERSION`) |
 | `blend_blendif_channels.inc` | `src/develop/blend.h` | `f96a17de` | 131-183 (blendif channel enum, carries `DEVELOP_BLENDIF_SIZE = 16`) |
 | `blend_params_struct.inc` | `src/develop/blend.h` | `f96a17de` | 187-236 (`dt_develop_blend_params_t`, v15) |
 | `blend_parametric_point.inc` | `src/develop/blend.h` | `f96a17de` | 241-254 (`dt_masks_point_parametric_t`, 340 bytes) |
 | `blend_mask_id_type.inc` | `src/common/darktable.h` | `ddd30bdde` | 202-202 (`dt_mask_id_t`) |
-| `blend_operation_type.inc` | `src/control/settings.h` | `374cea26` | 40-40 (`dt_dev_operation_t`) |
+| `blend_operation_type.inc` | `src/control/settings.h` | `374cea26` | 40 (`dt_dev_operation_t`) |
 
 Not extracted: the legacy converters
 (`blend.c:2431-3016`, behavior covered by the end-to-end gate), the blob tail
@@ -805,19 +806,19 @@ codec (`masks/blend_blob.c`, bare structs only this wave).
 | `mask_ellipse_roi.inc` | `src/develop/masks/ellipse.c` | `b4b99a2e` | 1790-1998 (`_ellipse_get_mask_roi`) |
 | `mask_gradient_lookup.inc` | `src/develop/masks/gradient.c` | `d33485b5` | 1069-1078 (`dt_gradient_lookup`) |
 | `mask_gradient_roi.inc` | `src/develop/masks/gradient.c` | `d33485b5` | 1238-1386 (`_gradient_get_mask_roi`) |
-| `mask_clip.inc` | `src/common/math.h` | `dea92cbe` | 75-76 (`CLIP`) |
-| `mask_isnormal.inc` | `src/common/math.h` | `dea92cbe` | 117-120 (`dt_isnormal`) |
-| `mask_sqf.inc` | `src/common/math.h` | `dea92cbe` | 338-343 (`sqf`) |
-| `mask_fast_hypot.inc` | `src/common/math.h` | `dea92cbe` | 432-438 (`dt_fast_hypotf`) |
-| `mask_deg2rad.inc` | `src/common/math.h` | `dea92cbe` | 842-845 (`deg2radf`) |
-| `mask_gradient_state.inc` | `src/develop/masks.h` | `f9d1d368` | 177-181 (`dt_masks_gradient_states_t`) |
-| `mask_ellipse_flags.inc` | `src/develop/masks.h` | `f9d1d368` | 200-204 (`dt_masks_ellipse_flags_t`) |
-| `mask_circle_point.inc` | `src/develop/masks.h` | `f9d1d368` | 231-237 (`dt_masks_point_circle_t`) |
-| `mask_ellipse_point.inc` | `src/develop/masks.h` | `f9d1d368` | 240-247 (`dt_masks_point_ellipse_t`, masks v7 layout) |
-| `mask_gradient_point.inc` | `src/develop/masks.h` | `f9d1d368` | 289-297 (`dt_masks_point_gradient_t`) |
-| `mask_refinement.inc` | `src/develop/masks.h` | `f9d1d368` | 310-319 (`dt_masks_refinement_t`, masks v7) |
-| `mask_group_point.inc` | `src/develop/masks.h` | `f9d1d368` | 325-342 (`dt_masks_point_group_t`, masks v7 layout) |
-| `mask_roundup.inc` | `src/develop/masks.h` | `f9d1d368` | 1844-1850 (`dt_masks_roundup`) |
+| `mask_clip.inc` | `src/common/math.h` | `93c0356d` | 86-87 (`CLIP`) |
+| `mask_isnormal.inc` | `src/common/math.h` | `93c0356d` | 128-131 (`dt_isnormal`) |
+| `mask_sqf.inc` | `src/common/math.h` | `93c0356d` | 349-354 (`sqf`) |
+| `mask_fast_hypot.inc` | `src/common/math.h` | `93c0356d` | 443-449 (`dt_fast_hypotf`) |
+| `mask_deg2rad.inc` | `src/common/math.h` | `93c0356d` | 834-837 (`deg2radf`) |
+| `mask_gradient_state.inc` | `src/develop/masks.h` | `d85fafce` | 177-181 (`dt_masks_gradient_states_t`) |
+| `mask_ellipse_flags.inc` | `src/develop/masks.h` | `d85fafce` | 200-204 (`dt_masks_ellipse_flags_t`) |
+| `mask_circle_point.inc` | `src/develop/masks.h` | `d85fafce` | 231-237 (`dt_masks_point_circle_t`) |
+| `mask_ellipse_point.inc` | `src/develop/masks.h` | `d85fafce` | 240-247 (`dt_masks_point_ellipse_t`, masks v7 layout) |
+| `mask_gradient_point.inc` | `src/develop/masks.h` | `d85fafce` | 289-297 (`dt_masks_point_gradient_t`) |
+| `mask_refinement.inc` | `src/develop/masks.h` | `d85fafce` | 310-319 (`dt_masks_refinement_t`, masks v7) |
+| `mask_group_point.inc` | `src/develop/masks.h` | `d85fafce` | 325-342 (`dt_masks_point_group_t`, masks v7 layout) |
+| `mask_roundup.inc` | `src/develop/masks.h` | `d85fafce` | 1845-1851 (`dt_masks_roundup`) |
 
 Not extracted: the flexi group fold (`masks/group.c:1001-1200`) and the blend
 post-operations (`blend.c:534-590`); the first is composed in the gate from
@@ -832,27 +833,27 @@ Rust side stubs it until B14-1b'-2).
 
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
-| `mask_path_point.inc` | `src/develop/masks.h` | `f9d1d368` | 171-175 (`dt_masks_points_states_t`), 266-274 (`dt_masks_point_path_t`), 670 (`DT_INVALID_COORDINATE`) |
-| `mask_dynbuf.inc` | `src/develop/masks.h` | `f9d1d368` | 551-557 (float-buffer struct), 1496-1708 (API through `dt_masks_dynbuf_free`; `debug_print` omitted) |
-| `mask_intbuf.inc` | `src/develop/masks.h` | `f9d1d368` | 559-565 (int-buffer struct), 1738-1821 (API through `dt_masks_intbuf_free`) |
-| `mask_feqf.inc` | `src/common/math.h` | `dea92cbe` | 130-135 (`feqf`) |
-| `mask_glist.inc` | `src/common/darktable.h` | `ddd30bdd` | 917-930 (`g_list_shorter_than`), 938-942 (`g_list_next_wraparound`) |
-| `mask_path_centroid.inc` | `src/develop/masks/path.c` | `d093b0e2` | 55-91 (`_path_centroid`) |
-| `mask_path_get_xy.inc` | `src/develop/masks/path.c` | `d093b0e2` | 114-134 (`_path_get_XY`) |
-| `mask_path_border_get_xy.inc` | `src/develop/masks/path.c` | `d093b0e2` | 136-255 (`_path_border_get_XY`) |
-| `mask_path_angle_2d.inc` | `src/develop/masks/path.c` | `d093b0e2` | 258-272 (`angle_2d`) |
-| `mask_path_is_clockwise.inc` | `src/develop/masks/path.c` | `d093b0e2` | 633-654 (`_path_is_clockwise`) |
-| `mask_path_fill_gaps.inc` | `src/develop/masks/path.c` | `d093b0e2` | 656-714 (`_path_fill_gaps`) |
-| `mask_path_fill_border_gaps.inc` | `src/develop/masks/path.c` | `d093b0e2` | 716-821 (`_path_points_fill_border_gaps`) |
-| `mask_path_recurs.inc` | `src/develop/masks/path.c` | `d093b0e2` | 823-896 (`_smoothstep`, `_path_points_recurs`) |
-| `mask_path_intersection_helpers.inc` | `src/develop/masks/path.c` | `d093b0e2` | 899-1123 (`_dist_squared_2d` through `_check_cutable`) |
-| `mask_path_nb_wctrl.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1126-1132 (`_nb_wctrl_points`) |
-| `mask_path_self_intersection.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1134-1432 (`_path_find_self_intersection`) |
-| `mask_path_pts_border.inc` | `src/develop/masks/path.c` | `d093b0e2` | 1434-1937 (`_path_get_pts_border`) |
-| `mask_path_bounding_box.inc` | `src/develop/masks/path.c` | `d093b0e2` | 4881-4926 (`_path_bounding_box_raw`) |
-| `mask_path_crop_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5271-5428 (`_path_crop_to_roi`, header comment included) |
-| `mask_path_falloff_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5430-5463 (`_path_falloff_roi`, header comment included) |
-| `mask_path_get_mask_roi.inc` | `src/develop/masks/path.c` | `d093b0e2` | 5465-5827 (`_path_get_mask_roi`, header comment included) |
+| `mask_path_point.inc` | `src/develop/masks.h` | `d85fafce` | 171-175 (`dt_masks_points_states_t`), 266-274 (`dt_masks_point_path_t`), 670 (`DT_INVALID_COORDINATE`) |
+| `mask_dynbuf.inc` | `src/develop/masks.h` | `d85fafce` | 551-557 (float-buffer struct), 1497-1709 (API through `dt_masks_dynbuf_free`; `debug_print` omitted) |
+| `mask_intbuf.inc` | `src/develop/masks.h` | `d85fafce` | 559-565 (int-buffer struct), 1739-1822 (API through `dt_masks_intbuf_free`) |
+| `mask_feqf.inc` | `src/common/math.h` | `93c0356d` | 141-146 (`feqf`) |
+| `mask_glist.inc` | `src/common/darktable.h` | `b77cc71b` | 933-946 (`g_list_shorter_than`), 954-958 (`g_list_next_wraparound`) |
+| `mask_path_centroid.inc` | `src/develop/masks/path.c` | `61f2481b` | 55-91 (`_path_centroid`) |
+| `mask_path_get_xy.inc` | `src/develop/masks/path.c` | `61f2481b` | 114-134 (`_path_get_XY`) |
+| `mask_path_border_get_xy.inc` | `src/develop/masks/path.c` | `61f2481b` | 136-255 (`_path_border_get_XY`) |
+| `mask_path_angle_2d.inc` | `src/develop/masks/path.c` | `61f2481b` | 258-272 (`angle_2d`) |
+| `mask_path_is_clockwise.inc` | `src/develop/masks/path.c` | `61f2481b` | 633-654 (`_path_is_clockwise`) |
+| `mask_path_fill_gaps.inc` | `src/develop/masks/path.c` | `61f2481b` | 656-714 (`_path_fill_gaps`) |
+| `mask_path_fill_border_gaps.inc` | `src/develop/masks/path.c` | `61f2481b` | 716-821 (`_path_points_fill_border_gaps`) |
+| `mask_path_recurs.inc` | `src/develop/masks/path.c` | `61f2481b` | 823-896 (`_smoothstep`, `_path_points_recurs`) |
+| `mask_path_intersection_helpers.inc` | `src/develop/masks/path.c` | `61f2481b` | 899-1123 (`_dist_squared_2d` through `_check_cutable`) |
+| `mask_path_nb_wctrl.inc` | `src/develop/masks/path.c` | `61f2481b` | 1126-1132 (`_nb_wctrl_points`) |
+| `mask_path_self_intersection.inc` | `src/develop/masks/path.c` | `61f2481b` | 1134-1432 (`_path_find_self_intersection`) |
+| `mask_path_pts_border.inc` | `src/develop/masks/path.c` | `61f2481b` | 1434-1937 (`_path_get_pts_border`) |
+| `mask_path_bounding_box.inc` | `src/develop/masks/path.c` | `61f2481b` | 4881-4926 (`_path_bounding_box_raw`) |
+| `mask_path_crop_roi.inc` | `src/develop/masks/path.c` | `61f2481b` | 5271-5428 (`_path_crop_to_roi`, header comment included) |
+| `mask_path_falloff_roi.inc` | `src/develop/masks/path.c` | `61f2481b` | 5430-5462 (`_path_falloff_roi`, header comment included) |
+| `mask_path_get_mask_roi.inc` | `src/develop/masks/path.c` | `61f2481b` | 5464-5826 (`_path_get_mask_roi`, header comment included) |
 
 ## mask group (flexi fold)
 
@@ -895,9 +896,9 @@ passes `-fno-fast-math -ffp-contract=off`.
 | `blendif_lab_lch.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 133-150 (`_blendif_lch`, link-only) |
 | `blendif_lab_combine_channels.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 152-189 (`_blendif_combine_channels`) |
 | `blendif_lab_make_mask.inc` | `src/develop/blends/blendif_lab.c` | `72e387ad` | 191-324 (`dt_develop_blendif_lab_make_mask`) |
-| `blendif_lab_to_lch.inc` | `src/common/colorspaces_inline_conversions.h` | `450cfcf9` | 803-816 (`dt_Lab_2_LCH`, link-only) |
+| `blendif_lab_to_lch.inc` | `src/common/colorspaces_inline_conversions.h` | `bb8028c4` | 689-702 (`dt_Lab_2_LCH`, link-only) |
 | `blendif_clamp_simd.inc` | `src/develop/openmp_maths.h` | `5db7b3ac` | 83-87 (`clamp_simd`) |
-| `blendif_mask_modes.inc` | `src/develop/blend.h` | `f96a17de` | 41-48 (colorspace enum), 99-121 (mask mode + combine enums), 886-886 (`DEVELOP_BLENDIF_PARAMETER_ITEMS`) |
+| `blendif_mask_modes.inc` | `src/develop/blend.h` | `f96a17de` | 41-48 (colorspace enum), 99-121 (mask mode + combine enums), 886 (`DEVELOP_BLENDIF_PARAMETER_ITEMS`) |
 
 `dt_iop_image_fill` / `dt_iop_image_mul_const` are declared, not re-extracted:
 they already live in `highlights_tu.c` / `mask_group_tu.c` at the same pin.
