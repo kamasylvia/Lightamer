@@ -20,7 +20,7 @@
 // that block is not extracted (the verbatim build already passes
 // `-fno-fast-math -ffp-contract=off`, so both sides compile strict IEEE).
 // The `dt_mm_enable_flush_zero()` / `dt_mm_restore_flush_zero()` pair inside
-// `make_mask` is a no-op on arm64 (`src/develop/imageop.h:690-710` sets
+// `make_mask` is a no-op on arm64 (`src/common/darktable.h:1160-1181` sets
 // MXCSR only on x86): the no-op stubs below reproduce that arm.
 //
 // Shared shim additions (`mask_shim.h`) are append-only: `DT_OMP_PRAGMA`,
@@ -48,7 +48,7 @@
 // Upstream `src/common/dttypes.h:56`; dropped like the shim's other hints.
 #define DT_ALIGNED_ARRAY
 
-// arm64 leg of `src/develop/imageop.h:690-710`: the flush-zero request and
+// arm64 leg of `src/common/darktable.h:1160-1181`: the flush-zero request and
 // its restore are no-ops, so the transcription has nothing to mirror.
 static inline int dt_mm_enable_flush_zero(void)
 {

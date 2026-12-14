@@ -863,7 +863,7 @@ fn shift_bayer_cells(cells: [CfaColor; 4], ox: usize, oy: usize) -> [CfaColor; 4
 }
 
 /// Bayer color at tile `(row, col)`: upstream `FC`
-/// (`imageop_math.h:165-168`), same shift shape.
+/// (`imageop_math.h:154-157`), same shift shape.
 fn bayer_color(row: usize, col: usize, filters: u32) -> usize {
     // `0xE` is upstream's decimal `14`, same value (`FC` masks row parity).
     let shift = (((row << 1) & 0xE) + (col & 1)) << 1;

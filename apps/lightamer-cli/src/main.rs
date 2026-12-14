@@ -1370,7 +1370,7 @@ fn parse_mask_path(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Fai
 /// finite L/100 fractions; the upstream slider order is not enforced (the
 /// range function is piecewise, so every order has a value), and a repeated
 /// side takes its last value. The active bit follows the panel's own rule
-/// (`blend_gui.c:14641-14645`): a range still reading `{0, 0, 1, 1}` leaves
+/// (`blend_gui.c:14681-14685`): a range still reading `{0, 0, 1, 1}` leaves
 /// it clear.
 #[expect(clippy::float_cmp)] // upstream's exact-slider test (`p1 == 0 && p2 == 1`)
 fn parse_mask_parametric(text: &str) -> Result<lightamer_blend::MaskShapeSettings, Failure> {

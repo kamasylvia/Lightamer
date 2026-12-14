@@ -467,7 +467,7 @@ fn shift_bayer_cells(cells: [CfaColor; 4], ox: usize, oy: usize) -> [CfaColor; 4
 }
 
 /// Bayer color at tile `(row, col)`: upstream `FC`
-/// (`imageop_math.h:173-176`), same shift shape.
+/// (`imageop_math.h:162-165`), same shift shape.
 fn bayer_color(row: usize, col: usize, filters: u32) -> usize {
     // `0xE` is upstream's decimal `14`, same value (`FC` masks row parity).
     let shift = (((row << 1) & 0xE) + (col & 1)) << 1;
@@ -490,7 +490,7 @@ fn xtrans_lane(cell: CfaColor) -> u8 {
     }
 }
 
-/// Tile-local CFA lookup: upstream `fcol` (`imageop_math.h:229-236`) over the
+/// Tile-local CFA lookup: upstream `fcol` (`imageop_math.h:218-225`) over the
 /// region-shifted table (`dt_dev_prepare_piece_cfa` derives it per tile, so
 /// tile pixel `(r, c)` sees `cells[((r + oy) % 6, (c + ox) % 6)]`). Built
 /// once per `process` call from the process-time pattern plus the tile origin.

@@ -514,7 +514,7 @@ pub fn extrapolate_lut(lut: &[f32], v: f32, lutsize: usize) -> f32 {
     let l2 = lut[t + 1];
     mixf(l1, l2, f)
 }
-/// `dt_iop_estimate_exp` (`imageop_math.h:117-149`).
+/// `dt_iop_estimate_exp` (`imageop_math.h:106-138`).
 #[must_use]
 pub fn estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
     let x0 = x[3];
@@ -541,7 +541,7 @@ pub fn estimate_exp(x: &[f32; 4], y: &[f32; 4]) -> [f32; 3] {
     [1.0 / x0, y0, g]
 }
 
-/// `dt_iop_eval_exp` (`imageop_math.h:152-155`).
+/// `dt_iop_eval_exp` (`imageop_math.h:141-144`).
 #[must_use]
 pub fn eval_exp(coeff: [f32; 3], x: f32) -> f32 {
     coeff[1] * (x * coeff[0]).powf(coeff[2])

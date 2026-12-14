@@ -28,7 +28,7 @@
 //! `#pragma GCC optimize(... "fast-math" ...)` of `blendif_lab.c:19-27` is not
 //! extracted (clang ignores it anyway), so both sides are strict IEEE. The
 //! arm64 `dt_mm_enable_flush_zero()` inside `make_mask` is a no-op upstream
-//! (`src/develop/imageop.h:690-710` sets MXCSR on x86 only) and is not
+//! (`src/common/darktable.h:1160-1181` sets MXCSR on x86 only) and is not
 //! transcribed.
 
 use crate::BlendError;

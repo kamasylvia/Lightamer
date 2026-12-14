@@ -95,7 +95,7 @@ static inline void dt_get_perf_times(dt_times_t *t)
 {
   (void)t;
 }
-// Raw timing snapshot (`src/common/darktable.h:811`): the interpolation
+// Raw timing snapshot (`src/common/darktable.h:795`): the interpolation
 // perf print reads through `_show_2_times` into the silent `dt_print`, so
 // this logs nothing here either.
 static inline void dt_get_times(dt_times_t *t)
@@ -292,7 +292,7 @@ typedef float dt_aligned_pixel_t[4]; // src/common/dttypes.h:60
 // glib declaration guards (`glib.h`): empty here, like every other glib form.
 #define G_BEGIN_DECLS
 #define G_END_DECLS
-// Float pi (`src/common/math.h:72` @ 932be3daa, all digits).
+// Float pi (`src/common/math.h:61` @ 932be3daa, all digits).
 #define M_PI_F 3.14159265358979323846f
 // White-balance state (`dt_dev_wb_t`, `src/develop/format.h:32-39`): the one
 // verbatim struct this shim includes instead of copying, because the pipe
@@ -704,7 +704,7 @@ typedef struct dt_dev_pixelpipe_iop_t
   uint8_t xtrans[6][6]; // same, X-Trans table
   gboolean process_cl_ready; // cleared for 4Bayer (temperature commit)
   dt_dev_pixelpipe_linear_t linear; // published linear pass (exposure commit writes it)
-  // Histogram request bits (`imageop.h:193` @ 932be3daa): the rgbcurve
+  // Histogram request bits (`imageop.h:180` @ 932be3daa): the rgbcurve
   // commit sets/clears `DT_REQUEST_ON`; only the bits matter here (GUI-only
   // bookkeeping), so the field is a plain int, not the upstream enum.
   int request_histogram;
@@ -792,7 +792,7 @@ typedef struct dt_iop_module_t
                   const dt_iop_roi_t *const);
   void (*modify_roi_in)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
                         const dt_iop_roi_t *const, dt_iop_roi_t *);
-  // Output sizing (`src/iop/iop_api.h:240-243` @ 932be3daa): the dims probe
+  // Output sizing (`src/iop/iop_api.h:241-244` @ 932be3daa): the dims probe
   // wires each stage's renamed verbatim callback here. Note the const
   // placement mirrors `modify_roi_in` above (mutable out first).
   void (*modify_roi_out)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_iop_t *,
@@ -803,10 +803,10 @@ typedef struct dt_iop_module_t
   void (*output_format)(struct dt_iop_module_t *, struct dt_dev_pixelpipe_t *,
                         struct dt_dev_pixelpipe_iop_t *, dt_iop_buffer_dsc_t *);
   int (*flags)(void);
-  // Middle-grey switch (`imageop.h:217` @ 932be3daa): the rgbcurve commit
+  // Middle-grey switch (`imageop.h:204` @ 932be3daa): the rgbcurve commit
   // and init write it; only the stored bit matters here (GUI-only).
   gboolean histogram_middle_grey;
-  // Histogram request bits (`imageop.h:193` @ 932be3daa): the rgbcurve init
+  // Histogram request bits (`imageop.h:180` @ 932be3daa): the rgbcurve init
   // sets them on the module; like the piece field, a plain int.
   int request_histogram;
 } dt_iop_module_t;
@@ -950,9 +950,9 @@ gboolean dt_iop_alloc_image_buffers(struct dt_iop_module_t *const module,
 const char *dt_dev_pixelpipe_type_to_str(const int pipe_type);
 
 // --- UP1-a decls (stubs/stubs.c): pure interfaces, zero upstream logic ---
-// Trouble-badge clear (`src/develop/imageop.h:585` @ 932be3daa): silent here.
+// Trouble-badge clear (`src/develop/imageop.h:572` @ 932be3daa): silent here.
 void dt_iop_clear_module_trouble_message(dt_iop_module_t *self);
-// GUI mutex (`src/develop/imageop.h:348-354`): no-op; every call site
+// GUI mutex (`src/develop/imageop.h:335-341`): no-op; every call site
 // short-circuits on the detached GUI / NULL gui_data first.
 void dt_iop_gui_enter_critical_section(dt_iop_module_t *self);
 void dt_iop_gui_leave_critical_section(dt_iop_module_t *self);
@@ -971,7 +971,7 @@ void dt_dng_gain_map_apply(const struct dt_dng_gain_map_t *gm, const dt_image_t 
 // oracle never tiles (test tiles are kilobytes; upstream would not tile
 // them either at this budget).
 size_t dt_get_available_mem(void);
-// OpenCL free memory (`src/common/opencl.h:595`): unreachable (every oracle
+// OpenCL free memory (`src/common/opencl.h:582`): unreachable (every oracle
 // run takes the CPU tiling branch). `cl_ulong` is `uint64_t`.
 uint64_t dt_opencl_get_device_available(const int devid);
 // Detail-mask reset (`src/develop/pixelpipe_hb.h:546`): no-op (the chain
@@ -993,7 +993,7 @@ const char *oracle_module_name(void);
 // unreachable (the AMAZE arm is never selected here).
 void amaze_demosaic(const float *const in, float *out, const int width, const int height,
                     const uint32_t filters, const float procmin);
-// Approximated-zoom legs (`src/develop/imageop_math.h:91-108`): unreachable
+// Approximated-zoom legs (`src/develop/imageop_math.h:80-97`): unreachable
 // (the oracle always demosaics full scale, never the zoom shortcut).
 void dt_iop_clip_and_zoom_demosaic_passthrough_monochrome_f(float *out, const float *const in,
                                                             const struct dt_iop_roi_t *const roi_out,
@@ -1025,7 +1025,7 @@ gboolean dt_colorspaces_conversion_matrices_rgb(const float adobe_XYZ_to_CAM[4][
 void dt_iop_image_copy(float *const out, const float *const in, const size_t nfloats);
 
 // --- colorin vocabulary and decls (UP1 colorin, 2026-12-02) ---
-// Non-temporal pixel store (`src/develop/imageop.h:641`): a cache hint only;
+// Non-temporal pixel store (`src/common/darktable.h:1112`): a cache hint only;
 // the plain four-lane copy stores the same bytes (NEON intrinsic omitted).
 static inline void copy_pixel_nontemporal(float *const out, const float *const in)
 {
@@ -1057,8 +1057,8 @@ gboolean dt_iop_have_required_input_format(const int required_ch, struct dt_iop_
 // Order lookup (`src/common/iop_order.c`): answers for the overexposed TU's
 // two names only (see stubs.c).
 int dt_ioppr_get_iop_order(GList *list, const char *op, int multi_priority);
-// Flush-zero helpers (`src/develop/imageop.h:690-701`, no-SSE2 leg) and the
-// alpha copy (`src/develop/imageop_math.h:160`, unreachable: `mask_display`
+// Flush-zero helpers (`src/common/darktable.h:1160-1171`, no-SSE2 leg) and the
+// alpha copy (`src/develop/imageop_math.h:149`, unreachable: `mask_display`
 // stays 0) plus the ROI copy (unreachable: the gate always takes TRUE).
 unsigned int dt_mm_enable_flush_zero(void);
 void dt_mm_restore_flush_zero(const unsigned int mode);

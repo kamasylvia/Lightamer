@@ -181,7 +181,7 @@ pub struct ParametricShape {
     /// stored, never read.
     pub in_out: u32,
     /// Bit 0: the input range is off; bit 1: the output range is off. Old
-    /// edits still carry these (`blend_gui.c:14466-14469`), so they are
+    /// edits still carry these (`blend_gui.c:14506-14509`), so they are
     /// honored rather than refused: the bits are cleared from `blendif`
     /// before `make_mask`.
     pub disabled: u32,
@@ -501,7 +501,7 @@ impl MaskSpec {
                 // quadrilateral, scale 1.0, identity space; the 12-group ad-hoc
                 // probe during B14-1b'-4a agreed). Upstream's load-time
                 // sanitize only repairs non-finite first-node borders
-                // (`src/develop/masks/masks.c:2508-2522`); `state` is never
+                // (`src/develop/masks/masks.c:2519-2533`); `state` is never
                 // read by the renderer, so neither it nor the sign of
                 // `border` is validated here.
                 if path.nodes.is_empty() {
@@ -525,7 +525,7 @@ impl MaskSpec {
                     return Err(BlendError::MaskInvalid);
                 }
                 // `disabled` is NOT rejected: old edits carry it
-                // (`blend_gui.c:14466-14469`) and upstream still renders,
+                // (`blend_gui.c:14506-14509`) and upstream still renders,
                 // clearing the bit-selected range from `blendif`.
                 // Non-finite ranges are caught by `has_non_finite` above.
             }

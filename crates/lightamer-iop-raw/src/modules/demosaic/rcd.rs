@@ -17,7 +17,7 @@
 //! `passthrough_monochrome`/`passthrough_color` (`passthrough.c:20-59`),
 //! `green_equilibration_lavg`/`favg` (`basics.c:149-234`),
 //! `color_smoothing` (`basics.c:91-146`), `FC`/`fcol`
-//! (`develop/imageop_math.h:173-176,219-226`), `sqrf`/`mixf`
+//! (`develop/imageop_math.h:162-165,219-226`), `sqrf`/`mixf`
 //! (`common/math.h:148-161`), `DT_RCD_TILESIZE` (`common/darktable.h:302`).
 use rayon::prelude::*;
 

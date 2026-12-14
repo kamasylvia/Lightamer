@@ -904,4 +904,4 @@ passes `-fno-fast-math -ffp-contract=off`.
 they already live in `highlights_tu.c` / `mask_group_tu.c` at the same pin.
 `csrc/blendif_lab_tu.c` carries the glue: `DT_BLENDIF_LAB_CH`, `M_SQRT2_F`,
 `DT_ALIGNED_ARRAY`, the arm64 no-op `dt_mm_*_flush_zero` stubs
-(`src/develop/imageop.h:690-710`), and the three `oracle_blendif_*` wrappers.
+(`src/common/darktable.h:1160-1181`), and the three `oracle_blendif_*` wrappers.

@@ -636,7 +636,7 @@ int dt_ioppr_get_iop_order(GList *list, const char *op, int multi_priority)
   return INT_MAX - 2;
 }
 
-// Flush-zero helpers (`src/develop/imageop.h:690-701`): SSE2-only upstream;
+// Flush-zero helpers (`src/common/darktable.h:1160-1171`): SSE2-only upstream;
 // this build has no SSE2 path (AArch64), so both are no-ops like the
 // upstream `#else` leg.
 unsigned int dt_mm_enable_flush_zero(void)
@@ -648,7 +648,7 @@ void dt_mm_restore_flush_zero(const unsigned int mode)
   (void)mode;
 }
 
-// Alpha copy (`src/develop/imageop_math.h:160`): unreachable — the pipe's
+// Alpha copy (`src/develop/imageop_math.h:149`): unreachable — the pipe's
 // `mask_display` stays 0, so the gated call never runs.
 void dt_iop_alpha_copy(const void *const ivoid, void *const ovoid, const int width,
                        const int height)

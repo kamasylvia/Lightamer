@@ -14,7 +14,7 @@
 //! `modify_roi_out` `:1692-1700`, `modify_roi_in` `:1701-1712`,
 //! `reload_defaults` `:1724-1732`, `commit_params` `:1735-1745`,
 //! `median9f` (`src/common/math.h:360-393`), `FC` and
-//! `dt_iop_get_processed_maximum` (`src/develop/imageop_math.h:173-191`).
+//! `dt_iop_get_processed_maximum` (`src/develop/imageop_math.h:162-180`).
 //!
 //! Three structural notes for readers:
 //!
@@ -176,7 +176,7 @@ struct CacorrectCommit {
 }
 
 /// Bayer color at `(row, col)`: `filters` nibble select, verbatim `FC`
-/// (`imageop_math.h:173-176`).
+/// (`imageop_math.h:162-165`).
 fn fc(row: u32, col: u32, filters: u32) -> u32 {
     (filters >> ((((row << 1) & 0xE) + (col & 0x1)) << 1)) & 0x3
 }
@@ -262,7 +262,7 @@ fn median9(p: &[f32; 9]) -> f32 {
 }
 
 /// Processed maximum, verbatim `dt_iop_get_processed_maximum`
-/// (`imageop_math.h:183-186`): `fmaxf(1.0, max3f(...))` in that order.
+/// (`imageop_math.h:172-175`): `fmaxf(1.0, max3f(...))` in that order.
 fn processed_maximum(max: [f32; 4]) -> f32 {
     1.0f32.max(max[0].max(max[1]).max(max[2]))
 }

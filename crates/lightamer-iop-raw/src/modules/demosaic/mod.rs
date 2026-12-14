@@ -504,7 +504,7 @@ fn xtrans_table(cells: [CfaColor; 36], ox: usize, oy: usize) -> [[u8; 6]; 6] {
 }
 
 /// Processed maximum, verbatim `dt_iop_get_processed_maximum`
-/// (`imageop_math.h:183-186`): `fmaxf(1.0, max3f(...))` in that order.
+/// (`imageop_math.h:172-175`): `fmaxf(1.0, max3f(...))` in that order.
 fn processed_maximum(max: [f32; 4]) -> f32 {
     1.0f32.max(max[0].max(max[1]).max(max[2]))
 }

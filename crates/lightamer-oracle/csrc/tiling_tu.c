@@ -28,7 +28,7 @@ typedef struct dt_develop_tiling_t
 
 size_t dt_iop_buffer_dsc_to_bpp(const struct dt_iop_buffer_dsc_t *dsc);
 
-// Upstream values (`src/develop/imageop.h:92-94`); the legacy
+// Upstream values (`src/develop/imageop.h:78-80`); the legacy
 // IOP_FLAGS_ALLOW_TILING shim value is intentionally not changed.
 #define TILING_FLAG_ALLOW (1 << 4)
 #define TILING_FLAG_FULL_ROI (1 << 6)
