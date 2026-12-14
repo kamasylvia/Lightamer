@@ -3159,3 +3159,20 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **文档同步（塔台）**：`AGENTS.md`「机器级并发上限」里的「守卫脚本对 Rust 时代的盲区」一段改成 v1.5 的现状（规则、自测、上面三条缺口；盲区的来历保留），`:28` 的「v1.4 运行时看门狗」一句改成 v1.5 的规则。
 - **遗留**：lane 报告 §4 的几条——`Scripts/rust-budget.sh` 与 `Scripts/rust-gui-viewport-probe.sh` 仍读 `memory_pressure`（任务书明确不动）；三道 61 MP 基线门没有门内检查，仍由跑门的人守线；`rust-test.sh` 不调守卫。两道引擎门在新线下的两次正向实跑起跑读数是 5.94 与 6.04 GiB，**在最低占用地板（5.04–5.30 GiB）下起跑仍然没量过**——等机器自然处在最低占用时带 `/usr/bin/time -l` 跑一遍，不拿占内存的假进程去凑。
 
+## LF2-R：lensfun 换钉只读研究收割（#47；2026-12-14 12:58:36 → 13:54:09，lane 55 分钟〔盒 150〕，exit 0，无孤儿；提交 `c1237df0`；塔台收割 13:54 起，本节写于 13:59）
+
+- **交付**：`.work/gsd/phases/rust-core/waves/LF2-RESEARCH.md`（295 行）与自审日志 `waves/LF2R-review.log`（33 行），1 笔提交 `c1237df0`（`refs #47`）。子模块 `external/lensfun` 保持在 `101c745e`、工作树干净；无产品代码或 `Cargo.lock` 改动；`/tmp/lf2r-*` 已清、无残留 `omp -p`。
+- **研究主结论（Q1–Q8）**：
+  - **API 与结构大改（Q1/Q2）**：`origin/master`（`f6becae1`，v0.3.99）删除 `lf_modifier_initialize`（拆成 5 个 `lf_modifier_enable_*`）与 `lf_lens_remove_calib_tca`（只剩全清 `lf_lens_remove_calibrations`），改名 `lf_db_create`/`lf_lens_create`/`lf_modifier_create`/`lf_db_find_lenses`，旧 `lf_db_load_directory`/`lf_db_load_data`/`lf_db_find_lenses_hd` 变为 C++ mangled 符号 C 侧调不到；`lfLens` 重排（C sizeof 120 → 112），`lfLensCalibTCA` 扩为 64B（`Terms[12]` + `CalibAttr`）。
+  - **构建（Q3）**：需 `-DINSTALL_PYTHON_MODULE=OFF`（`PYTHON=""` 已失效）、C++17、监听列表加 `libs/lensfun/mod-pc.cpp`；仓库外试编 configure 2.3 s、`make -j6` 4.89 s、0 warning、峰值 172 MB。
+  - **维护线独有提交（Q4）**：`origin/master..101c745e` = 62（到维护线头 `ebfbe426` = 63），仅 2 条碰代码（`5c206568` cpuid clang、`3226f758` `lfCallbackData` 虚析构），master 均有等价，不丢算法修复。
+  - **数据与像素差（Q5）**：master `data/db` 为 v2（59 文件 / 1062 机身 / 1582 镜头，钉子 56 / 948 / 1304）；master 库读钉子 v1 数据会因 `<real-focal-length>` 丢 263 个镜头（含 `FE 50mm f/1.2 GM`），**代码与数据必须一起换**；DC-S9 机身只有 master 有。Canon 5D3+EF70-200 II 与 Sony 7RM5+FE50/1.2 的 XML 块在两版间逐字相同，但 master 把 `RealFocal` 与 `(W+1,H+1)` 折进 `NormScale`，**单换库代码就让 22 MP 角点差 ~9.73 px、61 MP 差 ~19.77 px**。
+  - **对照二进制与容器（Q6）**：本机 Homebrew 0.3.4 数据与钉子 56 文件 sha256 全等；容器 `lightamer-ci` 不装发行版 lensfun（`Scripts/ci-setup.sh:30-32`）；darktable `0217b5f1d5` 的 `src/iop/lens.cc:60-63` 对 `LF_VERSION >= 0.3.95` 有 `#error` 硬闸，不能直接对 master 重建。
+  - **LF1 锁（Q7）**：保留。正则表与非原子 `_lf_lens_regex_refs` 在 master 已消失，但 `auxfun.cpp:20-22` 的语言缓存仍无锁。
+- **塔台的独立核对与补充发现**：
+  - `bash Scripts/check-local-paths.sh` → `0 hit(s) in 0 file(s)`（exit 0）；`external/lensfun` 仍在 `101c745e`、干净；抽核 `pin..master=3389`、`master..pin=62`、`master..rel=63`、`ci-setup.sh:30-32`、`lens_link.rs:79-82/92`、`lensfun.h.in` 711-720 / 1010-1055 与报告一致；复审第二轮 `1 error + 4 minor` 在终稿中 5 处均已落地（按任务书 2 轮上限未开第三轮）。
+  - **重要补漏（LF2-R 未提到，塔台核代码发现）**：①新钉 darktable `932be3daa` 的 `src/iop/lens.cc:60-63` **仍然**保留 `#error Lensfun 0.3.95 and later development snapshots are not supported.`；②我方测试对照架 **`crates/lightamer-oracle`** 直接依赖 `lightamer-lensfun`（`Cargo.toml:14`，收 `DEP_LENSFUN_INCLUDE`），且 `csrc/lens_tu.cpp:27-29` 自身带有 `#if LF_VERSION >= 0.3.95 #error lens oracle pins the pre-0.3.95 Initialize arm`。因此把 `external/lensfun` 升到 master 0.3.99 **不只是让 3 条 `darktable-cli` 镜头门差 ~10–20 px，还会让整个工作区的 `lightamer-oracle` 直接编不过**（除非把 oracle 与 `lightamer-lensfun` 解耦改链系统 0.3.4——又会打破无发行版 lensfun 的远程 Linux 容器——或者退役/分叉逐字 `lens.cc` 对照架）。
+- **两处纪律偏差（如实记账）**：①lane 在报告 §9 第 5 条自报，开头核样张时跑过一次 `ls ~/Library/Application Support/Lightamer/TestRAW`（违反任务书禁列目录；未读图、未把列表外泄进报告）；②`LF2R-review.log:33` 记其只读复审实例跑过 `git -C ../darktable show 0217b5f1d5:src/iop/lens.cc`（应读 `$LIGHTAMER_DT_REF` / `refs/dt-master`，而非同级 `../darktable`；为只读 `show`，未修改；后续任务书显式禁访问 `../darktable`）。
+- **状态与裁决**：LF2 停在研究后等用户裁定（是否维持 0.3.4 直到 lensfun 正式发版或 darktable 支持 >=0.3.95，还是强上 master 0.3.99 并承担解耦/退役 `lens` 对照架与三门转自基线的代价）。此决策**不阻塞 UP3**（darktable `932be3daa` 仍链 Homebrew 0.3.4）。
+
+

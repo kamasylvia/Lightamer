@@ -435,3 +435,25 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
 - **台账**：`#23` 的 B 阶段行改为 20 波 / 90 lane，A + B 合计 108 lane / 约 295 小时。
 - **队列**：B14（波后停下汇报）→ `#39` 方案 A → `lightamer-blend` 上 rayon → 仓内 PRNG 差分 → B15 → B16 → UI 层之前停（A-40）。
 
+## A-42 追平上游：UP3 换钉到 `932be3daa`（2026-12-14，用户令「上游待追的各项，追平」）
+
+- **用户令**：对 12-14 09:00 追踪报告里的待追各项追平——`flip.c` 缩放镜像重写、三处末位数值改动、`lens.cc` 逐像素调用、rawspeed 指针移动。做法照 A-33 / A-35：追平作为一波，重抽片段、更新对照架、转写差异、重跑对照门。跟踪 issue = **#51**。
+- **UP3 正式钉点**（塔台 2026-12-14 午后取回 `refs/dt-master` 的 `github/master` 亲核；与当天 09:00 追踪读到的同一个提交）：
+  - **darktable**：`932be3daa01f0d1bb765bcf2bb868acfcb995fb7`（短 `932be3daa`，2026-12-13 23:03:11 +0100，`src/tests/integration: Update sub-module.`，`git describe` = `nightly-45-g932be3daa`；距 `0217b5f1d5` 领先 168 个提交，非合并 139；没有新的发布标签，仍是 5.7.0 / 5.6.2）。
+  - **rawspeed 子模块**：`0247e2382cabbb3bb3f74b482e208e027a6c41b8`（短 `0247e2382`，2026-12-09，在 rawspeed 的 `develop` 分支上；距 `b94b92bf6` 22 个提交：`cameras.xml` 加 Sony ILX-LR1、Fujifilm X-T6 占位、Nikon Z70 占位、Leica Q3 43 Monochrom 归一化；`RafDecoder` 拒绝不合预期的 FUJI_BLACKLEVEL 计数、`Rw2Decoder` 校验 Panasonic V8 条带数、`Cr2sRawInterpolator` 拒绝 4:2:0 sRaw 版本 0、`JpegDecompressor` 拒绝溢出缓冲的尺寸、`DeflateDecompressor` 不再截断 tile 缓冲长度；其余是基准测试与 CI）。两个 rawspeed 片段（`ColorFilterArray.cpp:143-170`、`src/imageio/imageio_rawspeed.cc:144-152`）零改动。
+  - **顺序表**：`src/common/iop_order.c` 零改动，顺序夹具 `dt-order-679d594f5d.json` 不动；`src/iop/CMakeLists.txt` 零改动，按目标的严格浮点旗标不变。
+- **塔台预检读数**（只读；对照 = `git diff -U0 0217b5f1d5 932be3daa` 对 MANIFEST 的 94 个上游路径）：
+  - 23 个已转写的上游路径变了。片段清单 470 行里 **113 行**的行号要挪（`math.h` 的在 +11、`darktable.h` +16、`develop.c` +112、`colorspaces_inline_conversions.h` −114、`lens.cc` +3 等），**18 行**的文本变了。
+  - 18 行里**改到 Rust 的 8 行**：`flip.c` 五个片段（`flip_corners` 上游已删、`flip_backtransform` / `flip_distort` / `flip_roi_in` / `flip_process` 重写）、`dt_XYZ_to_Lab`（`colorspaces_apply.inc`：`(kappa * x + 16.0f) / 116.0f` → `* (1.0f / 116.0f)`）、RGB 均值（`rgb_norms.inc`：`/ 3.0f` → `mean3f`，即 `sum3f * DT_ONE_THIRD`，`DT_ONE_THIRD = 0x1.555556p-2f`）、`lens` 网格求值（`lens_grid.inc`：`ApplySubpixelGeometryDistortion(x, y, n, 1, out)` 改成逐像素 `for k … (x + k, y, 1, 1, out + 6 * k)`）。
+  - **只在对照架里的真变化 1 行**：`dt_Lab_2_LCH` 的 `hypotf` → `dt_fast_hypotf`（`blendif_lab_to_lch.inc`）；Rust 这边没有转写它。
+  - **文本漂移、CPU 数值不变的 9 行**：`sum3f` 三处（`colorin_process.inc`、`colorspaces_xy.inc` 两处，`sum3f` 就是 `a[0] + a[1] + a[2]`）、`dt_fast_hypotf` 同式改写（`highlights_bspline.inc:51`、`mask_path_pts_border.inc:1542/1555`、`mask_path_falloff_roi.inc:5438-5439`）、`vector_sin.inc` 的十六进制字面量（逐位同）、`vector_ops.inc` 去 SSE 分支（只有 NaN 有差）、`demosaic_tiling.inc`（只挂 `gpu`）、`iopprofile_outpipe.inc`（新函数插在片段前，正文没动）。
+  - 树里指向这 23 个路径的源码与文档引用 **183 处**要挪或要改（23 处指着被改动的行）。`flip` 相关的留给 UP3-3。
+  - **不跟**（没转写到的）：`temperature.c` 的 `flags()` 换成 `IOP_FLAGS_INPUT_SPECIFIC_COPY`（白平衡只在输入数据相同的图之间随历史复制；引擎还没有历史复制粘贴，做那块时带上）；`capture.c` 锐化段的 `a975ff1fc`；界面与 OpenCL。
+- **UP3 拆三条串行 lane**（与 UP2 的次序相反：先建二进制——之后每条 lane 跑门时对的就是新二进制，上游要是编不过也最早知道）：
+  1. **UP3-1**（自建对照二进制）：用 `932be3daa` 源码、rawspeed `0247e2382` 在隔离目录自建 `darktable-cli`，装到 `<spike>/oracle/dt-932be3daa/`，换 `Scripts/oracle-baseline.lock`，冒烟 + 确定性双跑 + 新旧钉默认链像素差。**旧目录 `dt-0217b5f1d5` 先留**，等 #45（LENS-T）在新旧两份上各量一遍再删。
+  2. **UP3-2**（对照架 + rawspeed + 数值）：清单全部行换到新钉（`flip` 的五个片段先挂 `pending=UP3-3`）、锚点同步、`external/rawspeed` 升到 `0247e2382` 并强制重编 `lightamer-decode`、`dt_XYZ_to_Lab` / RGB 均值 / `lens` 网格求值三处 Rust 跟着改。
+  3. **UP3-3**（`flip` 重写的转写）：五个片段清掉 pending，`flip/mod.rs` 按新上游重写 `modify_roi_in` / `process` / `distort_transform` / `distort_backtransform`，对照架加新门的测试。
+- **换钉期间的门**：UP3-1 换锁之后、UP3-2 / UP3-3 落地之前，对基线二进制的门会红（我方还停在旧钉的行为上）；UP3-2 之后剩的红应当只有「带翻转的蒙版」一族，UP3-3 之后由塔台跑全量（全套、静态门含 `--pincheck`、27 道门扫描、远程链）。
+- **收尾由塔台做**：参考克隆的 HEAD 挪到新钉、09:00 追踪 automation 的钉同步、`PLAN-B.md` 里的基线说法、账本与 issue。
+
+
