@@ -27,7 +27,7 @@
 
 use std::sync::Arc;
 
-use super::{CfaPattern, ImageInfo, PixelFormat};
+use super::{CfaPattern, ImageInfo, PixelFormat, Roi};
 
 /// The pipeline working profile a `colorin` commit resolved and published:
 /// what the automatic RGB <-> Lab conversions use (upstream's
@@ -198,6 +198,13 @@ pub struct PipeState {
     pub sensor_levels: Option<SensorLevels>,
     /// The linear pass one module published for downstream undo.
     pub linear_pass: LinearPass,
+    /// This node's full-frame input anchor (`piece->buf_in`, the dimensions
+    /// row record of `src/develop/pixelpipe_hb.c:4072`): what the node is fed
+    /// before its own crop, unlike the render's region. The pipe rewrites it
+    /// per node; [`PipeState::from_image`] starts it at the whole image so
+    /// direct module calls keep working. Only flip reads it so far (its
+    /// mirror axes and input regions are measured against the full frame).
+    pub buf_in: Roi,
 }
 
 impl PipeState {
@@ -213,6 +220,13 @@ impl PipeState {
     #[must_use]
     pub fn from_image(image: &ImageInfo) -> Self {
         Self {
+            buf_in: Roi::new(
+                0,
+                0,
+                i32::try_from(image.width).unwrap_or(i32::MAX),
+                i32::try_from(image.height).unwrap_or(i32::MAX),
+                1.0,
+            ),
             cfa: image.raw.map_or(CfaPattern::None, |raw| raw.cfa),
             channels: image.format.channel_count(),
             datatype: BufferDataType::Float,
@@ -326,7 +340,13 @@ mod tests {
     #[test]
     fn stays_stack_sized() {
         // Two shared work-profile slots (24 bytes each on 64-bit); the rest
-        // stays stack-resident.
-        assert!(size_of::<PipeState>() <= 224);
+        // stays stack-resident. The full-frame input anchor (`Roi`, five
+        // fields = 20 bytes) rides along for flip's mirror axes: 220 -> 240
+        // with alignment.
+        assert!(
+            size_of::<PipeState>() <= 240,
+            "{} bytes",
+            size_of::<PipeState>()
+        );
     }
 }

@@ -194,25 +194,26 @@ fn render(
     (out.frame().as_slice().to_vec(), extent)
 }
 
-/// The hand-derived flip space: `x -> width - x` (`flip.c:249-281`). The
-/// test owns this expectation; the render under test builds its own chain
-/// space.
+/// The hand-derived flip space at full resolution: `x -> (width - 1) - x`
+/// (the mirror axis `_mirror` places at `buf_in.width - 1` when
+/// `scale == 1.0`, `flip.c:258-260`). The test owns this expectation; the
+/// render under test builds its own chain space.
 struct MirrorX {
     width: f32,
 }
 
 impl MaskSpace for MirrorX {
     fn roi_to_input(&self, point: [f32; 2]) -> [f32; 2] {
-        [self.width - point[0], point[1]]
+        [self.width - 1.0 - point[0], point[1]]
     }
 
     fn input_to_roi(&self, point: [f32; 2]) -> [f32; 2] {
-        [self.width - point[0], point[1]]
+        [self.width - 1.0 - point[0], point[1]]
     }
 }
 
-/// Mirrors a whole RGBA plane horizontally (`x -> width - 1 - x`, the pixel
-/// walk of `flip_buffers`, `imageio.c:881-929`).
+/// Mirrors a whole RGBA plane horizontally (`x -> width - 1 - x`, the
+/// mirrored read of `_gather`, `flip.c:264-290`).
 fn mirror_plane(plane: &[f32]) -> Vec<f32> {
     let width = WIDTH as usize;
     let mut out = vec![0.0f32; plane.len()];
@@ -227,8 +228,8 @@ fn mirror_plane(plane: &[f32]) -> Vec<f32> {
 }
 
 /// Chain arithmetic: the masked node's backtransform runs first, the chain
-/// head last, so [flip, crop] gives `WIDTH - (x + CROP_X)` while the forward
-/// walk is its exact inverse.
+/// head last, so [flip, crop] gives `(WIDTH - 1) - (x + CROP_X)` while the
+/// forward walk is its exact inverse.
 #[test]
 fn chain_space_arithmetic_through_flip_and_crop() {
     let lookup = lookup();
@@ -257,7 +258,7 @@ fn chain_space_arithmetic_through_flip_and_crop() {
         (16.5, 12.25),
     ] {
         let there = space.roi_to_input([x, y]);
-        assert_eq!(there, [48.0 - x, y + 12.0], "backtransform ({x}, {y})");
+        assert_eq!(there, [47.0 - x, y + 12.0], "backtransform ({x}, {y})");
         assert_eq!(space.input_to_roi(there), [x, y], "round trip ({x}, {y})");
     }
 }
@@ -350,9 +351,9 @@ fn drawn_mask_tracks_a_crop() {
 }
 
 /// A flip ahead of the masked node: the output must equal the mirrored
-/// uncropped render, with the mask sampled at `WIDTH - x` (the flip hook's
-/// own coordinate). The replay is built from the test's mirror space, so a
-/// render that dropped the chain would miss it.
+/// uncropped render, with the mask sampled at `(WIDTH - 1) - x` (the flip
+/// hook's own coordinate). The replay is built from the test's mirror space,
+/// so a render that dropped the chain would miss it.
 #[test]
 fn drawn_mask_follows_a_flip() {
     let input = pattern_frame();

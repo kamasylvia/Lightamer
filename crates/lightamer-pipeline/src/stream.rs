@@ -937,6 +937,9 @@ where
     /// entry per node (`output_format` threaded). Runs of equal entries share
     /// one scratch pair, sized in that run's own format.
     formats: &'a [WireFormat],
+    /// The dimensions row (one full-frame anchor pair per node): each node's
+    /// `piece->buf_in` for modules that measure against the whole frame.
+    dims: &'a [BufGeometry],
     /// This piece's working chain state, seeded from the commit phase.
     state: &'a mut PipeState,
     /// The run's reused scratch pairs, one per format run.
@@ -1007,6 +1010,7 @@ impl Pipe {
             piece,
             head_empty,
             formats,
+            dims,
             state,
             scratch,
             calls,
@@ -1091,6 +1095,14 @@ impl Pipe {
                 ));
             };
             state.set_input(in_wire);
+            let Some(dim) = dims.get(index) else {
+                return Err(frame_fail(
+                    "internal: stream plane outnumbers its dims row".to_owned(),
+                ));
+            };
+            // The node's full-frame input anchor (`piece->buf_in`), read by
+            // flip's mirror axes and input regions.
+            state.buf_in = to_wire(&dim.buf_in);
             if !first_without_input {
                 ensure_segment_room(self, scratch, s_in, gw, gh, in_format)?;
             }
@@ -1512,6 +1524,7 @@ impl Pipe {
                 piece: &piece,
                 head_empty,
                 formats: &formats,
+                dims: plan.dims,
                 state: &mut piece_state,
                 scratch: &mut scratch,
                 calls: &mut calls,

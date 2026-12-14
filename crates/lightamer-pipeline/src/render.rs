@@ -657,6 +657,11 @@ impl Pipe {
                     self.floor,
                 )
             };
+            // The node's full-frame input anchor (`piece->buf_in`, the
+            // dimensions row record): flip measures its mirror axes and input
+            // regions against it, so it must be the row's value, never the
+            // render's own region (a rawprepare crop sits between them).
+            state.buf_in = to_wire(&dim.buf_in);
             let started = Instant::now();
             let (plane, process_calls) = match decision {
                 TilingDecision::NoTiling => {

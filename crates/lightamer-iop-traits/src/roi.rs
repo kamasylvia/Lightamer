@@ -49,13 +49,30 @@ pub struct RoiCtx {
     pub buf_in: Roi,
     /// This node's full-frame output anchor (`piece->buf_out`).
     pub buf_out: Roi,
+    /// The scale of the region the piece processed
+    /// (`piece->processed_roi_out.scale`, `src/develop/pixelpipe_hb.h:104`):
+    /// flip places its mirror axis on whole pixels of the scaled buffer.
+    /// [`RoiCtx::new`] leaves it at `1.0`, the full-resolution pipe this
+    /// renderer serves.
+    pub processed_scale: f32,
 }
 
 impl RoiCtx {
-    /// Builds a context from the row's two records.
+    /// Builds a context from the row's two records at full resolution.
     #[must_use]
     pub const fn new(buf_in: Roi, buf_out: Roi) -> Self {
-        Self { buf_in, buf_out }
+        Self {
+            buf_in,
+            buf_out,
+            processed_scale: 1.0,
+        }
+    }
+
+    /// Overrides the processed-output scale (chainable).
+    #[must_use]
+    pub const fn with_scale(mut self, scale: f32) -> Self {
+        self.processed_scale = scale;
+        self
     }
 }
 

@@ -170,17 +170,23 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
    `plugins/imageio/format/png/bpp=16`、`workflow=none`、`chromatic-adaptation=legacy`
    照 `develop_gate.rs` 原样带。
 
-## §10 flip 对照面（B9-1）
+## §10 flip 对照面（UP3-3 重写后）
 
-1. 逐字面：`src/iop/flip.c` 九段（参数、角点帮手、回变换、distort 对、roi 对、`process`、`commit`、pipe）+
-   `dt_imageio_flip_buffers`（`src/imageio/imageio.c:881-929`）+ 方向枚举与 `dt_image_orientation`
-   （`src/common/image.h:139-155/644-647`），清单见 `crates/lightamer-oracle/tools/extract.sh` 的 `flip` case
-   （11 行）与 `upstream/MANIFEST.md` 的 `flip` 节；内省行、legacy、OpenCL、预设、GUI 不抽。
+1. 逐字面：`src/iop/flip.c` @ `932be3daa` 九段（参数、`_size`/`_mirror_axis`/`_axis`/`_mirror`/`_gather`、
+   distort 对、`distort_mask`（仅对照架）、roi 对、`process`、`commit`、pipe）+ 方向枚举与
+   `dt_image_orientation`（`src/common/image.h:139-155/644-647`），清单见
+   `crates/lightamer-oracle/tools/extract.sh` 的 `flip` case（10 行）与 `upstream/MANIFEST.md` 的 `flip` 节；
+   内省行、legacy、OpenCL、预设、GUI 不抽。旧的角点帮手/`backtransform`/`dt_imageio_flip_buffers`
+   随上游删除，不再抽取。
 2. 门（全逐位）：`crates/lightamer-iop-geom/tests/flip_oracle.rs`——`process` 八方向 × 奇偶尺寸对
-   `run_flip`；`roi_out`/`roi_in` 全幅/子窗/缩放对 `flip_roi_map`；distort 对五点正反对 `flip_distort`；
-   `commit` 的 NULL→image 全 8 值映射；`process_dims` 负测（SWAP 维度错配、负尺寸）。
+   `run_flip`（链路口）；分块子窗与降采样 `(rin, rout)`（`rin` 可比 `rout` 窄一像素、读越界复制边缘）
+   对 `flip_process`（直调口）；`roi_out`/`roi_in` 全幅/子窗/缩放（`1.0/0.5/0.33333334/0.25`，含
+   63×47、65×48 奇数帧）对 `flip_roi_map`；distort 对五点正反、四种缩放对 `flip_distort`（`processed_scale`
+   入 `piece->processed_roi_out.scale`）；`commit` 的 NULL→image 全 8 值映射；负测（负尺寸、roi 与平面
+   不符、单通道）。
 3. 已知测隙：NULL + 非平凡 image 的 `process` 路对照架不可测（`Facts` 冻结、image 恒 0），由 Rust
-   `commit` 单元测试钉映射代替；NONE 上游置 piece 不启用、我方恒等处理（偏离见模块文档）。
+   `commit` 单元测试钉映射代替；NONE 上游置 piece 不启用、我方恒等处理（偏离见模块文档）；上游
+   `_mirror` 的 `iscale <= 0`（v1 蒙版迁移）与 `iscale > 1`（预览管线）两臂在本仓不可达，只转写主臂。
 
 ## §11 crop 对照面（B9-1）
 

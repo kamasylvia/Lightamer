@@ -1,34 +1,42 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/flip.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/flip.c @ 932be3daa
 // (Copyright (C) 2011-2026 darktable developers).
-// Modified for Lightamer: 2026-12-05 transcribed to Rust (the params,
-// commit, roi pair, distort pair, and CPU process; legacy params, OpenCL,
-// presets, and the GUI are not transcribed).
+// Modified for Lightamer: 2026-12-14 re-transcribed from the scaled-mirror
+// rewrite (the params, commit, roi pair, distort pair, and CPU process;
+// legacy params, OpenCL, presets, and the GUI are not transcribed).
 //! `flip` (interface name `orientation`): flip or rotate by 90-degree steps.
 //!
-//! Upstream anchors (`src/iop/flip.c` @ `0217b5f1d5`): params `:44-49`,
-//! `flags()`/`operation_tags()` `:86-95`, `get_corner`/`adjust_aabb`
-//! `:56-69`, `backtransform` `:183-212`, the distort pair `:214-281`,
-//! `modify_roi_out` `:299-313`, `modify_roi_in` `:315-350`, `process`
-//! `:354-370`, `commit_params` `:410-425`, `init/cleanup_pipe` `:427-440`.
-//! Pixels come from the ported `dt_imageio_flip_buffers`
-//! (`src/imageio/imageio.c:881-929`).
+//! Upstream anchors (`src/iop/flip.c` @ `932be3daa`): params `:44-49`,
+//! `flags()`/`operation_tags()` `:71-81`, `_size`/`_mirror_axis`
+//! `:174-191`, `_flip_axis_t`/`_axis` `:193-220`, `_mirror` `:222-261`,
+//! `_gather` `:263-290`, the distort pair `:292-365`, `distort_mask`
+//! `:367-382`, `modify_roi_out` `:384-398`, `modify_roi_in` `:400-416`,
+//! `process` `:420-435`, `commit_params` `:483-498`, `init/cleanup_pipe`
+//! `:500-513`.
 //!
-//! Documented deviation: upstream disables the piece when the resolved
-//! orientation is NONE (`flip.c:423-424`); this pipeline has no enabled
-//! bit and nodes always process, so NONE renders as the identity (the
-//! same memcpy shape `dt_imageio_flip_buffers` takes for 0).
+//! Documented deviations: upstream disables the piece when the resolved
+//! orientation is NONE (`flip.c:496-497`); this pipeline has no enabled bit
+//! and nodes always process, so NONE renders as the identity (`_gather` with
+//! no flip bit and no swap reads the same pixel it writes).
+//!
+//! Upstream's `_mirror` also has two preview arms this renderer never
+//! reaches: `iscale <= 0` (the v1 mask migration's pipe-less piece,
+//! `flip.c:236-242`) and `iscale > 1` (the darkroom preview pipe,
+//! `:243-257`). There is no preview pipe here — masks ride full-resolution
+//! point transforms through [`RoiCtx`] — so only the main arm (`:258-260`) is
+//! transcribed, fed by [`RoiCtx::processed_scale`].
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_precision_loss,
     clippy::cast_sign_loss,
     clippy::indexing_slicing,
-    clippy::doc_markdown
+    clippy::doc_markdown,
+    clippy::many_single_char_names
 )]
 // Every site mirrors a C assignment: dims narrow to the i32 C fields,
-// buffer subscripts mirror the C offsets (the dims gate proves them
-// in-bounds), and the terse names mirror the C locals.
+// buffer subscripts mirror the C offsets (clamped by construction, like the
+// C `CLAMP`), and the terse names mirror the C locals.
 
 use std::sync::Arc;
 
@@ -110,87 +118,128 @@ pub struct FlipCommit {
     pub orientation: i32,
 }
 
-/// Corner `i` of the `aabb` (`flip.c:57-61`).
-fn get_corner(aabb: &[i32; 4], i: i32) -> [i32; 2] {
-    let mut p = [0, 0];
-    for k in 0..2i32 {
-        p[k as usize] = aabb[(2 * ((i >> k) & 1) + k) as usize];
+/// `_size` (`flip.c:174-186`): the size the scaled buffer is guaranteed to
+/// have. A scale that lands exactly on an integer size takes it; otherwise
+/// the product is floored after subtracting the float rounding error.
+fn axis_size(full: f32, scale: f32) -> i32 {
+    let n = (full * scale).round() as i32;
+    if n > 0 && ((n as f32) / full - scale).abs() <= scale * f32::EPSILON {
+        return n;
     }
-    p
+    1.max((full * scale * (1.0 - 2.0 * f32::EPSILON)) as i32)
 }
 
-/// Folds point `p` into the `aabb` (`flip.c:63-69`).
-fn adjust_aabb(p: [i32; 2], aabb: &mut [i32; 4]) {
-    aabb[0] = aabb[0].min(p[0]);
-    aabb[1] = aabb[1].min(p[1]);
-    aabb[2] = aabb[2].max(p[0]);
-    aabb[3] = aabb[3].max(p[1]);
+/// `_mirror_axis` (`flip.c:187-191`): the mirror axis in whole pixels of the
+/// scaled buffer — the closer of `w - 1` and `w` to the ideal
+/// `full * scale - 1` (the last pixel of the full-resolution image).
+fn mirror_axis(full: f32, scale: f32) -> i32 {
+    let w = axis_size(full, scale);
+    ((full * scale - 1.0).round() as i32).clamp(w - 1, w)
 }
 
-/// Backtransforms one corner (`flip.c:183-212`).
-fn backtransform(point: [i32; 2], orientation: i32, iw: i32, ih: i32) -> [i32; 2] {
-    let (mut iw, mut ih) = (iw, ih);
-    let mut o;
-    if orientation & ORIENTATION_SWAP_XY != 0 {
-        o = [point[1], point[0]];
-        (iw, ih) = (ih, iw);
+/// One axis of the input read (`_flip_axis_t`, `flip.c:196-199`): output
+/// pixel `t` along the output axis that feeds it reads input pixel
+/// `b + s * t`, counted from position 0 of the image. `[lo, hi]` is the input
+/// range read, clamped to the frame, `len` the output extent and `w` the
+/// scaled frame size.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct FlipAxis {
+    b: i32,
+    s: i32,
+    lo: i32,
+    hi: i32,
+    len: i32,
+    w: i32,
+}
+
+/// `_axis` (`flip.c:201-220`): how one input axis is read for `rout`; `full`
+/// is measured on `buf_in` (the dimensions-row anchor, never `buf_out`).
+fn compute_axis(buf_in: Roi, orientation: i32, rout: Roi, is_x: bool) -> FlipAxis {
+    let swap = orientation & ORIENTATION_SWAP_XY != 0;
+    let mirrored = orientation & if is_x { ORIENTATION_FLIP_X } else { ORIENTATION_FLIP_Y } != 0;
+    let full = if is_x { buf_in.width } else { buf_in.height } as f32;
+    // The output axis this input axis comes out on.
+    let along_x = is_x != swap;
+    let o = if along_x { rout.x } else { rout.y };
+    let len = if along_x { rout.width } else { rout.height };
+    let w = axis_size(full, rout.scale);
+    let s = if mirrored { -1 } else { 1 };
+    let b = if mirrored {
+        mirror_axis(full, rout.scale) - o
     } else {
-        o = [point[0], point[1]];
+        o
+    };
+    let e = b + s * (len - 1);
+    FlipAxis {
+        b,
+        s,
+        lo: b.min(e).clamp(0, w - 1),
+        hi: b.max(e).clamp(0, w - 1),
+        len,
+        w,
     }
-    if orientation & ORIENTATION_FLIP_X != 0 {
-        o[0] = iw - o[0] - 1;
-    }
-    if orientation & ORIENTATION_FLIP_Y != 0 {
-        o[1] = ih - o[1] - 1;
-    }
-    o
 }
 
-/// `modify_roi_in` (`flip.c:315-350`): backtransforms the output corners
-/// into the input frame sized `buf_w` by `buf_h` at `scale`.
-fn compute_roi_in(orientation: i32, buf_w: i32, buf_h: i32, rout: Roi) -> Roi {
-    // C passes `buf_out.width * scale` (float) into `int32_t` params:
-    // truncation toward zero.
-    let iw = (buf_w as f32 * rout.scale) as i32;
-    let ih = (buf_h as f32 * rout.scale) as i32;
-    debug_assert!(iw >= 0 && ih >= 0, "frame dims stay far below 2^31");
-    let aabb = [
-        rout.x,
-        rout.y,
-        rout.x + rout.width - 1,
-        rout.y + rout.height - 1,
-    ];
-    let mut aabb_in = [i32::MAX, i32::MAX, i32::MIN, i32::MIN];
-    for c in 0..4 {
-        let p = get_corner(&aabb, c);
-        let o = backtransform(p, orientation, iw, ih);
-        adjust_aabb(o, &mut aabb_in);
-    }
-    Roi::new(
-        aabb_in[0],
-        aabb_in[1],
-        aabb_in[2] - aabb_in[0] + 1,
-        aabb_in[3] - aabb_in[1] + 1,
-        rout.scale,
+/// `_mirror` main arm (`flip.c:258-260`): the mirror axes in points, on whole
+/// pixels of the scaled buffer (at `scale == 1.0` that is `full - 1`, not
+/// `full`). The preview arms (`:236-257`) need a piece outside this renderer
+/// and stay untranscribed (see the module doc).
+fn mirror_axes(ctx: RoiCtx) -> (f32, f32) {
+    let scale = if ctx.processed_scale > 0.0 {
+        ctx.processed_scale
+    } else {
+        1.0
+    };
+    (
+        mirror_axis(ctx.buf_in.width as f32, scale) as f32 / scale,
+        mirror_axis(ctx.buf_in.height as f32, scale) as f32 / scale,
     )
 }
 
-/// Checked process geometry: 4 lanes, planes covering their rois, and the
-/// input/output dims consistent with the orientation.
-struct ProcessDims {
-    rows: usize,
-    width: usize,
+/// `_gather` (`flip.c:264-290`): `out(i, j)` from `in` through the axes,
+/// `channels` per pixel. Reads past the frame replicate the edge pixel, so
+/// `rin` and `rout` need not agree (the scaled mirror axis can leave `rin` a
+/// pixel narrower than `rout`).
+#[expect(clippy::too_many_arguments)] // one C-shaped gather: planes, lanes, rois, swap, axes
+fn gather(
+    output: &mut PlaneMut<'_>,
+    input: &Plane<'_>,
+    channels: usize,
+    rin: Roi,
+    rout: Roi,
+    swap: bool,
+    ax: &FlipAxis,
+    ay: &FlipAxis,
+) {
+    let out_stride = output.stride();
+    let in_stride = input.stride();
+    let out = output.as_mut_slice();
+    let src = input.as_slice();
+    let (ow, oh) = (rout.width as usize, rout.height as usize);
+    let (iw, ih) = (rin.width, rin.height);
+    for j in 0..oh {
+        let jj = j as i32;
+        for i in 0..ow {
+            let ii = i as i32;
+            let x = (ax.b - rin.x + ax.s * if swap { jj } else { ii }).clamp(0, iw - 1);
+            let y = (ay.b - rin.y + ay.s * if swap { ii } else { jj }).clamp(0, ih - 1);
+            let d = j * out_stride + i * channels;
+            let s = y as usize * in_stride + x as usize * channels;
+            out[d..d + channels].copy_from_slice(&src[s..s + channels]);
+        }
+    }
 }
 
-/// `process` geometry gate (`flip.c:354-370` shape): without SWAP the
-/// regions match, with SWAP they transpose.
-fn process_dims(
-    orientation: i32,
+/// Checked process geometry: four lanes per pixel, positive rois, and both
+/// planes covering their rois. The regions are deliberately not required to
+/// be consistent with the orientation: `_gather` clamps every read, which is
+/// exactly how a downscaled mirror's narrower input stays legal.
+fn check_process(
     input: &Plane<'_>,
     output: &PlaneMut<'_>,
     rin: Roi,
     rout: Roi,
-) -> Result<ProcessDims, PipeError> {
+) -> Result<(), PipeError> {
     if input.channels() != 4 || output.channels() != 4 {
         return Err(PipeError::RoiMismatch(format!(
             "flip needs RGBA planes, got {} in and {} out",
@@ -216,81 +265,7 @@ fn process_dims(
             )));
         }
     }
-    let swapped = orientation & ORIENTATION_SWAP_XY != 0;
-    let consistent = if swapped {
-        rin.width == rout.height && rin.height == rout.width
-    } else {
-        rin.width == rout.width && rin.height == rout.height
-    };
-    if !consistent {
-        return Err(PipeError::RoiMismatch(format!(
-            "flip orientation {orientation} needs rin {}x{} to {} rout {}x{}",
-            rin.width,
-            rin.height,
-            if swapped { "transpose" } else { "match" },
-            rout.width,
-            rout.height
-        )));
-    }
-    Ok(ProcessDims {
-        rows: rin.height as usize,
-        width: rin.width as usize,
-    })
-}
-
-/// `dt_imageio_flip_buffers` (`src/imageio/imageio.c:881-929`) in f32
-/// lanes: `bpp` is 4, strides are the planes' own.
-fn flip_buffers(
-    output: &mut PlaneMut<'_>,
-    input: &Plane<'_>,
-    dims: &ProcessDims,
-    orientation: i32,
-) {
-    let (in_stride, out_stride) = (input.stride(), output.stride());
-    let out = output.as_mut_slice();
-    let input_slice = input.as_slice();
-    if orientation == 0 {
-        for j in 0..dims.rows {
-            let src = &input_slice[j * in_stride..j * in_stride + dims.width * 4];
-            let dst = &mut out[j * out_stride..j * out_stride + dims.width * 4];
-            dst.copy_from_slice(src);
-        }
-        return;
-    }
-    // The C walk (`:898-916`) steps byte offsets through a tight output;
-    // here the same walk runs in output pixels so strided planes work:
-    // without SWAP the input col/row steps move along the output col/row,
-    // with SWAP they cross. Verified term by term against the C offsets.
-    let (wd, ht) = (dims.width as isize, dims.rows as isize);
-    let (mut ii, mut jj) = (0isize, 0isize);
-    let swapped = orientation & ORIENTATION_SWAP_XY != 0;
-    // Step magnitudes in pixels (only the signs are read below).
-    let (mut si, mut sj) = if swapped { (ht, 1) } else { (1, wd) };
-    if orientation & ORIENTATION_FLIP_Y != 0 {
-        jj = ht - jj - 1;
-        sj = -sj;
-    }
-    if orientation & ORIENTATION_FLIP_X != 0 {
-        ii = wd - ii - 1;
-        si = -si;
-    }
-    // Output pixel of input (i, j): base + col step * i + row step * j.
-    let (base, step_i, step_j) = if swapped {
-        ((ii, jj), (si.signum(), 0), (0, sj.signum()))
-    } else {
-        ((jj, ii), (0, si.signum()), (sj.signum(), 0))
-    };
-    for j in 0..dims.rows {
-        let j = j as isize;
-        for i in 0..dims.width {
-            let i = i as isize;
-            let row = (base.0 + step_j.0 * j + step_i.0 * i) as usize;
-            let col = (base.1 + step_j.1 * j + step_i.1 * i) as usize;
-            let o = row * out_stride + col * 4;
-            let s = (j as usize) * in_stride + (i as usize) * 4;
-            out[o..o + 4].copy_from_slice(&input_slice[s..s + 4]);
-        }
-    }
+    Ok(())
 }
 
 fn commit_of(data: &CommitData) -> Result<&FlipCommit, PipeError> {
@@ -310,7 +285,7 @@ impl IopModule for FlipModule {
         _state: &mut PipeState,
         _kind: PipeKind,
     ) -> Result<CommitData, PipeError> {
-        // `commit_params` (`flip.c:410-425`): NULL reads the image
+        // `commit_params` (`flip.c:483-498`): NULL reads the image
         // (`dt_image_orientation`, `image.h:644-648`); a missing cell
         // defaults to NULL like `reload_defaults`.
         let p = if params.contains_key("orientation") {
@@ -334,12 +309,12 @@ impl IopModule for FlipModule {
     }
 
     fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
-        // `reload_defaults` (`flip.c:479-486`): NULL params + reset-enabled,
-        // but `commit_params` (`:411-424`) disables the piece when the
-        // resolved orientation is NONE — and this commit has no enabled bit
-        // to clear, so the hook answers the post-commit effective state: on
-        // exactly when autodetect resolves off NONE. The database
-        // legacy-flip migration (`:487-508`) has no counterpart.
+        // `reload_defaults` (`flip.c:552-582`): NULL params + reset-enabled
+        // (`:556-558`), but `commit_params` (`:491-497`) disables the piece
+        // when the resolved orientation is NONE — and this commit has no
+        // enabled bit to clear, so the hook answers the post-commit effective
+        // state: on exactly when autodetect resolves off NONE. The database
+        // legacy-flip migration (`:560-581`) has no counterpart.
         let mut out = Map::new();
         out.insert(
             "orientation".to_owned(),
@@ -357,7 +332,7 @@ impl IopModule for FlipModule {
     }
 
     fn roi_out(&self, data: &CommitData, rin: Roi) -> Roi {
-        // `modify_roi_out` (`flip.c:299-313`).
+        // `modify_roi_out` (`flip.c:384-398`).
         let Ok(commit) = commit_of(data) else {
             return rin;
         };
@@ -369,21 +344,24 @@ impl IopModule for FlipModule {
     }
 
     fn roi_in(&self, data: &CommitData, rout: Roi, ctx: RoiCtx) -> Roi {
-        // `modify_roi_in` (`flip.c:315-350`): the frame comes from
-        // `buf_out`, like upstream (`:338-339`).
+        // `modify_roi_in` (`flip.c:400-416`): the frame is `buf_in` (never
+        // `buf_out`), and the read range is the axis's clamped `[lo, hi]`.
         let Ok(commit) = commit_of(data) else {
             return rout;
         };
-        compute_roi_in(
-            commit.orientation,
-            ctx.buf_out.width,
-            ctx.buf_out.height,
-            rout,
+        let ax = compute_axis(ctx.buf_in, commit.orientation, rout, true);
+        let ay = compute_axis(ctx.buf_in, commit.orientation, rout, false);
+        Roi::new(
+            ax.lo,
+            ay.lo,
+            ax.hi - ax.lo + 1,
+            ay.hi - ay.lo + 1,
+            rout.scale,
         )
     }
 
     fn distort_transform(&self, data: &CommitData, pts: &mut [f32], ctx: RoiCtx) -> bool {
-        // `distort_transform` (`flip.c:214-247`).
+        // `distort_transform` (`flip.c:292-328`).
         if !pts.len().is_multiple_of(2) {
             return false;
         }
@@ -393,15 +371,15 @@ impl IopModule for FlipModule {
         if commit.orientation == 0 {
             return true;
         }
-        let (w, h) = (ctx.buf_in.width as f32, ctx.buf_in.height as f32);
+        let (mx, my) = mirror_axes(ctx);
         for pair in pts.as_chunks_mut::<2>().0 {
             let mut x = pair[0];
             let mut y = pair[1];
             if commit.orientation & ORIENTATION_FLIP_X != 0 {
-                x = w - pair[0];
+                x = mx - pair[0];
             }
             if commit.orientation & ORIENTATION_FLIP_Y != 0 {
-                y = h - pair[1];
+                y = my - pair[1];
             }
             if commit.orientation & ORIENTATION_SWAP_XY != 0 {
                 (x, y) = (y, x);
@@ -413,7 +391,7 @@ impl IopModule for FlipModule {
     }
 
     fn distort_backtransform(&self, data: &CommitData, pts: &mut [f32], ctx: RoiCtx) -> bool {
-        // `distort_backtransform` (`flip.c:249-281`).
+        // `distort_backtransform` (`flip.c:330-365`).
         if !pts.len().is_multiple_of(2) {
             return false;
         }
@@ -423,7 +401,7 @@ impl IopModule for FlipModule {
         if commit.orientation == 0 {
             return true;
         }
-        let (w, h) = (ctx.buf_in.width as f32, ctx.buf_in.height as f32);
+        let (mx, my) = mirror_axes(ctx);
         for pair in pts.as_chunks_mut::<2>().0 {
             let (mut x, mut y);
             if commit.orientation & ORIENTATION_SWAP_XY != 0 {
@@ -434,10 +412,10 @@ impl IopModule for FlipModule {
                 y = pair[1];
             }
             if commit.orientation & ORIENTATION_FLIP_X != 0 {
-                x = w - x;
+                x = mx - x;
             }
             if commit.orientation & ORIENTATION_FLIP_Y != 0 {
-                y = h - y;
+                y = my - y;
             }
             pair[0] = x;
             pair[1] = y;
@@ -452,11 +430,17 @@ impl IopModule for FlipModule {
         output: &mut PlaneMut<'_>,
         rin: Roi,
         rout: Roi,
-        _state: &mut PipeState,
+        state: &mut PipeState,
     ) -> Result<(), PipeError> {
+        // `process` (`flip.c:420-435`): the axes measure against the piece's
+        // full-frame input anchor (`piece->buf_in`), not the render region.
         let commit = commit_of(data)?;
-        let dims = process_dims(commit.orientation, input, output, rin, rout)?;
-        flip_buffers(output, input, &dims, commit.orientation);
+        check_process(input, output, rin, rout)?;
+        let ax = compute_axis(state.buf_in, commit.orientation, rout, true);
+        let ay = compute_axis(state.buf_in, commit.orientation, rout, false);
+        let swap = commit.orientation & ORIENTATION_SWAP_XY != 0;
+        let channels = input.channels() as usize;
+        gather(output, input, channels, rin, rout, swap, &ax, &ay);
         Ok(())
     }
 }
