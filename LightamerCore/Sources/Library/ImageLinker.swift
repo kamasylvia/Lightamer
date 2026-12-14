@@ -9,7 +9,7 @@ import Foundation
 //     (the .lalb and its Media/ travel together, the relative path holds).
 //   kind1 volumeRelative  — same-volume link import (OQ-5 A): path stored
 //     RELATIVE TO THE VOLUME MOUNT POINT + the volume's UUID. Immune to
-//     mount-point renames (the L009 `/Volumes/UNITEK` scenario) because
+//     mount-point renames (the L009 `/Volumes/<disk>` scenario) because
 //     resolution matches the UUID, not the mount path.
 //   kind2 absolute        — cross-volume fallback: absolute path + UUID
 //     (still recorded, so "why is it broken" stays answerable).
