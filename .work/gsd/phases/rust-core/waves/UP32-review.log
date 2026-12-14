@@ -1,0 +1,41 @@
+PASS / 0 error + 1 minor
+
+1. [PASS] extract.sh 钉与等待行符合任务书。证据：`grep -n NEW_PIN` = 第 34 行 `NEW_PIN=932be3daa`；总行守卫 `n != 479`（脚本 `--pins/--pincheck` 分支）与实跑汇总一致（473 dt 新钉 + 5 dt 旧钉 + 1 rs = 479）；`awk -F'|' '/^dt\|/ && $7!=""'` 恰 5 行（脚本 420/421/422/424/425），rev 均 `0217b5f1d5`、blob 均 `79518546fd542d5c6775e1fd4eb4629697d9b27a`、ranges 56-69 / 183-212 / 214-281 / 315-350 / 354-370（`flip_corners/backtransform/distort/roi_in/process`）；6 行未变 flip 行在 `932be3daa`（flip_types 44-49、flip_roi_out 384-398、flip_commit 483-498、flip_pipe 500-513、flip_buffers 881-929、flip_orientation 139-155,644-647）；`sum3f.inc` 行 = `src/common/math.h|93c0356d…|31-42`（第 216 行）；`shift_dcraw.inc` rev `0247e2382cabbb3bb3f74b482e208e027a6c41b8`。
+
+2. [PASS] pincheck 行为与任务书一致。证据：`sh crates/lightamer-oracle/tools/extract.sh --pincheck` rc=0，输出 `PINCHECK OK: all non-waiting dt fragments at 932be3daa (5 waiting on UP3-3)`；`--pins` 显示 `dt|0217b5f1d5: 5`、`dt|932be3daa: 473`、`rs|0247e2382cabbb3bb3f74b482e208e027a6c41b8: 1`；读脚本 662-680 行：pending 非空时只认 `pending=UP3-3`（其它值 `PINCHECK FAIL: ... only pending=UP3-3 is allowed`），`waiting != 5` 也 FAIL。
+
+3. [PASS] 全模块逐字重抽全绿。证据：按脚本 case 标签取模块列表后逐模块 `extract.sh <module> --check`（`LIGHTAMER_DT_REF=<spike>/refs/dt-master`）= 29 个模块、479 行 `OK:`、0 `DIFFERS`、0 `SKIP`（输出 479 行，与总行守卫相等）。注：任务书说 28 个模块，实际脚本与 HEAD 都是 29 个（非本 lane 变更）。
+
+4. [PASS] 新片段与上游逐字一致。证据：`git -C <spike>/refs/dt-master show 932be3daa:<path> | sed -n <ranges>` 后 `cmp`：sum3f.inc（math.h 31-42，12 行）、highlights_bspline.inc（bspline.h 28-52,69-139,178-220，139 行）、lens_grid.inc（lens.cc 1104-1394，291 行）、colorspaces_apply.inc（26-111，86 行）、rgb_norms.inc（23-32,34-73，50 行）全 OK；首尾行已列（如 lens_grid 首 `// lensfun is asked only at every step-th pixel`、尾 `}`；rgb_norms 首 ` typedef enum dt_iop_rgb_norms_t`、尾 `}`）。
+
+5. [PASS] TU 修复到位。证据：highlights_tu.c 的 `highlights_segmath.inc` 在 72 行、`highlights_bspline.inc` 在 73 行（前移生效）；blendif_lab_tu.c 的 `mask_fast_hypot.inc` 73 行在 `blendif_lab_to_lch.inc` 74 行之前；6 个 TU 的 `sum3f.inc` 都在首个使用者前一行（colorin 54→colorin_process 55、colorspaces 22→colorspaces_xy 23、curves 43、rgbcurve 41、rgblevels 38、tonecurve 44 → rgb_norms 次行）；`dt_shim.h` 只剩「`<xmmintrin.h>` is gone」注释、无 `__SSE__` 块；精确扫描 `[^a-zA-Z0-9_]_mm_[a-z]|__m128|__SSE__|xmmintrin` 全 csrc/upstream/stubs 只命中 `demosaic_ppg.inc:204` 的注释 `// _mm_sfence();` 与 `dt_shim.h:22` 的说明注释。
+
+6. [PASS] MANIFEST 头注/行值正确。证据：头注（第 7-9 行）写 932be3daa 全清单 + `--pincheck` 只放行 5 个 flip + rawspeed `0247e2382cabbb3bb3f74b482e208e027a6c41b8`；flip 5 行在 560/561/562/564/565，标 `*pending UP3-3*`、blob `79518546`、ranges 旧值；`sum3f.inc` 行在 152（`93c0356d`、31-42）；随机 10 行（表内第 10/60/110/160/210/260/310/360/420/470 行）逐行核：`git rev-parse 932be3daa:<path>` 的 8 位前缀与文档 blob 全同，`sed -n` 的首/末行与片段 head/tail 全同（含 flip_buffers 881-929）。
+
+7. [PASS] 三处 Rust 改动与上游逐式一致。证据：lab.rs 暗部 `(KAPPA * x + 16.0) * (1.0 / 116.0)` = 上游 `dt_XYZ_to_Lab` 的 `(kappa * x + 16.0f) * (1.0f / 116.0f)`（colorspaces_inline_conversions.h 55-62，D50 在 :49-51）；profile.rs `const DT_ONE_THIRD: f32 = f32::from_bits(0x3eaa_aaab); // 0x1.555556p-2f` 与 math.h:31 的 `#define DT_ONE_THIRD 0x1.555556p-2f` 同值，`RgbNorm::None | RgbNorm::Average` 乘它（上游 `mean3f` = `sum3f * DT_ONE_THIRD`）；grid.rs `#[repr(C, align(16))] struct Aligned6([f32; 6])` + 循环内 `apply_subpixel_geometry((x + k) as f32, y as f32, 1, 1, &mut pixel.0)` + `assert!(out.len() >= len)`（len=n*6），暗角臂零改；上游 lens.cc 1128-1136 同为逐像素 `ApplySubpixelGeometryDistortion(x + k, y, 1, 1, out + 6 * k)`。
+
+8. [PASS] 新测试与黄金值在册。证据：`crates/lightamer-iop-color/tests/colorin_oracle.rs:344` 有 `lab_output_matrix_path_is_bitwise_in_the_dark_leg`：`output_rgb = false`、0…0.02 暗部渐变、64×64、`assert_bitwise("lab-dark", ...)`；`crates/lightamer-oracle/tests/lens_oracle.rs:644` 为 `0x704ad18476f38227`，其上 :641-642 有两行 why 注释（per-pixel pin 使 step-1 行移动）。
+
+9. [PASS] 三项反向对照确有其事且已还原。证据：`/tmp/up32/rc/rc1-red.txt` 有 `max_abs=7.629e-6`（`left: 7.6293945e-6`）与 `not bitwise`；`rc2-red.txt` 有 `left: 1032358025 / right: 1032358026`（1 ulp）；`rc3-red.txt:44` 有 `fish: lane 16 differs (ours 9929ff3ee03a1b15 vs theirs 704ad18476f38227)`；当前源码为三处新写法（见 7）；`git hash-object` 三文件 = `04ebece9b937d4e85ff7962ee1d67a6d500add43`、`8f1154d460f5b11ef48d66cde16dd48262355ec6`、`94d7586482124d059c40c4a511af2dd8016766e3`，与任务书一致。
+
+10. [PASS] rawspeed 追平。证据：`git -C external/rawspeed rev-parse HEAD` = `0247e2382cabbb3bb3f74b482e208e027a6c41b8`；`git diff -- external/rawspeed` 只有 `Subproject commit b94b92bf… → 0247e2382…`（`git diff --stat` 1 insertion/1 deletion）；`git diff --stat Cargo.lock` 空；`shasum -a 256`：`external/rawspeed/data/cameras.xml` 与 3 个 `target/debug/build/lightamer-decode/*/out/cameras.xml` 全为 `eb83b66d086b864c16d2f0d643f99dd721f9958d624abf47e677569457438be7`（742,688 B）；子模块 `status --porcelain` 干净。
+
+11. [PASS] 历史面零改动。证据：`git diff -U0 NOTICE` 仅 `@@ -407 +407 @@`（932be3daa / UP3-2）与 `@@ -415,3 +415,3 @@`（0247e2382 / UP3-2）；`git status --porcelain docs/LICENSE-AUDIT.md` 空；5 个 pending flip 片段、`crates/lightamer-iop-geom/src/modules/flip/`、`crates/lightamer-oracle/csrc/flip_tu.c`、`crates/lightamer-pipeline/tests/mask_transform.rs` 的 status 全空；`flip/mod.rs` 头注与锚点仍是 `0217b5f1d5`。
+
+12. [PASS] 路径卫生。证据：`bash Scripts/check-local-paths.sh` = `0 hit(s) in 0 file(s)`、rc=0；`git diff -U0 | grep '^+' | grep -E '/Users/|/Volumes/|/private/var/folders|/var/folders'` 零命中；`UP32-REPORT.md`、`MANIFEST.md`、`extract.sh` 直扫同类零命中。
+
+13. [MINOR] 报告数字基本可核，但测试求和需去重后才等于报告值。证据：22 MP 门 `best=` 行逐项对上（curves typical mean 0.005875 / max 284 / in_tol 0.999999985；mixed 0.010833 / 41 / 1.0；blend 6 例 mean ≤ 0.005599、max ≤ 24，4 个判别例 mean ≤ 0.001158、max ≤ 1；墙钟与峰值 RSS 也对上 152.53 s / 2,790,490,112 B 与 171.93 s / 3,233,398,784 B）；decode 表 7 个 sha 与 `decode-before/after.txt` 全同、样本数同、IMG_4276.CR3 为 NotRaw；rc 三项与 §3.2 一致。但三份日志原样求和 = 470 passed / 1 failed / 15 ignored，不是报告的 455/0/14：`tests-main.txt:538` 还留着 golden 更新前的 `lens_fisheye_and_compact_runs ... FAILED`（该段 :560 = 15 passed / 1 failed / 1 ignored），它已被 `oracle-tests.txt` 的 16 passed / 0 failed / 1 ignored 取代；扣掉这段重复后 312+97+46=455、13+1=14，与报告一致。另报告称「8 个 crate 全绿」，三份日志只覆盖 oracle / decode / iop-color / iop-display / iop-geom 5 个 crate，lightamer-color / pipeline / testkit 在 `/tmp/up32` 无日志。
+
+14. [PASS] 范围卫生。证据：`git status --porcelain --untracked-files=no` = 112 行，全部落在对照架（upstream/csrc/stubs/tools/tests）、锚点与钉串（Rust 源码头注、README/DECODE/PIPELINE/ORACLE-BASELINE/fixtures、13 个 CLI 测试）、rawspeed 指针、三处 Rust 与测试、NOTICE 范围内；对 112 行 `grep -E 'mimosa|\.pid$|prompt\.md$|\.log$'` 零命中；`git diff --cached --stat` 0 行（未提交）；`UP32-REPORT.md` 为未跟踪 `??`。
+
+## 未核项
+
+- 按任务书不跑 cargo（build/test/clippy/fmt/xtask），三处 Rust 改动的编译与测试结果只按日志核，未复跑。
+- lightamer-color / lightamer-pipeline / lightamer-testkit 的测试日志不在 `/tmp/up32`（见第 13 条），「8 个 crate 全绿」只有 5 个 crate 的日志可核。
+- 报告 §6 的 ohmyrust audit 读数为参考项（非门），未复核。
+
+## 备注
+
+- 任务书「28 个模块」与实际不符：`extract.sh` 的 case 标签与 HEAD 版本都是 29 个，非本 lane 新增；479 行总守卫不受影响。
+- 报告 §1.2 称 `upstream/*.inc` 共 471 个文件，实测 `ls crates/lightamer-oracle/upstream/*.inc | wc -l` = 471，一致。
+- `tests-main.txt` 里的 FAILED 段是 golden 更新前的中间态（15:40 的日志早于 15:42 的 oracle-tests 绿跑），不影响当前源码状态；但报告写「三次日志求和」时未说明该段已被取代，故记 MINOR。
