@@ -1,0 +1,14 @@
+PASS / 0 error + 1 minor
+
+1. PASS — `git show 12b8a3b5 --stat` = 14 文件、34 增/34 删；`--name-only` 的 14 项全部落在任务书 §0.2 允许清单内，无越界文件。
+2. PASS — 15 处逐条对上两钉原文：imageop_math.h 两钉 blob 同为 5a44a62e16cffa7b3be4015679499751d7f55370；新钉 darktable.h:795 = `dt_get_times`（旧钉 779，旧 811 为空行）、math.h:61 = `M_PI_F`（旧 50，旧 72 为空行）；Perf line 仍 811（`dt_show_times_f`）、2π 仍 72（`DT_2PI_F`）。
+3. PASS — 690-710→1160-1181 首尾相同、中间仅新钉 1176 的 `DT_PREFETCH_T0` 一行；690-701→1160-1171 逐字相同；masks.c 2519-2533（旧首个非空行定位 2520）与 blend_gui.c 14681-14685（14682）逐字相同；dt_shim.h 两处 `imageop.h:193` 都已改 180。
+4. PASS — flip 三文件、LICENSE-AUDIT、tools、upstream/*.inc、oracle-baseline.lock、Cargo.toml/Cargo.lock、NOTICE、external 的 `git diff` 均为空；MANIFEST.md 只有 :907 一行（1 增 1 删，文件名+行号）。
+5. PASS — 全量 `git diff 7f647ef1..HEAD -U0` 的 34 行增删均为注释/文档中的行号（必要时文件名）变化，无代码令牌、无措辞改写、无空行增删。
+6. PASS — 附录 A/B 与两份 summary.txt 逐字 diff 为空；附录 B part 2 的 17 条 = flip 三文件 13 + LICENSE-AUDIT 2 + 795/61 数字跨句复用假阳性 2，两假阳性句的新钉原文分别正确（`dt_get_times` / `M_PI_F`）。
+7. PASS — 报告 §1.1/§1.2 的 34 个 file:line 逐条对照工作树，文件、行号、数字全部命中。
+8. PASS — `CI=1 cargo fmt --all -- --check` rc 0；`bash Scripts/check-local-paths.sh` = `0 hit(s) in 0 file(s)`，rc 0。
+9. PASS — 编译日志以 Finished 结束（26.39s）、零 warning、零 duplicate symbol、三条测试可执行产出齐全；测试日志 8 段 = 132 passed / 0 failed / 1 ignored，与报告一致（未重跑 cargo）。
+10. FAIL (minor) — `.work/gsd/phases/rust-core/waves/UP32F-REPORT.md:80,88` 两处写出以系统临时目录为根的绝对路径（audit 命令参数）；除这两处外正文无命中，`Scripts/check-local-paths.sh` 仍 0 hit(s)。
+11. PASS — 旧钉 `dt_imgid_t` 177、`dt_mask_id_t` 202；新钉 193、218；新钉 197 是 `dt_is_valid_imgid` 宏、旧钉 197 是 OpenCL 选项宏，均不指 typedef。
+12. PASS — `cacorrect/mod.rs:16-17` 句子同时点名 `FC` 与 `dt_iop_get_processed_maximum`，新钉 162-180 覆盖 162-165 与 172-175（另带 177-180 `processed_minimum`），与原文相符。
