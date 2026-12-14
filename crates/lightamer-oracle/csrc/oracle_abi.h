@@ -310,9 +310,15 @@ int oracle_cropgeom_roi(int want_out, float cx, float cy, float cw, float ch, in
                         const oracle_roi *buf_in, const oracle_roi *buf_out,
                         const oracle_roi *in, oracle_roi *out);
 // Geometry distort probes over `n` xy pairs in place; `out_ran` reports
-// the verbatim return.
+// the verbatim return. `processed_scale` is `piece->processed_roi_out.scale`
+// (flip's mirror-axis placement reads it).
 int oracle_flip_distort(int orientation, int img_orientation, int32_t buf_w, int32_t buf_h,
-                        int back, float *pts, int n, int *out_ran);
+                        float processed_scale, int back, float *pts, int n, int *out_ran);
+// Geometry process probe: one RGBA tile through the verbatim `process` with
+// explicit `rin`/`rout` and a full-frame `buf_in` anchor.
+int oracle_flip_process(int orientation, int img_orientation, int32_t buf_w, int32_t buf_h,
+                        const oracle_roi *rin, const oracle_roi *rout,
+                        const float *in, float *out);
 int oracle_cropgeom_distort(float cx, float cy, float cw, float ch, int ratio_n, int ratio_d,
                             int pipe_type, int32_t sensor_w, int32_t sensor_h, int32_t buf_w,
                             int32_t buf_h, int back, float *pts, int n, int *out_ran);

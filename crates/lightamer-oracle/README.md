@@ -166,15 +166,35 @@ new pin only when its bytes are identical at both pins, or every module
 consuming it moves in the same wave. A fragment shared with modules that
 move later stays behind, marked `pending=<wave>` in the manifest naming
 the wave that moves it. UP1-a..UP1-c moved all four modules to
-`679d594f5d`; UP2-a moved every fragment to `0217b5f1d5` (and rawspeed to
-`b94b92bf6`); UP3-2 moved every non-flip fragment to `932be3daa` (rawspeed
-`0247e2382`), leaving the five changed `flip` fragments at the old pin,
-marked `pending=UP3-3`, until that wave re-transcribes them.
-`tools/extract.sh --pins` lists the pins (plus the rawspeed `rs` line,
-which pins rawspeed, not darktable), and `--pincheck` fails on any `rev`
-other than `NEW_PIN`, any `pending=` value other than `UP3-3`, and any
-count other than the five admitted waits. The next re-pin sets a new
-`NEW_PIN` and repeats the wave rule above.
+`679d594f5d`; UP2-a moved every fragment to the then-current darktable pin
+(and rawspeed to `b94b92bf6`; the exact rev lives in the dated wave
+reports); UP3-2 moved every non-flip fragment to `932be3daa` (rawspeed
+`0247e2382`) and left the five changed `flip` fragments behind; UP3-3
+re-transcribed `flip` and moved them, so the manifest carries no waiting
+fragments. `tools/extract.sh --pins` lists the pins (plus the rawspeed `rs`
+line, which pins rawspeed, not darktable), and `--pincheck` fails on any
+`rev` other than `NEW_PIN` and on any `pending=` line. The next re-pin sets
+a new `NEW_PIN` and repeats the wave rule above.
+
+## UP3-3: flip re-transcribed (scaled mirror)
+
+Darktable's flip rewrite (`932be3daa:src/iop/flip.c`) dropped the corner
+helpers, the `backtransform` and `dt_imageio_flip_buffers` copy, and sizes
+edges through one scaled mirror axis (`_size`/`_mirror_axis`) with a gather
+that replicates edge pixels. The oracle follows: `flip_corners.inc`,
+`flip_backtransform.inc` and `flip_buffers.inc` are gone,
+`flip_helpers.inc` (`_size`/`_mirror_axis`/`_axis`/`_mirror`/`_gather`)
+joins, the distort/roi-in/process ranges moved, and `flip_distort_mask.inc`
+is carried for reference (no chain slot). `flip_tu.c` pins
+`piece.iscale = 1.0f` (a zeroed piece would take `_mirror`'s v1-migration
+arm), gains `processed_roi_out.scale`, `dev->full.pipe` and the
+`dt_dev_distort_get_iop_pipe` stub, extends `oracle_flip_distort` with
+`processed_scale`, and adds `oracle_flip_process`, which feeds `process`
+explicit `rin`/`rout` regions (the chain derives `rout` from `rin` and
+cannot express the narrower input a downscaled mirror returns).
+`chain.c` keeps the full-frame `buf_in`/`buf_out` at process time and rides
+the actual regions on `processed_roi_*`, like upstream's
+`dt_dev_pixelpipe_get_dimensions` / `_dev_pixelpipe_process_rec`.
 
 ## License
 

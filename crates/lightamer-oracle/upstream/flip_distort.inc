@@ -8,6 +8,9 @@ gboolean distort_transform(dt_iop_module_t *self,
   // nothing to be done if parameters are set to neutral values (no flip or swap)
   if(d->orientation == 0) return TRUE;
 
+  float mx, my;
+  _mirror(piece, &mx, &my);
+
   DT_OMP_FOR(if(points_count > 500))
   for(size_t i = 0; i < points_count * 2; i += 2)
   {
@@ -15,10 +18,10 @@ gboolean distort_transform(dt_iop_module_t *self,
     float y = points[i + 1];
 
     if(d->orientation & ORIENTATION_FLIP_X)
-      x = piece->buf_in.width - points[i];
+      x = mx - points[i];
 
     if(d->orientation & ORIENTATION_FLIP_Y)
-      y = piece->buf_in.height - points[i + 1];
+      y = my - points[i + 1];
 
     if(d->orientation & ORIENTATION_SWAP_XY)
     {
@@ -43,6 +46,9 @@ gboolean distort_backtransform(dt_iop_module_t *self,
   // nothing to be done if parameters are set to neutral values (no flip or swap)
   if(d->orientation == 0) return TRUE;
 
+  float mx, my;
+  _mirror(piece, &mx, &my);
+
   DT_OMP_FOR(if(points_count > 500))
   for(size_t i = 0; i < points_count * 2; i += 2)
   {
@@ -57,8 +63,8 @@ gboolean distort_backtransform(dt_iop_module_t *self,
       x = points[i];
       y = points[i + 1];
     }
-    if(d->orientation & ORIENTATION_FLIP_X) x = piece->buf_in.width - x;
-    if(d->orientation & ORIENTATION_FLIP_Y) y = piece->buf_in.height - y;
+    if(d->orientation & ORIENTATION_FLIP_X) x = mx - x;
+    if(d->orientation & ORIENTATION_FLIP_Y) y = my - y;
 
     points[i] = x;
     points[i + 1] = y;

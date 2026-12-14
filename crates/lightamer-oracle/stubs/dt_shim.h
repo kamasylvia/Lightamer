@@ -6,6 +6,7 @@
 #pragma once
 
 #include <assert.h>
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <pthread.h>
@@ -695,9 +696,15 @@ typedef struct dt_dev_pixelpipe_iop_t
   int colors;
   dt_iop_roi_t buf_in;
   // Full-frame output anchor (`piece->buf_out`, `src/develop/pixelpipe_hb.h:102`
-  // @ 932be3daa): the flip `modify_roi_in` scales it by the render roi's
-  // scale (`flip.c:412-412`); the dims probe writes both anchors.
+  // @ 932be3daa): the dims probe writes both anchors; ashift's distort,
+  // process and roi arms read it (`ashift.c:1076/1114/1159/1291/3565`).
   dt_iop_roi_t buf_out;
+  // The actual regions the piece processed (`piece->processed_roi_in/out`,
+  // `src/develop/pixelpipe_hb.h:103-104` @ 932be3daa, written by
+  // `pixelpipe_hb.c:2592-2593`): flip's `_mirror` reads the output scale
+  // (`flip.c:258`) to place the mirror axis on the scaled buffer.
+  dt_iop_roi_t processed_roi_in;
+  dt_iop_roi_t processed_roi_out;
   gboolean process_tiling_ready;
   dt_iop_buffer_dsc_t dsc_in;
   uint32_t filters; // per-piece CFA, derived by dt_dev_prepare_piece_cfa
@@ -731,6 +738,14 @@ typedef struct dt_dev_chroma_t
 typedef struct dt_develop_t
 {
   dt_image_t image_storage;
+  // Full-resolution viewport (`src/develop/develop.h:416`, its pipe pointer
+  // `:154` @ 932be3daa): flip's `_mirror` preview arm reads `dev->full.pipe`
+  // (`flip.c:243-244`); always NULL here (no preview pipe), so that arm stays
+  // unreachable and the exact full size falls back to `buf_in * iscale`.
+  struct
+  {
+    dt_dev_pixelpipe_t *pipe;
+  } full;
   gboolean gui_attached; // always FALSE here; hotpixels short-circuits on NULL gui_data first
   dt_dev_chroma_t chroma; // temperature's commit/processing write here
   GList *allprofile_info; // colorin's work profile info list (src/common/iop_profile.c)
@@ -810,6 +825,19 @@ typedef struct dt_iop_module_t
   // sets them on the module; like the piece field, a plain int.
   int request_histogram;
 } dt_iop_module_t;
+
+// Preview-pipe lookup (`src/develop/develop.h:681` @ 932be3daa): flip's
+// `_mirror` preview arm calls it with `dev->full.pipe`, always NULL here, so
+// the arm is unreachable; the stub exists so the verbatim fragment links.
+static inline struct dt_dev_pixelpipe_iop_t *
+dt_dev_distort_get_iop_pipe(dt_develop_t *dev, dt_dev_pixelpipe_t *pipe,
+                            dt_iop_module_t *module)
+{
+  (void)dev;
+  (void)pipe;
+  (void)module;
+  return NULL;
+}
 
 // Histogram request bits (`pixelpipe.h:63-69` @ 932be3daa): the rgbcurve
 // commit/init set them; only the bits matter here (GUI-only bookkeeping).

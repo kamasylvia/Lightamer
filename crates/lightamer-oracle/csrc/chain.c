@@ -937,8 +937,15 @@ static int run_impl_display(const char **names, const void **params_list, int co
     {
       oracle_stage_t *st = &stages[i];
       st->piece.dsc_in = pipe.dsc;
-      st->piece.buf_in = st->rin;
-      st->piece.buf_out = st->rout;
+      // `buf_in`/`buf_out` keep the full-frame anchors the geometry phase
+      // wrote, like upstream's `dt_dev_pixelpipe_get_dimensions`
+      // (`pixelpipe_hb.c:4072/4094` @ 932be3daa): the new flip reads
+      // `piece->buf_in` for its mirror axes and sizes (`flip.c:259-260`), so
+      // overwriting it with the tile roi would mirror a sub-window about its
+      // own edge. The actual processed regions ride `processed_roi_*`
+      // (`pixelpipe_hb.c:2592-2593`), which flip's `_mirror` reads for scale.
+      st->piece.processed_roi_in = st->rin;
+      st->piece.processed_roi_out = st->rout;
       all_enabled = all_enabled && st->piece.enabled;
       if(!st->piece.enabled)
       {

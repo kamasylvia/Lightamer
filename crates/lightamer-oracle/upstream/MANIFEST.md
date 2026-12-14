@@ -5,9 +5,10 @@ Each file below is byte-for-byte lines from the pinned source, extracted by
 source lines; concatenated ranges join at line boundaries.
 
 Darktable pin: every `dt` fragment at `932be3daa` (UP3-2 re-pinned the
-whole manifest; `--pincheck` admits exactly the five `flip` fragments that
-wait on UP3-3). rawspeed rev: `0247e2382cabbb3bb3f74b482e208e027a6c41b8`
-(workspace `external/rawspeed` submodule).
+whole manifest and UP3-3 moved the five changed `flip` fragments).
+`--pincheck` admits no waiting fragments. rawspeed rev:
+`0247e2382cabbb3bb3f74b482e208e027a6c41b8` (workspace `external/rawspeed`
+submodule).
 
 ## rawprepare
 
@@ -557,23 +558,23 @@ the caller-side fit check), the OpenCL paths, and the module metadata.
 | File | Upstream path | Blob | Ranges |
 |---|---|---|---|
 | `flip_types.inc` | `src/iop/flip.c` | `b1f85be5` | 44-49 (params + commit data structs) |
-| `flip_corners.inc` | `src/iop/flip.c` | `79518546` | 56-69 (`get_corner`/`adjust_aabb`), *pending UP3-3* |
-| `flip_backtransform.inc` | `src/iop/flip.c` | `79518546` | 183-212 (`backtransform`), *pending UP3-3* |
-| `flip_distort.inc` | `src/iop/flip.c` | `79518546` | 214-281 (`distort_transform`/`distort_backtransform`), *pending UP3-3* |
+| `flip_helpers.inc` | `src/iop/flip.c` | `b1f85be5` | 168-290 (`_size`/`_mirror_axis`, `_flip_axis_t`, `_axis`, `_mirror`, `_gather`) |
+| `flip_distort.inc` | `src/iop/flip.c` | `b1f85be5` | 292-365 (`distort_transform`/`distort_backtransform`) |
+| `flip_distort_mask.inc` | `src/iop/flip.c` | `b1f85be5` | 367-382 (`distort_mask`, oracle-only: no chain/trait slot) |
 | `flip_roi_out.inc` | `src/iop/flip.c` | `b1f85be5` | 384-398 (`modify_roi_out`) |
-| `flip_roi_in.inc` | `src/iop/flip.c` | `79518546` | 315-350 (`modify_roi_in`), *pending UP3-3* |
-| `flip_process.inc` | `src/iop/flip.c` | `79518546` | 354-370 (`process`, CPU path), *pending UP3-3* |
+| `flip_roi_in.inc` | `src/iop/flip.c` | `b1f85be5` | 400-416 (`modify_roi_in`) |
+| `flip_process.inc` | `src/iop/flip.c` | `b1f85be5` | 420-435 (`process`, CPU path) |
 | `flip_commit.inc` | `src/iop/flip.c` | `b1f85be5` | 483-498 (`commit_params`) |
 | `flip_pipe.inc` | `src/iop/flip.c` | `b1f85be5` | 500-513 (`init_pipe`/`cleanup_pipe`) |
-| `flip_buffers.inc` | `src/imageio/imageio.c` | `1cfc9599` | 881-929 (`dt_imageio_flip_buffers`) |
 | `flip_orientation.inc` | `src/common/image.h` | `93bb2cd5` | 139-155 (orientation enum), 644-647 (`dt_image_orientation`) |
 
 Not extracted: the introspection line (:42, expands to global `dt_module_*`
-symbols no oracle run needs), `merge_two_orientations` (:113-141, legacy +
-migration only), `legacy_params` (:143-181, B12), `distort_mask` (:283-297,
-no chain/trait slot), the OpenCL path + globals (:372-408), presets
-(:442-477), `reload_defaults` (:479-509, glue carries the NULL + enabled
-half; the database migration stays out), and the GUI (:511+).
+symbols no oracle run needs), `merge_two_orientations` (:98-126, legacy +
+migration only), `legacy_params` (:128-166, B12), the OpenCL path + globals
+(:437-481), presets (:515-550), `reload_defaults` (:552-582, glue carries
+the NULL + enabled half; the database migration stays out), and the GUI
+(:584-698). `dt_imageio_flip_buffers` (:881-929) is no longer carried: the
+new process gathers through `_axis`/`_gather` instead.
 
 ## cropgeom
 

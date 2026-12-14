@@ -1003,10 +1003,22 @@ unsafe extern "C" {
         img_orientation: c_int,
         buf_w: i32,
         buf_h: i32,
+        processed_scale: f32,
         back: c_int,
         pts: *mut f32,
         n: c_int,
         out_ran: *mut c_int,
+    ) -> c_int;
+    #[allow(clippy::too_many_arguments)]
+    fn oracle_flip_process(
+        orientation: c_int,
+        img_orientation: c_int,
+        buf_w: i32,
+        buf_h: i32,
+        rin: *const CRoi,
+        rout: *const CRoi,
+        input: *const f32,
+        out: *mut f32,
     ) -> c_int;
     #[allow(clippy::too_many_arguments)]
     fn oracle_cropgeom_distort(
@@ -7276,7 +7288,9 @@ pub fn crop_roi_map(
 
 /// Runs verbatim flip `distort_transform` (`back` false) or
 /// `distort_backtransform` over `pts` (xy pairs, transformed in place),
-/// anchored on the full-frame size. Returns whether the transform ran.
+/// anchored on the full-frame size and the processed output scale (flip's
+/// mirror axis lands on whole pixels of the scaled buffer). Returns whether
+/// the transform ran.
 ///
 /// # Errors
 ///
@@ -7284,12 +7298,14 @@ pub fn crop_roi_map(
 /// [`OracleError::Chain`] when the C probe refuses.
 #[must_use = "the oracle ran for its points"]
 #[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)] // Probe signature mirrors the C entry.
 // `pts` covers exactly `n` pairs; the ran flag is a live stack slot.
 pub fn flip_distort(
     params: &FlipParams,
     img_orientation: i32,
     buf_w: i32,
     buf_h: i32,
+    processed_scale: f32,
     back: bool,
     pts: &mut [f32],
 ) -> Result<bool, OracleError> {
@@ -7305,6 +7321,7 @@ pub fn flip_distort(
             img_orientation,
             buf_w,
             buf_h,
+            processed_scale,
             c_int::from(back),
             pts.as_mut_ptr(),
             n,
@@ -7315,6 +7332,60 @@ pub fn flip_distort(
         return Err(OracleError::Chain(rc));
     }
     Ok(ran != 0)
+}
+
+/// Runs verbatim flip `process` over one RGBA tile with explicit `rin` and
+/// `rout` regions and a full-frame `buf_in` anchor: the pair a tiled piece is
+/// handed, including the narrower `rin` the new `modify_roi_in` returns and
+/// the edge replication `_gather` falls back to when they disagree.
+///
+/// # Errors
+///
+/// [`OracleError::BadInput`] when a region or the input buffer is malformed;
+/// [`OracleError::Chain`] when the C probe refuses.
+#[must_use = "the oracle ran for its output"]
+#[expect(unsafe_code)]
+#[allow(clippy::too_many_arguments)] // Probe signature mirrors the C entry.
+// The input covers `rin` and the output covers `rout`; both are live.
+pub fn flip_process(
+    params: &FlipParams,
+    img_orientation: i32,
+    buf_w: i32,
+    buf_h: i32,
+    rin: Roi,
+    rout: Roi,
+    input: &[f32],
+) -> Result<Vec<f32>, OracleError> {
+    let need_in = area_of(rin.width, rin.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("input area overflows"))?;
+    if input.len() < need_in {
+        return Err(OracleError::BadInput("input buffer short"));
+    }
+    let need_out = area_of(rout.width, rout.height)?
+        .checked_mul(4)
+        .ok_or(OracleError::BadInput("output area overflows"))?;
+    let c_rin = rin.abi();
+    let c_rout = rout.abi();
+    let mut output = vec![0.0f32; need_out];
+    // SAFETY: input has `rin` area * 4 floats, output covers `rout` area * 4;
+    // the rois are live.
+    let rc = unsafe {
+        oracle_flip_process(
+            params.orientation,
+            img_orientation,
+            buf_w,
+            buf_h,
+            &raw const c_rin,
+            &raw const c_rout,
+            input.as_ptr(),
+            output.as_mut_ptr(),
+        )
+    };
+    if rc != 0 {
+        return Err(OracleError::Chain(rc));
+    }
+    Ok(output)
 }
 
 /// Runs verbatim crop `distort_transform` (`back` false) or

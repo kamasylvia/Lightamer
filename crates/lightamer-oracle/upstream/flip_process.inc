@@ -7,11 +7,10 @@ void process(dt_iop_module_t *self,
 {
   const dt_iop_flip_data_t *d = piece->data;
 
-  const int bpp = sizeof(float) * piece->colors;
-  const int stride = bpp * roi_in->width;
+  _flip_axis_t ax, ay;
+  _axis(piece, d->orientation, roi_out, TRUE, &ax);
+  _axis(piece, d->orientation, roi_out, FALSE, &ay);
 
-  dt_imageio_flip_buffers((char *)ovoid, (const char *)ivoid, bpp,
-                          roi_in->width, roi_in->height,
-                          roi_in->width, roi_in->height,
-                          stride, d->orientation);
+  _gather((float *)ovoid, (const float *)ivoid, piece->colors, roi_in, roi_out,
+          (d->orientation & ORIENTATION_SWAP_XY) != 0, &ax, &ay);
 }

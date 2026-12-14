@@ -24,13 +24,10 @@ trap 'rm -rf "$tmp"' EXIT
 # Manifest: repo|rev|path|blob|ranges|dest[|pending=<wave>]
 # repo dt = $LIGHTAMER_DT_REF, rs = workspace external/rawspeed.
 # Each line carries its own rev (a tag or a commit: git rev-parse takes
-# either). Lines not yet re-pinned carry pending=<wave> naming the wave that
-# moves them; --pincheck asserts every other dt line is at NEW_PIN.
+# either). --pincheck asserts every dt line is at NEW_PIN; it admits no
+# waiting fragments (UP3-3 moved the last five when it re-transcribed flip).
 # Re-pin rule (see README): a fragment moves only when its bytes are
 # identical at both pins, or every module consuming it moves in the same wave.
-# UP3-2 (932be3daa) leaves five flip fragments on the old pin until UP3-3
-# re-transcribes them: --pincheck admits exactly those (`pending=UP3-3`),
-# counts them, and asserts every other dt line is at NEW_PIN.
 NEW_PIN=932be3daa
 manifest_for() {
   case "$1" in
@@ -417,15 +414,14 @@ EOF
     flip)
       cat <<'EOF'
 dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|44-49|flip_types.inc
-dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|56-69|flip_corners.inc|pending=UP3-3
-dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|183-212|flip_backtransform.inc|pending=UP3-3
-dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|214-281|flip_distort.inc|pending=UP3-3
+dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|168-290|flip_helpers.inc
+dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|292-365|flip_distort.inc
+dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|367-382|flip_distort_mask.inc
 dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|384-398|flip_roi_out.inc
-dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|315-350|flip_roi_in.inc|pending=UP3-3
-dt|0217b5f1d5|src/iop/flip.c|79518546fd542d5c6775e1fd4eb4629697d9b27a|354-370|flip_process.inc|pending=UP3-3
+dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|400-416|flip_roi_in.inc
+dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|420-435|flip_process.inc
 dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|483-498|flip_commit.inc
 dt|932be3daa|src/iop/flip.c|b1f85be50f5d5e9312f31fce1b47cb321c53cb59|500-513|flip_pipe.inc
-dt|932be3daa|src/imageio/imageio.c|1cfc959931defb46a8d01229ed5f0011ea786495|881-929|flip_buffers.inc
 dt|932be3daa|src/common/image.h|93bb2cd5d32c0369bc8a3429340cbf42e0434f1a|139-155,644-647|flip_orientation.inc
 EOF
       ;;
@@ -649,7 +645,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
   done >"$tmp/all.txt"
   # Total-guard: a mis-shaped new label would silently drop a module above.
   n="$(wc -l <"$tmp/all.txt" | tr -d ' ')"
-  if [ "$n" != "479" ]; then echo "extract.sh: manifest has $n lines, want 479" >&2; exit 1; fi
+  if [ "$n" != "478" ]; then echo "extract.sh: manifest has $n lines, want 478" >&2; exit 1; fi
   if [ "$mod" = "--pins" ]; then
     echo "fragments by version:"
     cut -d'|' -f2,3 <"$tmp/all.txt" | sort | uniq -c | awk '{printf "  %s: %d\n", $2, $1}'
@@ -658,15 +654,10 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
     exit 0
   fi
   fail=0
-  waiting=0
   while IFS='|' read -r m repo rev _path _blob _ranges dest pending; do
     if [ "$repo" != "dt" ]; then continue; fi
     if [ -n "$pending" ]; then
-      if [ "$pending" = "pending=UP3-3" ]; then
-        waiting=$((waiting + 1))
-        continue
-      fi
-      echo "PINCHECK FAIL: $m/$dest waits on '$pending', only pending=UP3-3 is allowed" >&2
+      echo "PINCHECK FAIL: $m/$dest still waits on '$pending'" >&2
       fail=1
       continue
     fi
@@ -676,8 +667,7 @@ if [ "$mod" = "--pins" ] || [ "$mod" = "--pincheck" ]; then
     fi
   done <"$tmp/all.txt"
   if [ "$fail" != "0" ]; then exit 1; fi
-  if [ "$waiting" != "5" ]; then echo "PINCHECK FAIL: $waiting waiting fragments, want 5" >&2; exit 1; fi
-  echo "PINCHECK OK: all non-waiting dt fragments at $NEW_PIN (5 waiting on UP3-3)"
+  echo "PINCHECK OK: all dt fragments at $NEW_PIN"
   exit 0
 fi
 manifest_for "$mod" >"$tmp/manifest.txt"
