@@ -3121,3 +3121,18 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **新读数与线的差距**：61 MP 门峰值 3.77–6.10 GiB（多数 5.2–5.6），这次起跑时可用内存都在 6.98 GiB 以上；线（4.5 / 5.0 GiB）比峰值低 0.7–1.6 GiB，**在最低占用（可用约 5 GiB）下起跑还没量过**。`lens_gate_gfx100s` 是 100 MP 档（7.14 GiB），塔台的 runner 按测试名分类，把它当成 22 MP 门排了（起跑时可用 7.59 GiB）；今后按 7.5 GiB 排，runner 的分类已改。22 MP 门这次最大 4.82 GiB（`ashift_roi_log_matches_forward`）。
 - **卫生**：第三次启动被停掉时留了一个 385 MB 的门临时目录；远程门的上传暂存包（样张包 578 MB、各轮的源码包合计约 160 MB）早就用完了。两者一并清掉，Data 卷回到 27.15 GB。Data 卷的大头不是塔台的：系统临时目录 82.5 GB，其中 `dt*` 开头的 108 项占 68.9 GB（用户的），塔台与 lane 的残留合计 0.12 GB。
 
+## PATH-1：跟踪文件里的本机路径清扫与检查门（2026-12-14 10:13:32 → 10:52，lane 38 分钟〔盒 180〕，exit 0，无孤儿；提交 `d121c552` `59ad2400` `6a10ae43` `356edf8c` `9ff0b915` `8d9744fa`；塔台收割 10:53 起，本节写于 11:21）
+
+- **交付**：检查门 `Scripts/check-local-paths.sh`（bash；`git grep -n -I` 单遍粗筛加 awk 分类，输出里的卷名 / 用户名 / Darwin id 一律打码，末行计数；热缓存 2–3 秒）与例外清单 `Scripts/local-paths-allow.txt`（只有 `Scripts/oracle-baseline.lock` 一条，理由写在条目上方）。清扫前 560 个跟踪文本文件命中（66,929 处），清扫后 0。真实位置与占位符的对照只留在未跟踪的 `.work/local-paths.toml`（`.gitignore` 加了一行）。`AGENTS.md` 的 Conventions 加了一条「路径占位符」（`:368`）。
+- **提交的面**：`d121c552` 门（两个新文件 +150）；`59ad2400` `.work/**` 机械替换，545 文件 +67,390 / −67,390；`6a10ae43` 指南与登记册 7 文件 +34 / −28（`AGENTS.md` +1 行、`docs/ORACLE-BASELINE.md` +2 行头部说明、`.gitignore` +3，其余四个文件增删相等）；`356edf8c` `evidence/**` 8 文件 +13 / −13；`9ff0b915` Swift 注释 1 行；`8d9744fa` 报告 `waves/PATH1-REPORT.md` 与自审日志 `waves/PATH1-review.log`。
+- **塔台的独立核对**（不只读报告）：
+  - 门在 `8d9744fa` 上 exit 0，`0 hit(s) in 0 file(s)`。
+  - 塔台自己对跟踪面 `git grep`：真实外置卷前缀剩 2 处，都在例外文件里；家目录前缀 0 处；tailnet 主机名 0 处（三处 `.ts.net` 是测试里的假主机名）；`~~` 49 处全是 Markdown 删除线，不是替换损坏。
+  - **一处漏网**：`.work/gsd/phases/m9-4-smallpool/all-runs/m1p-fix-app.log:3` 里有一段 Darwin 用户临时目录，写法不带前导斜杠（一行测试失败消息里的 `(var/folders/…`）。塔台任务书的对照表与 lane 的判据都只认带斜杠的 `/var/folders/<xx>/<id>/`，两边都漏了——**缺口在塔台的任务书**。补法排进 MGD1（#49 的 lane 里补一块，尾注 `refs #46`）：门的粗筛与分类器改成有没有前导斜杠都算，那一行换成 `$TMPDIR/…` 的写法。
+  - 六个提交新增的 67,804 行里真实路径 0 处（上面那一段是替换时没动到的旧行）；提交说明里 0 处；`.work/local-paths.toml` 未被跟踪、已被忽略；`Scripts/oracle-baseline.lock` 零改动；workspace 的 `.rs` 零改动（`.work` 里两个归档 spike 副本的字符串字面量被替换，它们不在 workspace 内）；没有 workspace 代码读 `.work/` 下的路径。
+- **lane 的自审**：只读 omp 实例 10:41 → 10:48，日志首行 `FAIL / 4 error + 2 minor`。四个 error 全在报告文件自身（§1.1 与 §5 直写了真实卷名 / 用户名），lane 提交前改成打码形并重跑到 0；两个 minor（裸卷名、归档脚本不能直接跑）已登记。
+- **静态门**：12 项（原 11 项加本机路径门）在 `8d9744fa` 上全绿，10:59:18 → 11:19:09：rustdoc 226 秒；`layers` 17 秒（31 个 crate，无分层违例）；`check-order-sync`（97 个模块）；`check-no-iop-names`（97 个名字、4 个根）；`check-ashift-manual`（13 个手填字段）；`check-oracle-symbols` 188 秒（3 个归档、522 个全局符号）；`cargo deny check`——**第一次 exit 1 红在网络**（取 RustSec advisory-db 超时，不是许可问题），挂上本机已开着的代理重跑 53 秒，advisories / bans / licenses / sources 全 ok；`rust-budget.sh` 607 秒（`target/` 22365 MB，PASS，warn 线 24 GB 就在眼前）；`extract.sh mask --check`、`--pincheck`（全部 dt 片段在 `0217b5f1d5`）、`blend-params --check`；`check-local-paths.sh` 46 秒（冷缓存）。全套没跑：workspace 的源码与测试数据零改动，lane 自己跑了 fmt 与 clippy（都 exit 0）。
+- **偏差（lane 报告 §6 的要点）**：塔台盘点的 Darwin 目录 52 文件 / 85 处，实量 45 / 72；`Tests` 下 3 个文件实为 0 个真命中；占位允许表加了 `Shared` 与 `USER`，`/System/Volumes/*` 整体按系统路径除外；已跟踪的 97 个 `*-prompt.md` 随 `.work` 那一批一起改了（它们本来就是跟踪文件）；`$TMPDIR//` 的双斜杠是原路径就有的。
+- **行号挪动**：`docs/ORACLE-BASELINE.md` 头部多了 2 行（文件头之后的引用一律 +2，例如 61 MP 内存线那句从 `:248` 到 `:250`）；`AGENTS.md` 在 `:368` 之后多 1 行。MGD1 任务书已按新行号改过。
+- **遗留**：`Scripts/oracle-baseline.lock` 的机器无关化（后续 lane）；本机路径门现在只是手跑的脚本，还没接进任何门链或 CI——塔台的静态门脚本已把它当第 12 项，后面几条 lane 的任务书写明收尾前跑一遍；裸卷名 62 处与 `/private/tmp` 31 处按规则保留。
+
