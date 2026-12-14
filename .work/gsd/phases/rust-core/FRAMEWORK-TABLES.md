@@ -1,6 +1,6 @@
 # FRAMEWORK-TABLES — 框架调研长表（正文见 FRAMEWORK.md）
 
-口径：LightCraft 本地树 `/Volumes/UNITEK/Documents/Development/lightcraft`，HEAD `0da998f2`
+口径：LightCraft 本地树 `<dev>/lightcraft`，HEAD `0da998f2`
 （`git log --oneline -1`，2026-11-26 实测；与 LIGHTCRAFT-NOTES.md §七的 2026-10-16 锚一致，
 §七之后本地无更新）。行数命令：`wc -l <file>`；行内计数：`grep -c <pat> <file>` /
 `sed -n 'A,Bp' <file> | grep -c <pat>`。下文 `LC/` = 该树根，`LM/` = Lightamer 仓根。

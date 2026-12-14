@@ -1,6 +1,6 @@
 # M9-2 改签批 review 修复 lane（omp）
 
-你是 M9-2 改签批的修复执行者。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文，commit 英文。当前 HEAD = `e63ebb3f`（先亲核）。
+你是 M9-2 改签批的修复执行者。工作目录 <repo>。全程中文，commit 英文。当前 HEAD = `e63ebb3f`（先亲核）。
 
 ## 输入（唯一对照源）
 

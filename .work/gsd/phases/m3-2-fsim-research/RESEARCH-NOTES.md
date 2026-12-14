@@ -3,7 +3,7 @@
 > 配套正本 = 同目录 `M3-2-CONTEXT.md`（D-M3-2-N 决议 + OQ-M3-2-1..7）。上游输入 =
 > ROADMAP M3-2 行 + REQUIREMENTS FSIM-01a..d 草案 + `phases/v2-station/V2-PROPOSAL.md`
 > FSIM 档案 + `research/SPEKTRALAB-NOTES.md`。
-> 参考源码纪律：SpektraLab（`/Volumes/UNITEK/Documents/Development/SpektraLab`，
+> 参考源码纪律：SpektraLab（`<dev>/SpektraLab`，
 > 代码 GPL-3.0 **零复制**，只读设计语义与数据 schema；配置/LUT 数据 = CC BY-SA 4.0
 > 独立资产）；Alcedo（GPL-3.0 零复制，仅对标差异确认）。
 > 本文所有 SpektraLab 引用格式 `file:line` 为读解定位，**非移植清单**。

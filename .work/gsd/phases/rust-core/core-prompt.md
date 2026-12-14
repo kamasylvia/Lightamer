@@ -50,7 +50,7 @@
 - 仓内只写 `.work/gsd/phases/rust-core/` 下的文件：`CORE-INVENTORY.md`、`CORE-INVENTORY-TABLES.md`（大表）、`core-review.log`、`omp-core-summary.md`。
 - 产品树零改动。零 commit，零 push。
 - 不构建、不跑测试、不开图形程序。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 总墙钟不超过 100 分钟，含自审。到点交已有结果，标明没完成的部分。
 
 ## 交付

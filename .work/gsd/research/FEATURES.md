@@ -23,7 +23,7 @@ curves/levels) — the remaining ~80 must be Metal compute shaders ported from D
 
 ## Darktable iop Module Inventory
 
-Source: `/Volumes/UNITEK/Documents/Development/darktable/src/iop/` (build `nightly-496-gdc58cf0ba1`).
+Source: `<dev>/darktable/src/iop/` (build `nightly-496-gdc58cf0ba1`).
 91 modules registered in `CMakeLists.txt` via `add_iop(...)`. Descriptions extracted from each module's
 `dt_iop_set_description(self, _("..."), ...)` call. **CIRAW 9 covers?** is a best-effort guess — the Stack
 research owns the definitive boundary.
@@ -273,7 +273,7 @@ A folder of RAWs + sidecars is fully portable — viewable on any machine **with
 
 ## yiyin (壹印) Feature Inventory
 
-Sources: `/Volumes/UNITEK/Documents/Development/yiyin/` — `README.md`, `package.json`,
+Sources: `<dev>/yiyin/` — `README.md`, `package.json`,
 `electron/src/interface.ts`, `electron/src/config.ts`, `common/const/def-fields.ts`,
 `common/const/def-temps.ts`, `electron/src/modules/image-tool/interface.ts`, `web/util/model-map.ts`.
 This is the **complete spec** for Lightamer's internal yiyin panel.
@@ -502,7 +502,7 @@ rating/labels, yiyin panel (white border + EXIF text). These cover most daily-us
 
 ## Sources
 
-**Darktable source** (local, `/Volumes/UNITEK/Documents/Development/darktable/`):
+**Darktable source** (local, `<dev>/darktable/`):
 - `src/iop/CMakeLists.txt` — 91 registered iop modules (authoritative count).
 - `src/iop/*.c` / `*.cc` — per-module `dt_iop_set_description(self, _("..."), ...)` for descriptions.
 - `src/iop/demosaicing/` — 10 demosaic algorithms (amaze/ppg/vng/rcd/lmmse/dual/xtrans/etc.).
@@ -513,7 +513,7 @@ rating/labels, yiyin panel (white border + EXIF text). These cover most daily-us
 - `src/libs/scopes/{histogram,waveform,vectorscope,split}.c` — scopes.
 - Build version: `nightly-496-gdc58cf0ba1`.
 
-**yiyin source** (local, `/Volumes/UNITEK/Documents/Development/yiyin/`):
+**yiyin source** (local, `<dev>/yiyin/`):
 - `README.md`, `package.json` (v1.7.1) — overview, Electron+Svelte+sharp+fluent-ffmpeg+exifreader.
 - `electron/src/interface.ts` — `IConfig`, `IFont`, `IPosition`, `IFieldInfoItem` types.
 - `electron/src/config.ts` — `DefaultConfig.options` (19 output params).
@@ -522,7 +522,7 @@ rating/labels, yiyin panel (white border + EXIF text). These cover most daily-us
 - `electron/src/modules/image-tool/interface.ts` — `OutputOption` (the canonical 19-param spec).
 - `web/util/model-map.ts` — per-brand Make/Model normalization rules.
 
-**Lightamer project** (local, `/Volumes/UNITEK/Documents/Development/Lightamer/.planning/PROJECT.md`):
+**Lightamer project** (local, `<repo>/.planning/PROJECT.md`):
 - Validated requirements, Out-of-Scope list, Key Decisions.
 
 **Capture One Session docs** (web):

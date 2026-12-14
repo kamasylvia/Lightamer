@@ -1,7 +1,7 @@
 # R2 — gpui-fast 图像编辑器能力侦察
 
 只读调研：不编译、不启动图形程序、不写仓外工作区、不提交。
-一手材料 = 本机依赖缓存 `R=/Volumes/UNITEK/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f`：
+一手材料 = 本机依赖缓存 `R=<ext>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f`：
 `gpui-pre-0.3.14`（gpui-kit 默认后端）、`gpui-fast-0.1.19`，及同族平台 crate（`-apple`/`-macos`/`-linux`/`-windows`/`-wgpu`/`-web`/`-scheduler`）。
 正文省略 `$R/` 前缀；行号指 `src/` 下文件。
 

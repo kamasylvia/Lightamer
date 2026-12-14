@@ -217,10 +217,10 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_stack_content_image
 
 ## Sources
 
-- LightCraft 本地 checkout：`/Volumes/UNITEK/Documents/Development/lightcraft`
+- LightCraft 本地 checkout：`<dev>/lightcraft`
   （`crates/catalog/src/stacks.rs` 全文、`crates/engine/src/cmd/organize.rs` stack 命令、
   `docs/ai-masks.md` 全文、`crates/segment/` 目录面）
-- Alcedo 本地 HEAD：`/Volumes/UNITEK/Documents/Development/AlcedoStudio`
+- Alcedo 本地 HEAD：`<dev>/AlcedoStudio`
   （`alcedo_studio/src/ui/alcedo_main/qml/`、`sleeve/`、`docs/`——stacks 缺席核查）
 - 本仓：`LightamerCore/Sources/Library/LibrarySchema.swift`（v4 冻结面 + 迁移缝）、
   `LibraryQueries.swift`、`App/Sources/Lightamer/Library/LibraryGridModel.swift`、

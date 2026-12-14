@@ -232,7 +232,7 @@ Q1 实现与 reviewed 设计的差异（均收复评意见，行为等价、面�
 ## 5 技能与扫描
 
 - 三份技能：`ohmyrust/SKILL.md` + `references/agent-pitfalls.md` + `references/idiomatic-and-lints.md`（本 lane 只取知识与只读扫描；`init/new/clean --apply/gate` 不跑；工具链与默认 crate 栈不装；`Cargo.lock` 不动）；`rust-best-practices/SKILL.md`（`&[T]` 参数、`?` 传播、`#[expect]` 带理由、单测命名）；`ponytail/SKILL.md`（full：最小完整面，`worst` 独立遍 + 输出追加节，不碰既有统计路径）。
-- `node /Users/kamasylvia/.agents/skills/ohmyrust/scripts/ohmyrust.mjs audit --cwd apps/lightamer-cli`（分发器调用）：FAIL（score 0/100，48 文件，13 error＋13 warning）——逐条核对：`SILENT_ERROR_DROP`（bench/fetch/main-515系/render/selftest/util 的 `let _ = flush` 等）、`RAW_BOOL_PARAM`、`ALLOW_WITHOUT_REASON`（门文件）**全部落在本次未动的行**；`cmp.rs` 与本次 main.rs 改动行（243–295）零命中。不改的理由：非本主题、跨多 lane 的既有形态，动即扩面（B11-4 同口径：本仓按该口径接近 0 分，主因约定不匹配）。`doctor`/`clean` 不带 `--apply` 未跑（本 lane 无新增依赖、无 target 操作，无需读数）。
+- `node ~/.agents/skills/ohmyrust/scripts/ohmyrust.mjs audit --cwd apps/lightamer-cli`（分发器调用）：FAIL（score 0/100，48 文件，13 error＋13 warning）——逐条核对：`SILENT_ERROR_DROP`（bench/fetch/main-515系/render/selftest/util 的 `let _ = flush` 等）、`RAW_BOOL_PARAM`、`ALLOW_WITHOUT_REASON`（门文件）**全部落在本次未动的行**；`cmp.rs` 与本次 main.rs 改动行（243–295）零命中。不改的理由：非本主题、跨多 lane 的既有形态，动即扩面（B11-4 同口径：本仓按该口径接近 0 分，主因约定不匹配）。`doctor`/`clean` 不带 `--apply` 未跑（本 lane 无新增依赖、无 target 操作，无需读数）。
 - 冲突：「技能建议 X，本仓 Y，按 Y」：ohmyrust `max-fn-params-bools=0` 与新函数 `mirror_x_b: bool` 形式冲突 → 按本仓（`compare_images` 既有 `mirror_x_b` 字段形态在先，不引 Mode 枚举）；`parse_count` 拒 0 与 `parse_worst_count` 容 0 并存 → 命名拉开＋注释写明语义不同。
 
 ## 6 挂账

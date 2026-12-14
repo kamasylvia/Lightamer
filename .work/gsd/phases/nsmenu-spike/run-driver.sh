@@ -11,7 +11,7 @@
 set -u
 BIN_A=/tmp/nsmenu-spike-bin/A/Lightamer.app/Contents/MacOS/Lightamer
 BIN_BC=/tmp/nsmenu-spike-bin/B/Lightamer.app/Contents/MacOS/Lightamer
-BASE=/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/nsmenu-spike
+BASE=<repo>/.work/gsd/phases/nsmenu-spike
 DOM=com.kamasylvia.lightamer
 
 # ── defaults: suppress the AI labeling ask (AR-01 F-8 §4), save priors ──

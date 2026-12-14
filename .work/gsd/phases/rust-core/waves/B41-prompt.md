@@ -6,15 +6,15 @@ B3 把 RAW 头段四个模块转写成了 Rust，并且已经追到项目的基�
 
 **范围（计划卡片定的）**：拜耳图默认的 **RCD** 算法、**passthrough（单色）**（调试用）、**单色传感器**那条路，以及「photosite color（调试）」。**不做**：PPG、AMaZE、VNG、Markesteijn、LMMSE、各种 dual 模式、X-Trans 的算法、GPU、捕获锐化——这些选到了就返回分了类型的拒绝，绝不许悄悄换算法。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是上一段（B4-0）的提交，先亲核。工作树里 `waves/` 下的任务书、`VERIFY.md` 可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD 是上一段（B4-0）的提交，先亲核。工作树里 `waves/` 下的任务书、`VERIFY.md` 可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
-- darktable 的源码钉在 `679d594f5d`。参考克隆只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，用 `git show 679d594f5d:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线新，**不要读它**。
+- darktable 的源码钉在 `679d594f5d`。参考克隆只读，在 `<spike>/refs/dt-master`，用 `git show 679d594f5d:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线新，**不要读它**。
 - **跟上上游的规矩**（用户 2026-11-29）：只跟影响像素和提交数据的；界面和 OpenCL 的不跟。
-- 阶段 0 只保证解 A7R5（A-27）。**取样只用** `~/Library/Application Support/Lightamer/TestRAW/` 下的 CC0 样张：拜耳用 `7RM5-LosslessCompressedLarge.ARW`（主样张）；X-Trans 的回退用 `DSCF0021.RAF`。样张不在就跳过并写明。**不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
+- 阶段 0 只保证解 A7R5（A-27）。**取样只用** `~/Library/Application Support/Lightamer/TestRAW/` 下的 CC0 样张：拜耳用 `7RM5-LosslessCompressedLarge.ARW`（主样张）；X-Trans 的回退用 `DSCF0021.RAF`。样张不在就跳过并写明。**不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
 - **C 的边界**（用户 2026-11-29 裁决）：产品里的功能代码全是 Rust，上游的 C 一行都不进产品。对照架里的上游 C 只当测试用。
 - GPL 同许可复制纪律：转写来的代码保留 darktable 的版权声明，SPDX 用 `GPL-3.0-or-later`，加一行 `Modified for Lightamer: <日期> <改了什么>`；`NOTICE` 同步。
 - 模块自动发现、自动注册，不设中央清单。

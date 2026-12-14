@@ -1,5 +1,5 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
-2026-09-30 06:25:01.340 Lightamer[41575:1118096] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/com.kamasylvia.lightamer.savedState
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+2026-09-30 06:25:01.340 Lightamer[41575:1118096] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to $TMPDIR/com.kamasylvia.lightamer.savedState
 Test Suite 'All tests' started at 2026-09-30 06:25:01.475.
 Test Suite 'LightamerTestsIOP.xctest' started at 2026-09-30 06:25:01.475.
 Test Suite 'BilateralGrid3DTests' started at 2026-09-30 06:25:01.475.
@@ -838,7 +838,7 @@ Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testMultiFaceUnion]' pass
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testPersonMatteIntersectionWithResample]' started.
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testPersonMatteIntersectionWithResample]' passed (0.080 seconds).
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/SkinRegionGeometryTests.swift:333: -[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing] : Test skipped - no face detected in the cartoon drawing (host Vision state)
+<repo>/Tests/LightamerTests/SkinRegionGeometryTests.swift:333: -[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing] : Test skipped - no face detected in the cartoon drawing (host Vision state)
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing]' skipped (0.066 seconds).
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testYawGateExcludesAndWarns]' started.
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testYawGateExcludesAndWarns]' passed (0.128 seconds).

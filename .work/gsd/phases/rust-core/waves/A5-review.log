@@ -1,6 +1,6 @@
 PASS / 0 error + 0 minor
 
-A5 域内自审（只读复审 + 可跑验证）。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer，HEAD 起始 74f96797。
+A5 域内自审（只读复审 + 可跑验证）。工作目录 <repo>，HEAD 起始 74f96797。
 每步：命令 + 输出原样 + 判定。
 
 ================================================================
@@ -40,7 +40,7 @@ step 2: prefs 快照 + Scripts/oracle.sh selftest
 输出（tail-40 原样）:
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 0.01s
      Running `target/debug/dt-cli selftest`
-selftest: oracle 5.6.2 workdir /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/dt-oracle-selftest-46170-1795664530121880000-0
+selftest: oracle 5.6.2 workdir $TMPDIR/dt-oracle-selftest-46170-1795664530121880000-0
 selftest: rendered g0-cpu proof=[opencl_summary_statistics] device 'Apple Apple M4' id=0: NOT utilized
 selftest: rendered g0-cpu-r2 proof=[opencl_summary_statistics] device 'Apple Apple M4' id=0: NOT utilized
 selftest: rendered g0-cl proof=[opencl_summary_statistics] device 'Apple Apple M4' id=0: 161 out of 161 events were successful and 0 events lost. max event=160
@@ -88,7 +88,7 @@ step 4: cargo test -p dt-cli --locked
 
 ================================================================
 step 5: ORACLE-BASELINE.md §2 五模块源码抽查（三版本）
-钉点：5.6.2=908607e556，5.7.0=e5330da743，master=679d594f5d；源码树 /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master（git rev-parse 三 rev 均解析成功）。
+钉点：5.6.2=908607e556，5.7.0=e5330da743，master=679d594f5d；源码树 <spike>/refs/dt-master（git rev-parse 三 rev 均解析成功）。
 命令: for rev × for f in temperature highlights demosaic colorin exposure: git show <rev>:src/iop/<f>.c | grep DT_MODULE_INTROSPECTION
 输出:
   908607e556: temperature v=4, highlights v=4, demosaic v=6, colorin v=7, exposure v=7

@@ -10,9 +10,9 @@
 
 - `docs/PIPELINE.md`（仓库根下）的「执行」一节。`waves/B1-b-REPORT.md`。`waves/VERIFY.md` 的最后一节。
 - `crates/lightamer-pipeline/src/render.rs`（`Pipe::render`、`run_untiled`、`run_tiled`）和 `cache.rs`（`PlaneCache`）。`crates/lightamer-sysmem/src/lib.rs`（预算和授权）。
-- darktable 的源码只作对照，**只读**，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（`src/develop/pixelpipe_hb.c` 里搜 `dt_dev_pixelpipe_cache_alloc`：上游分配一块缓存行时怎样淘汰最久没用的）。**不要读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer`。
+- darktable 的源码只作对照，**只读**，在 `<spike>/refs/dt-master`（`src/develop/pixelpipe_hb.c` 里搜 `dt_dev_pixelpipe_cache_alloc`：上游分配一块缓存行时怎样淘汰最久没用的）。**不要读** `<dev>/darktable` 和 `darktamer`。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 问题（塔台读代码看到的，每一条你自己核过再认）
 

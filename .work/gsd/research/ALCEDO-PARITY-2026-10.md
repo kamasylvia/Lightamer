@@ -1,6 +1,6 @@
 # Alcedo 上游 parity 评估（2026-10 夜间参考仓维护批）
 
-> 范围 = 本地仓 `/Volumes/UNITEK/Documents/Development/AlcedoStudio` ff 后新增区间
+> 范围 = 本地仓 `<dev>/AlcedoStudio` ff 后新增区间
 > `9ce6a24..7052355`，**142 commits**（任务预估 133，评估时又落 9 个）。纯 ff 零本地分叉。
 > 版本面 = **v0.3.2（build 3004，`2fb90a5`）+ 10-09..10-13 主干**；类型分布 fix 37 / feat 24 /
 > docs 17 / test 5 / chore 3 / build 1（merge 不计）。

@@ -1,4 +1,4 @@
-file: /Users/kamasylvia/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW
+file: ~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW
 device: Apple M4
 supportedDecoderVersions: ["7", "8", "9"]
 decoderVersion set to: 8

@@ -1,6 +1,6 @@
 PASS / 0 error + 3 minor
 
-A7a 独立复审（复审实例只读，被审提交 93374d61）。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。
+A7a 独立复审（复审实例只读，被审提交 93374d61）。工作目录 <repo>。
 先决：`git log -1 --oneline` = `93374d61 feat(rust): command dispatch with edit/history/job commands`；构建前 `Scripts/machine-guard.sh` = `GUARD PASS (heavy=0 free=73% ...)`；并行度全程 `-j6`；未跑 Swift、未碰照片库、未进 lightcraft 目录执行。
 
 ## 1. 报告 §7 验收逐条重跑

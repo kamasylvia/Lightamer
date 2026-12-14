@@ -1,11 +1,11 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
 Test Suite 'Selected tests' started at 2026-10-31 10:35:12.516.
 Test Suite 'LightamerTestsLayers.xctest' started at 2026-10-31 10:35:12.516.
 Test Suite 'LayerCompositeTests' started at 2026-10-31 10:35:12.516.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOffTransposedFrameMatchesTheUntransposedLookup]' started.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOffTransposedFrameMatchesTheUntransposedLookup]' passed (0.225 seconds).
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LayerCompositeTests.swift:855: error: -[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed] : XCTAssertLessThan failed: ("0.7254902") is not less than ("0.02") - empty-stack film-on transposed output must match the pointwise lookup (max Δ 0.7254902)
+<repo>/Tests/LightamerTests/LayerCompositeTests.swift:855: error: -[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed] : XCTAssertLessThan failed: ("0.7254902") is not less than ("0.02") - empty-stack film-on transposed output must match the pointwise lookup (max Δ 0.7254902)
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed]' failed (13.617 seconds).
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup]' started.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup]' passed (0.102 seconds).

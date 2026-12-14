@@ -1,5 +1,5 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
-2026-09-30 05:54:37.104 Lightamer[30861:1057643] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/com.kamasylvia.lightamer.savedState
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+2026-09-30 05:54:37.104 Lightamer[30861:1057643] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to $TMPDIR/com.kamasylvia.lightamer.savedState
 Test Suite 'All tests' started at 2026-09-30 05:54:37.233.
 Test Suite 'LightamerTestsLayers.xctest' started at 2026-09-30 05:54:37.233.
 Test Suite 'AIMaskDeterminismTests' started at 2026-09-30 05:54:37.233.
@@ -8,7 +8,7 @@ Test Case '-[LightamerTestsLayers.AIMaskDeterminismTests testLayerAGPUPinCrossPr
 Test Case '-[LightamerTestsLayers.AIMaskDeterminismTests testLayerAGPUPinInProcessByteIdentity]' started.
 Test Case '-[LightamerTestsLayers.AIMaskDeterminismTests testLayerAGPUPinInProcessByteIdentity]' passed (0.176 seconds).
 Test Case '-[LightamerTestsLayers.AIMaskDeterminismTests testLayerBDefaultInProcessByteIdentity]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/AIMaskDeterminismTests.swift:175: -[LightamerTestsLayers.AIMaskDeterminismTests testLayerBDefaultInProcessByteIdentity] : Test skipped - layer B assets unavailable in the test-built app (entitlement-blocked download)
+<repo>/Tests/LightamerTests/AIMaskDeterminismTests.swift:175: -[LightamerTestsLayers.AIMaskDeterminismTests testLayerBDefaultInProcessByteIdentity] : Test skipped - layer B assets unavailable in the test-built app (entitlement-blocked download)
 Test Case '-[LightamerTestsLayers.AIMaskDeterminismTests testLayerBDefaultInProcessByteIdentity]' skipped (0.006 seconds).
 Test Case '-[LightamerTestsLayers.AIMaskDeterminismTests testLayerBPinRefusedTyped]' started.
 Test Case '-[LightamerTestsLayers.AIMaskDeterminismTests testLayerBPinRefusedTyped]' passed (0.000 seconds).
@@ -75,7 +75,7 @@ Test Case '-[LightamerTestsLayers.AIMaskSemanticTests testLayerBGatedWhenModelNo
 Test Case '-[LightamerTestsLayers.AIMaskSemanticTests testLayerBPointLimitsThrowTyped]' started.
 Test Case '-[LightamerTestsLayers.AIMaskSemanticTests testLayerBPointLimitsThrowTyped]' passed (0.000 seconds).
 Test Case '-[LightamerTestsLayers.AIMaskSemanticTests testLayerBSeedNonEmptyAndExcludedPointDrops]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/AIMaskSemanticTests.swift:222: -[LightamerTestsLayers.AIMaskSemanticTests testLayerBSeedNonEmptyAndExcludedPointDrops] : Test skipped - layer B assets unavailable in the test-built app (entitlement-blocked download)
+<repo>/Tests/LightamerTests/AIMaskSemanticTests.swift:222: -[LightamerTestsLayers.AIMaskSemanticTests testLayerBSeedNonEmptyAndExcludedPointDrops] : Test skipped - layer B assets unavailable in the test-built app (entitlement-blocked download)
 Test Case '-[LightamerTestsLayers.AIMaskSemanticTests testLayerBSeedNonEmptyAndExcludedPointDrops]' skipped (0.002 seconds).
 Test Case '-[LightamerTestsLayers.AIMaskSemanticTests testScribbleSeamThrowsTyped]' started.
 Test Case '-[LightamerTestsLayers.AIMaskSemanticTests testScribbleSeamThrowsTyped]' passed (0.000 seconds).

@@ -43,7 +43,7 @@
 
 ## 3. cargo-deny
 
-- 安装：`cargo install --locked cargo-deny --jobs 6`，落盘 `/Volumes/UNITEK/.cargo/bin/cargo-deny`（外置盘 ✓），版本 **cargo-deny 0.22.2**，编译 61s，exit 0。
+- 安装：`cargo install --locked cargo-deny --jobs 6`，落盘 `<ext>/.cargo/bin/cargo-deny`（外置盘 ✓），版本 **cargo-deny 0.22.2**，编译 61s，exit 0。
 - `deny.toml`（仓库根，文件头注验证版本）：
   - `licenses.allow`：17 个 SPDX，旧 allow.txt 37 种 cargo 字符串逐条映射；`A/B` 旧式写法由 cargo-deny 按 `A OR B` 读（实测过）。
   - `licenses.exceptions`：只搬 E1（self_cell 取 Apache-2.0 分支）；三条 W 例外退役（包不在本锁 + 空字段无法表成 SPDX）。

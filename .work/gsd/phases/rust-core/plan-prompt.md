@@ -4,7 +4,7 @@
 
 把已经做完的调研和用户的全部裁决，变成一份可以照着派活的分波计划。你不写产品代码，不构建，不开图形程序，不 commit。你只读资料、做设计取舍、写计划。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，文件里的英文标题和标识符保持原文。HEAD 先亲核并记录。
+工作目录 `<repo>`。全程中文，文件里的英文标题和标识符保持原文。HEAD 先亲核并记录。
 
 ## 用户的裁决（全部已定，照做，不要再列成选项）
 
@@ -38,7 +38,7 @@
 2. `.work/gsd/phases/rust-core/`：`FEATURE-SCOPE.md`（darktable 103 个模块与 21 个功能域、分期建议）、`HISTORY-COMPAT.md`（历史格式与 Rust 要复刻的六件事）、`CORE-DESIGN.md`（模块接口、第 0 期 21 个模块的清单、解码实测、验收对照命令、GPU 选型、仓库布局、量级估算）、`SPIKE-RUST-APPLE.md`（Rust 调四项 Apple 能力）、`VERIFY.md`（塔台核验记录，含对报告的更正）。
 3. 界面：`.work/gsd/phases/gpui-spike/STATUS.md` 与 `REPORT*.md`（1,600 行原型，页面骨架、控件、12 条交互里 7 条一致）、`.work/gsd/phases/gpui-fast-scout/R2-CAPABILITIES.md` 与 `T1-BENCH.md`、`.work/gsd/phases/gpui-viewport/SPIKE-VIEWPORT.md`（自建 Metal 视口放进 gpui-fast 窗口）。
 4. 界面的另一份盘点：`.work/gsd/phases/appkit-migration/RESEARCH.md` 与 `INVENTORY.md`。注意 `STATUS.md` 里标了哪些部分已过时，只有 Q1、Q2、Q4、Q5 还能用。
-5. darktable 源码：只读 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（上游 `master`，`679d594f5d`）。不要读 `/Volumes/UNITEK/Documents/Development/darktable`，那是 darktamer 的工作树。
+5. darktable 源码：只读 `<spike>/refs/dt-master`（上游 `master`，`679d594f5d`）。不要读 `<dev>/darktable`，那是 darktamer 的工作树。
 
 ## 已知与裁决冲突的两处，计划里必须改
 
@@ -108,7 +108,7 @@
 
 - 仓内只写 `.work/gsd/phases/rust-core/` 下的文件：`PLAN.md`、`PLAN-TABLES.md`、`plan-review.log`、`omp-plan-summary.md`。不改任何已有文件。产品树零改动。零 commit，零 push。
 - 不构建、不跑测试、不开图形程序、不下载任何东西。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 总墙钟不超过 150 分钟，含自审。到点交已有结果，标明没完成的部分。
 
 ## 交付

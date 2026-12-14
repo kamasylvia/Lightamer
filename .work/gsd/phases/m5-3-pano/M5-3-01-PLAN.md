@@ -208,7 +208,7 @@ M5-3 OQ-1..7 **全部按推荐裁**（CONTEXT 裁决记录 2026-10-16 用户回�
 
 1. `.work/gsd/phases/m5-3-pano/M5-3-CONTEXT.md`（裁决记录 = 七生效值正本）+
    `RESEARCH-NOTES.md`（merge.py file:line 读解/落地面设计全锚）
-2. `/Volumes/UNITEK/Documents/Development/lumen-raw/lumen/merge.py` :192-315
+2. `<dev>/lumen-raw/lumen/merge.py` :192-315
    （MIT 正本：特征/匹配/建图/相机/波校正逐段对照移植；MIT 归属注记义务）
 3. `LightamerCore/Sources/Stack/StackMergeService.swift` 全文（MergeKind/
    MergeParams/stepTotal/defaultTag/runProductionMerge dispatch——additive 落点）

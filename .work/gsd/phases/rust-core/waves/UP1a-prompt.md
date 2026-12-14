@@ -10,16 +10,16 @@ B3 这一波把 darktable 的 raw 头段四个模块（`rawprepare`、`hotpixels
 
 三段做完之后，B4（去马赛克）直接从 `679d594f5d` 做。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是 `99abf1db` 或其后塔台的记账提交，先亲核。工作树里 `waves/VERIFY.md` 和几份任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD 是 `99abf1db` 或其后塔台的记账提交，先亲核。工作树里 `waves/VERIFY.md` 和几份任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
 - **只跟影响像素和提交数据的改动**。图形界面的不跟；OpenCL 的不跟；和图形界面绑在一起的行为（比如界面上的提示、自动切换方法的提示）没有对应物的，不跟，并在报告里列出。
 - 阶段 0 只保证解 A7R5（A-27）：DNG 增益图不做（已经没转写，上游之后的增益图改动也不跟，报告里列出）。
-- **取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
-- 参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，它的 `HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线还新，**不要读它**。
+- **取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
+- 参考源码只读，在 `<spike>/refs/dt-master`，它的 `HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线还新，**不要读它**。
 - **C 的边界**（用户 2026-11-29 裁决）：产品里的功能代码全是 Rust，上游的 C 一行都不进产品。对照架里的上游 C 只当测试用。
 - GPL 同许可复制纪律：转写来的代码保留 darktable 的版权声明，SPDX 用 `GPL-3.0-or-later`，加一行 `Modified for Lightamer: <日期> <改了什么>`；`NOTICE` 同步。
 

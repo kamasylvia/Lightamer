@@ -320,7 +320,7 @@ files_modified 外申报」）。**处方**：03 front-matter 补
   bundle 逐行 RSS / :33 对账链 / :68 回归法）
 - `.work/gsd/phases/m2-4-0-test-bundles/M2-4-0-BUNDLE-MAP.txt`（IOPP =
   Parity/Golden 域模式 :13；IOP/Library/Export/App 显式行）
-- `/Volumes/UNITEK/Documents/Development/lumen-raw/lumen/merge.py`（:12
+- `<dev>/lumen-raw/lumen/merge.py`（:12
   PANORAMA_MAX_PIXELS / :25-27 small INTER_AREA / :62 RANSAC 3px+3000 /
   :100-117 inner_crop / :192-202 bounded_rois / :205-211 spherical_map /
   :213-289 panorama 全段〔:215 预览 / :217-220 SIFT+RNG 注记 / :223-238

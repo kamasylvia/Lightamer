@@ -4,7 +4,7 @@
 - lane：UP2-b（omp 执行，只重建对照二进制，不动 Rust，不跑 cargo）
 - 开工 HEAD：`d9b98c02`（`git merge-base --is-ancestor 84ef363a HEAD` 成立；`84ef363a` 的下一提交即 `d9b98c02`）
 - 构建根：`~/Library/Caches/LightamerOracle/dt-0217b5f1d5/`（`src/` 与 `build/` 保留；`tmp/` 按收尾要求删除）
-- 安装前缀：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5/`
+- 安装前缀：`<spike>/oracle/dt-0217b5f1d5/`
 - 全程未装任何软件；未运行 `darktable` 图形二进制；未读写用户照片库；未读凭据文件；未改参考工作树 `refs/dt-master`。
 
 ## 1. 取源与子模块身份
@@ -30,7 +30,7 @@ $ git log -1 --format='%H %ci %s'
 
 ```
 $ git -C src -c protocol.file.allow=always \
-    -c submodule.src/external/rawspeed.url=file:///Volumes/UNITEK/Documents/Development/Lightamer/external/rawspeed \
+    -c submodule.src/external/rawspeed.url=file://<repo>/external/rawspeed \
     submodule update --init --depth 1 src/external/rawspeed
 Submodule path 'src/external/rawspeed': checked out 'b94b92bf65996b7364b1f62950578fefea1fd299'
 
@@ -67,7 +67,7 @@ cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DBUILD_TESTING=OFF \
   -DCMAKE_C_FLAGS_RELEASE="-O3 -DNDEBUG -Wno-unused-function" \
   -DCMAKE_CXX_FLAGS_RELEASE="-O3 -DNDEBUG -Wno-unused-function" \
-  -DCMAKE_INSTALL_PREFIX=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5
+  -DCMAKE_INSTALL_PREFIX=<spike>/oracle/dt-0217b5f1d5
 ```
 
 **偏离 1（必须偏离）**：首轮按任务书原样配置后，构建在 299/828 处失败：
@@ -226,7 +226,7 @@ $ cmp prefs-before.plist prefs-after.plist           # EXIT=0（逐字节相同�
 ## 5. 清理
 
 - 删除 `~/Library/Caches/LightamerOracle/dt-0217b5f1d5/tmp/` 与 `prefs-{before,after}.plist`；保留 `src/` 与 `build/`。
-- 删除旧钉两处：`~/Library/Caches/LightamerOracle/dt-679d594f5d/`（删前 308 MB）与 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d/`（删前 61 MB）。
+- 删除旧钉两处：`~/Library/Caches/LightamerOracle/dt-679d594f5d/`（删前 308 MB）与 `<spike>/oracle/dt-679d594f5d/`（删前 61 MB）。
 - `df -h /`：清理前 `167G used / 59G avail`；清理后 `167G used / 62G avail`（229G 总）。
 - `refs/dt-master` 工作树 `git status --porcelain` 0 行（开工、收尾各一次）。
 
@@ -277,4 +277,4 @@ $ cmp prefs-before.plist prefs-after.plist           # EXIT=0（逐字节相同�
 - **系统 LibRaw 0.22.1**：不是钉点树内子模块；只影响 CR3/X3F 与回退解码，ARW/rawspeed 主链不受影响。
 - **负载**：冒烟期间 `uptime` 2.8–3.0（别人的活），多线程墙钟 17–53 s 波动大；单线程 22.26 s（新）/29.66 s（旧）可作粗略参考，不是性能门。
 - **未做**：未跑 OpenCL（构建关闭）、未跑 GUI、未测 CR3/X3F、未做分段计时；旧钉二进制已删除，其数字只能以本报告为准。
-- **安装前缀在外置卷**：`/Volumes/UNITEK/...` 掉盘后对照不可用；重装只需 `ninja -C build install`（源码与构建目录在内置盘）。
+- **安装前缀在外置卷**：`<ext>/...` 掉盘后对照不可用；重装只需 `ninja -C build install`（源码与构建目录在内置盘）。

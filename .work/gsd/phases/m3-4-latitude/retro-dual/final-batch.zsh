@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -u
-D="/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/m3-4-latitude/retro-dual"
-WS="/Volumes/UNITEK/Documents/Development/Lightamer"
+D="<repo>/.work/gsd/phases/m3-4-latitude/retro-dual"
+WS="<repo>"
 cd "$WS" || exit 9
 echo "[batch] sleeping 16700s for quota window..."
 sleep 16700

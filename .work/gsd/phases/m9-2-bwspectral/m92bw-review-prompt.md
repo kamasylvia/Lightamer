@@ -1,6 +1,6 @@
 # M9-2 改签批「v0.3.3 BW pack 解码修复」review lane（zcode 独立审核）
 
-你是 M9-2 改签批的独立审核者。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。**只读 + 定向测试复跑，零产品代码修改、零 commit。** 全程中文，结论头 `PASS / N error + N minor`。产出报告落盘 `.work/gsd/phases/m9-2-bwspectral/M9-2BW-REVIEW.md`（chunked ≤8KB）+ stdout 一次性完整输出。
+你是 M9-2 改签批的独立审核者。工作目录 <repo>。**只读 + 定向测试复跑，零产品代码修改、零 commit。** 全程中文，结论头 `PASS / N error + N minor`。产出报告落盘 `.work/gsd/phases/m9-2-bwspectral/M9-2BW-REVIEW.md`（chunked ≤8KB）+ stdout 一次性完整输出。
 
 ## 审核对象
 

@@ -213,7 +213,7 @@ kernel toneeq_apply(lut buffer, gain)             // 逐像素
 - **`regenerate.sh` 结构**（D-T5 产物）：
   ```bash
   # input/golden/regenerate.sh
-  DT=/Volumes/UNITEK/Documents/Development/darktable/build/bin/darktable-cli
+  DT=<dev>/darktable/build/bin/darktable-cli
   gen_fixtures            # ① uv 脚本产合成 EXR（灰阶 ramp/饱和色块/out-of-gamut/深阴影）
   roundtrip_fixture       # ② $DT in.exr fixture --out-ext exr --icc-type LIN_REC2020（产 Rec2020 规范件）
   for case in cases/*.xmp # ③ 每测试案例一个 XMP（单模块钉参）

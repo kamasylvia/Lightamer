@@ -1,12 +1,12 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
-2026-10-21 17:47:58.150 Lightamer[84833:2116945] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/com.kamasylvia.lightamer.savedState
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+2026-10-21 17:47:58.150 Lightamer[84833:2116945] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to $TMPDIR/com.kamasylvia.lightamer.savedState
 Test Suite 'Selected tests' started at 2026-10-21 17:47:58.542.
 Test Suite 'LightamerTestsApp.xctest' started at 2026-10-21 17:47:58.542.
 Test Suite 'LensDefaultsWiringTests' started at 2026-10-21 17:47:58.542.
 Test Case '-[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LensDefaultsWiringTests.swift:80: error: -[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain] : XCTAssertEqual failed: ("off") is not equal to ("lensfun") - RED LEG (pre-wiring): the load chain must carry the auto-applied source
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LensDefaultsWiringTests.swift:83: error: -[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain] : XCTAssertEqual failed: ("nil") is not equal to ("Optional(16.0)") - RED LEG (pre-wiring): EXIF must ride the seed
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LensDefaultsWiringTests.swift:84: error: -[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain] : XCTAssertNotNil failed - RED LEG (pre-wiring): the loaded document must RESOLVE
+<repo>/Tests/LightamerTests/LensDefaultsWiringTests.swift:80: error: -[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain] : XCTAssertEqual failed: ("off") is not equal to ("lensfun") - RED LEG (pre-wiring): the load chain must carry the auto-applied source
+<repo>/Tests/LightamerTests/LensDefaultsWiringTests.swift:83: error: -[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain] : XCTAssertEqual failed: ("nil") is not equal to ("Optional(16.0)") - RED LEG (pre-wiring): EXIF must ride the seed
+<repo>/Tests/LightamerTests/LensDefaultsWiringTests.swift:84: error: -[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain] : XCTAssertNotNil failed - RED LEG (pre-wiring): the loaded document must RESOLVE
 Test Case '-[LightamerTestsApp.LensDefaultsWiringTests testCoordinatorLoadSeedsLensThroughRealLoadChain]' failed (2.241 seconds).
 Test Suite 'LensDefaultsWiringTests' failed at 2026-10-21 17:48:00.783.
 	 Executed 1 test, with 3 failures (0 unexpected) in 2.241 (2.241) seconds

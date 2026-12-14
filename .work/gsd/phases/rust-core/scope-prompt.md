@@ -7,7 +7,7 @@
 你这条 lane 只做盘点，不做设计，不改任何代码。
 
 事实线索（先核实再用）：
-- 官方 darktable 源码在本机 `/Volumes/UNITEK/Documents/Development/darktable`（master，无 remote）。**功能基线以它为准**，不要拿别的分支。
+- 官方 darktable 源码在本机 `<dev>/darktable`（master，无 remote）。**功能基线以它为准**，不要拿别的分支。
 - darktamer 是用户的 darktable 分叉：GitHub `kamasylvia/darktamer`（2026-11-20 有推送），本机没有副本。
 - Lightamer 现有功能：`LightamerIOP/Sources/`（iop 模块与 `.metal` 着色器）、`LightamerCore/Sources/`、`App/Sources/Lightamer/`；项目约定见仓库 `AGENTS.md`；已有的对标笔记在 `.work/gsd/research/` 与 `research/` 下。
 
@@ -15,7 +15,7 @@
 
 **Q1 darktable 的功能面。** 按功能域列表，每个域列出它的组成。至少覆盖：iop 模块全量（`src/iop/` 下每一个，名字、用途一句话、源码行数、是否依赖外部库）、lighttable 与选片、导入、导出格式与流程、标签与颜色标签与评分、样式（styles）与预设、蒙版、混合、色彩管理与显示变换、暗房之外的模式（打印、联机拍摄、地图、幻灯片）、HDR 与全景、修饰类（retouch、liquify）、LUT、脚本（Lua）、主题与快捷键、首选项。每个域给出源码位置和大致行数，作为工作量的粗略量级。
 
-**Q2 darktamer 的自定义功能。** darktamer 相对官方 darktable 多了什么、改了什么。做法：优先用 GitHub API（先查它的 fork 来源，再用 compare 接口列出相对上游的提交和改动文件）。API 拿不到足够信息时，可以做一次**部分浅克隆**：`git clone --filter=blob:none --depth 300 git@github.com:kamasylvia/darktamer.git`，放在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/darktamer`。不运行其中任何东西。结束时报告这个目录的大小；超过 300 MB 就删掉并在报告里说明。输出一张表：每个自定义功能一条，写它改了哪些文件、是新增模块还是改动现有模块、是否有 UI 部分、是否依赖平台能力。
+**Q2 darktamer 的自定义功能。** darktamer 相对官方 darktable 多了什么、改了什么。做法：优先用 GitHub API（先查它的 fork 来源，再用 compare 接口列出相对上游的提交和改动文件）。API 拿不到足够信息时，可以做一次**部分浅克隆**：`git clone --filter=blob:none --depth 300 git@github.com:kamasylvia/darktamer.git`，放在 `<spike>/refs/darktamer`。不运行其中任何东西。结束时报告这个目录的大小；超过 300 MB 就删掉并在报告里说明。输出一张表：每个自定义功能一条，写它改了哪些文件、是新增模块还是改动现有模块、是否有 UI 部分、是否依赖平台能力。
 
 **Q3 Lightamer 现状对照。** 对 Q1 的每个 iop 模块和每个功能域，标明 Lightamer 今天有没有：有、部分、没有。给出对应文件。「部分」要写清差什么。
 
@@ -36,7 +36,7 @@
 - 仓内只写 `.work/gsd/phases/rust-core/` 下的文件：`FEATURE-SCOPE.md`、`FEATURE-SCOPE-TABLES.md`（大表）、`scope-review.log`、`omp-scope-summary.md`。
 - 只读官方 darktable 源码目录，不改它。产品树零改动。零 commit，零 push。
 - 不构建、不跑测试、不开图形程序。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 总墙钟不超过 100 分钟，含自审。到点交已有结果，标明没完成的部分。
 
 ## 交付

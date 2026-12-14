@@ -19,7 +19,7 @@ PASS / 3 error + 12 minor
 - 证据：`LightamerCore/Sources/Film/SpectralGrainSublayer.swift:33-34` 注释自称"Upstream's fixed reference scale (µm — `SF_GRAIN_REF_UM`)"，值 `47.0`；上游 `git show 4d1fb6a95b:src/common/spektra_core.h:326` = `#define SF_GRAIN_REF_UM 10.0f`；`pix_ref` 消费链上游 `spektra_sim.c:2546-2548/2574-2575`（`pix_ref = ref_um²`，`npart = pix_ref / max(a_grain,1e-4)`）。
 - 影响：`pix_ref` 2209 vs 100（22×），`npart` 反解全错；`Tests/LightamerTests/SpectralGrainDeriveTests.swift:92-123` 用 47² 自洽重算 expected（错值钉死，单测全绿但对照错的真值）。
 - 同文件其余公式亲核正确（d_ref/sig/denom/a_grain 与 `spektra_sim.c:2571-2575` 一致；A48 = π·24² 一致）。
-- 复现：`git -C /Volumes/UNITEK/Documents/Development/darktable show 4d1fb6a95b:src/common/spektra_core.h | grep -n GRAIN_REF` vs `sed -n '31,36p' LightamerCore/Sources/Film/SpectralGrainSublayer.swift`。
+- 复现：`git -C <dev>/darktable show 4d1fb6a95b:src/common/spektra_core.h | grep -n GRAIN_REF` vs `sed -n '31,36p' LightamerCore/Sources/Film/SpectralGrainSublayer.swift`。
 - 处置：47→10 + 单测 expected 同改；若执行 lane 能指出 47 的另一上游出处则降级（本审按引用源 10.0 判错）。
 
 ### E2 C 收敛是死面：caption 承诺收敛，picker 数据源从未切换

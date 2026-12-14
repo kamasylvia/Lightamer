@@ -1,10 +1,10 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
 Test Suite 'Selected tests' started at 2026-10-31 10:40:12.907.
 Test Suite 'LightamerTestsLayers.xctest' started at 2026-10-31 10:40:12.908.
 Test Suite 'LayerCompositeTests' started at 2026-10-31 10:40:12.908.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOffTransposedFrameMatchesTheUntransposedLookup]' started.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOffTransposedFrameMatchesTheUntransposedLookup]' passed (0.216 seconds).
-Test Case '-[LightamerTestsLay/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/FilmLegTests.swift:574: eTest Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed]' passed (8.621 seconds).
+Test Case '-[LightamerTestsLay<repo>/Tests/LightamerTests/FilmLegTests.swift:574: eTest Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed]' passed (8.621 seconds).
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup]' started.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup]' passed (0.110 seconds).
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeSurvivesActivatedRotationAndCrop]' started.

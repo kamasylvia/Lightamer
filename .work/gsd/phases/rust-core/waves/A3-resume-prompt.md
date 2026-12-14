@@ -6,7 +6,7 @@
 
 **原来那份任务书全文有效，先完整读一遍。** 下面只写续做要知道的状态和此后的变化。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**不写任何像素处理**，不碰 `dt-core` 和 `dt-api`。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**不写任何像素处理**，不碰 `dt-core` 和 `dt-api`。
 
 ## 塔台看到的状态
 

@@ -48,7 +48,7 @@
 
 ## 执行环境注记（L009）
 
-- 本仓库与常规工作卷 = `/Volumes/UNITEK`（USB HDD）。所有计时 fixture 建在
+- 本仓库与常规工作卷 = `<ext>`（USB HDD）。所有计时 fixture 建在
   `FileManager.temporaryDirectory`（内置 SSD）；跨机器复测口径：任何门数字必须在内置
   SSD 上复核后钉（本表即 SSD 复核值）。
 

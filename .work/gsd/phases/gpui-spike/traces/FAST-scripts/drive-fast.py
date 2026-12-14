@@ -8,7 +8,7 @@ usage: drive-fast.py <tag> <script> [ENV=VAL ...]
 """
 import os, subprocess, sys, time
 
-WS = "/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike"
+WS = "<gpui-spike>"
 BIN = os.environ.get("PROTO_BIN", WS + "/target/debug/lightamer_gpui_proto")
 PROBE = WS + "/measure/frameprobe"
 OUT = WS + "/runs30/fast"

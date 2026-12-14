@@ -37,7 +37,7 @@ files_modified:
 - **OQ-4**：对话框默认 = **复制**；「记住我的选择」存 UserDefaults，设置页可改可重置
   （设置页 UI 族归 M2-3/M2UIW-05，本 plan 落 UserDefaults 键与读写缝）；单次对话框可改。
 - **OQ-5**：软链接导入默认**相对链接**（同卷 = 卷相对路径 + volume UUID，免疫挂载点
-  改名——`/Volumes/UNITEK` L009 场景）；跨卷降级**绝对 + volume UUID**；stale = 路径
+  改名——`<ext>` L009 场景）；跨卷降级**绝对 + volume UUID**；stale = 路径
   不存在或 UUID 不符；relink 数据面本 plan 落（Inspector 批量 relink UI 归 M2-3）。
 - **OQ-12**：白名单默认面 = LibrarySchema 常量（Alcedo 十种 ∪ `.pef/.orf/.rwl/.iiq`）；
   可配宿主 = **全局 Settings（UserDefaults `library.import.rawExtensions`，跨项目

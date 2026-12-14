@@ -12,7 +12,7 @@ set -u
 em() { print -u2 "run-one-f0p1: $*" }
 label="$1"; shift
 bin="$1"; shift
-runlog="/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/f0prime-prod/probe/logs/$label"
+runlog="<repo>/.work/gsd/phases/f0prime-prod/probe/logs/$label"
 mkdir -p "$runlog"
 FIXTURES=/tmp/nsmenu-spike-fixtures
 

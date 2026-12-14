@@ -1,7 +1,7 @@
 BUNDLE|App|1042/6/1|peakRSS=1896MB|618s|sampling=time
   ↳ App FAILED（fail；host exit=1 仅参考）— 完整输出: /tmp/la-direct-tests-App.log
 Test Case '-[LightamerTestsApp.FilmPanelSpectralUITests testPanelSourceCarriesNoAdaptationControlFace]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/FilmPanelSpectralUITests.swift:326: error: -[LightamerTestsApp.FilmPanelSpectralUITests testPanelSourceCarriesNoAdaptationControlFace] : XCTAssertFalse failed - the film panel must expose no adaptation control (token surface)
+<repo>/Tests/LightamerTests/FilmPanelSpectralUITests.swift:326: error: -[LightamerTestsApp.FilmPanelSpectralUITests testPanelSourceCarriesNoAdaptationControlFace] : XCTAssertFalse failed - the film panel must expose no adaptation control (token surface)
 Test Case '-[LightamerTestsApp.FilmPanelSpectralUITests testPanelSourceCarriesNoAdaptationControlFace]' failed (3.232 seconds).
 Test Suite 'FilmPanelSpectralUITests' failed at 2026-10-28 00:47:04.225.
 --

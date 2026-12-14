@@ -72,7 +72,7 @@ D3 写「SQLite 单项目文件 = db + manifest」、M2LIB-01 写「`<stem>` 库
 - **理由**：Alcedo 引用式导入有实锤痛点（删源文件无法 relink、调整丢失——其 KNOWN_ISSUES v0.2.3；我们的软链接模式已内置 stale 检测修复，但对新手复制仍是最不可破坏的选择）；RAW 素材体积大，进阶用户可勾「记住=软链接」一次到位。三方式实现约束（M2LIB-07①②③：同卷 rename 优先跨卷回退、逐文件校验、stale 检测）已由需求钉死，不在本 OQ 重开。
 
 ### OQ-5 软链接相对/绝对策略（M2LIB-07③，L009 卷型教训）
-- **A（推荐）**：默认**相对链接**（项目文件与源同盘时免疫挂载点改名——本机 `/Volumes/UNITEK` USB 盘挂载点可变即 L009 场景）；跨卷无法相对时自动降级**绝对链接 + 记录卷 volume UUID**；打开项目时校验（stale = 路径不存在或 UUID 不符），Inspector 侧提供批量 relink 入口（重选文件夹重建链接）。
+- **A（推荐）**：默认**相对链接**（项目文件与源同盘时免疫挂载点改名——本机 `<ext>` USB 盘挂载点可变即 L009 场景）；跨卷无法相对时自动降级**绝对链接 + 记录卷 volume UUID**；打开项目时校验（stale = 路径不存在或 UUID 不符），Inspector 侧提供批量 relink 入口（重选文件夹重建链接）。
 - B：全绝对路径（Alcedo `image_path` 做法）——搬卷即断，零归因信息。
 - C：全相对——跨卷直接拒绝，功能面残缺。
 - **理由**：A 用 volume UUID 把「断了」升级成「知道为什么断、可修」；实现面只多一列元数据，检测/修复语义明确。
@@ -136,7 +136,7 @@ M2-2 行含「Album Inspector」，M2-3 行也含「图库 = 网格 + Album Insp
 - Core 新目录 `LightamerCore/Sources/Library/`：`ProjectDocument`（包开关/迁移）+ `LibrarySchema`（DDL 冻结面）+ `LibraryStore`（actor 单写者）+ `ImportService`（三方式 + 过滤白名单 + 进度）+ `ExifSearchIndexer`（物化列 + 折叠词表 + FTS rebuild）+ `InspectorQueries`（分组/Activity/Overview）。
 - `LibrarySchema` 版本化照 `SessionIndexSchema` 三分语义（absent→fresh / 迁移 / REFUSE），但项目库不可整体重建——迁移表驱动 + 迁移前自动 backup API 快照。
 - L013 纪律延续：一切入包 UInt64 哈希 = DECIMAL TEXT。
-- 测试 fixture：真实 C1 Session 目录（含 `.ARW`+`.ARW.xmp` 对，M2LIB-03 AC③指定 `/Volumes/UNITEK/.../Capture/RAW`）。
+- 测试 fixture：真实 C1 Session 目录（含 `.ARW`+`.ARW.xmp` 对，M2LIB-03 AC③指定 `<ext>/.../Capture/RAW`）。
 
 ## Deferred Ideas
 

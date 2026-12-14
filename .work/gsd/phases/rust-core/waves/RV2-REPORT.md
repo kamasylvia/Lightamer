@@ -173,4 +173,4 @@ C11–C14（opposed/segmentation、cacorrect 帧 buf、decode pipe_input、engin
 
 ## 9. 自审
 
-自审任务书（派给独立只读 omp 实例，日志由它自写 RV2-review.log）：从 A3 表随机抽 8 行、B1 表随机抽 10 条（抽法与种子写进日志正文），对着源码逐条重核"现在的保护"与"热路径证据 / 数值风险类"；核 A1 标 vacuous 的每一族确实空（本报告判 vacuous=0 处，核对 TSV 无 vacuous 行）。只读：不跑 cargo、不运行 rust-anything 的任何子命令、上游只许 `git show 0217b5f1d5:对应路径`、严禁触碰 `/Volumes/UNITEK/Documents/Development/darktable` 与 darktamer、不开图形界面、不启动基线二进制、不读图、不读凭据、不碰用户照片库（路径见任务书，不入库）、不改任何文件。首行只写 `PASS / N error + N minor` 或 `FAIL / N error + N minor`（有 error 即 FAIL）；正文条目带编号，条数与首行一致；合法 UTF-8。收下三核：首行结论头、编号条数==首行数、`perl -MEncode` UTF-8 判。
+自审任务书（派给独立只读 omp 实例，日志由它自写 RV2-review.log）：从 A3 表随机抽 8 行、B1 表随机抽 10 条（抽法与种子写进日志正文），对着源码逐条重核"现在的保护"与"热路径证据 / 数值风险类"；核 A1 标 vacuous 的每一族确实空（本报告判 vacuous=0 处，核对 TSV 无 vacuous 行）。只读：不跑 cargo、不运行 rust-anything 的任何子命令、上游只许 `git show 0217b5f1d5:对应路径`、严禁触碰 `<dev>/darktable` 与 darktamer、不开图形界面、不启动基线二进制、不读图、不读凭据、不碰用户照片库（路径见任务书，不入库）、不改任何文件。首行只写 `PASS / N error + N minor` 或 `FAIL / N error + N minor`（有 error 即 FAIL）；正文条目带编号，条数与首行一致；合法 UTF-8。收下三核：首行结论头、编号条数==首行数、`perl -MEncode` UTF-8 判。

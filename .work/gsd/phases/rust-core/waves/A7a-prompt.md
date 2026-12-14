@@ -6,7 +6,7 @@
 
 用户的裁决（已定，不要重开）：
 
-- **框架学 LightCraft，一切皆命令。** 界面、命令行、MCP 今后都只走同一个入口。它的源码在本机 `/Volumes/UNITEK/Documents/Development/lightcraft`，只读，许可证是 MIT 或 Apache-2.0，骨架可以改造取用，取用要在 `NOTICE` 里署名。
+- **框架学 LightCraft，一切皆命令。** 界面、命令行、MCP 今后都只走同一个入口。它的源码在本机 `<dev>/lightcraft`，只读，许可证是 MIT 或 Apache-2.0，骨架可以改造取用，取用要在 `NOTICE` 里署名。
 - **形态已经改过一次**（`PLAN-AMENDMENTS.md` 的 A-17，先读）：不做消息管道，不做带超时的远程查询。`dt-engine` 的 `execute` 是唯一入口；读状态直接拿快照；事件是状态变更的通知；费时间的活是作业，不放在命令里做。
 - **修改历史只存会话数据库**（A-15）。数据库是 B12′ 的事，**这一波数据全放内存**，不建任何文件，不引入 SQLite。
 - **核心里不写模块名单。** `check-no-iop-names` 查的四个目录里有 `dt-engine`，你的源码和测试里不许出现任何 darktable 模块名，要模块就用假名字，或者运行时从注册表里取（见下面第 7 节的提醒）。
@@ -25,7 +25,7 @@
   - `crates/engine/src/activity.rs`（438 行）：长活的登记、进度、取消。
 - `.work/gsd/phases/rust-core/waves/VERIFY.md` 的 A6 一节（塔台核完 A6 之后才有）。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录（塔台派你时是 `1fcbbeab`）。全程中文，代码注释和标识符英文，commit message 英文。这一波**只有引擎层的分发口和编辑类命令**：没有像素，没有数据库，没有文件，没有界面。
+工作目录 `<repo>`。HEAD 先亲核并记录（塔台派你时是 `1fcbbeab`）。全程中文，代码注释和标识符英文，commit message 英文。这一波**只有引擎层的分发口和编辑类命令**：没有像素，没有数据库，没有文件，没有界面。
 
 ## 要做的
 
@@ -132,7 +132,7 @@
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不运行 `darktable`，不下载安装任何软件，不安装任何编译目标。不在 LightCraft 的目录里运行任何东西。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。这一波不需要任何样张。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。这一波不需要任何样张。
 - 机器上可能有别人同时在跑的 `darktable-cli` 或别的 omp 会话，不是你的，不碰；守卫不过就等它过了再构建。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。

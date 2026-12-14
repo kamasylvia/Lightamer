@@ -1,6 +1,6 @@
 # spektra-module P1 replan lane（omp）
 
-你是 spektra-module P1 的 replanner。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文。**只改 `.work/gsd/phases/spektra-module/PLAN.md`（原地重写为 v2），零产品代码、零构建、零 commit（orchestrator 代提交）。**
+你是 spektra-module P1 的 replanner。工作目录 <repo>。全程中文。**只改 `.work/gsd/phases/spektra-module/PLAN.md`（原地重写为 v2），零产品代码、零构建、零 commit（orchestrator 代提交）。**
 
 ## 输入
 

@@ -1,7 +1,7 @@
 # R1 — gpui-fast 框架本体侦察
 
 调研时间 2026-11-25。只读：未编译、未启动图形程序、未提交。
-第一手材料 = 本机 crate 缓存 `/Volumes/UNITEK/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gpui-fast-0.1.19/`（下文路径省略该前缀）；仓库/发布数据 = GitHub API 与 crates.io API（2026-11-25 拉取）。
+第一手材料 = 本机 crate 缓存 `<ext>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/gpui-fast-0.1.19/`（下文路径省略该前缀）；仓库/发布数据 = GitHub API 与 crates.io API（2026-11-25 拉取）。
 
 ## §0 一页结论
 

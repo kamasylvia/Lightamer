@@ -1,14 +1,14 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
 Test Suite 'Selected tests' started at 2026-10-31 10:37:16.885.
 Test Suite 'LightamerTestsLayers.xctest' started at 2026-10-31 10:37:16.885.
 Test Suite 'LayerCompositeTests' started at 2026-10-31 10:37:16.885.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOffTransposedFrameMatchesTheUntransposedLookup]' started.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOffTransposedFrameMatchesTheUntransposedLookup]' passed (0.224 seconds).
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LayerCompositeTests.swift:859: error: -[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed] : XCTAssertLessThan failed: ("0.7254902") is not less than ("0.02") - empty-stack film-on transposed output must match the pointwise lookup (max Δ 0.7254902)
+<repo>/Tests/LightamerTests/LayerCompositeTests.swift:859: error: -[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed] : XCTAssertLessThan failed: ("0.7254902") is not less than ("0.02") - empty-stack film-on transposed output must match the pointwise lookup (max Δ 0.7254902)
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmOnEmptyStackTransposedMatchesUntransposed]' failed (14.564 seconds).
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LayerCompositeTests.swift:1000: error: -[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup] : XCTAssertLessThan failed: ("0.7254902") is not less than ("0.02") - composite transposed film output must match the pointwise lookup (max Δ 0.7254902)
+<repo>/Tests/LightamerTests/LayerCompositeTests.swift:1000: error: -[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup] : XCTAssertLessThan failed: ("0.7254902") is not less than ("0.02") - composite transposed film output must match the pointwise lookup (max Δ 0.7254902)
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeFilmTransposedFrameMatchesTheUntransposedLookup]' failed (0.100 seconds).
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeSurvivesActivatedRotationAndCrop]' started.
 Test Case '-[LightamerTestsLayers.LayerCompositeTests testCompositeSurvivesActivatedRotationAndCrop]' passed (0.010 seconds).

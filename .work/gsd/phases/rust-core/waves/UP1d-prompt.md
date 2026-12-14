@@ -6,15 +6,15 @@ B3-0b 把解码 crate 的元数据填进了管线的 `ImageInfo`（黑位、白�
 
 这是去马赛克之前要做的：去马赛克的提交函数要读图像事实里的 CFA 图案、四拜耳标志、单色标志，填错了它就会选错算法。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是塔台的最新记账提交，先亲核。工作树里 `waves/` 下的任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD 是塔台的最新记账提交，先亲核。工作树里 `waves/` 下的任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
 - **只跟影响像素和提交数据的改动**。图形界面的不跟；OpenCL 的不跟；DNG 增益图不做（A-27）；凡是我们现在就拒绝的输入（非 CFA、多分量的 sRAW、线性 RAW），只改了那些路的改动不跟，并在报告里列出。
-- 阶段 0 只保证解 A7R5（A-27）。**取样只用** `~/Library/Application Support/Lightamer/TestRAW/` 下的两张索尼 ARW：`7RM5-LosslessCompressedLarge.ARW` 和 `ColorChecker.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
-- 参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，`HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线新，**不要读它**。
+- 阶段 0 只保证解 A7R5（A-27）。**取样只用** `~/Library/Application Support/Lightamer/TestRAW/` 下的两张索尼 ARW：`7RM5-LosslessCompressedLarge.ARW` 和 `ColorChecker.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
+- 参考源码只读，在 `<spike>/refs/dt-master`，`HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线新，**不要读它**。
 - **C 的边界**（用户 2026-11-29 裁决）：产品里的功能代码全是 Rust。解码 crate 里那一层很薄的 C++ 接口是包着 rawspeed 的，不动。
 - rawspeed 的钉子不变（`0c16fee77`）。
 

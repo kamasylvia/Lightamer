@@ -17,8 +17,8 @@
 
 **先读这两个技能文件，并照做**（全程有效）：
 
-- `/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`
-- `/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`（它的 `references/` 各章按需要读）
+- `~/.agents/skills/ponytail/SKILL.md`
+- `~/.agents/skills/rust-best-practices/SKILL.md`（它的 `references/` 各章按需要读）
 
 两个技能打架的地方按这个来：公开的项写 `///` 文档注释，其余的 `//` 注释只写代码表达不了的「为什么」；错误类型保持手写，不引入 `thiserror` / `anyhow`。不跟两条：一个测试只断言一件事（我们是一条行为一个测试，可以多处断言）；用类型编码状态。项目自己的门优先：六条不崩溃 lint、分层检查、许可证清单、rustdoc 零警告、`cargo fmt`。没人要的代码不写：不为以后的波预先留字段、函数或配置项。
 
@@ -28,9 +28,9 @@
 - `docs/PIPELINE.md`（仓库根下）的「行带流式」一节。`streaming-research/RESEARCH.md` 的 §3.6 到 §3.8 和 §5（接在哪里）。
 - 管线交出来的接口：`crates/lightamer-pipeline/src/stream.rs`（`Pipe::render_stream`、`plan_stream`、`StreamPiece`、`StreamSummary`）、`spill.rs`（`StreamSink`、`StreamedOutput`）、`render.rs`（`RenderError` 的各个变体）。
 - 引擎：`crates/lightamer-engine/src/render.rs`（输入来源、渲染作业、结果的保留）、`engine.rs`、`jobs.rs`。
-- Lumen RAW 的源码，**只读**，在 `/Volumes/UNITEK/Documents/Development/lumen-raw`：`lumen/large_image.py` 的 `process`（放得下就整帧、放不下就条带或方块）和 `lumen/engine.py:1222-1237`（什么时候自动转流式）。不构建、不运行、不 pull。
+- Lumen RAW 的源码，**只读**，在 `<dev>/lumen-raw`：`lumen/large_image.py` 的 `process`（放得下就整帧、放不下就条带或方块）和 `lumen/engine.py:1222-1237`（什么时候自动转流式）。不构建、不运行、不 pull。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 

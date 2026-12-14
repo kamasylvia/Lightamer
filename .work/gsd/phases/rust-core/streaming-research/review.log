@@ -11,7 +11,7 @@ PASS / 0 error + 6 minor
 
 **M2・minor・§1.2・`ls crates/` 28 个**
 - 笔记称：`ls crates/` 28 个 crate。
-- 原文实际：`ls /Volumes/UNITEK/Documents/Development/lightcraft/crates/ | wc -l` = 29（catalog codecs color denoise denoise-core develop engine faces fetch film geocode geom gpu inpaint lensdb mcp merge meta pipeline preview raster raw scenes segment slideshow sysmem testkit ui-egui wincolor）。
+- 原文实际：`ls <dev>/lightcraft/crates/ | wc -l` = 29（catalog codecs color denoise denoise-core develop engine faces fetch film geocode geom gpu inpaint lensdb mcp merge meta pipeline preview raster raw scenes segment slideshow sysmem testkit ui-egui wincolor）。
 - 判定理由：数量差一（疑新增 crate 致漂移），“无 stream/strip 模块”的实质结论复跑成立（`ls pipeline/src`、`raster/src` grep `stream|strip|scanline|tiling` 均零命中，exit 1）。记 minor。
 
 **M3・minor・§1.2・`export/prepare.rs:184-193` 与 `export/batch.rs:100-103` 路径**

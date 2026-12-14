@@ -22,7 +22,7 @@
 - 子模块 `external/rawspeed/`（只读）：缩略图的接口（搜 `decodeThumbnail`、`Thumbnail`、`ThumbDataType`）。
 - `PLAN-B.md` 里 B15 那张卡（内嵌缩略图的快路径要怎样用 `--thumb` 这个探针）。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 

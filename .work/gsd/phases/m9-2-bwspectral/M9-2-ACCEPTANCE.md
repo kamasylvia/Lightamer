@@ -54,7 +54,7 @@ monitor 零 kill);拼装缝 40 文件对账零孤儿。
 
 ## §2 数据自建红线核
 
-- **零复制(hash 级)**:FilmProfilesBW 全部 9 文件 sha256 vs `Resources/FilmProfiles/`(CC 包)与 `/Volumes/UNITEK/.../SpektraLab/engine/resources/` 全量 JSON/NOTICE 对照——**9/9 零命中**。
+- **零复制(hash 级)**:FilmProfilesBW 全部 9 文件 sha256 vs `Resources/FilmProfiles/`(CC 包)与 `<ext>/.../SpektraLab/engine/resources/` 全量 JSON/NOTICE 对照——**9/9 零命中**。
 - **零复制(谱值级)**:上游 `camera_filters.hpp` 在本地 SpektraLab/AlcedoStudio 均不存在(RESEARCH 引用路径本地不可达)——退守 hash 全对照 + 谱值结构抽验;BW 四卷 log_sensitivity 结构与 CC 包(三通道异值)本质异型,复制不可能。
 - **NOTICE 来源登记**:8 源(5 datasheet PDF + B-3 scan + W2 双 PDF 组 + Repacholi 文本锚)全部 URL/出版物号/sha256 在案;**PDF 零入仓**(repo 内无 .pdf,find 核验)。
 - **CC 包冻结**:`git diff af446612..HEAD -- Resources/FilmProfiles/` 零命中 ✓。

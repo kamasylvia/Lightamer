@@ -1,6 +1,6 @@
 # 首启界面改为图库优先（omp 执行）
 
-你是「首启图库优先」UX 改造执行者。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文，commit 英文。当前 HEAD = 最新，全套基线见最近 --all 终值。
+你是「首启图库优先」UX 改造执行者。工作目录 <repo>。全程中文，commit 英文。当前 HEAD = 最新，全套基线见最近 --all 终值。
 
 ## 用户指令
 

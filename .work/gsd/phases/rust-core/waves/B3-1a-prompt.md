@@ -11,13 +11,13 @@ B3 这一波转写 darktable 的 raw 头段四个模块（`rawprepare` / `hotpix
 
 **这份状态是渲染时的临时量，不落库、不跨请求保留**（用户 2026-11-28 明确问过，答案是「不用数据库」）。库里只存用户的编辑历史。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD = `1b6b17a9`（先亲核；工作树里 `waves/VERIFY.md` 有塔台没提交的改动，不是你的，别碰）。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD = `1b6b17a9`（先亲核；工作树里 `waves/VERIFY.md` 有塔台没提交的改动，不是你的，别碰）。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
-- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。
+- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `<spike>/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。
 - 这一段用合成数据，不用样张。不碰用户的照片库。
 
 ## 先读

@@ -17,7 +17,7 @@ Q3a reverse control (gate forced to always run content checks):
 Command: CI=1 cargo test -p lightamer-catalog --test verify --locked verify_reports_torn_table_page_as_integrity_finding
 Temp change: src/verify.rs line 105 to (let integrity_failed = false, TEMP-Q3a), reverted after.
 Output:
-   Compiling lightamer-catalog v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-catalog)
+   Compiling lightamer-catalog v0.1.0 (<repo>/crates/lightamer-catalog)
     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.76s
      Running tests/verify.rs (target/debug/build/lightamer-catalog/9d72c9f8f41c7b97/out/verify-9d72c9f8f41c7b97)
 
@@ -43,7 +43,7 @@ Q3b reverse control (query-failure arm silenced):
 Command: CI=1 cargo test -p lightamer-catalog --test verify --locked verify_reports_torn_table_page_as_integrity_finding
 Temp change: src/verify.rs Err arm to bare return (TEMP-Q3b), reverted after.
 Output:
-   Compiling lightamer-catalog v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-catalog)
+   Compiling lightamer-catalog v0.1.0 (<repo>/crates/lightamer-catalog)
     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.88s
      Running tests/verify.rs (target/debug/build/lightamer-catalog/9d72c9f8f41c7b97/out/verify-9d72c9f8f41c7b97)
 
@@ -68,7 +68,7 @@ Verdict: red as designed (gate sees empty findings, first content check ? turns 
 Post-restore green run:
 Command: CI=1 cargo test -p lightamer-catalog --test verify
 Output:
-   Compiling lightamer-catalog v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-catalog)
+   Compiling lightamer-catalog v0.1.0 (<repo>/crates/lightamer-catalog)
     Finished `test` profile [unoptimized + debuginfo] target(s) in 0.70s
      Running tests/verify.rs (target/debug/build/lightamer-catalog/9d72c9f8f41c7b97/out/verify-9d72c9f8f41c7b97)
 

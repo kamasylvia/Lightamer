@@ -17,10 +17,10 @@
 - `.work/gsd/phases/gpui-fast-scout/` 与 `.work/gsd/phases/gpui-viewport/`：界面的能力边界，只在涉及核心接口时参考。
 
 资料位置：
-- **官方 darktable 源码是一份干净的工作树**：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（上游 `master`，提交 `679d594f5d`，2026-11-22）。读它。
-- **不要读** `/Volumes/UNITEK/Documents/Development/darktable` 的工作目录，那是 darktamer 分叉的工作树。
-- rawspeed 已编好：`/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/`（`build/` 里有静态库，`rawspeed/` 是源码，`shim/` 是 C ABI 垫片）。
-- 上一条 Rust spike 的工作区：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/`。`out/bin/` 里有可直接运行的可执行文件，其中 `s1-ciraw` 用 Core Image 解码并渲染到全分辨率；源码副本在仓内 `.work/gsd/phases/rust-core/SPIKE-RUST-APPLE-src/`。
+- **官方 darktable 源码是一份干净的工作树**：`<spike>/refs/dt-master`（上游 `master`，提交 `679d594f5d`，2026-11-22）。读它。
+- **不要读** `<dev>/darktable` 的工作目录，那是 darktamer 分叉的工作树。
+- rawspeed 已编好：`<dev>/Lightamer-rawspeed-spike/`（`build/` 里有静态库，`rawspeed/` 是源码，`shim/` 是 C ABI 垫片）。
+- 上一条 Rust spike 的工作区：`<spike>/`。`out/bin/` 里有可直接运行的可执行文件，其中 `s1-ciraw` 用 Core Image 解码并渲染到全分辨率；源码副本在仓内 `.work/gsd/phases/rust-core/SPIKE-RUST-APPLE-src/`。
 - CC0 样张：`~/Library/Application Support/Lightamer/TestRAW/`。
 
 ## 要做的七件事
@@ -62,8 +62,8 @@
 ## 纪律
 
 - 仓内只写 `.work/gsd/phases/rust-core/` 下的文件：`CORE-DESIGN.md`、`CORE-DESIGN-TABLES.md`、`decode-oracle-evidence/`（命令、脚本、输出、校验和）、`decode-spike-src/`（spike 程序源码，不含构建产物）、`core-design-review.log`、`omp-core-design-summary.md`。产品树零改动。零 commit，零 push。
-- spike 程序放在仓外 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/` 下新建的子目录里。
-- **不碰用户照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。样张只用 CC0 目录里的。
+- spike 程序放在仓外 `<spike>/` 下新建的子目录里。
+- **不碰用户照片库** `<photo-library>`：不读、不列目录。样张只用 CC0 目录里的。
 - **只运行 `darktable-cli`，不打开图形界面，不合成输入事件。**
 - 机器：构建前跑一次 `Scripts/machine-guard.sh` 并记录结果。编译并行度 6 以内。不同时跑两个编译。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 网络：模型调用走已给定的代理环境变量。下载和 `cargo` 拉依赖先直连，失败再单独给那一条命令加代理。

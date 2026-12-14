@@ -5,7 +5,7 @@
 #   (a) remount attack: switch sidebar page, click the button again → ACA again
 #   (b) crosstalk: close window, ⌘, reopen → default page (语言与主题), NOT ACA
 set -uo pipefail
-SHOT_DIR="/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/r12-repairs/acceptance-2"
+SHOT_DIR="<repo>/.work/gsd/phases/r12-repairs/acceptance-2"
 APP="$HOME/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app"
 FIX="$SHOT_DIR/fixture-imgs"
 
@@ -65,7 +65,7 @@ tell application "System Events" to tell process "Lightamer"
   delay 2.5
   keystroke "g" using {command down, shift down}
   delay 1
-  keystroke "/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/r12-repairs/acceptance-2/fixture-imgs"
+  keystroke "<repo>/.work/gsd/phases/r12-repairs/acceptance-2/fixture-imgs"
   delay 0.5
   keystroke return
   delay 1

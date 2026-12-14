@@ -201,7 +201,7 @@ Alcedo 修法②③的对应检查：面板值所有权（我方 `mode: @State` 
 | S-2 | **minor-2 strerror clobber 一行重整**（`strerror(errno)` 求值先于 `errno == EEXIST` 判读——POSIX 不保证保全；防覆盖语义不损） | `ExportRenderer.promoteExclusive`（errno 先存 local 再 strerror） | 登记顺路；**VALIDATION 原路由 =「随下一 Export 波」**——plan 裁量：本波顺路（一行 + 显式申报）或让渡下一 Export 波，二选一显式申报勿静默 |
 | S-3 | **S2 预热后 stdio 首调实测**（`list_luts` 预热环境首调计时——对照 M7-3 冷窗正本 50.2s） | 走查批顺路（预热环境 spawn 真二进制计时一行） | 本波走查顺路 |
 | S-4 | **FIX2③ 维持注记**（`LibraryProjectController` 零 diff 连续三波） | 本波 GUI 门设计不触 controller（门加调用点视图层）——第四波维持注记随批 | 注记延续 |
-| S-5 | 挂账③**观察项 A 卷归类勘误**（/Volumes/UNITEK = Case-sensitive APFS——申报文字勘误） | 若本波 DECISIONS 触 exFAT/EOPNOTSUPP 申报句则随批勘正；否则不动 | 条件顺路 |
+| S-5 | 挂账③**观察项 A 卷归类勘误**（<ext> = Case-sensitive APFS——申报文字勘误） | 若本波 DECISIONS 触 exFAT/EOPNOTSUPP 申报句则随批勘正；否则不动 | 条件顺路 |
 
 ---
 

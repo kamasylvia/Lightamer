@@ -1,7 +1,7 @@
 # Alcedo CLI + AI 功能面侦察（ALCEDO-CLI-AI-SURVEY）
 
 > **日期**: 2026-10-16（用户指令：「Alcedo 更新了其 cli 和 AI 功能，我们的 cli 和 AI 也照抄」）
-> **来源仓库**: `/Volumes/UNITEK/Documents/Development/AlcedoStudio`，HEAD `6024386`（v0.3.3+2，2026-10-16 ff）
+> **来源仓库**: `<dev>/AlcedoStudio`，HEAD `6024386`（v0.3.3+2，2026-10-16 ff）
 > **性质**: GPL-3.0 只读侦察——功能面 1:1 盘点 + 我方 gap map + charter 切分建议。**代码零复制**；功能行为克隆合法（见 §6 许可边界）。
 > **关联正本**: `ALCEDO-FEATURE-MAP.md`（2026-09-27 产品面测绘，本文件是它的 CLI/AI/automation 增量专卷）；自动化上游计划原文 = Alcedo 仓 `docs/roadmap/alcedo_studio/automation/cli_mcp_automation_plan.md`（3365 行，AU1..AU16，下称「AU 计划」）。
 

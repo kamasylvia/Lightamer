@@ -6,7 +6,7 @@
 
 用户的裁决（已定，不要重开）：
 
-- **框架学 LightCraft，兼容 darktable。** LightCraft 是引擎优先的分层工作区，依赖方向由检查强制；「一切皆命令」；每张照片带处理版本号。它的源码在本机 `/Volumes/UNITEK/Documents/Development/lightcraft`，只读，许可证是 MIT 或 Apache-2.0。设计和代码都可以取用，取用代码要在 `NOTICE` 里署名。
+- **框架学 LightCraft，兼容 darktable。** LightCraft 是引擎优先的分层工作区，依赖方向由检查强制；「一切皆命令」；每张照片带处理版本号。它的源码在本机 `<dev>/lightcraft`，只读，许可证是 MIT 或 Apache-2.0。设计和代码都可以取用，取用代码要在 `NOTICE` 里署名。
 - **修改历史只存会话数据库**，没有 XMP，没有每张图的设置文件。照片按 Capture One 的会话管理。
 - 模块自动发现和注册不能退回写名单。Apple 能力独占 `dt-apple`，只在 macOS 构建里存在。
 
@@ -17,7 +17,7 @@
 - `crates/README.md`：现在 19 个包各是什么。
 - `.work/gsd/phases/rust-core/waves/VERIFY.md` 的 A3 一节：上一波的核验，说明哪些东西不能动。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**只搬空壳、建空壳、写检查和测试套件**，不写业务逻辑。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**只搬空壳、建空壳、写检查和测试套件**，不写业务逻辑。
 
 ## 要做的
 
@@ -88,7 +88,7 @@
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不下载安装任何软件。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。
 - 总墙钟不超过 240 分钟，含自审。

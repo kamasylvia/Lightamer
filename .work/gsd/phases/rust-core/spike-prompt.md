@@ -17,7 +17,7 @@
 
 ## 要做的五件事
 
-工作区新建在仓外：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/`。**按 S4、S1、S3、S2、S5 的顺序做**，前面的更重要。到时间上限就停，交已完成的。
+工作区新建在仓外：`<spike>/`。**按 S4、S1、S3、S2、S5 的顺序做**，前面的更重要。到时间上限就停，交已完成的。
 
 **S4 用 Rust 宿主跑现有 Metal 着色器。** 从仓库拷 `LightamerIOP/Sources/Passthrough.metal` 和一个带参数的 kernel（例如 Levels 或 Exposure）到工作区（只拷不改）。Rust 侧运行时用源码编译着色器库、派发、读回。再写一个二十行左右的 Swift 参照宿主，输入完全相同，两边输出**逐字节对比**。预期一致，因为 kernel 没变。
 
@@ -35,7 +35,7 @@
 
 - **不开任何图形窗口**，不合成任何输入事件。S5 的验证用命令行程序。GPU 工作全部离屏。
 - **仓内只写 `.work/gsd/phases/rust-core/`**：`SPIKE-RUST-APPLE.md`、`SPIKE-RUST-APPLE-src/`（Cargo.toml、Cargo.lock、全部源码和 Swift 参照程序，**不含构建产物**）、日志。产品树零改动。零 commit，零 push。
-- **不碰用户照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。样张只来自上面写的 CC0 目录。
+- **不碰用户照片库** `<photo-library>`：不读、不列目录。样张只来自上面写的 CC0 目录。
 - 机器：构建前跑一次 `Scripts/machine-guard.sh` 并记录结果。编译并行度 6 以内。不跑全套测试。不用 `caffeinate`；如果一定要用，带秒数上限，不留孤儿进程。
 - 网络：模型调用走已给定的代理环境变量。`cargo` 拉依赖先直连，失败再单独给那一条命令加代理。
 - **数字不编。** 哪一项没做成，写没做成和卡在哪一步、报错原文。绑定库缺某个 API 时，写你是怎么补的（手写 `extern` 声明、换库，还是放弃）。

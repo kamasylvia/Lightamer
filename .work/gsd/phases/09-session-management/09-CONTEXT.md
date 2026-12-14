@@ -103,7 +103,7 @@
 - `.planning/phases/06-layers-masking/06-VERIFICATION.md`（验证报告体例范本——逐需求判定表 + SC 对照 + 反模式扫描）
 - `AGENTS.md`（Phase 执行模型 + **暂停机制 `.work/config.toml [gsd]` auto/paused** + Conventions——依赖最小化/sidecar/目录惯例）
 - `LESSONS.md` L007（FSEvents+reconcile 正本）/L009（USB 卷 I/O + fixture 禁放 UNITEK 跑门）/L010（identifier）/L012（单窗口）/L013（哈希 decimal TEXT）/L014（读回 fence）/L019b（test-direct.sh）/L020（内容级断言）/L022（omp 零写入）/L025（zh 标签）
-- dt 对标正本（本地 `/Volumes/UNITEK/Documents/Development/darktable`）：`src/control/jobs/control_jobs.c:1607-1676`（批量 paste job）、`src/common/history.c:695-705/:754-846/:997`（copy skip/overwrite/失效不重渲）、`src/common/film.c` + `src/common/collection.c:413`（dt 无监视/collection SQL 模型）
+- dt 对标正本（本地 `<dev>/darktable`）：`src/control/jobs/control_jobs.c:1607-1676`（批量 paste job）、`src/common/history.c:695-705/:754-846/:997`（copy skip/overwrite/失效不重渲）、`src/common/film.c` + `src/common/collection.c:413`（dt 无监视/collection SQL 模型）
 - `.work/gui-acceptance/PLAYBOOK.md`（GUI 验收操作口径 §0-§6）；`TODO.md`（Phase 8 挂账 + Phase 9 计划行）
 
 </canonical_refs>

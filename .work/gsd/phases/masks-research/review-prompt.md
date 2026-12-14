@@ -2,16 +2,16 @@
 
 你是独立复审实例。被审产物（只读，不许改）：
 
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/masks-research/RESEARCH.md`
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/masks-research/RESEARCH-TABLES.md`
+- `<repo>/.work/gsd/phases/masks-research/RESEARCH.md`
+- `<repo>/.work/gsd/phases/masks-research/RESEARCH-TABLES.md`
 
 架构约束（只读）：
 
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/rust-core/PLAN-B.md`（§1.9 命令/作业界线、§7）
-- `/Volumes/UNITEK/Documents/Development/Lightamer/docs/APPLE-BOUNDARY.md`
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/rust-core/FRAMEWORK-TABLES.md`（T-F9 层表）
+- `<repo>/.work/gsd/phases/rust-core/PLAN-B.md`（§1.9 命令/作业界线、§7）
+- `<repo>/docs/APPLE-BOUNDARY.md`
+- `<repo>/.work/gsd/phases/rust-core/FRAMEWORK-TABLES.md`（T-F9 层表）
 
-参考项目源码（只读；禁任何 git 写操作；禁进 `/Volumes/UNITEK/Documents/Development/darktable` 与 `darktamer`；dt 读 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master-latest`）：AlcedoStudio、lumen-raw、SpektraLab、RawLab、lightcraft、yiyin（均在 `/Volumes/UNITEK/Documents/Development/` 下）。
+参考项目源码（只读；禁任何 git 写操作；禁进 `<dev>/darktable` 与 `darktamer`；dt 读 `<spike>/refs/dt-master-latest`）：AlcedoStudio、lumen-raw、SpektraLab、RawLab、lightcraft、yiyin（均在 `<dev>/` 下）。
 
 ## 复审项（全部做）
 

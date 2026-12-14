@@ -1,6 +1,6 @@
 # ARCHITECTURE-TABLES — 会话架构定稿调研长表（正文见 ARCHITECTURE.md）
 
-> 口径：Capture One 官方支持文档经 web.archive.org 2025 年快照取（support.captureone.com 本体被 Cloudflare 挡，curl 直取只拿到挑战页，已如实记录）；官方博客 sessions-101/102/103 经官网与 web.archive.org 取。LightCraft 本地树 `/Volumes/UNITEK/Documents/Development/lightcraft`，HEAD `0da998f2`（与 FRAMEWORK.md 同锚）。行数命令：`sed -n` / `grep -n` 当日重跑。
+> 口径：Capture One 官方支持文档经 web.archive.org 2025 年快照取（support.captureone.com 本体被 Cloudflare 挡，curl 直取只拿到挑战页，已如实记录）；官方博客 sessions-101/102/103 经官网与 web.archive.org 取。LightCraft 本地树 `<dev>/lightcraft`，HEAD `0da998f2`（与 FRAMEWORK.md 同锚）。行数命令：`sed -n` / `grep -n` 当日重跑。
 > 每条官方说法带链接与原文引用；官方没写的标「官方未说明」；无实测的判断标「推断」。
 
 ---

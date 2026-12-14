@@ -1,6 +1,6 @@
 # M5-3-03 二次验收报告（omp 路，独立第二遍）
 
-> 验收员 = omp（无头 CLI 二次验收）；工作目录 = `/Volumes/UNITEK/Documents/Development/Lightamer`。
+> 验收员 = omp（无头 CLI 二次验收）；工作目录 = `<repo>`。
 > 首验 = zcode（`M5-3-03-ACCEPTANCE.md` §一..§十）：**PASS / 0 error + 1 minor（已更正）+ 3 观察**。
 > 本报告五步全部独立执行（亲读 + 亲跑 + 实机 + 读码 + 机检），不复述首验结论；分歧点见 §6。
 

@@ -1,7 +1,7 @@
 # Alcedo Studio 功能/规格测绘（Feature Map）
 
 > **生成日期**: 2026-09-27
-> **来源仓库**: `/Volumes/UNITEK/Documents/Development/AlcedoStudio`，HEAD commit `34241d0bd3f3183da78d39d5c1bd6c9e7a53cbeb`（2026-09-27，"Merge pull request #210 … adjustment-transfer-audit"）
+> **来源仓库**: `<dev>/AlcedoStudio`，HEAD commit `34241d0bd3f3183da78d39d5c1bd6c9e7a53cbeb`（2026-09-27，"Merge pull request #210 … adjustment-transfer-audit"）
 > **目的**: Lightamer 重定义为「macOS 独占 + Core Image RAW 9 解码 + UI 完全模仿 Alcedo Studio」的产品对标研究。只做功能/交互层面测绘，不复制 GPL 代码。
 > **技术底座（背景）**: C++20 + Qt6/QML（QuickQanava 节点图），GPU 管线 Windows = CUDA/OpenCL、macOS = Metal；RAW 解码 = 自维护 LibRaw fork；图库 = DuckDB；AI 侧车 = Rust gRPC 服务 `rust/puerh_mind`（tonic + ort/CoreML）。GPL-3.0-only。支持 Win10/11 x64 与 macOS 13.3+ Apple Silicon（`README.md:19,114-115`）。
 
@@ -219,7 +219,7 @@ Clarity ±100、Sharpen 0…100、Film Grain 0…100、Halation 0…100；0.3.0 
 
 ## 9. dt 独有功能对照（darktable iop Coverage Gap）
 
-**判断依据**：Alcedo 的调整全集 = `builtin_type_ids.hpp`（18 项）+ Develop 节点字段 + DRT 节点四项，注册表 `adjustment_catalog.cpp` 封闭；changelog/文档未列任何以下功能。对照 darktable `/Volumes/UNITEK/Documents/Development/darktable/src/iop/` 96 模块：
+**判断依据**：Alcedo 的调整全集 = `builtin_type_ids.hpp`（18 项）+ Develop 节点字段 + DRT 节点四项，注册表 `adjustment_catalog.cpp` 封闭；changelog/文档未列任何以下功能。对照 darktable `<dev>/darktable/src/iop/` 96 模块：
 
 | darktable iop | Alcedo 状态 | 说明 |
 |---|---|---|

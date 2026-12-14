@@ -287,7 +287,7 @@ Phase 6 移交清单（06-DISCUSSION-LOG 终节）逐条对位：
 - `CIFilter`（Core Image 无皮肤平滑滤镜的查证基线）：https://developer.apple.com/documentation/coreimage/cifilter
 - WWDC26/237 "What's new in image understanding"（tap-to-segment 演示 + 坐标系左下原点 + lasso 线宽 ≥1% 图宽 + 模型下载）：https://developer.apple.com/videos/play/wwdc2026/237
 
-### 本机 macOS 27 SDK（Xcode on /Volumes/UNITEK，符号级实证）
+### 本机 macOS 27 SDK（Xcode on <ext>，符号级实证）
 
 - `.../MacOSX27.0.sdk/System/Library/Frameworks/Vision.framework/Versions/A/Modules/Vision.swiftmodule/arm64e-apple-macos.swiftinterface`
   - `:82`（RequestDescriptor case）、`:1700-1766`（GenerateIterativeSegmentationRequest 全接口：availability macOS 27.0、DownloadableAssetsRequest、init(seedPoint/seedBox/seedScribbleBuffer:)、addIncluded/ExcludedPoint、qualityLevel、regionOfInterest、setComputeDevice/supportedComputeStageDevices）、`:844-876`（DetectFaceLandmarksRequest rev3/rev4）、`:2193-2210`（FaceObservation：landmarks/roll/yaw/pitch/captureQuality）、`:615-620`（perform(on:) 六种输入）、`:1965`（ComputeStage）

@@ -10,9 +10,9 @@ B3 这一波已经收口（两个远端都在 `e8b48a03`，全套 895 个测试�
 
 **不动的三处**（用户已认可）：lint 配置写在 `Cargo.toml` 的 `[workspace.lints]` 里（cargo 原生支持）；格式化用默认配置；单元测试写在 `src/` 里。根 `Cargo.toml` 是工作区清单（没有 `[package]`），也不动。搬 Swift 那些目录不在范围内。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD = `e8b48a03`，先亲核。构建目录刚清空过，**第一次构建是冷的，要十几分钟**。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD = `e8b48a03`，先亲核。构建目录刚清空过，**第一次构建是冷的，要十几分钟**。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。
 
 ## 先读
 
@@ -30,7 +30,7 @@ B3 这一波已经收口（两个远端都在 `e8b48a03`，全套 895 个测试�
 
 **3. 换成 cargo-deny。**
 
-- **安装**：`cargo install --locked cargo-deny --jobs 6`（从源码编译，装到 `$CARGO_HOME/bin`，本机是 `/Volumes/UNITEK/.cargo/bin`，在外置盘上）。不走 brew，不进「应用程序」。取源码要联网，代理的环境变量已经在终端里。编译要几分钟到十几分钟，**被移到后台就轮询等它结束**。网络断了先探测本机 10809 端口，不通就停下来写明，不自己拉代理。装好的版本号写进报告。
+- **安装**：`cargo install --locked cargo-deny --jobs 6`（从源码编译，装到 `$CARGO_HOME/bin`，本机是 `<ext>/.cargo/bin`，在外置盘上）。不走 brew，不进「应用程序」。取源码要联网，代理的环境变量已经在终端里。编译要几分钟到十几分钟，**被移到后台就轮询等它结束**。网络断了先探测本机 10809 端口，不通就停下来写明，不自己拉代理。装好的版本号写进报告。
 - **`deny.toml`**（仓库根）：
   - `licenses`：允许清单就是 `Scripts/licenses-allow.txt` 的内容，加上我们自己包的 `GPL-3.0-or-later`；`licenses-exceptions.txt` 里现有的例外照搬。
   - `advisories`、`bans`、`sources`：配成对现状合理、且 `cargo deny check` 能过——比如 `bans` 里同一个包的多个版本先设成只警告；`sources` 只允许 crates.io（锁文件里没有从 git 来的包）。每一处偏离最严默认值的地方写一句为什么。

@@ -294,7 +294,7 @@ headless 分叉
   hash 隔离/set-fields-move 两先例）/ `LightamerCore/Sources/Export/
   ImageIOEncoders.swift` + `DrtOutputColorSpace.swift`（M6-3 集成面）/
   `phases/m5-1-track/M5-1-VALIDATION.md`（挂账汇编 = M6-5 输入）
-- 外部：`/Volumes/UNITEK/Documents/Development/lightcraft`（HEAD `25ef65c`，
+- 外部：`<dev>/lightcraft`（HEAD `25ef65c`，
   0.7.0；`docs/mcp.md` / `docs/control-protocol.md` / `docs/process-versions.md`）
   ——调研转录正本 = `research/LIGHTCRAFT-NOTES.md` §六
 - SDK（macOS 27，本批亲验）：ImageIO `CGImageDestination.h:399/:420-423` +

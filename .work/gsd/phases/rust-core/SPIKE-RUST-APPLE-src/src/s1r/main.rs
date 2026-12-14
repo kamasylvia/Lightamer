@@ -77,7 +77,7 @@ fn main() {
             println!("file: {path}");
             let cpath = std::ffi::CString::new(path.clone()).unwrap();
             let cam = std::env::args().nth(2).unwrap_or_else(|| {
-                "/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml".into()
+                "<dev>/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml".into()
             });
             let ccam = std::ffi::CString::new(cam.clone()).unwrap();
             println!("cameras.xml: {cam}");

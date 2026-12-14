@@ -1,6 +1,6 @@
 # R9 修复批：胶片档 × 几何编辑渲染黑洞（M-1 major，omp 执行 lane）
 
-你是 R9 修复批执行者。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文，commit 英文。当前 HEAD = `5a1729b6`，全套基线 **4438/34/0**。产品 commit `fixes #N`（`gh issue create` major 级新建）。
+你是 R9 修复批执行者。工作目录 <repo>。全程中文，commit 英文。当前 HEAD = `5a1729b6`，全套基线 **4438/34/0**。产品 commit `fixes #N`（`gh issue create` major 级新建）。
 
 ## 病灶正本
 

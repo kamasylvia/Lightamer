@@ -1,4 +1,4 @@
-# RAWmakase 调研速记（2026-10-03，源 = 用户给链；已克隆 `/Volumes/UNITEK/Documents/Development/rawmakase`）
+# RAWmakase 调研速记（2026-10-03，源 = 用户给链；已克隆 `<dev>/rawmakase`）
 
 > 定位：**Rust 写的 Linux/macOS Lightroom 替代品**（MIT 代码；Adobe DNG SDK tone curve 单独许可/Inter OFL/Lucide ISC 见 `licenses/`）。单 crate 显式域模块（解析/持久化/渲染不 import 桌面 UI——与我方 Core/App 同纪律）。亮点 = **对 Lightroom 的量化 parity 工程学**。
 

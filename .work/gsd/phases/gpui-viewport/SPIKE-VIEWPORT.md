@@ -1,6 +1,6 @@
 # SPIKE-VIEWPORT — gpui-fast 原生表面里的自有 Metal 视口与 EDR
 
-日期 2026-11-25。工作区 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/`（仓外），新 crate `viewport/`。
+日期 2026-11-25。工作区 `<gpui-spike>/`（仓外），新 crate `viewport/`。
 本文件只写实测；代码读出来的结论逐条标注“代码阅读，未实测”。主体数字来自 `traces/` 下的原始轨迹（`app-run.log`、`frameprobe-v3.txt`、`footprint.txt`、`vmmap-summary.txt`）；早期调试读数来自本轮终端输出，已归档为 `traces/viewport-*.log`；屏幕规格见 `traces/display.txt`；构建时长来自终端观察，未保留构建日志。
 
 ## §0 结论表
@@ -190,10 +190,10 @@ vmmap --summary: IOSurface 133.2M 133.1M 11 regions
 
 仓外工作区：
 
-- `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/viewport/`（244KB）：crate 源码；`target/` 实测 **3.8GB**，按“>2GB 就删”规则**已删除**（删前 `du -sh` 记录在此）
-- `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/shots-viewport/`（1.3MB）：三张整窗原图（`v1-bands.png`、`v3-overlay.png`、`v1-idle.png`，各 2400×1600）
-- `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/measure/frameprobe-regions`（164KB）+ `FrameProbeRegions.swift`（24KB）：区域计数版探针（现有 dense 探针的派生副本，同一网格/阈值，只加区域计数）
-- `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/omp-viewport-summary.md`（4KB）
+- `<gpui-spike>/viewport/`（244KB）：crate 源码；`target/` 实测 **3.8GB**，按“>2GB 就删”规则**已删除**（删前 `du -sh` 记录在此）
+- `<gpui-spike>/shots-viewport/`（1.3MB）：三张整窗原图（`v1-bands.png`、`v3-overlay.png`、`v1-idle.png`，各 2400×1600）
+- `<gpui-spike>/measure/frameprobe-regions`（164KB）+ `FrameProbeRegions.swift`（24KB）：区域计数版探针（现有 dense 探针的派生副本，同一网格/阈值，只加区域计数）
+- `<gpui-spike>/omp-viewport-summary.md`（4KB）
 
 产品树零改动；零 commit、零 push。
 

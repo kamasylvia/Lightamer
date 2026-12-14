@@ -78,7 +78,7 @@ m1（§2.1 zllrunning 行补 derived data 注 + §3.1 + §4-1 改准确说法"�
 
 ## 自己核（命令与输出）
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。
+工作目录 `<repo>`。
 
 1. `grep -n 'dt-[a-z0-9*]\+' PLAN-B.md PLAN-B-TABLES.md` → 仅 3 命中：两文件开头说明行的 `dt-order-679d594f5d.json`（允许）+ B1 卡 `dt-master`（允许）。无 `dt-` 开头 crate 名残留。
 2. `grep -c 'lightamer-ai' PLAN-B.md PLAN-B-TABLES.md` → 5 / 1。

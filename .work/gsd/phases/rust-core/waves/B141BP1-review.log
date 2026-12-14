@@ -3,7 +3,7 @@ PASS / 2 error + 6 minor
 首行计数对应正文第 1-8 条（2 error + 6 minor）；第 9-17 条为任务书九个评审点的逐项核对结论（无问题项）。
 
 审查基线：HEAD = c62e1a74（实现提交 3179a5f2 + 修复提交 c62e1a74）。工作树在评审开始时只有两处未提交的 README 修改（第 8 条）。上游一律经
-`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读取；未触碰 darktable / darktamer，未开 GUI，未读图，未跑全套。
+`git -C <spike>/refs/dt-master show 0217b5f1d5:<path>` 读取；未触碰 darktable / darktamer，未开 GUI，未读图，未跑全套。
 
 == 问题条 ==
 

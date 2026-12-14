@@ -1,7 +1,7 @@
 # rawspeed backend — spike report (issue #24)
 
 执行日期 2026-11-24（独立复跑 2026-11-25） · spike 提交 = `8873c77c`（本文件） · 复跑记录 = `evidence/RERUN.md`（提交见 `git log -1 -- .work/gsd/phases/rawspeed-backend/omp-spike-rerun-summary.md`） · lane = omp spike（技术验证，不做实现）
-工作区：`/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/`（仓外，构建/样张/DNG）；仓内只留文本证据。
+工作区：`<dev>/Lightamer-rawspeed-spike/`（仓外，构建/样张/DNG）；仓内只留文本证据。
 
 ## Environment
 

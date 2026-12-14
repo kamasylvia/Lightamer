@@ -4,15 +4,15 @@
 
 B3 这一波转写 darktable 的 raw 头段四个模块。上一段（B3-0a，提交 `84fd878c`）把管线准备好了：有了单通道浮点格式、`ImageInfo` 能带 RAW 事实、引擎按 RAW 与否排序、有「已实现模块」的表。现在缺的是**解码到管线之间的那条线**：解码 crate 的数据还没有填进 `ImageInfo`，引擎也没有一个真的 RAW 输入来源（现在只有演示和测试里的合成数据）。你这一段把这条线接通。仍然不转写任何模块。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD = `84fd878c`（先亲核）。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD = `84fd878c`（先亲核）。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
 - 阶段 0 只保证解 A7R5（A-27）。佳能 CR3 不支持、不做回落。**取样和验收只用两张索尼 ARW**：`7RM5-LosslessCompressedLarge.ARW` 和 `ColorChecker.ARW`，都在 `~/Library/Application Support/Lightamer/TestRAW/`（CC0 样张）。样张不在就跳过并写明。
-- **不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
-- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。
+- **不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
+- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `<spike>/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。
 
 ## 先读
 

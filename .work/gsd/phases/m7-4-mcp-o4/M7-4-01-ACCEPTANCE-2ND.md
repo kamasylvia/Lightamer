@@ -47,7 +47,7 @@ MEMFAIL 七 bundle 逐位对账闭合；五面审计全数成立且无与第一�
   两路独立实证**。
 - **zh-audit**：`--check` PASS（1698 source / 1946 catalog keys）+
   `--self-test` PASS——亲跑同值。
-- 卷实测：`diskutil info /Volumes/UNITEK` = **Case-sensitive APFS**；
+- 卷实测：`diskutil info <ext>` = **Case-sensitive APFS**；
   同目录 `link()` 探针 exit 0（link count 2）——见 §5 观察项。
 
 ## §2 面1 — O4 写面（paste 批量写事务性 + GUI 读面）
@@ -134,7 +134,7 @@ MEMFAIL 七 bundle 逐位对账闭合；五面审计全数成立且无与第一�
 - **exFAT EOPNOTSUPP 申报行为面**：promoteExclusive 非 EEXIST errno →
   `encodeFailed` 兜底（代码亲读正确；DECISIONS §3 + UPSTREAM-QUEUE 挂账
   「EOPNOTSUPP 降级 plain rename 勿静默」在位）。**观察项（见 §7）**：
-  申报中「含本工作区所在 /Volumes/UNITEK 类外置卷」的卷归类对本卷不实。
+  申报中「含本工作区所在 <ext> 类外置卷」的卷归类对本卷不实。
 - **可选腿注记**：T4 两条可选腿（queue 级 / gain-map 变体）未行使且未像
   偏差9 那样显式申报——plan「可选腿（时间盒）」条款内不行使非违规，
   申报完备性小缺口（与偏差9 同形）。
@@ -200,7 +200,7 @@ MEMFAIL 七 bundle 逐位对账闭合；五面审计全数成立且无与第一�
   新暴露。建议 UPSTREAM-QUEUE 挂账（applied 语义诚实化 / drain 失败
   回传），随 MCP 波顺路。
 - **观察项 A（申报文字勘误）**：DECISIONS §3 exFAT 申报「含本工作区所在
-  /Volumes/UNITEK 类外置卷」对本卷不实——`/Volumes/UNITEK` 实测 =
+  <ext> 类外置卷」对本卷不实——`<ext>` 实测 =
   Case-sensitive APFS，同目录 `link()` 探针 exit 0（link count 2）→
   **本工作区 .fail 档终写原子面实际可用**（利好非缺陷）；EOPNOTSUPP →
   encodeFailed 行为申报本身正确。建议下次触碰该文档时勘正卷归类例子。

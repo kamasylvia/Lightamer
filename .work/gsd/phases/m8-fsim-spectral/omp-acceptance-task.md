@@ -2,7 +2,7 @@
 
 ## 角色
 
-你是 omp 独立终审眼（第三眼）。zcode 双路验收已 PASS（路 1 `45f88435`、路 2 `f5bbe17c`），你做 computer-use 实机终审：实机走查核心用户可见面 + 独立复核双路报告关键断言 + 三眼对账。工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文。
+你是 omp 独立终审眼（第三眼）。zcode 双路验收已 PASS（路 1 `45f88435`、路 2 `f5bbe17c`），你做 computer-use 实机终审：实机走查核心用户可见面 + 独立复核双路报告关键断言 + 三眼对账。工作目录 `<repo>`。全程中文。
 
 ## 必读正本（按序）
 

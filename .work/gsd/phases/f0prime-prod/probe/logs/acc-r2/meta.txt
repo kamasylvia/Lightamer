@@ -1,4 +1,4 @@
-pid=36398 bin=/Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app/Contents/MacOS/Lightamer args=
+pid=36398 bin=~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app/Contents/MacOS/Lightamer args=
 36398 36396 /bin/zsh
 rendered=yes
 editor-face=confirmed

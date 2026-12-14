@@ -23,14 +23,14 @@ B1 分三段，串行：
 - `FRAMEWORK.md` 的 §4：LightCraft 的管线形态我们不学，学的是什么。`FRAMEWORK-TABLES.md` 的 T-F9（分层）。
 - `PLAN-B.md` 里 B1 那张卡。`waves/VERIFY.md` 的最后两节。
 - `crates/lightamer-iop-traits/src/lib.rs`：模块的描述（A3 做的）。`crates/lightamer-registry/src/lib.rs`：按描述算顺序链。
-- darktable 的源码，**只读**，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（上游 `master`，提交 `679d594f5d`）：
+- darktable 的源码，**只读**，在 `<spike>/refs/dt-master`（上游 `master`，提交 `679d594f5d`）：
   - `src/develop/pixelpipe.h`：区域的结构、五种管线的枚举。
   - `src/develop/pixelpipe_hb.c`：管线主体（4806 行）。读它的几何前推和反推、区域的缩放取整、主流程里分块前后那几步。
   - `src/develop/tiling.h` 和 `tiling.c`：分块请求的结构（`factor`、`maxbuf`、`overhead`、`overlap`、`align`）、默认的分块回调、判断一块放不放得下的函数、分块执行的划分。
   - `src/iop/iop_api.h`：模块的回调清单。
-  - **不要读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 两个目录，那是用户自己的分叉。
+  - **不要读** `<dev>/darktable` 和 `darktamer` 两个目录，那是用户自己的分叉。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 

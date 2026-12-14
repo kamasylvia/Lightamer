@@ -21,7 +21,7 @@
 - `crates/lightamer-history`（一张照片的当前设置、模块实例和参数）、`crates/lightamer-registry`（按顺序键排好的顺序链怎样取）。这两个 crate 这一段**只读**。
 - `apps/lightamer-cli/src/`、`Scripts/rust-session-demo.sh`（演示脚本的样子）。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 
@@ -72,7 +72,7 @@
 
 ## 测试
 
-每一条行为一个测试，名字能看出测的是什么。模块用假名字和假模块。**全部在临时目录里跑**，自己建、自己删；不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录），不写用户真实的应用支持目录。
+每一条行为一个测试，名字能看出测的是什么。模块用假名字和假模块。**全部在临时目录里跑**，自己建、自己删；不碰用户照片库 `<photo-library>`（不读、不列目录），不写用户真实的应用支持目录。
 
 - **只留最新一代**（卡片验收第六条）：慢模块，连发三代——恰好一条就绪事件，是第三代；前两代没有任何渲染事件，它们的作业以「被取消」结束；引擎保留的是第三代的画面（三代的画面内容能分辨）。
 - 取消：取消之后没有就绪事件，作业以取消结束；之后新的请求照常。

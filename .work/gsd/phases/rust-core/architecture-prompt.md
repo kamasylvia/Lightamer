@@ -17,7 +17,7 @@
 - `.work/gsd/phases/rust-core/PLAN.md` 的 §0 到 §2 和各波的标题。
 - `.work/gsd/research/FEATURES.md` 里「Capture One Session Mode Features」一节，`.work/gsd/research/ARCHITECTURE.md` 的第 5 节，`.work/gsd/research/SUMMARY.md` 的资料清单：这是 2026 年 9 月为旧的 Swift 版做的调研，来源标的是 Capture One 的官方博客和支持文档。拿来定位，逐条对官方文档核实。
 - `.work/gsd/phases/rust-core/HISTORY-COMPAT.md`：darktable 怎样存历史，只作对照。
-- LightCraft 源码：`/Volumes/UNITEK/Documents/Development/lightcraft`，只读，许可证是 MIT 或 Apache-2.0。图库在 `crates/catalog/`，编辑设置在 `crates/develop/`，引擎在 `crates/engine/`，预览缓存在 `crates/preview/`。
+- LightCraft 源码：`<dev>/lightcraft`，只读，许可证是 MIT 或 Apache-2.0。图库在 `crates/catalog/`，编辑设置在 `crates/develop/`，引擎在 `crates/engine/`，预览缓存在 `crates/preview/`。
 
 **塔台已经从那份官方指南取到的事实**，你核对并补充，不用重新推导：
 
@@ -85,7 +85,7 @@
 - 只写 `.work/gsd/phases/rust-core/` 下的 `ARCHITECTURE.md`、`ARCHITECTURE-TABLES.md`、`architecture-review.log`、`omp-architecture-summary.md`。零 commit，零 push。
 - 不构建、不跑测试、不开图形程序。不在 LightCraft 的目录里运行任何东西。
 - 不读、不打印任何凭据文件。联网取文档时用给定的代理环境变量，不要把密钥写进任何输出。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 总墙钟不超过 170 分钟，含自审。到点交已有结果，标明没完成的部分。
 
 ## 交付

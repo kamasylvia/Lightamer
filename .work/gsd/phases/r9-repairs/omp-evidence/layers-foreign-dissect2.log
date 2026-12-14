@@ -1,4 +1,4 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
 Test Suite 'Selected tests' started at 2026-10-31 11:08:32.226.
 Test Suite 'LightamerTestsLayers.xctest' started at 2026-10-31 11:08:32.227.
 Test Suite 'FilmLegM1DissectTests' started at 2026-10-31 11:08:32.227.

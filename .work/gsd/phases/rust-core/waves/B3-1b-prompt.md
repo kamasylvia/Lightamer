@@ -6,14 +6,14 @@ B3 这一波转写 darktable 的 raw 头段四个模块。前三段已经把管�
 
 **为什么要对照架**：计划卡片上写的验收是「darktable-cli 整条管线渲染后逐像素比」，但管线现在只有头段，整条管线要到后面几波才能出图。所以模块这一级改用另一种对照：把上游模块的 C 代码（`release-5.7.0`）**原样**编进一个只给测试用的库，Rust 转写在同一块输入上跑，逐像素比。这座架后面每个模块波都复用，所以搭的时候想着下一个人怎么加第二个模块。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD = `cfbc3fba`（先亲核；工作树里 `waves/VERIFY.md` 有塔台没提交的改动，不是你的，别碰）。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD = `cfbc3fba`（先亲核；工作树里 `waves/VERIFY.md` 有塔台没提交的改动，不是你的，别碰）。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
-- 阶段 0 只保证解 A7R5（A-27）。**取样只用索尼 ARW**：`~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张，机身 ILCE-7RM5）。样张不在就跳过并写明。**不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
-- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。
+- 阶段 0 只保证解 A7R5（A-27）。**取样只用索尼 ARW**：`~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张，机身 ILCE-7RM5）。样张不在就跳过并写明。**不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
+- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `<spike>/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。
 - 模块自动发现、自动注册，不设中央清单。
 - DNG 增益图不做（A-27，ARW 没有）。
 - **新 crate 一开始就带 `README.md`**（用户 2026-11-28 的要求）。

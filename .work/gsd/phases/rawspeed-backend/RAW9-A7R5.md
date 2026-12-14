@@ -315,8 +315,8 @@ swiftc -O -o /tmp/raw9probe .work/gsd/phases/rawspeed-backend/raw9-probe.swift
 /tmp/raw9probe compare <A7R5.ARW> --versions v7,v8,v9 --reps 5
 
 # T3（DNG）
-/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/bin/rs2dng \
-  /Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml \
+<dev>/Lightamer-rawspeed-spike/bin/rs2dng \
+  <dev>/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml \
   <A7R5.ARW> /tmp/a7r5-raw9-ds0.dng
 /tmp/raw9probe compare /tmp/a7r5-raw9-ds0.dng --versions v8dng,v9dng --reps 5
 

@@ -10,7 +10,7 @@
 - **darktamer 自定义**：**8 个功能 + 品牌化改造 + 1 个 Rust 数学核心**，共 **76 commits**、**109 文件、+14,808/−933**（`git diff --stat github/master...HEAD`）。
 - **Lightamer iop 对照**（103 个 darktable 模块）：**有 43 / 部分 26 / 没有 33 / n/a 1**。
 - **Lightamer 功能域对照**（21 域）：**有 12 / 部分 4 / 没有 5**（没有 = 打印、联机拍摄、地图/geotag、幻灯片、Lua）。
-- **最重要更正**：本机 `/Volumes/UNITEK/Documents/Development/darktable` **不是纯净官方树**，而是 darktamer 分叉工作树（`git describe` = `darktamer-0.0.4-109-g16ca3f76d6`，`github-fork` remote 指向 `kamasylvia/darktamer`）。上游基线取本地 ref `github/master` = `679d594f5d`（2026-11-22）。
+- **最重要更正**：本机 `<dev>/darktable` **不是纯净官方树**，而是 darktamer 分叉工作树（`git describe` = `darktamer-0.0.4-109-g16ca3f76d6`，`github-fork` remote 指向 `kamasylvia/darktamer`）。上游基线取本地 ref `github/master` = `679d594f5d`（2026-11-22）。
 - **darktamer 自定义清单**：yiyin/framing 边框、skinsmooth 磨皮、skinmask 皮肤蒙版、reshape 颌线重塑、CIRAW 解码后端、MCP 常驻 GUI server、watermark 画内锚定、HEIF 扩展名 + Darktamer 品牌化；`rust/math-core` 3 crates / 3,289 行已把 framing + skinsmooth/reshape 数学搬到 Rust。
 - **Lightamer 已超出 darktable**：全景拼接、焦点合成、HDR 合成、节点式 DRT、版本分支、`.lalb` 项目库、自有 MCP、AI 标签/评分。
 - **最大功能空洞**（相对 darktable）：打印、联机拍摄、地图、幻灯片、Lua、retouch 之外的修饰链（diffuse/blurs/defringe）、长尾显示变换（basecurve/negadoctor/colorize 等）。

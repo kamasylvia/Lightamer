@@ -97,7 +97,7 @@ Color（colorbalancergb、channelmixerrgb/color calibration、channelmixer legac
 
 - `.planning/phases/05-color-denoise-iops/05-RESEARCH.md`（正本：§1 模块清单/槽位、§2 剖面机制、§3 NLMeans/tiling、§4-5 逐模块数学、§6 ROI 红线、§7 golden 表、§8 GUI 清单、§9 perf/plan 拆分）
 - `.planning/ROADMAP.md` §Phase 5（SC#1-4 原文 + IOP-COLOR-08→Phase 12 注记）；`.planning/REQUIREMENTS.md` IOP-COLOR/DENOISE 条目 + 映射表
-- `/Volumes/UNITEK/Documents/Development/darktable/src/iop/{colorbalancergb,channelmixerrgb,channelmixer,colorzones,monochrome,vibrance,velvia,colorcontrast,denoiseprofile,nlmeans,bilateral}.c(cc)` + `data/kernels/{nlmeans,denoiseprofile,bilateral,channelmixer,extended,basic}.cl` + `src/common/{noiseprofiles.c,bilateral.c,illuminants.h}` + `data/noiseprofiles.json`
+- `<dev>/darktable/src/iop/{colorbalancergb,channelmixerrgb,channelmixer,colorzones,monochrome,vibrance,velvia,colorcontrast,denoiseprofile,nlmeans,bilateral}.c(cc)` + `data/kernels/{nlmeans,denoiseprofile,bilateral,channelmixer,extended,basic}.cl` + `src/common/{noiseprofiles.c,bilateral.c,illuminants.h}` + `data/noiseprofiles.json`
 - `LESSONS.md`（L006/L008/L009/L013/L014/L015/L017/L018/L020/L021）
 - `AGENTS.md`（Conventions + Phase 执行模型 + Phase 2 架构增量）
 - `.planning/phases/04-geometry-lens-detail-iops/04-VERIFICATION.md`（Phase 5 移交清单）；`04-VALIDATION.md`（VALIDATION 体例正本）

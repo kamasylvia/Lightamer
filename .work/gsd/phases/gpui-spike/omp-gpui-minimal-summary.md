@@ -1,6 +1,6 @@
 # omp summary — gpui 最小复现 lane（refs #27）
 
-日期 2026-11-25 · 开工 HEAD `4285f69e` · 仓外 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/{minimal,upstream}` · 产品树零改动 · 探针 `measure/FrameProbe.swift`（判据 `cells>=1 && maxd>=10` 不变）
+日期 2026-11-25 · 开工 HEAD `4285f69e` · 仓外 `<gpui-spike>/{minimal,upstream}` · 产品树零改动 · 探针 `measure/FrameProbe.swift`（判据 `cells>=1 && maxd>=10` 不变）
 
 ## 结论
 
@@ -72,6 +72,6 @@
 - 源码副本：`.work/gsd/phases/gpui-spike/minimal-src/{gpui-kit,upstream-gpui}/`
 - 轨迹/日志：`.work/gsd/phases/gpui-spike/traces/minimal/`（24 文件）
 - 截图：`.work/gsd/phases/gpui-spike/shots/minimal/`（8 张）
-- 仓外工作树：`/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/{minimal,upstream}`
+- 仓外工作树：`<gpui-spike>/{minimal,upstream}`
 
 单 commit，`refs #27`，零 push，产品树零改动。

@@ -1,8 +1,8 @@
 PASS / 0 error + 4 minor
 # UP1b 自审日志（只读产物审，不看过程）
 
-- 工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD=`d6793151`（亲核：`git rev-parse HEAD` → `d6793151081f88a07fa49c72851c921c8e32b360`）。
-- 参考克隆 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，HEAD=`679d594f5d93cde043703ba8ff26873d0e475905`（亲核 `git -C <ref> rev-parse HEAD`）。
+- 工作目录 `<repo>`，HEAD=`d6793151`（亲核：`git rev-parse HEAD` → `d6793151081f88a07fa49c72851c921c8e32b360`）。
+- 参考克隆 `<spike>/refs/dt-master`，HEAD=`679d594f5d93cde043703ba8ff26873d0e475905`（亲核 `git -C <ref> rev-parse HEAD`）。
 - 审范围：`git diff HEAD`（26 跟踪改动）+ 4 新片段（`temperature_{equal_chroma,feqf,wb_neutral,wb_struct}.inc`，未跟踪）+ `UP1b-REPORT.md` §§〇~七。
 - 隔离：只用 `git diff/show/status/rev-parse/grep`、读已提交/工作树文件、`git -C <ref> show/diff/rev-parse`；未读 `waves/UP1b*.log`、`UP1b-prompt.md`、`UP1b-resume-prompt.md`、`/tmp` 过程文件，未构建、未跑测试、未跑 `extract.sh`；`--pins`/`--check` 结论均由静态清单解析 + 手工 `sed` 重抽 + `cmp` 等价验证；未读 `github/master`、`darktable`、`darktamer`、照片库、`Cloud Drive`、凭据。
 - 结论头 `PASS` 表示审完，非无问题；下记 0 error + 4 minor。

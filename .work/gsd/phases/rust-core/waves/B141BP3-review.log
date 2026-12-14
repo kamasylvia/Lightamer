@@ -1,7 +1,7 @@
 PASS / 0 error + 3 minor
 
 审对象：HEAD fcfd7388（feat(rust-core): transcribe the path mask ROI rasterizer）。
-方法：上游只经 `git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读；未触碰 darktable / darktamer，未开图形界面，未读图片/凭据；未读本 lane 的 prompt/日志、B141BP3-design-review.log 与 /tmp/b141bp3-*。四个函数逐行对照（含 C 的 usual arithmetic conversions），对照架 / 符号 / 门 / fmt 实跑，三处反向对照重做。
+方法：上游只经 `git -C <spike>/refs/dt-master show 0217b5f1d5:<path>` 读；未触碰 darktable / darktamer，未开图形界面，未读图片/凭据；未读本 lane 的 prompt/日志、B141BP3-design-review.log 与 /tmp/b141bp3-*。四个函数逐行对照（含 C 的 usual arithmetic conversions），对照架 / 符号 / 门 / fmt 实跑，三处反向对照重做。
 
 ## 核查摘要
 

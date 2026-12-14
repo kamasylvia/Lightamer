@@ -21,10 +21,10 @@
 先读（都在 `.work/gsd/phases/rust-core/` 下，除非写了别的路径）：
 
 - `streaming-research/RESEARCH.md`（§2 到 §6）和 `ONE-PAGER.md`。`PLAN-B.md` 里 B1d 那张卡。`waves/VERIFY.md` 的最后两节。
-- Lumen RAW 的源码，**只读**，在 `/Volumes/UNITEK/Documents/Development/lumen-raw`：`lumen/large_image.py` 全文（条带、`block_size`、分派、`allocate` 的内存映射）；`lumen/engine.py` 里的 `spatial_margin` 和 `process_region`（行号自己核）。不构建、不运行、不 pull。
+- Lumen RAW 的源码，**只读**，在 `<dev>/lumen-raw`：`lumen/large_image.py` 全文（条带、`block_size`、分派、`allocate` 的内存映射）；`lumen/engine.py` 里的 `spatial_margin` 和 `process_region`（行号自己核）。不构建、不运行、不 pull。
 - 我们自己的管线：`docs/PIPELINE.md`（仓库根下）；`crates/lightamer-pipeline/src/`（`render.rs`、`cache.rs`、`tiling.rs`、`chain.rs`、`kinds.rs`）；`crates/lightamer-iop-traits/src/`（`module.rs`、`tiling.rs`）；`crates/lightamer-raster/`、`crates/lightamer-sysmem/`。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 
@@ -71,7 +71,7 @@
 
 ## 代码写法（用户 2026-11-27 的要求，全程有效）
 
-- **先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`（后者的 `references/` 各章按需要读）。
+- **先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`（后者的 `references/` 各章按需要读）。
 - 两个技能打架的地方按这个来：公开的项（`pub`）写 `///` 文档注释，说清是什么、怎样用；其余的 `//` 注释只写代码表达不了的「为什么」。错误类型保持手写，不引入 `thiserror` / `anyhow`。
 - 不跟两条：一个测试只断言一件事（我们是一条行为一个测试，可以多处断言）；用类型编码状态。
 - 项目自己的门优先：各 crate 根部的六条不崩溃 lint、分层检查、许可证清单、rustdoc 零警告、`cargo fmt`。

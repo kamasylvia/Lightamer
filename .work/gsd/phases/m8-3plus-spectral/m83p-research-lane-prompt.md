@@ -1,6 +1,6 @@
 # M8-3+ 光谱延展批 research lane（omp 执行；纯文本零 commit 零构建）
 
-你是 M8-3+「光谱延展批」researcher。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文。**纯文本调研：零 git commit、零构建零测试零 GUI**（重活道归 MCP-UQ 批），产物 = 一个 RESEARCH.md 文件，由 orchestrator 收割。
+你是 M8-3+「光谱延展批」researcher。工作目录 <repo>。全程中文。**纯文本调研：零 git commit、零构建零测试零 GUI**（重活道归 MCP-UQ 批），产物 = 一个 RESEARCH.md 文件，由 orchestrator 收割。
 
 ## 任务（正本 = R9 决议 + M8 D-M8-4 挂账族 + 晨审锚定参照）
 
@@ -13,7 +13,7 @@
 
 - R9 定罪正本：`.work/gsd/phases/r9-repairs/R9-{SUMMARY,DECISIONS}.md`（含 m-3 不确定性三条）
 - M8 光谱核正本：`.work/gsd/phases/m8-fsim-spectral/`（M8-2-PLAN film sub-run 缝/solve 缓存键/bake 家族）
-- dt 参照：`/Volumes/UNITEK/Documents/Development/darktable`（`git show origin/main:` 读法；宽模糊抽稀 4 commits `4d1fb6a95b`/`9fd80e6db3`/`24109e85c1`/`bb3e11cd48`）
+- dt 参照：`<dev>/darktable`（`git show origin/main:` 读法；宽模糊抽稀 4 commits `4d1fb6a95b`/`9fd80e6db3`/`24109e85c1`/`bb3e11cd48`）
 - 我方 film 腿现状：`FilmSubRunKernels.metal` / `FilmTailPolicy.swift` / `SpectralBuildEngine.swift`
 - M9-2 黑白族（同管线最近交付）：`.work/gsd/phases/m9-2-bwspectral/`
 

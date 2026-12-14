@@ -1,7 +1,7 @@
 
 # 回溯二次验收总则（omp+pi 双路并发批，2026-10-10 夜间批，授权在案）
 
-你是独立回溯二次验收员，零共享上下文（不假设任何先前对话）。工作目录 = /Volumes/UNITEK/Documents/Development/Lightamer。对象 = 某个已收官 phase 的交付面做二次独立复核（首次验收 + 上一轮 omp 单路回溯均已闭环，本批 = 双路并发终验，双路任务书相同、各写各的报告）。
+你是独立回溯二次验收员，零共享上下文（不假设任何先前对话）。工作目录 = <repo>。对象 = 某个已收官 phase 的交付面做二次独立复核（首次验收 + 上一轮 omp 单路回溯均已闭环，本批 = 双路并发终验，双路任务书相同、各写各的报告）。
 
 ## 方法（强制，逐条执行）
 1. 亲读对象卡所列全部正本 + 该 phase 目录内 SUMMARY/DECISIONS（先 ls 自查按需读）+ 仓库根 AGENTS.md 对应「架构增量」节。
@@ -28,9 +28,9 @@
 # 对象卡：M2-10「AI 图库」
 
 - 报告输出路径（二选一，见执行指令你的身份）：
-  - OMP 路写 → /Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/m3-4-latitude/retro-dual/../../../m2-10-ai-library/M2-10-ACCEPTANCE-OMP-R2.md
-  - PI 路写 → /Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/m3-4-latitude/retro-dual/../../../m2-10-ai-library/M2-10-ACCEPTANCE-PI.md
-- 上一轮报告（抽查点提炼来源，结论不得照抄）：/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/m3-4-latitude/retro-dual/../../../m2-10-ai-library/M2-10-ACCEPTANCE-OMP.md
+  - OMP 路写 → <repo>/.work/gsd/phases/m3-4-latitude/retro-dual/../../../m2-10-ai-library/M2-10-ACCEPTANCE-OMP-R2.md
+  - PI 路写 → <repo>/.work/gsd/phases/m3-4-latitude/retro-dual/../../../m2-10-ai-library/M2-10-ACCEPTANCE-PI.md
+- 上一轮报告（抽查点提炼来源，结论不得照抄）：<repo>/.work/gsd/phases/m3-4-latitude/retro-dual/../../../m2-10-ai-library/M2-10-ACCEPTANCE-OMP.md
 - 正本（全部亲读）：
   - .work/gsd/phases/m2-10-ai-library/M2-10-01-ACCEPTANCE.md
   - .work/gsd/phases/m2-10-ai-library/M2-10-02-ACCEPTANCE.md
@@ -39,7 +39,7 @@
   - .work/gsd/phases/m2-10-ai-library/M2-10-05-ACCEPTANCE.md
   - .work/gsd/phases/m2-10-ai-library/M2-10-06-ACCEPTANCE.md
 - 范围注记：六 plan AI 图库。抽核：语义 AI 表占位激活状态（M2-2 注释占位 → M2-10 激活面）、模型/推理边界、崩溃隔离、与 .lalb schema 的表结构一致性。
-- 路径均相对 /Volumes/UNITEK/Documents/Development/Lightamer。
+- 路径均相对 <repo>。
 
 
 【你的身份】PI 路（验收员身份 = PI）。只写 PI 版报告（对象卡中 PI 路径），报告末行 = PI-VERDICT: PASS|FAIL|SKIPPED-PARTIAL。OMP 版报告由并行另一路负责，禁止创建或改动。

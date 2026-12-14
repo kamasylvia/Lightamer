@@ -1,6 +1,6 @@
 # SpektraLab 调研速记（2026-10-02，源 = 小红书公告笔记 → 官方指南 + 开源仓实测）
 
-> 来源链：XHS 笔记（v1.2.2 上线使用指南公告，笔记本体薄、干货在指南与仓）→ 指南 jamesqiu2005.github.io/SpektraLab（camoufox 渲染）+ 仓 `JamesQiu2005/SpektraLab`（已克隆 `/Volumes/UNITEK/Documents/Development/SpektraLab`）。
+> 来源链：XHS 笔记（v1.2.2 上线使用指南公告，笔记本体薄、干货在指南与仓）→ 指南 jamesqiu2005.github.io/SpektraLab（camoufox 渲染）+ 仓 `JamesQiu2005/SpektraLab`（已克隆 `<dev>/SpektraLab`）。
 > 定位：**macOS 胶片+放大相纸模拟器**——81 波长光谱穿染料层物理建模（非 LUT）、28 款实测胶片/相纸配置 + 8 放大 LUT（上游 andrevolpato/spektrafilm）、C++20 + Metal 编译进 app、45MP 全渲染 <1s、预览重印 ~0.01s、单 arm64 二进制 32MB。
 > 许可：**代码 GPL-3.0-or-later**；**胶片/相纸配置与放大 LUT = CC BY-SA 4.0**（Andrea Volpato spektrafilm，独立于代码许可）；metal-cpp Apache-2.0。
 

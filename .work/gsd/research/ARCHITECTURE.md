@@ -23,7 +23,7 @@ with associated `Params: Codable & Hashable`.
 ## Darktable Reference Architecture
 
 The following is distilled from a deep read of the Darktable C source at
-`/Volumes/UNITEK/Documents/Development/darktable`. File/line references are given
+`<dev>/darktable`. File/line references are given
 as `src/...:line`. The goal is to faithfully port the *architecture* (not the C
 code) to Swift/Metal.
 
@@ -937,4 +937,4 @@ These are expensive to change later (they thread through every component):
 - CoreText — font management for border/watermark.
 
 ### Project context
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.planning/PROJECT.md` — requirements, constraints, key decisions.
+- `<repo>/.planning/PROJECT.md` — requirements, constraints, key decisions.

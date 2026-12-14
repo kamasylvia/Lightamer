@@ -19,7 +19,7 @@
 - `.work/gsd/phases/rust-core/HISTORY-COMPAT.md` 的 §2、§3、§8：darktable 的 XMP 长什么样，参数怎样整块写进去，有一条曝光历史的逐字节解释。
 - `.work/gsd/phases/rust-core/PLAN-AMENDMENTS.md`，全部十五条。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 要做的
 
@@ -56,7 +56,7 @@
 - 翻转是逐像素的镜像：拿翻转那张和曝光那张比，左右翻过来之后最大差是 0，横向不偏移。
 - 用户的偏好前后逐字节相同。
 
-**6. 差异报告。** 写 `docs/ORACLE-BASELINE.md`：官方包是 5.6.2，我们钉的基线是 `master` 的 `679d594f5d`，第 0 期的 21 个模块（清单在 `CORE-DESIGN-TABLES.md` 的 T2）在两者之间差在哪。逐模块列表：模块版本号、参数结构体的大小、默认值有没有变。源码在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，用 `git show release-5.6.2:路径`、`git show release-5.7.0:路径` 和工作树本身对照。结论要回答一件事：给官方工具写的夹具，该按哪个版本的模块版本号和参数布局写。
+**6. 差异报告。** 写 `docs/ORACLE-BASELINE.md`：官方包是 5.6.2，我们钉的基线是 `master` 的 `679d594f5d`，第 0 期的 21 个模块（清单在 `CORE-DESIGN-TABLES.md` 的 T2）在两者之间差在哪。逐模块列表：模块版本号、参数结构体的大小、默认值有没有变。源码在 `<spike>/refs/dt-master`，用 `git show release-5.6.2:路径`、`git show release-5.7.0:路径` 和工作树本身对照。结论要回答一件事：给官方工具写的夹具，该按哪个版本的模块版本号和参数布局写。
 
 **7. 夹具和说明。** 夹具放 `fixtures/oracle/`，连同说明文件。
 
@@ -97,7 +97,7 @@
 - 一个 commit，Conventional Commits 格式，message 带 `refs #32`，逐路径 `git add`，禁 `git add -A`。**零 push。**
 - 并行度 6 以内。渲染一次只跑一张。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不安装任何软件到「应用程序」，不下载 darktable 之外的东西。
-- 样张只用 `~/Library/Application Support/Lightamer/TestRAW/` 里的 CC0 样张，用 A7R5 那一张。**不碰用户照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 样张只用 `~/Library/Application Support/Lightamer/TestRAW/` 里的 CC0 样张，用 A7R5 那一张。**不碰用户照片库** `<photo-library>`：不读、不列目录。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
 - 网络：下载和 GitHub 查询先直连，失败再单独给那一条命令加代理。不要把密钥写进任何输出。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。

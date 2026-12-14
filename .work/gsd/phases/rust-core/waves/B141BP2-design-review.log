@@ -3,7 +3,7 @@ GO / 17 issue
 范围：B141BP2-REPORT.md §2 设计（D1–D8）逐条对照 B141BP2-prompt.md（§0 硬红线、§1 上游事实、§2.1 设计要点、§2.3 门）、
 crates/lightamer-blend/src/path.rs（现行桩与几何）、crates/lightamer-pipeline/tests/path_oracle.rs、
 crates/lightamer-oracle/{build.rs,csrc/mask_path_tu.c,tools/extract.sh}、上游钉版
-`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:src/develop/masks/path.c|masks.h`。
+`git -C <spike>/refs/dt-master show 0217b5f1d5:src/develop/masks/path.c|masks.h`。
 未跑 cargo、未编译、未启动任何二进制、未开图形界面、未读图、未读凭据、未读本 lane 其它日志；未改任何仓库文件。
 结论：转写主干（D1/D2/D3/D4）方向正确、与上游结构一致，可以开始写实现；但 D5（夹具）与 D6（提升点）两节内容不足以支撑
 「先设计后实现」的验收，D8 漏了四条必做的收尾改动，另有六处会把实现者带偏的细节。下面 17 条逐条给证据与改法。

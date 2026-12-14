@@ -61,7 +61,7 @@ files_modified:
 ### T1 敏感审计闸 + 公开裁决位问询（第一任务，前置闸）
 
 - **action**
-  1. **全历史扫描**：gitleaks 类工具全量 git 历史扫描（凭证/token/私钥块）+ 人工复核三类（内部域名——`*.ts.net`/Infisical/QNAP/ADO 主机名、绝对路径——`/Volumes/UNITEK`/用户名、个人标识面）。
+  1. **全历史扫描**：gitleaks 类工具全量 git 历史扫描（凭证/token/私钥块）+ 人工复核三类（内部域名——`*.ts.net`/Infisical/QNAP/ADO 主机名、绝对路径——`<ext>`/用户名、个人标识面）。
   2. 报告落档 `release-audit.md`：工具与规则版本 + 扫描范围 + 命中清单 + 逐项处置（清洗/豁免理由）。
   3. **用户裁决位（显式问询，不得自选）**：「全历史推送 vs squash 起点」——按 D-13-CONTEXT-8 默认全历史提问，用户答复与依据**记录入 release-audit.md**；命中需清洗而用户仍选全历史时，先清洗再推。
   4. 审计闸判定行：PASS（零命中或处置完毕）才解锁 T5 公开仓操作。

@@ -1,5 +1,5 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
-2026-09-30 06:28:14.213 Lightamer[42941:1124945] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/com.kamasylvia.lightamer.savedState
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+2026-09-30 06:28:14.213 Lightamer[42941:1124945] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to $TMPDIR/com.kamasylvia.lightamer.savedState
 Test Suite 'All tests' started at 2026-09-30 06:28:14.488.
 Test Suite 'LightamerTestsLibrary.xctest' started at 2026-09-30 06:28:14.488.
 Test Suite 'BackgroundTaskRegistryTests' started at 2026-09-30 06:28:14.488.
@@ -305,10 +305,10 @@ Test Suite 'ImportServiceTests' passed at 2026-09-30 06:28:16.112.
 	 Executed 10 tests, with 0 failures (0 unexpected) in 0.085 (0.086) seconds
 Test Suite 'LibraryBenchmarkHarness' started at 2026-09-30 06:28:16.112.
 Test Case '-[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkImportThroughput]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LibraryBenchmarkHarness.swift:85: -[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkImportThroughput] : Test skipped - manual-only benchmark (LA_LIBRARY_BENCH=1)
+<repo>/Tests/LightamerTests/LibraryBenchmarkHarness.swift:85: -[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkImportThroughput] : Test skipped - manual-only benchmark (LA_LIBRARY_BENCH=1)
 Test Case '-[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkImportThroughput]' skipped (0.057 seconds).
 Test Case '-[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkQueryMatrix]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LibraryBenchmarkHarness.swift:85: -[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkQueryMatrix] : Test skipped - manual-only benchmark (LA_LIBRARY_BENCH=1)
+<repo>/Tests/LightamerTests/LibraryBenchmarkHarness.swift:85: -[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkQueryMatrix] : Test skipped - manual-only benchmark (LA_LIBRARY_BENCH=1)
 Test Case '-[LightamerTestsLibrary.LibraryBenchmarkHarness testBenchmarkQueryMatrix]' skipped (0.000 seconds).
 Test Suite 'LibraryBenchmarkHarness' passed at 2026-09-30 06:28:16.170.
 	 Executed 2 tests, with 2 tests skipped and 0 failures (0 unexpected) in 0.057 (0.057) seconds
@@ -390,7 +390,7 @@ Test Case '-[LightamerTestsLibrary.LibraryGridModelTests testSignalAwayFromTailI
 Test Case '-[LightamerTestsLibrary.LibraryGridModelTests testSortChangeResetsCursorAndRefetchesInNewOrder]' started.
 Test Case '-[LightamerTestsLibrary.LibraryGridModelTests testSortChangeResetsCursorAndRefetchesInNewOrder]' passed (0.004 seconds).
 Test Case '-[LightamerTestsLibrary.LibraryGridModelTests testThumbnailFirstScreenProductionObservation]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/LibraryGridModelTests.swift:368: -[LightamerTestsLibrary.LibraryGridModelTests testThumbnailFirstScreenProductionObservation] : Test skipped - manual-only benchmark (LA_THUMB_BENCH=1)
+<repo>/Tests/LightamerTests/LibraryGridModelTests.swift:368: -[LightamerTestsLibrary.LibraryGridModelTests testThumbnailFirstScreenProductionObservation] : Test skipped - manual-only benchmark (LA_THUMB_BENCH=1)
 Test Case '-[LightamerTestsLibrary.LibraryGridModelTests testThumbnailFirstScreenProductionObservation]' skipped (0.144 seconds).
 Test Case '-[LightamerTestsLibrary.LibraryGridModelTests testToggleSelectionAddsAndRemoves]' started.
 Test Case '-[LightamerTestsLibrary.LibraryGridModelTests testToggleSelectionAddsAndRemoves]' passed (0.004 seconds).
@@ -682,7 +682,7 @@ Test Suite 'MetadataTests' started at 2026-09-30 06:28:26.773.
 Test Case '-[LightamerTestsLibrary.MetadataTests testCaptureTimeParsesFromEXIF]' started.
 Test Case '-[LightamerTestsLibrary.MetadataTests testCaptureTimeParsesFromEXIF]' passed (0.605 seconds).
 Test Case '-[LightamerTestsLibrary.MetadataTests testGPSParsedWhenPresent]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/MetadataTests.swift:100: -[LightamerTestsLibrary.MetadataTests testGPSParsedWhenPresent] : Test skipped - CR3 fixture carries no GPS dictionary — nothing to assert
+<repo>/Tests/LightamerTests/MetadataTests.swift:100: -[LightamerTestsLibrary.MetadataTests testGPSParsedWhenPresent] : Test skipped - CR3 fixture carries no GPS dictionary — nothing to assert
 Test Case '-[LightamerTestsLibrary.MetadataTests testGPSParsedWhenPresent]' skipped (0.007 seconds).
 Test Case '-[LightamerTestsLibrary.MetadataTests testIPTCAndXPMPresenceDoesNotDisturbExtraction]' started.
 Test Case '-[LightamerTestsLibrary.MetadataTests testIPTCAndXPMPresenceDoesNotDisturbExtraction]' passed (0.116 seconds).

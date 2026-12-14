@@ -4,7 +4,7 @@
 - 机器：Apple M4 / macOS 27.3 (26C5035r) / 10 核 / 16GB
 - 工具链：rustc 1.100.0 (0ef1bc386 2026-11-09)，Swift 6.4 (swiftlang-6.4.0.34.1)，Xcode SDK macOS 27.3
 - 机器守卫（构建前，`Scripts/machine-guard.sh` 原样输出）：`GUARD PASS (heavy=0 free=62% swap=?M disk=?GB)`
-- 工作区：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/`（仓外）
+- 工作区：`<spike>/`（仓外）
 - 纪律：未开图形窗口、未合成输入事件、未读用户照片库；产品树零改动；零 commit / 零 push。样张全部来自 `~/Library/Application Support/Lightamer/TestRAW/`。
 
 ## §0 结论表
@@ -173,7 +173,7 @@
 
 ## §5 工作区保留内容与大小
 
-仓外工作区 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/`：
+仓外工作区 `<spike>/`：
 
 | 路径 | 内容 | 大小 |
 |---|---|---|

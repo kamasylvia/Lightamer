@@ -5,8 +5,8 @@ import Foundation
 struct ShimProbe {
     static func main() {
         let a = CommandLine.arguments
-        let camfile = a.count > 1 ? a[1] : "/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml"
-        let rawPath = a.count > 2 ? a[2] : "/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/samples/7RM5-LosslessCompressedLarge.ARW"
+        let camfile = a.count > 1 ? a[1] : "<dev>/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml"
+        let rawPath = a.count > 2 ? a[2] : "<dev>/Lightamer-rawspeed-spike/samples/7RM5-LosslessCompressedLarge.ARW"
         var err = rs_error()
         guard let img = rs_open(rawPath, camfile, &err) else {
             let message = withUnsafePointer(to: &err.message) {

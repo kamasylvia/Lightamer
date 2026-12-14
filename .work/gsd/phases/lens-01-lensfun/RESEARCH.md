@@ -186,18 +186,18 @@ B 全面劣于 A：唯一红利 `lf_modifier_get_auto_scale` 用 ~50 行自实�
 - `.work/gsd/phases/04-geometry-lens-detail-iops/04-RESEARCH.md:15,17-18,161,172-183`；`04-04-PLAN.md`；`04-04-DECISIONS.md`（D-04-04-T0-1..3, D1-D9）
 - `.work/gsd/research/UPSTREAM-QUEUE.md:44`（UQ-R4/LENS-01 charter）
 
-### RawLab（`/Volumes/UNITEK/Documents/Development/RawLab`，GPL-3.0）
+### RawLab（`<dev>/RawLab`，GPL-3.0）
 - `lutools/src/core/lens_correction.cpp:19-34,60-83,155-183,196-247` — 匹配/歧义/auto-crop 二分
 - `lutools/src/core/raw_processor.cpp:45-48` — crop 推导/Stage3 嵌入位；`lutools/include/sony2fuji/lens_correction.h` — 状态机/options
 - `RawLabMac/build.sh:47,63-65,86`；`lutools/third_party/lensfun/README.md` — 链库/打包/钉版
 - `docs/archive/integration/v0.7/lens-dng.md` — Stage3 探测设计正本；`reviews/self-lens-correction-20261013-1018.md` — 缓存键教训
 - `RawLabMac/Sources/Adjustments/AdjustmentTypes.swift` — per-photo 默认态
 
-### Alcedo Studio（`/Volumes/UNITEK/Documents/Development/AlcedoStudio`，GPL-3.0）
+### Alcedo Studio（`<dev>/AlcedoStudio`，GPL-3.0）
 - `src/include/edit/runtime/lens/lens_calibration_resolver.hpp:36-62` — 设置面/状态机
 - `src/include/edit/runtime/lens/lens_calib_runtime.hpp:11-119` — GPU 参数全型（projection 8 型/crop mode/resolved_scale/perspective stub）
 - `src/edit/runtime/lens/lens_calibration_resolver.cpp:218-296,499` — hugin 重标/auto-scale 库函数
 - `src/edit/runtime/lens/metal/shader/lens_calib.metal` + `src/config/lens_calib/*.xml` — Metal 腿/随包数据
 
-### darktable（`/Volumes/UNITEK/Documents/Development/darktable`，GPL-3.0）
+### darktable（`<dev>/darktable`，GPL-3.0）
 - `src/iop/lens.cc:80-95,140-144,1194-1206,1304,1697-1790`；`data/kernels/basic.cl:2057-2456`（lens_distort_* 四采样 kernel）

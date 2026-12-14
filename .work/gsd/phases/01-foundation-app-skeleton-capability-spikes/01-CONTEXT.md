@@ -148,9 +148,9 @@
 - `.planning/phases/01-foundation-app-skeleton-capability-spikes/01-UI-SPEC.md` — UI 设计契约（spacing/typography/color/copywriting/interaction/a11y + UI Considerations 状态覆盖）
 
 ### 参考源码（Darktable）
-- `/Volumes/UNITEK/Documents/Development/darktable/src/develop/pixelpipe.h` / `pixelpipe_hb.c` — pixelpipe 多分辨率与 per-module cache
-- `/Volumes/UNITEK/Documents/Development/darktable/src/common/iop_order.c` — `v50_order` 模块顺序表（Lightamer 直接采用）
-- `/Volumes/UNITEK/Documents/Development/darktable/src/iop/iop_api.h` — iop 模块插件契约（映射到 Swift `protocol IOPModule`）
+- `<dev>/darktable/src/develop/pixelpipe.h` / `pixelpipe_hb.c` — pixelpipe 多分辨率与 per-module cache
+- `<dev>/darktable/src/common/iop_order.c` — `v50_order` 模块顺序表（Lightamer 直接采用）
+- `<dev>/darktable/src/iop/iop_api.h` — iop 模块插件契约（映射到 Swift `protocol IOPModule`）
 
 ### 经验记录
 - `LESSONS.md` — L001（CIRAW 9 是 macOS 27）、L002（WebP/AVIF 编码）、L005（layers 必须从 pixelpipe 设计之初纳入，对应 D-03a）、L006（half 精度阴影 banding）、L007（FSEvents 不可靠）

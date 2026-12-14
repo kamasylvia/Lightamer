@@ -14,16 +14,16 @@ B3 把 darktable 的 raw 头段四个模块转写成了 Rust，对照的是 `rel
 
 同一个钉子上 `src/common/colorspaces.c` 和 `colorspaces_inline_conversions.h` 也变了不少，温度模块用到的矩阵函数有没有变，要你看。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是上一段（UP1-a）的提交，先亲核。工作树里 `waves/VERIFY.md`、`PLAN-AMENDMENTS.md` 和几份任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD 是上一段（UP1-a）的提交，先亲核。工作树里 `waves/VERIFY.md`、`PLAN-AMENDMENTS.md` 和几份任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
 - **只跟影响像素和提交数据的改动**。图形界面的不跟；OpenCL 的不跟；和界面绑在一起、我们没有对应物的行为，不跟，并在报告里列出。
 - 阶段 0 只保证解 A7R5（A-27）。**机身的白平衡预设表没做**（归设置面板那一波）：依赖预设表的模式和查找不跟；某个预设或模式离开预设表就算不出正确结果的，返回分了类型的拒绝，并在报告里写明，**不许悄悄用别的值代替**。
-- **取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
-- 参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，`HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线还新，**不要读它**。
+- **取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
+- 参考源码只读，在 `<spike>/refs/dt-master`，`HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线还新，**不要读它**。
 - **C 的边界**（用户 2026-11-29 裁决）：产品里的功能代码全是 Rust，上游的 C 一行都不进产品。对照架里的上游 C 只当测试用。
 - GPL 同许可复制纪律：转写来的代码保留 darktable 的版权声明，SPDX 用 `GPL-3.0-or-later`，加一行 `Modified for Lightamer: <日期> <改了什么>`；`NOTICE` 同步。
 - darktable 的历史文件兼容不是强制项（A-12）：上游的 `legacy_params`（v4 到 v5 的迁移）不转写，报告里记一笔。

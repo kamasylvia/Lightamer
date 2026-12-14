@@ -274,5 +274,5 @@ forward）：输出折线成为**单调骑行序**（b 远端 → … → attach
 - T5 `fix(export): keep the edit replay test sidecar out of repo fixtures` +
   `docs(m4-2): close the walker discipline batch with rulings and ledger`
 - 全英文 Conventional Commits；不 push；probe/诊断证据只落 evidence 仓
-  （`/Volumes/UNITEK/Documents/Development/lightamer-evidence`，主仓
+  （`<dev>/lightamer-evidence`，主仓
   `.gitignore` 已排 evidence 路径——commit 前亲查 `git status`）。

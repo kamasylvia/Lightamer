@@ -127,7 +127,7 @@ M4-2 OQ-1..7 **全部按推荐裁**（CONTEXT 裁决记录 2026-10-10，用户�
 
 ### KD-5 真图 probe 通道（T5）
 
-- 证据落 **lightamer-evidence 仓** `/Volumes/UNITEK/Documents/Development/lightamer-evidence/.work/gsd/phases/m4-2-follow-edges/evidence/m4-2-01/probe/`（main.swift + 源清单 + probe.log 双跑；主仓 `.gitignore` 已排 `phases/*/evidence/`——**probe 产物零入主仓 commit**，机检 = 主仓 `git status` 无 evidence 命中）。
+- 证据落 **lightamer-evidence 仓** `<dev>/lightamer-evidence/.work/gsd/phases/m4-2-follow-edges/evidence/m4-2-01/probe/`（main.swift + 源清单 + probe.log 双跑；主仓 `.gitignore` 已排 `phases/*/evidence/`——**probe 产物零入主仓 commit**，机检 = 主仓 `git status` 无 evidence 命中）。
 - probe 编译面：FollowEdges.swift + RidgeExtract.swift + MaskEdgeKernels.metal + shim + MaskPointExtract（M2-7-3 先例清单 + 一行增量）。
 - 性能实测行（入 probe.log + DECISIONS）：预提取（首次，缓存 miss）≤50ms @512 场；行走（缓存 hit）≤5ms；edge map 冷/热（V1 基线 6.3ms/~0 不动）。探针在 probe 域计时（无 GPU 读回计时涉 L014——edge map 读回后计时）。
 - **门 FAIL 处置**：不作本 plan 内自行修复扩展——按诊断行判别（M4-2-02 触发条件三分支：细脊缺响应 → P2；算法失稳 → 上报；其余 → 上报），T6 不执行。
@@ -147,7 +147,7 @@ M4-2 OQ-1..7 **全部按推荐裁**（CONTEXT 裁决记录 2026-10-10，用户�
 6. `App/Sources/Lightamer/UI/Overlay/MaskToolbarView.swift` :201-260（followEdgesSection 四件 + degraded hint）
 7. `Tests/LightamerTests/FollowEdgesTests.swift`（fixture 构造器基座 + 既有 8 法）+ `Tests/LightamerTests/MaskRevisionTests.swift` :495-575（真产线腿两法 = lazy 路径回归钉）
 8. `App/Sources/Lightamer/State/LayerEditingState.swift` :186-200（followEdgesParams 缺省——T6 翻回点）
-9. evidence 仓 `/Volumes/UNITEK/Documents/Development/lightamer-evidence/.work/gsd/phases/m2-7-masks/evidence/m2-7-3/probe/`（main.swift/shim.swift/probe.log——走查通道正本；8 景盒 seed 坐标复用）
+9. evidence 仓 `<dev>/lightamer-evidence/.work/gsd/phases/m2-7-masks/evidence/m2-7-3/probe/`（main.swift/shim.swift/probe.log——走查通道正本；8 景盒 seed 坐标复用）
 10. `.work/gsd/phases/m2-4-0-test-bundles/M2-4-0-BUNDLE-MAP.txt`（LAYERS/APP 归域规则）+ `Scripts/test-direct.sh`（bundle 名：Layers/App）
 
 ## 纪律（强制）

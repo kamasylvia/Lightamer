@@ -42,7 +42,7 @@ files_modified:
 
 1. `.planning/phases/07-ai-modules/07-RESEARCH.md` §2（频率分离数学全节 + 既有件盘点表 + hull 几何链）、§6（golden 表 skin hull 行 + 频率分离行）、§7（v50 槽位分析）、Risks 6、§Plan 07-2 行
 2. `.planning/phases/07-ai-modules/07-CONTEXT.md` D-07-CONTEXT-2（66.5 落位）/6（两频 + 阈值衰减 + enum 预留）+ 继承定案节（推理输入/fence/失败腿）+ 验证红线节（parity <1e-5 + 恒等三元组）
-3. `/Volumes/UNITEK/Documents/Development/darktable/src/iop/highpass.c:140`（σ 链公式 σ = √((r(r+1)8+2)/3) 援引）+ `src/iop/soften.c` / `blurs.c`（模糊族邻域参考）；`src/iop/channelmixerrgb.c:1796-1797`（skin hue 角——v2 parametric 预设参考，v1 不用）
+3. `<dev>/darktable/src/iop/highpass.c:140`（σ 链公式 σ = √((r(r+1)8+2)/3) 援引）+ `src/iop/soften.c` / `blurs.c`（模糊族邻域参考）；`src/iop/channelmixerrgb.c:1796-1797`（skin hue 角——v2 parametric 预设参考，v1 不用）
 4. `LightamerIOP/Sources/Common/GaussianBlur.swift` + `GaussianBlurKernels.metal`（Deriche IIR 双平面——低频腿直接复用）+ `Highpass/HighpassModule.swift:19-21,134-149`（分解→mix 结构参照）+ `Soften/SoftenModule.swift:24-30`（RGB linear mix 先例）
 5. `LightamerCore/Sources/Foundation/V50Order.swift:1-15`（verbatim 表头纪律 + 邻域行）+ `LightamerIOP/Sources/Registry.swift`（注册面 + seed enabled-neutral 先例）
 6. `Tests/LightamerTests/` 既有 parity 定式（`BlendOpParityTests` float64 参考模式 / `RetouchParityTests` 恒等三元组模式）+ `input/golden/manifest.md` 节体例

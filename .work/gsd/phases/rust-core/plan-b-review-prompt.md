@@ -11,9 +11,9 @@ Lightamer 正在从 Swift 全量重写成 Rust。阶段 A（地基）在跑，�
 - 被评的对象：`PLAN-B.md`（正文，520 多行）和 `PLAN-B-TABLES.md`（长表）。文末 §7 是塔台的三处修订和理由。
 - 依据：`PLAN-AMENDMENTS.md`（A-1 到 A-17，全部）、`ARCHITECTURE.md`（注意它的 §2、§3、§6、§7 有一半是按「历史存每张图的设置文件」写的，已被 A-15 推翻成「只存数据库」）、`ARCHITECTURE-TABLES.md`（T-A8 是命令清单）、`FRAMEWORK-TABLES.md`（T-F9 是分层和 crate 名）、原计划 `PLAN.md`（§2 架构基线、§3 的 B1 到 B20、§5 质量门）。
 - 已有的东西：`crates/README.md`、根目录 `Cargo.toml`（28 个包各在哪一层）、`crates/dt-history/src/`（A4b 的历史模型）、`waves/VERIFY.md`（阶段 A 各波交付了什么）、`waves/A6-prompt.md` 和 `waves/A7a-prompt.md`（这两波定的边界和命令分发口的形态）。
-- LightCraft 源码 `/Volumes/UNITEK/Documents/Development/lightcraft`（只读，不要在里面运行任何东西），用来核引用。
+- LightCraft 源码 `<dev>/lightcraft`（只读，不要在里面运行任何东西），用来核引用。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文。
+工作目录 `<repo>`。全程中文。
 
 ## 逐项核（每一项写结论和证据）
 
@@ -42,7 +42,7 @@ Lightamer 正在从 Swift 全量重写成 Rust。阶段 A（地基）在跑，�
 - 只许新建 `.work/gsd/phases/rust-core/PLAN-B-REVIEW.md` 一个文件。计划本身一个字不许改。`plan-b-review.log` 是塔台重定向你的输出用的，不要动。
 - 不构建、不跑测试、不运行 `darktable`、不打开任何图形程序、不下载安装任何软件。不动 git。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 仓库里有别的 lane 正在工作，它改动的文件不是你的，不碰。
 - 引用代码位置时写 `文件:行号`，是你真的打开看过的才写；没看过的不要编。
 - 数字不编。没核到的写没核到。到时间上限就交已有结果，写明停在哪。

@@ -7,7 +7,7 @@
 用户的裁决（已定，不要重开）：
 
 - **修改历史只存会话数据库。** 没有 XMP，没有每张图的设置文件。历史和设置的格式是我们自己的，**不照 darktable 的参数布局**，不做它的版本迁移链。
-- **框架学 LightCraft。** 编辑模型学它那一套：设置是宽容演进的纯数据；每张照片带处理版本号；历史是快照。它的源码在本机 `/Volumes/UNITEK/Documents/Development/lightcraft`，只读，许可证是 MIT 或 Apache-2.0，设计和代码都能取用，取用代码要在 `NOTICE` 里署名。
+- **框架学 LightCraft。** 编辑模型学它那一套：设置是宽容演进的纯数据；每张照片带处理版本号；历史是快照。它的源码在本机 `<dev>/lightcraft`，只读，许可证是 MIT 或 Apache-2.0，设计和代码都能取用，取用代码要在 `NOTICE` 里署名。
 - **核心里不写模块名单。** `dt-history` 是核心，源码里不许出现任何 darktable 模块名，测试里也不许。
 - darktable 的模块顺序仍然照它（A3 已做），因为每个模块的输出都要和 darktable 官方渲染对照。
 
@@ -25,7 +25,7 @@
   - `crates/engine/src/lib.rs` 第 925 到 945 行附近：一次设置提交，以及拖动开始与结束怎样合并成一步。
   - `crates/develop/src/tests_process.rs`：它自己怎样测处理版本号。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**只有数据模型和它的测试**：不接数据库，不接界面，不写管线。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**只有数据模型和它的测试**：不接数据库，不接界面，不写管线。
 
 ## 要做的
 
@@ -97,7 +97,7 @@
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不下载安装任何软件。不在 LightCraft 的目录里运行任何东西。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。
 - 总墙钟不超过 240 分钟，含自审。

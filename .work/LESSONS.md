@@ -73,7 +73,7 @@
 - **来源**：Phase 1 屏显验证崩溃报告（2026-09-16）+ 崩溃日志 `-[IOGPUMetalCommandBuffer validate]:215`。
 
 ### L009: 开发环境在 USB 机械盘上时，冷读 I/O 会让构建病态化
-- **背景**：仓库与 Xcode 均在 `/Volumes/UNITEK`（14TB USB HDD，非 SSD），DerivedData 在内置 SSD。
+- **背景**：仓库与 Xcode 均在 `<ext>`（14TB USB HDD，非 SSD），DerivedData 在内置 SSD。
 - **现象**：构建曾稳定工作（缓存热），随后 xcodebuild 卡死在 dlopen/类实例化（0% CPU）、`xcodebuild -version` 从瞬时变 9.9 秒。随机读实测 ~250ms/文件（90 个 4KB 文件 23.6 秒）。
 - **根因**（2026-09-20 归因修正）：机械盘冷读是实测事实；"同卷 Resilio Sync 并发同步 → 磁头寻道冲突"降级为**未完全验证假设**——当时仅凭 Resilio 进程在跑 + SIGSTOP 后一次变快（4.27s→0.095s，非对照 A/B）即归因。用户确认 Resilio 确实同步 UNITEK 上其它目录，机制成立的前提是**其正在活跃传输**（磁头竞争是卷级，不要求目录重叠）；仅进程常驻不构成慢因。慢窗口真因未定案（候选：Resilio 活跃传输 / USB 盘休眠唤醒 / 当日机械盘特性）。
 - **对策**：(1) **不例行 SIGSTOP Resilio**（归因未定案，暂停同步有代价）；卷慢态（>2s）时先查 Resilio 是否在活跃传输（网络/磁盘活动），是则可暂停作**诊断性 A/B**，构建完恢复；(2) 长期把 Xcode 与仓库迁回内置 SSD；(3) 本机构建前先 `time xcodebuild -version`（>2s 即卷处于慢态，先查 I/O）。诊断手法：`sample <pid>` 看卡点是否在 dlopen/IO；`dd` 随机小文件测卷延迟。

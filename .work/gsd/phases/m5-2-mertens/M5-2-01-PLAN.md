@@ -198,7 +198,7 @@ M5-2 OQ-1..7 **全部按推荐裁**（CONTEXT 裁决记录 2026-10-11，用户�
 4. `LightamerCore/Sources/Stack/ProvenanceReplay.swift`（Kind 词汇/Algorithm 身份/provenanceHash 排除面）
 5. `LightamerCore/Sources/Stack/ExifPrecheck.swift`（Verdict 形/ΔEV 组成式/precheckStack 对照——Mertens 免 EV 面的分叉点）
 6. `LightamerCore/Sources/Pipe/Drt/DrtEotf.swift` :160-260（srgbPiecewiseEncode/Decode——KD-1 曲线接缝）
-7. `/Volumes/UNITEK/Documents/Development/lumen-raw/lumen/merge.py`（MIT 正本：:120-138 档表/可用门、:141-169 置换式、:293-315 入口约束——逐段对照移植）
+7. `<dev>/lumen-raw/lumen/merge.py`（MIT 正本：:120-138 档表/可用门、:141-169 置换式、:293-315 入口约束——逐段对照移植）
 8. `Project.swift` :1-30/:123-145（模块依赖图——IOP → Core 方向亲核）
 9. `Tests/LightamerTests/FocusStackTests.swift` + `HDRMergeMathTests.swift`（Stack 域测试基建：合成面/条带驱动/typed 断言先例）
 10. `.work/gsd/phases/m5-1-track/M5-1-VALIDATION.md`（基线 3477/21/0 亲证值 + 对账链）

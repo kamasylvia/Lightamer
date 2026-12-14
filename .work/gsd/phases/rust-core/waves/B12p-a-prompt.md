@@ -18,12 +18,12 @@
 - `PLAN-B-TABLES.md` 的 T-B1：建表语句的全表，照它建；T-B4：选型的结论和依赖的版本。
 - `ARCHITECTURE-TABLES.md` 的 T-A1：Capture One 会话的证据（只看你用得上的那几行）。
 - `FRAMEWORK-TABLES.md` 的 T-F9（层表：你写的 crate 在第 3 层，只能依赖第 0 到第 2 层）和 T-F10（取用 LightCraft 代码怎样署名）。
-- LightCraft 的源码 `/Volumes/UNITEK/Documents/Development/lightcraft`（只读，不要在里面运行任何东西）：`crates/catalog/src/lock.rs`，单写者锁。
+- LightCraft 的源码 `<dev>/lightcraft`（只读，不要在里面运行任何东西）：`crates/catalog/src/lock.rs`，单写者锁。
 - 仓库的 `AGENTS.md` 里「M2-2 架构增量」那条：旧 Swift 版用 SQLite 时立下的几条做法——一个库文件、开 WAL、迁移之前先留备份、备份要走在线的一致性拷贝而不是裸拷文件。做法可取，代码不抄。
 - `crates/lightamer-history/src/`：历史模型。**这一波不许改它，也不许往库里写历史。** 你只需要知道 `hash64_decimal` 是什么，表里有一列要放它。
 - `.work/gsd/phases/rust-core/waves/VERIFY.md` 的最后几节（A8、A9 和阶段 A 收口）：现在的工作区长什么样，哪些检查是必须过的，lint 的规矩是什么。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 要做的
 
@@ -59,7 +59,7 @@
 - 路径的规矩：库里的照片路径，会话内的存成相对会话根的路径，引用的外部文件存成绝对路径。给一对换算函数。
 - 会话的通用唯一标识：新建时生成一个，存进 `_meta`。**不许自己手写随机数。** 要么用现成的 crate（登记许可证），要么读操作系统的随机源；你选，在报告里说明理由。Linux 和 macOS 都要能用，这一波起代码要能在 `x86_64-unknown-linux-gnu` 目标上通过检查（本机装了这个目标）。
 
-**6. 测试。** 每一条行为一个测试，名字能看出测的是什么。**所有测试都在临时的空目录里跑**，自己建、自己删；绝不写进用户真实的应用支持目录，绝不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）。
+**6. 测试。** 每一条行为一个测试，名字能看出测的是什么。**所有测试都在临时的空目录里跑**，自己建、自己删；绝不写进用户真实的应用支持目录，绝不碰用户照片库 `<photo-library>`（不读、不列目录）。
 
 - 新建的会话：四个子文件夹、库、锁、持有人文件都在；库的版本号是 1，`_meta` 里的镜像也是 1；日志模式是 WAL。
 - 根文件夹已存在且不是空的：拒绝，什么都不动。

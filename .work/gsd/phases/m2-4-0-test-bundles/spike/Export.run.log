@@ -1,5 +1,5 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
-2026-09-30 05:59:35.400 Lightamer[32757:1068481] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/com.kamasylvia.lightamer.savedState
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+2026-09-30 05:59:35.400 Lightamer[32757:1068481] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to $TMPDIR/com.kamasylvia.lightamer.savedState
 Test Suite 'All tests' started at 2026-09-30 05:59:35.770.
 Test Suite 'LightamerTestsExport.xctest' started at 2026-09-30 05:59:35.770.
 Test Suite 'ExportEncoderGoldenTests' started at 2026-09-30 05:59:35.770.
@@ -275,7 +275,7 @@ Test Suite 'ExportTargetsTests' passed at 2026-09-30 06:02:07.928.
 	 Executed 4 tests, with 0 failures (0 unexpected) in 0.001 (0.001) seconds
 Test Suite 'QuickLookPerfProbeTests' started at 2026-09-30 06:02:07.928.
 Test Case '-[LightamerTestsExport.QuickLookPerfProbeTests testQLRenderLatencyGrid]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/QuickLookPerfProbeTests.swift:35: -[LightamerTestsExport.QuickLookPerfProbeTests testQLRenderLatencyGrid] : Test skipped - QL perf probe gated — set LA_QL_PERF=1 to run
+<repo>/Tests/LightamerTests/QuickLookPerfProbeTests.swift:35: -[LightamerTestsExport.QuickLookPerfProbeTests testQLRenderLatencyGrid] : Test skipped - QL perf probe gated — set LA_QL_PERF=1 to run
 Test Case '-[LightamerTestsExport.QuickLookPerfProbeTests testQLRenderLatencyGrid]' skipped (0.000 seconds).
 Test Suite 'QuickLookPerfProbeTests' passed at 2026-09-30 06:02:07.929.
 	 Executed 1 test, with 1 test skipped and 0 failures (0 unexpected) in 0.000 (0.000) seconds

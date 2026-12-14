@@ -1,6 +1,6 @@
 # REPORT: minimal reproduction — does the plain gpui/gpui-kit writing lose frames under a non-zero scroll offset?
 
-日期 2026-11-25 · 仓内开工 HEAD `4285f69e380227360b89ef5bcda302ed8c0ae5bb` · 最小程序在仓外 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/{minimal,upstream}` · 探针 `measure/FrameProbe.swift`（判据不变：`cells>=1 && maxd>=10`）· 产品树零改动
+日期 2026-11-25 · 仓内开工 HEAD `4285f69e380227360b89ef5bcda302ed8c0ae5bb` · 最小程序在仓外 `<gpui-spike>/{minimal,upstream}` · 探针 `measure/FrameProbe.swift`（判据不变：`cells>=1 && maxd>=10`）· 产品树零改动
 
 ## 0. Verdict
 

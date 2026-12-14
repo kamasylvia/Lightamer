@@ -276,7 +276,7 @@ M6-4 OQ-5/6/7（面 B 相关项）**全部按推荐裁**（CONTEXT 裁决记录 
 6. `LightamerCore/Sources/Layers/Masks/MaskCombiner.swift`（:96-153 blur +
    :158-186 postProcess + :623-635 raster 不达 postProcess 的亲核位——
    KD-3 缝裁决的依据源，**只读不改**）
-7. `/Volumes/UNITEK/Documents/Development/lightcraft/docs/ai-masks.md`
+7. `<dev>/lightcraft/docs/ai-masks.md`
    （Edge 羽化 ±100 语义 + patch 语义原文——KD-3 符号核对 + KD-1 判据
    语义源；MIT OR Apache-2.0 思想移植零复制）
 8. `Tests/LightamerTests/AIMaskGeometryTests.swift` +

@@ -14,13 +14,13 @@
 
 原任务书是 `waves/B1-a-prompt.md`（同目录），纪律和验收清单以它为准。先读它，再读复审日志和报告。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 要做的
 
 **1. 三处 minor**（复审日志 Findings 一节）：
 
-- M1、M2：确认 `tiling.rs` 里的改动是完整的——两处比较都用那个常量；注释里的行号对着 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master/src/develop/tiling.c` 用 `sed -n` 亲核（这个目录只读；**不要读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer`）。`docs/PIPELINE.md` 里如果写了「与上游同公式」而没提这个字面量，补一句。
+- M1、M2：确认 `tiling.rs` 里的改动是完整的——两处比较都用那个常量；注释里的行号对着 `<spike>/refs/dt-master/src/develop/tiling.c` 用 `sed -n` 亲核（这个目录只读；**不要读** `<dev>/darktable` 和 `darktamer`）。`docs/PIPELINE.md` 里如果写了「与上游同公式」而没提这个字面量，补一句。
 - M3：`crates/lightamer-pipeline/src/chain.rs` 里 `assert_chained` 的包含断言现在是恒真的（上一行的相等断言已经蕴含它；自己包含自己）。把它改成真的在验「每个节点的输入区域装得下它要的那一块」：用例里给每个节点写出**应得的**输入区域——按调用方要的输出区域和各节点的缩放自己算，不从被测函数的返回值推——然后断言相等或真包含。空区域的用例不许靠「空集被任何区域包含」过关。几何链的每一个用例都要受益，测试名保持能看出测的是什么。报告第 6 节「相等 + 包含，即装得下」那句按改后的事实重写。
 
 **2. 报告**（`waves/B1-a-REPORT.md`）：第 11 节写复审的结论头；第 12 节写三处 minor 各改了什么；第 13 节按最终状态更新；第 9 节的测试数按你最后一次重跑的数写。全文不许留「待填」「运行中」。

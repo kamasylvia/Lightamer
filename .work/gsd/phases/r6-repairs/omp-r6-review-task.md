@@ -2,7 +2,7 @@
 
 ## 角色
 
-omp 独立复核眼。R6 修复批（导入零行真修 + 三姐妹载体）已过 zcode 综合验收 PASS/0B+0M+0m+2obs——你做 computer-use 实机复核 + 对账。工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文。
+omp 独立复核眼。R6 修复批（导入零行真修 + 三姐妹载体）已过 zcode 综合验收 PASS/0B+0M+0m+2obs——你做 computer-use 实机复核 + 对账。工作目录 `<repo>`。全程中文。
 
 ## 必读
 

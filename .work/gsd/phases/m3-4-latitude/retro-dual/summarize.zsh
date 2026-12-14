@@ -1,6 +1,6 @@
 #!/bin/zsh
 set -u
-WS="/Volumes/UNITEK/Documents/Development/Lightamer"
+WS="<repo>"
 slugs="m2-0 m2-1 m2-2 m2-3 m2-4 m2-5 m2-6 m2-7 m2-8 m2-9 m2-10 m2-11 m3-0 m3-1 m3-2 m3-3"
 declare -A dir=(
   [m2-0]="m3-4-latitude" [m3-0]="m3-4-latitude"

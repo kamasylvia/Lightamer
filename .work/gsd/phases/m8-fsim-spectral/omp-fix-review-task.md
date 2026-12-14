@@ -2,7 +2,7 @@
 
 ## 角色
 
-omp 独立复核眼。你上一场终审报的 **M-1（probe 缝新档迁移行可见 / sidecar 缺 process 键）**已修复并过 zcode 验收——本场复核修复 + 对账验收报告。工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文。
+omp 独立复核眼。你上一场终审报的 **M-1（probe 缝新档迁移行可见 / sidecar 缺 process 键）**已修复并过 zcode 验收——本场复核修复 + 对账验收报告。工作目录 `<repo>`。全程中文。
 
 ## 必读
 

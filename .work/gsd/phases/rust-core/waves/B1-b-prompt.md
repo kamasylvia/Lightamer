@@ -21,9 +21,9 @@
 - `docs/PIPELINE.md`（仓库根下）：B1-a 交付的全部东西，名字和形状以它为准。`waves/B1-a-REPORT.md`、`waves/B1-a-review.log`。
 - `PLAN-B.md` 里 B1 那张卡：验收的第三、四、五、七条归你。`waves/VERIFY.md` 的最后一节。
 - `crates/lightamer-pipeline/src/`、`crates/lightamer-iop-traits/src/`、`crates/lightamer-raster/src/`、`crates/lightamer-sysmem/src/`、`crates/lightamer-testkit/src/`。
-- darktable 的源码，**只读**，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（上游 `master`，提交 `679d594f5d`）：`src/develop/pixelpipe_hb.c`——主流程（搜 `_dev_pixelpipe_process_rec`）和缓存（搜 `dt_dev_pixelpipe_cache`、`piece->hash`），以及 `dt_get_available_pipe_mem`（每种管线怎样得到可用内存）。`src/develop/tiling.c`：分块执行里每一块的区域怎样定（`:690` 往后）。**不要读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 两个目录，那是用户自己的分叉。
+- darktable 的源码，**只读**，在 `<spike>/refs/dt-master`（上游 `master`，提交 `679d594f5d`）：`src/develop/pixelpipe_hb.c`——主流程（搜 `_dev_pixelpipe_process_rec`）和缓存（搜 `dt_dev_pixelpipe_cache`、`piece->hash`），以及 `dt_get_available_pipe_mem`（每种管线怎样得到可用内存）。`src/develop/tiling.c`：分块执行里每一块的区域怎样定（`:690` 往后）。**不要读** `<dev>/darktable` 和 `darktamer` 两个目录，那是用户自己的分叉。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 

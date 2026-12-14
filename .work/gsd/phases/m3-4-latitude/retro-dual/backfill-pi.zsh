@@ -1,7 +1,7 @@
 #!/bin/zsh
 set -u
-D="/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/m3-4-latitude/retro-dual"
-WS="/Volumes/UNITEK/Documents/Development/Lightamer"
+D="<repo>/.work/gsd/phases/m3-4-latitude/retro-dual"
+WS="<repo>"
 cd "$WS" || exit 9
 echo "[backfill] silent wait 7050s"
 sleep 7050

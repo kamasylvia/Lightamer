@@ -7,7 +7,7 @@
 - 读 5.7.0 或 5.6.2 发布版写的历史，走 darktable 自己的迁移链，例如 `temperature` 从版本 4 到 5、`colorin` 从 7 到 8。
 - 官方对照包：有 5.7.0 的官方 macOS 包就用它，没有就降到 5.6.2。给官方包用的 XMP 夹具按该发布版的格式写，我们这一侧经迁移链读。A4b 的验收「官方包回读的 modversion 与我们的描述表相等」改为「官方包回读的 modversion 在我们的迁移链里，并且能迁移到钉住的版本」。
 - A5 多一项产出：官方包的版本与 `679d594f5d` 之间，第 0 期 21 个模块的差异报告（参数版本、默认值、渲染行为）。
-- 源码位置不变：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` 就是 `679d594f5d`。
+- 源码位置不变：`<spike>/refs/dt-master` 就是 `679d594f5d`。
 
 ## A-2 阶段 A 连跑（2026-11-26，用户裁决）
 
@@ -41,7 +41,7 @@
 ## A-9 框架学 LightCraft，兼容 darktable（2026-11-26，用户裁决）
 
 - 用户原话：「我要求框架上要学 LightCraft，兼容 dt。」
-- **框架**按 LightCraft 的做法来：引擎优先的分层工作区，依赖方向由检查强制；「一切皆命令」，界面、命令行、MCP 共用同一个命令分发口，下层不知道界面的存在；图库带每张照片的处理版本号；CPU 参考管线，GPU 孪生在后面。LightCraft 的源码在本机 `/Volumes/UNITEK/Documents/Development/lightcraft`，许可证是 MIT 或 Apache-2.0，设计和代码都可以取用，取用代码要在 `NOTICE` 里署名。
+- **框架**按 LightCraft 的做法来：引擎优先的分层工作区，依赖方向由检查强制；「一切皆命令」，界面、命令行、MCP 共用同一个命令分发口，下层不知道界面的存在；图库带每张照片的处理版本号；CPU 参考管线，GPU 孪生在后面。LightCraft 的源码在本机 `<dev>/lightcraft`，许可证是 MIT 或 Apache-2.0，设计和代码都可以取用，取用代码要在 `NOTICE` 里署名。
 - **兼容 darktable**是搭在这个框架上的要求：模块、模块顺序、参数格式、历史的读法都照 darktable，验收对照是 darktable 官方版。两条要求拉不到一起的地方，逐处写明怎样调和。
 - 对计划的影响：
   - A3（模块描述与自动发现注册）照跑。它的产物与 crate 怎么摆无关，描述、顺序、夹具都留得住。
@@ -152,7 +152,7 @@
 
 ## A-21 同步档改成每次提交都同步；机械盘上的门先修（2026-11-27 早上，用户裁决）
 
-- **一个事实**：仓库所在的 `/Volumes/UNITEK` 是 USB 机械硬盘（系统报告非固态，13 TB）。此前所有的数都是在内置固态盘上量的。用户的会话多半也建在这样的盘上。
+- **一个事实**：仓库所在的 `<ext>` 是 USB 机械硬盘（系统报告非固态，13 TB）。此前所有的数都是在内置固态盘上量的。用户的会话多半也建在这样的盘上。
 - **同步档**。塔台量了每次提交的代价（200 次单行提交，各成一次事务）：内置盘 `NORMAL` 0.05 毫秒、`FULL` 0.07 毫秒、`FULL` 加 `fullfsync` 0.3 到 0.6 毫秒；机械盘 0.8 到 2.0 毫秒、2.0 到 3.3 毫秒、41 到 55 毫秒。用户答「改」：默认从 `NORMAL` 改成 `FULL`。`fullfsync` 不开，它在机械盘上太贵。这一条关掉 T3 留下的那个「改不改由用户定」。
 - **硬门在机械盘上没过**。发行版、机器安静、会话建在机械盘上：一万张粘贴三轮 1275、1067、787 毫秒，中位数 1067 毫秒，门是一秒（内置盘上 298 毫秒）。用户答「先修」：修复的 lane（B13′-c）排在 B1 之前。目标是机械盘上中位数不超过 600 毫秒；门不许放宽，事不许少做。
 - **下一波仍然是 B1 管线内核**（用户「按推荐」），修完就做。
@@ -197,7 +197,7 @@
 ## A-26 Rust 代码遵循两个技能文件（2026-11-27 夜，用户裁决）
 
 - 用户问：「我们的 Rust 代码有用 `rust-best-practices` 和 `ponytail` 吗？」如实答：ponytail 只体现在塔台的任务书里（范围限制、不加计划外的东西），lane 没被要求读它；`rust-best-practices` 没用过。
-- **从此每一条执行 lane 的任务书写明**：先读 `/Users/kamasylvia/.agents/skills/ponytail/SKILL.md` 和 `/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md` 并照做。
+- **从此每一条执行 lane 的任务书写明**：先读 `~/.agents/skills/ponytail/SKILL.md` 和 `~/.agents/skills/rust-best-practices/SKILL.md` 并照做。
 - **优先级**（两个技能打架的地方按这个来）：公开的项写 `///` 文档，其余的注释只写代码表达不了的「为什么」；错误类型保持手写，不引入 `thiserror` / `anyhow`；项目自己的门优先（六条不崩溃 lint、分层检查、许可证清单、rustdoc 零警告、格式）。
 - **不跟两条**：一个测试只断言一件事（我们是一条行为一个测试，可以多处断言）；用类型编码状态。
 - **存量**：HYG-1 清理 lane，排在 B2 收口之后、B1d 之前——`#[allow]` 换 `#[expect]` 并写理由，`missing_docs` 改成 `deny` 并补文档，`clippy::perf` 进常设的 clippy 命令，删掉「以后再填」的字段和函数、扫一遍零调用的公开项（给后面的波和界面留的接缝不删）。不改行为，不加依赖。
@@ -313,7 +313,7 @@ OpenCL 全部（`d750d9f71e` sigmoid、`be89d8aba3`、`5efe83d1fc`、`c11f226316
 
 ### A-32.1 B5-0 收口与更正 A-31.1 的机制（2026-12-02 上午，塔台收割；提交 `9a87b3cf`）
 
-- **自建基线 darktable 已就位**：`679d594f5d` 的 `darktable-cli`，装在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d`，锁文件 `Scripts/oracle-baseline.lock`（官方包的 `oracle.lock` 不动）。Release、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、系统 LibRaw 0.22.1（钉子上关 LibRaw 编不过；只管 CR3 / X3F 与 rawspeed 失败的回退，**A7R5 不受影响**）。塔台自己重跑了版本、两次冒烟、像素比对、偏好前后比对，数见 VERIFY 的 B5-0 收口节。
+- **自建基线 darktable 已就位**：`679d594f5d` 的 `darktable-cli`，装在 `<spike>/oracle/dt-679d594f5d`，锁文件 `Scripts/oracle-baseline.lock`（官方包的 `oracle.lock` 不动）。Release、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、系统 LibRaw 0.22.1（钉子上关 LibRaw 编不过；只管 CR3 / X3F 与 rawspeed 失败的回退，**A7R5 不受影响**）。塔台自己重跑了版本、两次冒烟、像素比对、偏好前后比对，数见 VERIFY 的 B5-0 收口节。
 - **更正 A-31.1 的机制描述**（结论不变）：上游 `0b0c303c75` 除了删文件内的 pragma，还给 `demosaic`、`cacorrect` 两个 CMake 目标加了 `-fno-fast-math -ffp-contract=off`、给 `highlights` 加了 `-fno-fast-math`；**Release 的全局 `-ffast-math`（C 与 C++ 都有）从钉子到现在一直都在**。在钉子上没有任何按目标的例外。
 - **两个对照的浮点身份不同，B5 起要分清**：对照架（模块级）是严格编译 + 片段里的 pragma；自建二进制（整链）的 Release 行是 `-O3 -ffast-math -fno-finite-math-only`，C 行另带 `_DARKTABLE_RELEASE`、C++ 行没有。模块级门继续以对照架为准；整链门以二进制为准并走容差门，**比像素不比文件**（PNG 的 iCCP 带当前时间）。
 - **`_DARKTABLE_RELEASE` 只在 C 翻译单元** → `dt_fast_hypotf` 的快腿只在 C 文件里成立。已转写的五个模块里没人经它；**B10 的 ashift、B14 的蒙版用到它**，到时候对照架的片段要按 Release 的腿编（给来自 C 文件的片段定义 `_DARKTABLE_RELEASE`）。已写进 B10 卡。

@@ -31,10 +31,10 @@ Lightamer 正在从 Swift 全量重写成 Rust。阶段 A（地基）在连跑�
 - `waves/VERIFY.md`：阶段 A 每一波实际交付了什么（已有的东西不要重排）。
 - `waves/A6-prompt.md`、`waves/A7a-prompt.md`：这两波的任务书。A7a 定了命令分发口的形态，阶段 B 的每一条行为都要作为命令从那里进来。
 - 仓库现状：根目录的 `Cargo.toml`、`crates/README.md`，以及 `crates/dt-history/src/`（我们自己的历史模型，A4b 做的：设置是纯数据，历史是快照式的栈，有上限，带处理版本号和缓存键）。
-- LightCraft 的源码 `/Volumes/UNITEK/Documents/Development/lightcraft`（只读，不要在里面运行任何东西）：`crates/catalog/src/lock.rs`（单写者锁）、`crates/catalog/src/model.rs`（图库的数据模型）、`crates/engine/src/lib.rs`（命令入口）。它用的是快照加日志的持久化，**我们不学这一部分**，学的是锁的语义和命令的骨架。
+- LightCraft 的源码 `<dev>/lightcraft`（只读，不要在里面运行任何东西）：`crates/catalog/src/lock.rs`（单写者锁）、`crates/catalog/src/model.rs`（图库的数据模型）、`crates/engine/src/lib.rs`（命令入口）。它用的是快照加日志的持久化，**我们不学这一部分**，学的是锁的语义和命令的骨架。
 - 仓库里旧 Swift 版留下的两份约定可以参考做法，不要照抄实现：`AGENTS.md` 里「M2-2 架构增量」（一个 SQLite 文件、WAL、迁移前先留备份、备份要走在线一致性拷贝）和「M2-8 架构增量」（切换版本的纪律）。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，标识符英文。**你不构建、不跑测试、不动 git、不改 `.work/` 之外的任何文件。**
+工作目录 `<repo>`。全程中文，标识符英文。**你不构建、不跑测试、不动 git、不改 `.work/` 之外的任何文件。**
 
 ## 要做的
 
@@ -84,7 +84,7 @@ Lightamer 正在从 Swift 全量重写成 Rust。阶段 A（地基）在连跑�
 - 只许新建上面两个文件。`.work/gsd/phases/rust-core/plan-b.log` 是塔台重定向你的输出用的，不要动。其它任何文件不许改。
 - 不构建、不跑测试、不运行 `darktable`、不打开任何图形程序、不下载安装任何软件。查 crates.io 可以联网：先直连，失败再给那一条命令加代理（`http://127.0.0.1:10809`）。
 - 不读、不打印任何凭据文件，产物里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 机器上同时有别的 lane 在构建，也有别人在跑的 omp 会话，都不是你的，不碰。
 - 引用代码位置时写成 `文件:行号`，是你真的打开看过的才写；没看过的不要编。
 - 数字不编。没查到的写没查到。到时间上限就交已有结果，并写明停在哪。

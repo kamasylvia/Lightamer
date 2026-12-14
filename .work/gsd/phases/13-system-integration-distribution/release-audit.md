@@ -10,7 +10,7 @@
 |---|---|---|
 | gitleaks | 8.30.1（Homebrew） | 内置全规则集（token/key/私钥块/通用凭证模式），`--redact` 输出 |
 | 人工复核 ① | git grep 全跟踪面 | 内部域名：`*.ts.net` / `qnap` / `dev.azure.com` / `infisical` |
-| 人工复核 ② | git grep 全跟踪面 | 绝对路径：`/Volumes/` / `/Users/kamasylvia` |
+| 人工复核 ② | git grep 全跟踪面 | 绝对路径：`/Volumes/`、`/Users/` 前缀 |
 | 人工复核 ③ | git grep 全跟踪面 | 个人标识面：`kamasylvia`（bundle-id 命名空间之外） |
 | 人工复核 ④ | 逐命中目检 | token 模式（AKIA/ghp_/PRIVATE KEY/xox/sk- 等）+ 版权/隐私资产 |
 
@@ -42,12 +42,12 @@
 | `LightamerIOP/Sources/Yiyin/YiyinLayout.swift` | 注释 | → yiyin GitHub URL |
 | `Scripts/yiyin-logo-convert/main.swift` | 注释 | → yiyin GitHub URL |
 | `Scripts/yiyin-ref-harness.mjs` | 注释 + **代码**（createRequire 硬编路径） | 代码改 `YIYIN_ROOT` 环境变量（未设 = 原有 catch 降级路径，行为保持） |
-| `Tests/LightamerTests/Perf07MassApplyTests.swift` | **代码**（`/Volumes/UNITEK` 硬编） | 改 `LA_PERF07_VOLUME` 环境变量门 + 双 XCTSkip（未设/卷缺失均跳）——本机复跑设 `export LA_PERF07_VOLUME=/Volumes/UNITEK` 恢复原记录行为 |
+| `Tests/LightamerTests/Perf07MassApplyTests.swift` | **代码**（`<ext>` 硬编） | 改 `LA_PERF07_VOLUME` 环境变量门 + 双 XCTSkip（未设/卷缺失均跳）——本机复跑设 `export LA_PERF07_VOLUME=<ext>` 恢复原记录行为 |
 | `input/golden/fixtures/gen_noise_profiles.py` | **代码**（DEFAULT_DT 硬编） | 改 `DT_JSON` 环境变量 + 未设即显式退出 |
 | `input/golden/regenerate.sh` | **代码**（DT 硬编） | 改 PATH 探测 + 缺失显式报错 |
 | `input/golden/manifest.md` | 历史溯源行 | → 泛化措辞（dt commit 行保留） |
 
-清洗后复扫：`/Volumes/|/Users/kamasylvia` 在公开候选树**零残留**（`AGENTS.md` 见 §3 排除面）。
+清洗后复扫：`/Volumes/`、`/Users/` 前缀在公开候选树**零残留**（`AGENTS.md` 见 §3 排除面）。
 
 ### 2.4 个人标识面 —— 1 类，豁免
 

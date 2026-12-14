@@ -99,7 +99,7 @@ apply_params 行（note）+ copy/paste 两行 + :203 钉 21→23 + message 同�
   在渲染前 = doomed job 免付全渲染成本（成本门非正确性门）；正确性门 =
   link() EEXIST。`ExportRenderer.swift :633-637` 快照门零触（diff 面核）。
 - **exFAT/无硬链接卷行为变化**（F13）：`.fail` 档在 EOPNOTSUPP/ENOSYS 卷
-  （含本工作区所在 /Volumes/UNITEK 类外置卷）从「可导出」翻「渲染满成本后
+  （含本工作区所在 <ext> 类外置卷）从「可导出」翻「渲染满成本后
   必败」（`encodeFailed` 兜底）——EOPNOTSUPP 降级回 plain rename 不入本波，
   挂 UPSTREAM-QUEUE 可选项（勿静默）。
 - **tmp 命名/清理终形**：`.<name>.<uuid>.tmp` 同目录隐藏 tmp；defer 清理

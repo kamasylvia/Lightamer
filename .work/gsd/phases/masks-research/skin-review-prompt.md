@@ -2,9 +2,9 @@
 
 你要独立评审一份刚写完的调研。调研回答的是：皮肤、面部、身体三类蒙版，Apple 的 Vision 能给什么、要引哪个开源模型。它的结论会直接变成用户的决策，所以**每一条许可证的结论和每一个体积数字都要对着原始来源再核一遍**。
 
-被评的文件（只读，一个字不许改）：`/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/masks-research/SKIN-FACE-BODY.md`。先读全文。
+被评的文件（只读，一个字不许改）：`<repo>/.work/gsd/phases/masks-research/SKIN-FACE-BODY.md`。先读全文。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，标识符英文。
+工作目录 `<repo>`。全程中文，标识符英文。
 
 ## 逐项核
 
@@ -28,6 +28,6 @@
 - 只读。不写任何文件，不动 git。
 - 不构建、不跑测试、不运行 `darktable`、不打开任何图形程序、不下载安装任何软件。**不下载模型权重**（HEAD 请求不算下载）。
 - 联网先直连，失败再给那一条命令加代理（`http://127.0.0.1:10809`）。
-- 不读、不打印任何凭据文件。不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`。不进 `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 两个目录。
+- 不读、不打印任何凭据文件。不碰用户照片库 `<photo-library>`。不进 `<dev>/darktable` 和 `darktamer` 两个目录。
 - 引用是你真的打开看过的才写。数字不编，核不到的写核不到。
 - 最后一条消息一次性完整输出全部结论。墙钟不超过 40 分钟。

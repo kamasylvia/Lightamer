@@ -1212,7 +1212,7 @@ Decisions the planner still needs to make (not already locked in CONTEXT.md):
 - WWDC20/10632 — Optimize Metal Performance for Apple silicon Macs
 - WWDC16/606 — Advanced Metal Shader Optimization (half-float literal warning, L006)
 
-### Darktable source (local, `/Volumes/UNITEK/Documents/Development/darktable/`)
+### Darktable source (local, `<dev>/darktable/`)
 - `src/common/iop_order.c:298-415` — `v50_order` table (ported verbatim into `V50Order`)
 - `src/iop/iop_api.h:60-313` — module plugin contract (REQUIRED/DEFAULT/OPTIONAL macros, process/modify_roi_*/commit_params/legacy_params/distort_*)
 - `src/develop/imageop.h:84-110` — `dt_iop_flags_t` bitfield (SUPPORTS_BLENDING, ALLOW_TILING, FENCE, etc.)

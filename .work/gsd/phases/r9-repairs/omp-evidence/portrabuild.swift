@@ -2,7 +2,7 @@ import Foundation
 import LightamerCore
 
 // Portra-build baseline: the same faces for the golden pair.
-let dir = URL(fileURLWithPath: "/Volumes/UNITEK/Documents/Development/Lightamer/Resources/FilmProfiles/profiles")
+let dir = URL(fileURLWithPath: "<repo>/Resources/FilmProfiles/profiles")
 let store = try FilmMaterialStore(profilesDirectory: dir)
 let film = store.profile(id: "kodak_portra_400")!
 let paper = store.profile(id: "kodak_portra_endura")!

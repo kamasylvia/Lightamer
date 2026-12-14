@@ -1,10 +1,10 @@
 FAIL / 2 error + 3 minor
 
 范围：`ad51cc4f..HEAD`（`da5cbb1d` + `f60d59e2`）逐 hunk 读码；上游只经
-`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>`
+`git -C <spike>/refs/dt-master show 0217b5f1d5:<path>`
 与 `git grep` 读取（`ellipse.c:1472-1537`、`:1790-1998`、`masks.h:38-48/200-204/240-247`、
 `math.h:49-61/75-76/842-845`、`masks/masks.c:2325-2400`）；未触碰
-`/Volumes/UNITEK/Documents/Development/darktable` 与 `darktamer`；未启动任何基线二进制、未跑
+`<dev>/darktable` 与 `darktamer`；未启动任何基线二进制、未跑
 22 MP 门、未开图形界面、未读图、未读凭据；未跑全工作区测试。除本文件外未写任何文件
 （两处反向对照均临时改已提交文件后 `git checkout --` 还原，收尾
 `git status --porcelain --untracked-files=no` 为 0 行）。

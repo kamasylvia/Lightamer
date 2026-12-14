@@ -8,7 +8,7 @@
 
 你来做收尾。**先盘点再动手，对半成品不推倒重写**。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD = `fe73dc52`。全程中文，代码注释和标识符英文，commit message 英文。两个技能文件照原任务书先读：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。
+工作目录 `<repo>`，HEAD = `fe73dc52`。全程中文，代码注释和标识符英文，commit message 英文。两个技能文件照原任务书先读：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。
 
 ## 要做的（按顺序）
 

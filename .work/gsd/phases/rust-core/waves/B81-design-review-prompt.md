@@ -2,13 +2,13 @@
 
 你是 Lightamer Rust 重写波次 B8-1 的**独立只读设计评审实例**。被审对象是执行 lane 的先行设计（`waves/B81-REPORT.md` §1，
 约 48 行，含 Q1–Q6）。你的唯一输出是文件 `.work/gsd/phases/rust-core/waves/B81-design-review.log`
-（相对仓库根 `/Volumes/UNITEK/Documents/Development/Lightamer`），首行必须是 `GO / N issue` 或 `NO-GO / N issue` 之一，
+（相对仓库根 `<repo>`），首行必须是 `GO / N issue` 或 `NO-GO / N issue` 之一，
 后接逐条 issue（编号、位置、证据、严重度、建议改法）。
 
 ## 硬红线（违反即评审作废）
 
-1. 上游参考**只允许**只读 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` 的
-   `git show 0217b5f1d5:<path>` / `rev-parse` / `ls-tree` / `grep`。**严禁触碰 `/Volumes/UNITEK/Documents/Development/darktable`
+1. 上游参考**只允许**只读 `<spike>/refs/dt-master` 的
+   `git show 0217b5f1d5:<path>` / `rev-parse` / `ls-tree` / `grep`。**严禁触碰 `<dev>/darktable`
    与任何 `darktamer` 路径**（读、列目录都不许）。
 2. 隔离白名单：**禁读**本 lane 的执行日志、prompt（含本任务书之外的任何 prompt）、tmp、shell 历史；只读设计文档与源码证据
    （`waves/B81-REPORT.md`、`waves/B81-prompt.md` 任务书、`crates/lightamer-iop-traits/src/{image,module}.rs`、
@@ -17,7 +17,7 @@
    `.work/gsd/phases/rust-core/PLAN-AMENDMENTS.md` A-36 节）。只许**只读**复核（读文件、`git show/diff`、`grep`、`wc`；
    不许 `cargo build/test/check`，不许写任何文件除 `B81-design-review.log` 本身）。
 3. **禁止读图**：你是云端模型，任何 PNG / JPG / 截图一律不读。本批无图可读。
-4. 严禁触碰 `/Volumes/UNITEK/Cloud Drive/`、用户照片库（样张目录也不许列）、任何凭据文件；不许 `git push`；不许改任何文件。
+4. 严禁触碰 `<cloud-drive>/`、用户照片库（样张目录也不许列）、任何凭据文件；不许 `git push`；不许改任何文件。
 5. 任何 Python 调用走 `uv run python3`，严禁裸 `python3`。
 
 ## 评审对象摘要（以 `B81-REPORT.md` §1 原文为准，不要信本摘要的一面之词）

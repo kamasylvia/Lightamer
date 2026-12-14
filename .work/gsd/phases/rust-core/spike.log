@@ -19,5 +19,5 @@ Working...
 
 交付与清理：
 - 仓内：`.work/gsd/phases/rust-core/SPIKE-RUST-APPLE.md`、`SPIKE-RUST-APPLE-src/`（Cargo.toml/Cargo.lock/全部 Rust+Swift+shim+shader 源，无构建产物）、`SPIKE-RUST-APPLE-evidence/`（日志+对比输出，96 K）、`spike-review.log`、`omp-spike-summary.md`；目录合计 236 K。
-- 仓外：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/` 保留可执行与对比产物，13 M；`target/` 2.2 GB 已删。
+- 仓外：`<spike>/` 保留可执行与对比产物，13 M；`target/` 2.2 GB 已删。
 - 产品树零改动；零 commit / 零 push；未开窗口、未合成事件、未读用户照片库。

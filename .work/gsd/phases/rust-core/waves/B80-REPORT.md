@@ -120,8 +120,8 @@ lane：B8-0（执行代理直做）· 日期：2026-12-04 · 基线 `0217b5f1d5`
 rust-budget: core cold-build = SKIP (pass --cold to measure)
 rust-budget: ui cold-build = SKIP (pass --cold to measure)
 rust-budget: ui rebuild sample: swap_used_mb=5535 load1=2.53 mode=advisory (thresholds swap>2048MB load1>2)
-   Compiling lightamer-engine v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-engine)
-   Compiling lightamer-gpui v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-gpui)
+   Compiling lightamer-engine v0.1.0 (<repo>/crates/lightamer-engine)
+   Compiling lightamer-gpui v0.1.0 (<repo>/crates/lightamer-gpui)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 1m 35s
 rust-budget: ui rebuild (one file touched) = 95s (gate <=180s) UNRELIABLE (advisory)
 rust-budget: release lightamer-gpui = N/A (no release binary; pass --cold to build) PASS

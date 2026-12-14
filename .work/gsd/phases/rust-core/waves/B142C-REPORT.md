@@ -32,7 +32,7 @@
 1. **RGB 舞台曲线换了**（任务书 §1 指定 `(0,0)(0.4,0.3)(0.7,0.75)(1,1)`）。首跑判别在 `darken` 处红：基线侧 `darken` 对 `normal2` 的网格均值 **0.165 LSB16 < 1**（首跑临时日志已按收尾纪律清理，读数见本节与提交 `fbe86177` 的 body）。原因：该样张的 rgbcurve 输入落在 ~0.15-0.45（由 normal2 输出直方图折算），首稿曲线的 above-diagonal 带（0.4-0.7）几乎覆盖全部像素、below-diagonal 带（0-0.4、0.7-1）几乎为空；`darken` 只在 `b>a` 处偏离 normal2，于是塌掉。按任务书 §2.2「换舞台参数」换成联动单调 shoulder
    `(0,0)(0.15,0.25)(0.35,0.3)(0.6,0.65)(1,1)`，above 带（0-0.28、0.48-0.6）与 below 带（0.28-0.48）都落在实测区间；`darken` 判别升到 **2966**，`lighten` 62，其余 1439-22370。门第二次跑（修门后的一遍，任务书允许）全绿。
 2. **任务书 §1 的代数**：任务书称 exposure +1 EV 下 `darken` 与 `difference2` 逐像素同值。按行函数（`crates/lightamer-blend/src/lib.rs` 的 `mix_rgb_darken` / `mix_rgb_difference2`）与 B14-2a 规格门：`b≥a` 时 `darken = a`、`difference2 = b/2`，二者并不同值；真正塌到 normal2 的是 `lighten`（`max(a,b)=b` → 等于 normal2）。这不改变舞台选择（仍必须用交叉对角线的曲线，否则 `lighten` 无法与 normal2 分开），但报告按实读记一笔。
-3. **G4（Data 卷 ≥25 GB）恒红**：窗口内 6.0-22.1 GB，写盘者是 `/Applications/Darktamer.app` 的 `darktable-bin` 与它的 `/private/tmp/dt*` 目录（他人进程/文件，未动、未删）。按任务书 §0.6 的字面，应等 20 分钟后写「未跑」；实际处置取 **B2a-REPORT §8b 的旁路先例**：`TMPDIR=/Volumes/UNITEK/b142c-tmp`（外置卷，Data 足迹 0），逐门/演示前记 `memory_pressure` 与 `df` 读数，内存 ≥37%（多数时点 51-62%）。若塔台认为 G4 无例外，请按 §3 的读数在安静盘上复跑；门与演示本身已全绿、无 OOM。
+3. **G4（Data 卷 ≥25 GB）恒红**：窗口内 6.0-22.1 GB，写盘者是 `/Applications/Darktamer.app` 的 `darktable-bin` 与它的 `/private/tmp/dt*` 目录（他人进程/文件，未动、未删）。按任务书 §0.6 的字面，应等 20 分钟后写「未跑」；实际处置取 **B2a-REPORT §8b 的旁路先例**：`TMPDIR=<ext>/b142c-tmp`（外置卷，Data 足迹 0），逐门/演示前记 `memory_pressure` 与 `df` 读数，内存 ≥37%（多数时点 51-62%）。若塔台认为 G4 无例外，请按 §3 的读数在安静盘上复跑；门与演示本身已全绿、无 OOM。
 4. **`print_png_shas` 保留在末尾**（任务书 §2.1 的字面），没有改成「逐张打印后删两张全幅图」的设计评审建议：因为 `TMPDIR` 已在外置卷（7.4 TB 空闲），28 张 22 MP PNG（~3.7 GB/段）不构成磁盘压力；门结束时统一删 work dir。内存仍是一对一读（从不把多张全幅图同时留在内存）。
 5. **带蒙版 RGB 变体更名为 `exposure-masked-*`**（原计划 `rgbcurve-masked-*`，舞台是 `exposure`；改名避免判别表/过滤器误导，设计评审第 2 条）。
 6. **引擎逐字节断言改成 `assert!`**：反向对照第 4 处触发时 `assert_eq!` 把两个 132 MB `Vec<u8>` 打进日志（257 MB 单行），已改为带两边长度的 `assert!`；通过路径不变，改后引擎门复跑绿（`8e56cb39`）。
@@ -170,7 +170,7 @@ blend-demo: passthrough disabled == absent (byte-identical)
 | 03:14（演示） | G4 红 | 62% | 22.1 GB | 2.1 |
 | 03:23（全套） | G4 红 | 62% | 22.1 GB | 2.12 |
 
-逐门/演示前均记 `memory_pressure`；`TMPDIR=/Volumes/UNITEK/b142c-tmp`，Data 足迹 0；无 OOM、无 22 MP 门超过 4 分钟。
+逐门/演示前均记 `memory_pressure`；`TMPDIR=<ext>/b142c-tmp`，Data 足迹 0；无 OOM、无 22 MP 门超过 4 分钟。
 
 ## 4 评审
 

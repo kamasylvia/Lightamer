@@ -1,5 +1,5 @@
 Command line invocation:
-    /Volumes/UNITEK/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild build-for-testing -workspace Lightamer.xcworkspace -scheme Lightamer -destination platform=macOS
+    <ext>/Applications/Xcode.app/Contents/Developer/usr/bin/xcodebuild build-for-testing -workspace Lightamer.xcworkspace -scheme Lightamer -destination platform=macOS
 
 Resolve Package Graph
 
@@ -278,31 +278,31 @@ GatherProvisioningInputs
 
 CreateBuildDescription
 
-ClangStatCache /Volumes/UNITEK/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Volumes/UNITEK/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk /Users/kamasylvia/Library/Developer/Xcode/DerivedData/SDKStatCaches.noindex/macosx27.0-26A425-e829b21a6f8c9b70876ba0858053c044e0bd213a318116c3a09f87b97c0d5717.sdkstatcache
-    cd /Volumes/UNITEK/Documents/Development/Lightamer
-    /Volumes/UNITEK/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache /Volumes/UNITEK/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk -o /Users/kamasylvia/Library/Developer/Xcode/DerivedData/SDKStatCaches.noindex/macosx27.0-26A425-e829b21a6f8c9b70876ba0858053c044e0bd213a318116c3a09f87b97c0d5717.sdkstatcache
+ClangStatCache <ext>/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache <ext>/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk ~/Library/Developer/Xcode/DerivedData/SDKStatCaches.noindex/macosx27.0-26A425-e829b21a6f8c9b70876ba0858053c044e0bd213a318116c3a09f87b97c0d5717.sdkstatcache
+    cd <repo>
+    <ext>/Applications/Xcode.app/Contents/Developer/Toolchains/XcodeDefault.xctoolchain/usr/bin/clang-stat-cache <ext>/Applications/Xcode.app/Contents/Developer/Platforms/MacOSX.platform/Developer/SDKs/MacOSX27.0.sdk -o ~/Library/Developer/Xcode/DerivedData/SDKStatCaches.noindex/macosx27.0-26A425-e829b21a6f8c9b70876ba0858053c044e0bd213a318116c3a09f87b97c0d5717.sdkstatcache
 
-CodeSign /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app (in target 'Lightamer' from project 'Lightamer')
-    cd /Volumes/UNITEK/Documents/Development/Lightamer
+CodeSign ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app (in target 'Lightamer' from project 'Lightamer')
+    cd <repo>
     
     Signing Identity:     "Lightamer Dev"
     
-    /usr/bin/codesign --force --sign 3C180E41035F3F687972DBF887324A4CABDF5DAE --entitlements /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/Lightamer.build/Debug/Lightamer.build/Lightamer.app.xcent --timestamp\=none --generate-entitlement-der /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app
-/Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app: replacing existing signature
+    /usr/bin/codesign --force --sign 3C180E41035F3F687972DBF887324A4CABDF5DAE --entitlements ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/Lightamer.build/Debug/Lightamer.build/Lightamer.app.xcent --timestamp\=none --generate-entitlement-der ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app
+~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app: replacing existing signature
 
-Validate /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app (in target 'Lightamer' from project 'Lightamer')
-    cd /Volumes/UNITEK/Documents/Development/Lightamer
-    builtin-validationUtility /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app -no-validate-extension -infoplist-subpath Contents/Info.plist
+Validate ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app (in target 'Lightamer' from project 'Lightamer')
+    cd <repo>
+    builtin-validationUtility ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app -no-validate-extension -infoplist-subpath Contents/Info.plist
 
-RegisterWithLaunchServices /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app (in target 'Lightamer' from project 'Lightamer')
-    cd /Volumes/UNITEK/Documents/Development/Lightamer
-    builtin-lsregisterurl --record-path /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/XCBuildData/registered-launchservices.txt -- /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f -R -trusted /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app
+RegisterWithLaunchServices ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app (in target 'Lightamer' from project 'Lightamer')
+    cd <repo>
+    builtin-lsregisterurl --record-path ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/XCBuildData/registered-launchservices.txt -- /System/Library/Frameworks/CoreServices.framework/Versions/Current/Frameworks/LaunchServices.framework/Versions/Current/Support/lsregister -f -R -trusted ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app
 
-PruneExplicitPrecompiledModules /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+PruneExplicitPrecompiledModules ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
 
-PruneExplicitPrecompiledModules /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/ExplicitPrecompiledModules
+PruneExplicitPrecompiledModules ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Intermediates.noindex/ExplicitPrecompiledModules
 
-PruneExplicitPrecompiledModules /Users/kamasylvia/Library/Developer/Xcode/DerivedData/SDKExplicitPrecompiledModules
+PruneExplicitPrecompiledModules ~/Library/Developer/Xcode/DerivedData/SDKExplicitPrecompiledModules
 
 ** TEST BUILD SUCCEEDED **
 

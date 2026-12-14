@@ -11,7 +11,7 @@ B1d（整链行带流式）两段都已做完：管线这一侧（B1d-a，提交
 
 **根子在塔台的任务书**：B1d-a 让流式入口的请求里带着整帧的画面，B1d-b 没有写明「流式作业不许整帧取输入」。你是一条短的修复 lane。
 
-**先读这两个技能文件，并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。两个技能打架的地方：公开的项写 `///`，其余的注释只写为什么；错误类型保持手写。不跟：一个测试只断言一件事、用类型编码状态。项目自己的门优先。
+**先读这两个技能文件，并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。两个技能打架的地方：公开的项写 `///`，其余的注释只写为什么；错误类型保持手写。不跟：一个测试只断言一件事、用类型编码状态。项目自己的门优先。
 
 先读（都在 `.work/gsd/phases/rust-core/` 下，除非写了别的路径）：
 
@@ -20,7 +20,7 @@ B1d（整链行带流式）两段都已做完：管线这一侧（B1d-a，提交
 - `crates/lightamer-pipeline/src/stream.rs`（`Pipe::render_stream`、`plan_stream`、它怎样取每一块的输入）和 `render.rs` 的 `RenderRequest`。
 - `crates/lightamer-engine/src/render.rs`：渲染作业开头整帧取输入的地方，和 `run_stream_fallback`。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 要做的
 

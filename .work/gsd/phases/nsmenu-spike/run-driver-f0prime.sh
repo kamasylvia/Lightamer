@@ -8,7 +8,7 @@
 set -u
 BIN_A=/tmp/f0prime-dd-A/Build/Products/Debug/Lightamer.app/Contents/MacOS/Lightamer
 BIN_B=/tmp/f0prime-dd-B/Build/Products/Debug/Lightamer.app/Contents/MacOS/Lightamer
-BASE=/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/nsmenu-spike
+BASE=<repo>/.work/gsd/phases/nsmenu-spike
 DOM=com.kamasylvia.lightamer
 
 prev=$(defaults read "$DOM" library.ai.labelingMode 2>/dev/null || echo UNSET)

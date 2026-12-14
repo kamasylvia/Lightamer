@@ -18,16 +18,16 @@
 
 - `PLAN-B.md` 里 B2 那张卡。`docs/LICENSE-AUDIT.md`（仓库根下）§3。`waves/VERIFY.md` 的最后一节。
 - `waves/SPIKE-RUST-APPLE.md`（§1 的 S1r、§2、§4）和 `waves/SPIKE-RUST-APPLE-src/`。
-- 上一轮验证留下的接口源码：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/csrc/`（`rawspeed_shim.h`、`rawspeed_shim.cpp`、`dngwriter.h`）。同目录的 `omp-spike-summary.md`。
+- 上一轮验证留下的接口源码：`<spike>/csrc/`（`rawspeed_shim.h`、`rawspeed_shim.cpp`、`dngwriter.h`）。同目录的 `omp-spike-summary.md`。
 - `.work/gsd/phases/rawspeed-backend/SPIKE.md`：rawspeed 的构建配方、「解码段 34 到 57 毫秒」的口径。
 - `crates/lightamer-decode/`（空壳）；`apps/lightamer-cli/`；`Scripts/licenses-allow.txt`（只读）。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 
 - `lightamer-decode` 是空壳。仓库里没有 rawspeed（没有子模块）。
-- darktable 的只读工作区 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` 里，`src/external/rawspeed` 是一个钉在 `0c16fee7772594e98897bded01fc31bc3409b4cb` 的引用，**没有检出**。
+- darktable 的只读工作区 `<spike>/refs/dt-master` 里，`src/external/rawspeed` 是一个钉在 `0c16fee7772594e98897bded01fc31bc3409b4cb` 的引用，**没有检出**。
 - 上一轮验证用的是别处编好的 `librawspeed.a`，没有留下能照着重做的构建配方；那一层接口每打开一次都重新解析相机库，所以慢。
 - 仓库在一块外置的机械硬盘上，写盘慢。本机有 `cmake` 和 `ninja`。
 - 样张只用 CC0 的那九个（在 `~/Library/Application Support/Lightamer/TestRAW/`），其中 `7RM5-LosslessCompressedLarge.ARW` 是用户机型的 6100 万像素。**不碰用户的照片库**（位置见仓库的 `AGENTS.md`：不读、不列目录）。

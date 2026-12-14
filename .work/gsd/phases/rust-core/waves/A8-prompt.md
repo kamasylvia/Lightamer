@@ -18,7 +18,7 @@
 - `crates/README.md`、`crates/xtask/src/layers.rs`、`crates/xtask/src/apple_boundary.rs`、`crates/xtask/src/no_names.rs`：crate 名字被写死的地方。
 - `NOTICE`：取自 LightCraft 的文件按路径登记在这里。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 改名的规则
 
@@ -88,7 +88,7 @@ A7a 留下的一个缺口：用命令行开关跑那六条「不崩溃」的 lin
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不运行 `darktable`，不下载安装任何软件，不安装任何编译目标。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 机器上可能有别人同时在跑的 omp 会话，还有塔台派的一条只读调研 lane（不构建），都不是你的，不碰。守卫不过就等它过了再构建。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。

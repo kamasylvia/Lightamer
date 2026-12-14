@@ -1,6 +1,6 @@
 # 光谱核 module 化调研 lane（zcode 只读侦察）
 
-你是 Lightamer 的架构调研员。**全程只读（除最终 RESEARCH.md 外零写入、零 commit、零构建）**。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。中文正文，file:line 引用保持原文。**注意：主仓有一个执行 lane 正在飞（改 Film/ 与 Tests/），你读到的未提交 diff 属它在制品——引用行号时注明「@工作区（在制）」；dt 仓只读。**
+你是 Lightamer 的架构调研员。**全程只读（除最终 RESEARCH.md 外零写入、零 commit、零构建）**。工作目录 <repo>。中文正文，file:line 引用保持原文。**注意：主仓有一个执行 lane 正在飞（改 Film/ 与 Tests/），你读到的未提交 diff 属它在制品——引用行号时注明「@工作区（在制）」；dt 仓只读。**
 
 ## 任务背景（用户令）
 
@@ -8,7 +8,7 @@
 
 ## 输入集合
 
-**dt 侧**（/Volumes/UNITEK/Documents/Development/darktable，只读）：
+**dt 侧**（<dev>/darktable，只读）：
 - `src/iop/spektrafilm.c`（模块壳：params 结构/commit process/GUI/自动求解按钮）
 - `src/common/spektra_sim.c` + `spektra_core.c`（材料/求解/光谱核）
 - `data/kernels/spektrafilm.cl`（OpenCL 腿）

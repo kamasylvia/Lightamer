@@ -1,6 +1,6 @@
 # MCP-UQ 增量批：UQ-S1/S2/S3 一级（omp 执行 lane）
 
-你是 MCP 增量批执行者。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文，commit 英文。当前 HEAD = `1b241de9`，全套基线 **4443/34/0**。产品 commit `refs #N`（gh 建 UQ-S 族 issue）。
+你是 MCP 增量批执行者。工作目录 <repo>。全程中文，commit 英文。当前 HEAD = `1b241de9`，全套基线 **4443/34/0**。产品 commit `refs #N`（gh 建 UQ-S 族 issue）。
 
 ## 交付三件（正本 = `.work/gsd/research/UPSTREAM-QUEUE.md` UQ-S1/S2/S3 行）
 

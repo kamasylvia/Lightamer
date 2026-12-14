@@ -1,6 +1,6 @@
 # REPORT: 滚动面板「画了不上屏」的写法判别矩阵（gpui 原型）
 
-日期 2026-11-25 · 仓内 HEAD `b4d01acfa342dec43eaef282e3dd48b111d99741` · 原型 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike`（仓外，产品树零改动）· 基座 `gpui-kit 0.11.0`（`gpui-pre 0.3.14`）· 探头 = `measure/FrameProbe.swift`（SCK 窗口帧流，60×60 网格，变化帧判据 `cells>=1 && maxd>=10`，沿用前两轮）。
+日期 2026-11-25 · 仓内 HEAD `b4d01acfa342dec43eaef282e3dd48b111d99741` · 原型 `<gpui-spike>`（仓外，产品树零改动）· 基座 `gpui-kit 0.11.0`（`gpui-pre 0.3.14`）· 探头 = `measure/FrameProbe.swift`（SCK 窗口帧流，60×60 网格，变化帧判据 `cells>=1 && maxd>=10`，沿用前两轮）。
 
 ## 0. Conclusion
 
@@ -110,7 +110,7 @@ per_tick_lat n=40 med=9.8ms p95=31.0ms max=64.3ms
 启动（资源是相对路径，必须在仓外工作区启动）：
 
 ```bash
-cd /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike
+cd <gpui-spike>
 ./target/debug/lightamer_gpui_proto
 ```
 

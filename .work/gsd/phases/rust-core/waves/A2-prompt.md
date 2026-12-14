@@ -11,7 +11,7 @@
 
 用户的有关裁决，照做：全部用 Rust；Apple 能力独占一个模块（`dt-apple`），只在 macOS 构建里存在；核心里不写模块名单；许可证 `GPL-3.0-or-later`；旧的 Swift 版冻结。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，commit message 英文。这一波**只建骨架和脚本，不写任何业务逻辑，不建界面 crate**。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，commit message 英文。这一波**只建骨架和脚本，不写任何业务逻辑，不建界面 crate**。
 
 ## 要做的
 
@@ -68,7 +68,7 @@
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不下载安装任何软件。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。
 - 总墙钟不超过 150 分钟，含自审。
 

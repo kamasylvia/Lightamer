@@ -1,5 +1,5 @@
 PASS / 0 error + 9 minor
-B6-1 只读评审（2026-12-03）。对象：工作区未提交改动 + `.work/gsd/phases/rust-core/waves/B61-REPORT.md`。基线 `0217b5f1d5` 经 `/Volumes/UNITEK/Documents/Development/darktable` 只读 `git show` 核对；DT worktree 未动（HEAD `e8aaa11d`，tracked 零修改）。未改任何源码（本日志除外），未联网，未读照片库/凭据。亲跑：`extract.sh {interpolation,finalscale,dither} --check`、`--pincheck`、`cargo test`（raster/display/pipeline/traits 相关面）、`cargo xtask layers`、`check-no-iop-names`。
+B6-1 只读评审（2026-12-03）。对象：工作区未提交改动 + `.work/gsd/phases/rust-core/waves/B61-REPORT.md`。基线 `0217b5f1d5` 经 `<dev>/darktable` 只读 `git show` 核对；DT worktree 未动（HEAD `e8aaa11d`，tracked 零修改）。未改任何源码（本日志除外），未联网，未读照片库/凭据。亲跑：`extract.sh {interpolation,finalscale,dither} --check`、`--pincheck`、`cargo test`（raster/display/pipeline/traits 相关面）、`cargo xtask layers`、`check-no-iop-names`。
 
 ## 1. ModuleFlags/OutputLevels/PipeState vs 上游 —— PASS
 - `TILING_FULL_ROI`/`NO_HISTORY_STACK` 来源行号实符：`src/develop/imageop.h:94` = `IOP_FLAGS_TILING_FULL_ROI = 1<<6`、` :97` = `IOP_FLAGS_NO_HISTORY_STACK = 1<<9`（`git show 0217b5f1d5` 实测）。Rust 用自有布局（`crates/lightamer-iop-traits/src/lib.rs:160-178` 注释明示 "Layout is ours"），`1<<5/1<<6` + `union` 全集 `0b111_1111` 由 `lib.rs:346-362` 单测钉死。语义映射正确。

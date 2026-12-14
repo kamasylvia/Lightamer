@@ -4,9 +4,9 @@
 
 一条**只读**的独立复审。执行 lane 已经把代码提交了（`fix(rust-core): B1d-c probe-first streaming, region-source pipe entry`，以及其后一个文档提交），但它的自审没有做成——主进程在复审实例写完之前就退出了，`waves/B1dc-review.log` 是空的，报告是带「待填」的草稿。塔台另派你来补这次复审。**你不改仓库里任何已有的文件，不提交。** 你可以运行构建、测试、演示脚本和计时。你唯一的产物是复审日志。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，代码引用保持原文。先亲核 HEAD 并写进日志。
+工作目录 `<repo>`。全程中文，代码引用保持原文。先亲核 HEAD 并写进日志。
 
-**先读这两个技能文件**，复审时按它们衡量代码：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。两个技能打架处按项目的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写；不跟「一个测试只断言一件事」和类型状态。
+**先读这两个技能文件**，复审时按它们衡量代码：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。两个技能打架处按项目的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写；不跟「一个测试只断言一件事」和类型状态。
 
 ## 先读
 
@@ -15,7 +15,7 @@
 - `.work/gsd/phases/rust-core/waves/VERIFY.md` 的最后两节：B1d-b 一节记着缺陷是怎么来的。
 - `docs/PIPELINE.md`（仓库根下）的「行带流式」一节。
 - 被复审的改动：`git diff 18499e44..HEAD`（`crates/lightamer-pipeline/src/stream.rs`、`crates/lightamer-engine/src/render.rs`、`apps/lightamer-cli/src/stream_demo.rs`、文档）。
-- Lumen RAW 的源码，**只读**，在 `/Volumes/UNITEK/Documents/Development/lumen-raw`（`lumen/large_image.py`、`lumen/engine.py`），只在需要对照时看。不 pull、不构建、不运行。
+- Lumen RAW 的源码，**只读**，在 `<dev>/lumen-raw`（`lumen/large_image.py`、`lumen/engine.py`），只在需要对照时看。不 pull、不构建、不运行。
 
 ## 要核的（每一条都写下你实际跑了什么、看到了什么）
 

@@ -1,5 +1,5 @@
 Working...
-Retrying (1/10): 400 OpenCode Go: This OpenCode Go model is hosted outside Europe and the United States. Select Global at https://opencode.ai/console/wrk_01M2S22RETPB066QSRVZQ0GSWM/settings/privacy#regions to use it. (HTTP 400, invalid_request_error) (type=invalid_request_error) raw-http-request=/Users/kamasylvia/.omp/logs/http-400-requests/1796660591760-ze86el5nzdfl.json
+Retrying (1/10): 400 OpenCode Go: This OpenCode Go model is hosted outside Europe and the United States. Select Global at https://opencode.ai/console/wrk_01M2S22RETPB066QSRVZQ0GSWM/settings/privacy#regions to use it. (HTTP 400, invalid_request_error) (type=invalid_request_error) raw-http-request=~/.omp/logs/http-400-requests/1796660591760-ze86el5nzdfl.json
 GO / 9 issue
 #1 [MINOR] Q3 未列最终全套与静态门
 依据：`.work/gsd/phases/rust-core/waves/B114-REPORT.md:145-169` 只有定向重跑，无 `Scripts/rust-test.sh` 最终轮；`B113-REPORT.md:315-329`、`B112-REPORT.md:210-221` 均以全套 + rustdoc/xtask/deny 为收尾验证。

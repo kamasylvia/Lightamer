@@ -297,7 +297,7 @@ value = 1 - clamp((rho - inner) / max(outer - inner, ε), 0, 1)   // 线性带
 6. `LightamerCore/Sources/Sidecar/SidecarLayerStack.swift:33-72`——
    SidecarMaskSpec capture/restore 实态 + `Tests/LightamerTests/SidecarV5Tests.swift`
    缺口钉断言行。
-7. `/Volumes/UNITEK/Documents/Development/AlcedoStudio/alcedo_studio/src/edit/mask/
+7. `<dev>/AlcedoStudio/alcedo_studio/src/edit/mask/
    grade_mask_coverage.cpp:140-160`——Radial/Linear 覆盖式参考（GPL 只读，公式
    不复制入库——只作数值参考锚）+ `src/edit/graph/color_grade_node_model.cpp:
    296-301,383-392`（revision/expected_revision 语义参考）。

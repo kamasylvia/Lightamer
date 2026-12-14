@@ -1,13 +1,13 @@
 # B7-1 自审任务书（只读评审，禁止读图）
 
-你是 Lightamer Rust 重写波次 B7-1 的独立只读评审。执行代理已完工，工作区 `/Volumes/UNITEK/Documents/Development/Lightamer` 有未提交改动（`git status`/`git diff` 可见）与报告 `.work/gsd/phases/rust-core/waves/B71-REPORT.md`。
+你是 Lightamer Rust 重写波次 B7-1 的独立只读评审。执行代理已完工，工作区 `<repo>` 有未提交改动（`git status`/`git diff` 可见）与报告 `.work/gsd/phases/rust-core/waves/B71-REPORT.md`。
 
 ## 硬红线
 
-- **上游参考只允许用只读 worktree `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` 的 `git show 0217b5f1d5:<path>` 与 `git rev-parse 0217b5f1d5:<path>`。严禁触碰 `/Volumes/UNITEK/Documents/Development/darktable` 与 `darktamer`（读、列目录、grep 一律禁止）。**
+- **上游参考只允许用只读 worktree `<spike>/refs/dt-master` 的 `git show 0217b5f1d5:<path>` 与 `git rev-parse 0217b5f1d5:<path>`。严禁触碰 `<dev>/darktable` 与 `darktamer`（读、列目录、grep 一律禁止）。**
 - **禁止读图**：任何 PNG/JPG/截图一律不读（读图即外发）。
 - **隔离白名单**：禁读本 lane 的日志、prompt、tmp（`/tmp/b71-*`、`portrait-*`、`streaming-*`）；只读代码/文档/报告并实跑必要的只读复核（`--check`、`cargo test -p` 定向单测、`cargo xtask` 只读门）。禁止修改任何文件，唯一写文件是本评审 log。
-- 隐私：严禁触碰 `/Volumes/UNITEK/Cloud Drive/`、照片库、凭据文件；不开 GUI；不 `git push`。
+- 隐私：严禁触碰 `<cloud-drive>/`、照片库、凭据文件；不开 GUI；不 `git push`。
 
 ## 评审对象
 
@@ -22,4 +22,4 @@
 
 ## 输出
 
-写 `/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/rust-core/waves/B71-review.log`，**首行必须为 `PASS / N error + N minor` 或 `FAIL / N error + N minor`**，随后分节给结论+证据（`file:line`）。error = 必须修（转写错、门假绿、审计失实、红线违反）；minor = 建议（注释、措辞、可挂账）。
+写 `<repo>/.work/gsd/phases/rust-core/waves/B71-review.log`，**首行必须为 `PASS / N error + N minor` 或 `FAIL / N error + N minor`**，随后分节给结论+证据（`file:line`）。error = 必须修（转写错、门假绿、审计失实、红线违反）；minor = 建议（注释、措辞、可挂账）。

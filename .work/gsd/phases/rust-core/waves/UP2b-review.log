@@ -2,8 +2,8 @@ PASS / 0 error + 3 minor
 
 # UP2-b 独立只读自审
 
-- 审查对象：`.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`、`Scripts/oracle-baseline.lock`、`docs/ORACLE-BASELINE.md` 现状段前 15 行、`docs/LICENSE-AUDIT.md` §20–§22、构建目录 `~/Library/Caches/LightamerOracle/dt-0217b5f1d5/`、安装前缀 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5/`。
-- 只读边界：未读 `waves/UP2b.log`、`UP2b-prompt.md`、任何 `tmp/`、任何 pid；未运行 cargo/构建/Swift/GUI；未联网；未读用户照片库与 `/Volumes/UNITEK/Cloud Drive`；除本文件外未写任何文件。
+- 审查对象：`.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`、`Scripts/oracle-baseline.lock`、`docs/ORACLE-BASELINE.md` 现状段前 15 行、`docs/LICENSE-AUDIT.md` §20–§22、构建目录 `~/Library/Caches/LightamerOracle/dt-0217b5f1d5/`、安装前缀 `<spike>/oracle/dt-0217b5f1d5/`。
+- 只读边界：未读 `waves/UP2b.log`、`UP2b-prompt.md`、任何 `tmp/`、任何 pid；未运行 cargo/构建/Swift/GUI；未联网；未读用户照片库与 `<cloud-drive>`；除本文件外未写任何文件。
 - 结论：六值身份、lcms 链接、按目标浮点旗标、`dt_fast_hypotf`、报告数字、工作树边界、风险披露全部通过；3 个 minor 均为文档/元数据/措辞问题，不改变二进制可用性与 B5-2 的容差门结论。
 
 ## 1. lock 六值
@@ -15,7 +15,7 @@ lock 原文六个键：`commit`、`rawspeed`、`built`、`prefix`、`binary`、`
 | commit | `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2` | 同 | `git -C ~/Library/Caches/LightamerOracle/dt-0217b5f1d5/src rev-parse HEAD` → `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2` |
 | rawspeed | `b94b92bf65996b7364b1f62950578fefea1fd299` | 同 | `git -C src/src/external/rawspeed rev-parse HEAD` → `b94b92bf65996b7364b1f62950578fefea1fd299`；`git ls-files --stage src/external/rawspeed` 的 gitlink 同为 `b94b92bf…` |
 | built | `2026-12-02` | 同 | 安装二进制 `bin/darktable-cli` mtime 为 `Dec 2 21:07 2026`；报告构建日期同为 2026-12-02 |
-| prefix | `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5` | 存在 | 该目录存在；其下 `bin/darktable-cli`、`lib/darktable/libdarktable.dylib`、`share/darktable` 均在 |
+| prefix | `<spike>/oracle/dt-0217b5f1d5` | 存在 | 该目录存在；其下 `bin/darktable-cli`、`lib/darktable/libdarktable.dylib`、`share/darktable` 均在 |
 | binary | `…/dt-0217b5f1d5/bin/darktable-cli` | 存在且可执行 | `<prefix>/bin/darktable-cli --version` → `darktable 0217b5f`，`EXIT=0` |
 | cmake | `Release, OpenMP_ROOT=/opt/homebrew/opt/libomp, USE_OPENCL=OFF, USE_LUA=OFF, USE_XCF=OFF, USE_LIBRAW=ON, DONT_USE_INTERNAL_LIBRAW=ON, BUILD_TESTING=OFF, CFLAGS_RELEASE=-O3 -DNDEBUG -Wno-unused-function` | 同 | `build/CMakeCache.txt` 逐项：`CMAKE_BUILD_TYPE=Release`、`OpenMP_ROOT=/opt/homebrew/opt/libomp`、`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、`USE_LIBRAW=ON`、`DONT_USE_INTERNAL_LIBRAW=ON`、`BUILD_TESTING=OFF`、`CMAKE_C_FLAGS_RELEASE=-O3 -DNDEBUG -Wno-unused-function`；`CMAKE_CXX_FLAGS_RELEASE` 同值 |
 
@@ -128,7 +128,7 @@ static inline float dt_fast_hypotf(const float x, const float y)
 | 新旧钉差异非零 | 报告量化 4.03% 像素 / 1.37% 样本 / max 817 / mean 0.013744；算术与桶表自洽；原始 PNG 已删，不能重算 | 如实披露；无 error |
 | colorout/gamma 仍是全局 fast-math | build.ninja 已核实：两者无严格后缀，保留 `-O3 -ffast-math -fno-finite-math-only` | 如实披露；无 error |
 | ICC 时间戳导致文件级 sha 永远不等 | 报告 §4.1 明说 iCCP 每次不同、文件级 sha 不同；B5-0 §风险 也记录同一坑；原始 PNG 已删，不能重放 | 如实披露；无 error |
-| 旧目录已删除 | `test -e ~/Library/Caches/LightamerOracle/dt-679d594f5d` → absent；`test -e /Volumes/UNITEK/.../oracle/dt-679d594f5d` → absent；新构建根只有 `build/`、`src/`；`tmp/` 与 `prefs-*.plist` 均不存在 | 属实；无 error |
+| 旧目录已删除 | `test -e ~/Library/Caches/LightamerOracle/dt-679d594f5d` → absent；`test -e <ext>/.../oracle/dt-679d594f5d` → absent；新构建根只有 `build/`、`src/`；`tmp/` 与 `prefs-*.plist` 均不存在 | 属实；无 error |
 
 报告还披露了系统 LibRaw 0.22.1、外置卷前缀、冒烟期间负载、未跑 OpenCL/GUI/CR3/X3F/分段计时等边界，未发现被隐藏的重大风险。`-Wno-unused-function` 是否“唯一”见下方观察 O1：报告同节另列“偏离 2（沿用 B5-0）”，措辞宜写“唯一新增偏离”，但两项都已明示，不构成风险隐瞒。
 

@@ -1,6 +1,6 @@
 # B3-0a 执行报告：RAW 头段的管线准备
 
-- 工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，起始 HEAD `cf1c82a3`（已亲核）。
+- 工作目录 `<repo>`，起始 HEAD `cf1c82a3`（已亲核）。
 - 技能：`ponytail`（full）+ `rust-best-practices`（本书第 1/2/4/5/8 章取舍见下）。
 - 上游基线 `release-5.7.0`，只读 `Lightamer-rust-spike/refs/dt-master`，`git show` 读四模块与 `image.h`。
 - 未用样张（合成数据）；未碰照片库；未读 darktable/darktamer 工作树。

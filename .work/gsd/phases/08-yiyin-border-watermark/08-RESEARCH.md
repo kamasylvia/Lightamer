@@ -217,7 +217,7 @@ YiyinFont { name: String; bold: Bool; italic: Bool; sizePercent: Double; color: 
 
 ## Sources
 
-### yiyin（本地源码 `/Volumes/UNITEK/Documents/Development/yiyin`，v1.7.1，全部 file:line 已核）
+### yiyin（本地源码 `<dev>/yiyin`，v1.7.1，全部 file:line 已核）
 
 - `electron/src/modules/image-tool/index.ts`（合成管线正本：init :92-136 / clacBgImgSize :472-506 / genTextImg :231-286 / genMainImg :213-229 / calcContentHeight :508-546 / genBgImg :197-211 / genMainImgShadow :416-467 / composite :288-348 / genBlurImg :356-390 / genSolidImg :392-403）
 - `web/modules/image-tool/index.ts`（渲染进程遮罩：亮度分档 :28-46、blur/radius 公式 :50,63、圆角路径 :65-90、createCanvas :123）
@@ -232,7 +232,7 @@ YiyinFont { name: String; bold: Bool; italic: Bool; sizePercent: Double; color: 
 - `electron/src/router/query.ts`（addFont/delFont :36-62）；`electron/src/router/image.ts`（任务/预览 :22-64）；`electron/src/modules/queue/index.ts`（并发队列）
 - `web/public/logo/`（13 品牌 × b/w SVG，26 文件）；`static/`（效果样张）
 
-### Darktable（本地 `/Volumes/UNITEK/Documents/Development/darktable`）
+### Darktable（本地 `<dev>/darktable`）
 
 - `src/iop/borders.c:429-470`（modify_roi_out 画布扩展：aspect/basis 选择）；`src/iop/watermark.c`（ROI 语义参考）；`src/common/iop_order.c`（borders 76/watermark 77 槽位正本）
 

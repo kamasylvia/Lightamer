@@ -95,7 +95,7 @@
 
 - `.planning/phases/06-layers-masking/06-RESEARCH.md`（正本：§1 混合模型裁决、§2 合成管线/缓存/ROI、§3 mask 体系、§4 blend modes、§5 liquify/retouch、§6 sidecar v2、§7 性能、§8 UI、§9 golden 表、§10 plan 拆分骨架）
 - `.planning/ROADMAP.md` §Phase 6（SC#1-5 原文 + NDE-1/3、METAL-8、PERF-2 风险标注 + §Phase 7 AI mask 消费端注记）；`.planning/REQUIREMENTS.md` LAYER-01..07 / IOP-MASK-01..05 / IOP-GEO-05/06 条目 + 映射表
-- `/Volumes/UNITEK/Documents/Development/darktable/src/develop/blend.{h,c}` + `masks.h` + `masks/{group,gradient,brush,ellipse,path,circle}.c` + `data/kernels/{blendop,liquify}.cl` + `src/iop/{liquify,retouch}.c` + `src/common/heal.c`（06-RESEARCH Sources 节 file:line 全实证）
+- `<dev>/darktable/src/develop/blend.{h,c}` + `masks.h` + `masks/{group,gradient,brush,ellipse,path,circle}.c` + `data/kernels/{blendop,liquify}.cl` + `src/iop/{liquify,retouch}.c` + `src/common/heal.c`（06-RESEARCH Sources 节 file:line 全实证）
 - `LESSONS.md` L005/L013/L014/L017/L018/L020/L021/L022/L023/L024
 - `AGENTS.md`（Conventions + Phase 执行模型：omp 执行 + ZCode subagent 验收两级 + Phase 2 架构增量 sidecar ONE-WAY）
 - `.planning/phases/05-color-denoise-iops/05-08-SUMMARY.md`（Phase 6 移交清单 8 项）+ `05-VERIFICATION.md`（Phase 5 收口状态：609/3skip/0fail、轨 B 全链基线）

@@ -8,7 +8,7 @@ the coordinates are translated by the window's on-screen origin (titlebar 32).
 """
 import os, re, subprocess, sys, time
 
-WS = "/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike"
+WS = "<gpui-spike>"
 BIN = WS + "/target/debug/gpui_minimal"
 PROBE = os.environ.get("PROBE_BIN", WS + "/measure/frameprobe")
 OUT = WS + "/bisect"

@@ -99,4 +99,4 @@ FAIL / 6 error + 9 minor
 - /tmp/ra1-spike-20261210/work/mini/Cargo.toml、bench_rs/src/main.rs、bin/cc、mini/gen_mask.py、mini/gen_blend.py
 - /tmp/ra1-spike-20261210/repo/crates/lightamer-oracle/csrc/{ra1_shim.c,ra1_blend_shim.c}、repo/rust/audit.jsonl、repo/external/lensfun（du/ls）
 - /tmp/ra1-spike-20261210/logs/ 下：1-analyze.log、1-bridge.log、1-cc.log、1-record*.log、1-inputs.jsonl、1-bad-*.jsonl、1-build*.log、1-diff*.log、1-fuzz*.log、1-bench*.log、1-gate.log、1-pythoncalls.log、2-cc*.log、2-record*.log、2-bridge-mask.log、2-build-mask.log、2-diff*.log、2-fuzz*.log、2-bench*.log、2-inputs*.jsonl、2b-cc*.log、2b-record*.log、home-{before,mid,after}.txt、.marker
-- 真仓 /Volumes/UNITEK/Documents/Development/Lightamer：git status --porcelain 计数与 RA1 行、check-ignore、stat（只读）
+- 真仓 <repo>：git status --porcelain 计数与 RA1 行、check-ignore、stat（只读）

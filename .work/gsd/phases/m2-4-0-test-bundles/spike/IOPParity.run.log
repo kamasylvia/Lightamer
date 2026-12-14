@@ -1,5 +1,5 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
-2026-09-30 06:04:13.558 Lightamer[34960:1078503] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/com.kamasylvia.lightamer.savedState
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+2026-09-30 06:04:13.558 Lightamer[34960:1078503] ApplePersistenceIgnoreState: Existing state will not be touched. New state will be written to $TMPDIR/com.kamasylvia.lightamer.savedState
 Test Suite 'All tests' started at 2026-09-30 06:04:13.995.
 Test Suite 'LightamerTestsIOPParity.xctest' started at 2026-09-30 06:04:13.995.
 Test Suite 'AgXTests' started at 2026-09-30 06:04:13.995.
@@ -505,7 +505,7 @@ Test Suite 'GeometryGoldenTests' passed at 2026-09-30 06:05:07.899.
 	 Executed 5 tests, with 0 failures (0 unexpected) in 6.314 (6.315) seconds
 Test Suite 'GoldenColorTests' started at 2026-09-30 06:05:07.899.
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testCrossConsistencyColorCheckerARW]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/GoldenColorTests.swift:461: -[LightamerTestsIOPParity.GoldenColorTests testCrossConsistencyColorCheckerARW] : Test skipped - ColorChecker ARW not present (input/RAW/ColorChecker.ARW + calibrated patches); synthetic target carries the gate.
+<repo>/Tests/LightamerTests/GoldenColorTests.swift:461: -[LightamerTestsIOPParity.GoldenColorTests testCrossConsistencyColorCheckerARW] : Test skipped - ColorChecker ARW not present (input/RAW/ColorChecker.ARW + calibrated patches); synthetic target carries the gate.
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testCrossConsistencyColorCheckerARW]' skipped (0.032 seconds).
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testCrossConsistencyLinearDomain]' started.
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testCrossConsistencyLinearDomain]' passed (0.415 seconds).
@@ -514,7 +514,7 @@ Test Case '-[LightamerTestsIOPParity.GoldenColorTests testCrossConsistencySynthe
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testFullChainCacheAssertions]' started.
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testFullChainCacheAssertions]' passed (0.008 seconds).
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testNeutralPatchesColorCheckerARW]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/GoldenColorTests.swift:248: -[LightamerTestsIOPParity.GoldenColorTests testNeutralPatchesColorCheckerARW] : Test skipped - ColorChecker ARW not present (input/RAW/ColorChecker.ARW + calibrated patches); synthetic target carries the gate. See Fixtures.swift.
+<repo>/Tests/LightamerTests/GoldenColorTests.swift:248: -[LightamerTestsIOPParity.GoldenColorTests testNeutralPatchesColorCheckerARW] : Test skipped - ColorChecker ARW not present (input/RAW/ColorChecker.ARW + calibrated patches); synthetic target carries the gate. See Fixtures.swift.
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testNeutralPatchesColorCheckerARW]' skipped (0.000 seconds).
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testNeutralPatchesSyntheticTarget]' started.
 Test Case '-[LightamerTestsIOPParity.GoldenColorTests testNeutralPatchesSyntheticTarget]' passed (0.061 seconds).

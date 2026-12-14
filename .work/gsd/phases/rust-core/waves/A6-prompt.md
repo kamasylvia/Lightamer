@@ -21,7 +21,7 @@
 - `.work/gsd/phases/rust-core/waves/VERIFY.md` 的 A5 一节。
 - `.work/gsd/phases/rust-core/PLAN-AMENDMENTS.md`，全部十六条。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录（塔台派你时是 `04c84b8d`）。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录（塔台派你时是 `04c84b8d`）。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 要做的
 
@@ -123,7 +123,7 @@
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不运行 `darktable`，不下载安装任何软件，不安装任何编译目标。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。这一波的探针不需要任何样张。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。这一波的探针不需要任何样张。
 - 机器上可能有别人同时在跑的 `darktable-cli` 或别的 omp 会话，不是你的，不碰，也不要因为它们在做重活就停下手里的轻活；守卫不过就等它过了再构建。
 - 网络：取 crate 先直连，失败再单独给那一条命令加代理（`http://127.0.0.1:10809`）。不要把密钥写进任何输出。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。

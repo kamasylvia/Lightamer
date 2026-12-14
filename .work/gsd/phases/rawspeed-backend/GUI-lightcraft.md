@@ -1,6 +1,6 @@
 # GUI 计时 · LightCraft 官方 0.21.1（macOS universal）
 
-> 对象：LightCraft 官方发行版 v0.21.1（Rust + egui/eframe，自研 RAW 解码 + 自有管线；自带 JSON-lines 控制通道与 MCP）。测量日期 2026-11-25，机器 Apple M4 / 16 GB / macOS 27.3，HEAD `57d5147aecc19123b7c4f2055762fbea579e694e`。工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。
+> 对象：LightCraft 官方发行版 v0.21.1（Rust + egui/eframe，自研 RAW 解码 + 自有管线；自带 JSON-lines 控制通道与 MCP）。测量日期 2026-11-25，机器 Apple M4 / 16 GB / macOS 27.3，HEAD `57d5147aecc19123b7c4f2055762fbea579e694e`。工作目录 `<repo>`。
 
 ## §0 结论头
 

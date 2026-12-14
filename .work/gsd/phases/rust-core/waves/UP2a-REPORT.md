@@ -56,7 +56,7 @@ rawspeed：旧 `0c16fee7772594e98897bded01fc31bc3409b4cb` → 新
 重抽命令（六模块各一遍）：
 
 ```sh
-export LIGHTAMER_DT_REF=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master
+export LIGHTAMER_DT_REF=<spike>/refs/dt-master
 crates/lightamer-oracle/tools/extract.sh <rawprepare|hotpixels|temperature|highlights|demosaic|colorin>
 ```
 

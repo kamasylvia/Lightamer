@@ -23,7 +23,7 @@
 
 ## 启动
 ```bash
-cd /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike
+cd <gpui-spike>
 ./dist/proto-pre-fixed     # stderr 空；右侧列表滚到 ~602 后拖 module 11 exposure
 ```
 

@@ -1,6 +1,6 @@
 # gpui-kit + gpui: darktable 交互复刻验证（spike）
 
-日期 2026-11-25 · 机器 Apple M4 / 16 GB / macOS 27.3 (26C5035r) / 内建 60 Hz 面板（1504×846 pt）· 开工 HEAD `a1ca2389`、提交时仓库 HEAD `d9345ad0`（其他 lane 推进，本 lane 产品树零改动）· 原型与测量工具在仓外 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/`
+日期 2026-11-25 · 机器 Apple M4 / 16 GB / macOS 27.3 (26C5035r) / 内建 60 Hz 面板（1504×846 pt）· 开工 HEAD `a1ca2389`、提交时仓库 HEAD `d9345ad0`（其他 lane 推进，本 lane 产品树零改动）· 原型与测量工具在仓外 `<gpui-spike>/`
 
 ## 0. Verdict
 

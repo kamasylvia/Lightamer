@@ -95,7 +95,7 @@ This is the critical unknown called out in `PROJECT.md`. The table below is expl
 
 ### Decoder 策略对比：Alcedo Studio vs CIRAW RAW 9（2026-09-27 登记）
 
-背景：参考项目 Alcedo Studio（GPL-3.0，`/Volumes/UNITEK/Documents/Development/AlcedoStudio`）自维护 LibRaw 分支 + 自研 GPU 解码管线，是「自己养解码器」路线的活样本；与本项目「让 Apple 养解码器」（CIRAW RAW 9）路线逐维对比结论如下。
+背景：参考项目 Alcedo Studio（GPL-3.0，`<dev>/AlcedoStudio`）自维护 LibRaw 分支 + 自研 GPU 解码管线，是「自己养解码器」路线的活样本；与本项目「让 Apple 养解码器」（CIRAW RAW 9）路线逐维对比结论如下。
 
 | 维度 | Lightamer（CIRAW RAW 9） | Alcedo（LibRaw fork + 自研 GPU 管线） |
 |---|---|---|
@@ -262,10 +262,10 @@ Rationale, by factor:
 - `avif.swift` (libavif binding): https://github.com/awxkee/avif.swift
 
 ### Darktable reference sources inspected (local)
-- `/Volumes/UNITEK/Documents/Development/darktable/src/iop/` — 96 iop modules (counted). Key files for Metal porting: `demosaic.c`, `denoiseprofile.c`, `filmicrgb.c`, `sigmoid.c`, `colorbalancergb.c`, `colorzones.c`, `channelmixerrgb.c`, `toneequal.c`, `diffuse.c`, `lens.cc`, `cacorrect.c`, `cacorrectrgb.c`, `sharpen.c`, `rgbcurve.c`, `rgblevels.c`, `retouch.c`, `liquify.c`, `lut3d.c`.
-- `/Volumes/UNITEK/Documents/Development/darktable/data/kernels/` — OpenCL `.cl` kernels that port line-by-line to Metal Shading Language: `demosaic_rcd.cl`, `demosaic_ppg.cl`, `demosaic_markesteijn.cl`, `demosaic_vng.cl`, `denoiseprofile.cl`, `nlmeans.cl`, `filmic.cl`, `sigmoid.cl`, `colorbalancergb.cl` (in `extended.cl`), `locallaplacian.cl`, `guided_filter.cl`, `diffuse.cl`, `sharpen.cl`, `lut3d.cl`, `basic.cl` (CA, hot pixels), `atrous.cl`, `gaussian.cl`, `blendop.cl`.
-- `/Volumes/UNITEK/Documents/Development/darktable/src/common/colorspaces.c` — reference for ICC profile matrices (ProPhoto, Rec2020, Rec709 primaries) and ColorSync-equivalent conversions.
-- `/Volumes/UNITEK/Documents/Development/darktable/src/develop/pixelpipe.c` — reference for the iop pipeline order and cache/tile architecture (maps to a Metal command-buffer pipeline).
+- `<dev>/darktable/src/iop/` — 96 iop modules (counted). Key files for Metal porting: `demosaic.c`, `denoiseprofile.c`, `filmicrgb.c`, `sigmoid.c`, `colorbalancergb.c`, `colorzones.c`, `channelmixerrgb.c`, `toneequal.c`, `diffuse.c`, `lens.cc`, `cacorrect.c`, `cacorrectrgb.c`, `sharpen.c`, `rgbcurve.c`, `rgblevels.c`, `retouch.c`, `liquify.c`, `lut3d.c`.
+- `<dev>/darktable/data/kernels/` — OpenCL `.cl` kernels that port line-by-line to Metal Shading Language: `demosaic_rcd.cl`, `demosaic_ppg.cl`, `demosaic_markesteijn.cl`, `demosaic_vng.cl`, `denoiseprofile.cl`, `nlmeans.cl`, `filmic.cl`, `sigmoid.cl`, `colorbalancergb.cl` (in `extended.cl`), `locallaplacian.cl`, `guided_filter.cl`, `diffuse.cl`, `sharpen.cl`, `lut3d.cl`, `basic.cl` (CA, hot pixels), `atrous.cl`, `gaussian.cl`, `blendop.cl`.
+- `<dev>/darktable/src/common/colorspaces.c` — reference for ICC profile matrices (ProPhoto, Rec2020, Rec709 primaries) and ColorSync-equivalent conversions.
+- `<dev>/darktable/src/develop/pixelpipe.c` — reference for the iop pipeline order and cache/tile architecture (maps to a Metal command-buffer pipeline).
 
 ### Project context
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.planning/PROJECT.md`
+- `<repo>/.planning/PROJECT.md`

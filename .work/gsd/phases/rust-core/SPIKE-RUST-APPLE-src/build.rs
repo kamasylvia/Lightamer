@@ -3,7 +3,7 @@ use std::env;
 
 fn main() {
     let rs_root = env::var("RAWSPEED_SPIKE_ROOT")
-        .unwrap_or_else(|_| "/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike".into());
+        .unwrap_or_else(|_| "<dev>/Lightamer-rawspeed-spike".into());
     let lib_dir = format!("{rs_root}/build/rawspeed");
     println!("cargo:rerun-if-changed=csrc/rawspeed_shim.cpp");
     println!("cargo:rerun-if-changed=csrc/rawspeed_shim.h");

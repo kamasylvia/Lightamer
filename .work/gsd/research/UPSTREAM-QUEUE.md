@@ -34,7 +34,7 @@
 
 ## 候选区（RawLab，正本 = `research/RAWLAB-NOTES.md`，2026-10-20 用户裁「六缺口按推荐优先级入队」）
 
-来源 = `github.com/dancancer/RawLab`（GPL-3.0，跨四平台共享 C++17 核，0.5→0.8.2 十天五版；已加为第七参考项目，正式克隆 `/Volumes/UNITEK/Documents/Development/RawLab`）。推荐优先级即下表序：
+来源 = `github.com/dancancer/RawLab`（GPL-3.0，跨四平台共享 C++17 核，0.5→0.8.2 十天五版；已加为第七参考项目，正式克隆 `<dev>/RawLab`）。推荐优先级即下表序：
 
 | # | 候选 | 上游版本 | 我方缺口 | 规模 | 备注 |
 |---|---|---|---|---|---|
@@ -53,7 +53,7 @@ R5 随 F0'-prod 顺路 14 项中 2 项（N-D7/N-L30）将随 P3 退役自然消�
 
 ## 候选区（Lumen RAW，正本 = `.work/gsd/research/LUMEN-RAW-NOTES.md` 2026-10-21 增量节，2026-10-21 用户裁「高价值和中价值落地；两件特殊（延时视频/Lightroom 预设导入）不选」）
 
-来源 = `github.com/kamasylvia-sync Lumen RAW` v1.7.0/2.0.0/2.0.1（10-17~10-21 三版；本地克隆 `/Volumes/UNITEK/Documents/Development/lumen-raw`，**MIT**——可复制带归属）：
+来源 = `github.com/kamasylvia-sync Lumen RAW` v1.7.0/2.0.0/2.0.1（10-17~10-21 三版；本地克隆 `<dev>/lumen-raw`，**MIT**——可复制带归属）：
 
 | # | 候选 | 上游版本 | 我方缺口 | 规模 | 备注 |
 |---|---|---|---|---|---|

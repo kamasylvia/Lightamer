@@ -304,7 +304,7 @@
 | `analyze -o` | 指定文件；不带 `-o` 只到 stdout | 需要时写到 `/tmp` |
 | `gate` | crate 内产物 + 可能追加 `<repo>/rust/audit.jsonl`（`log` 帮助：记录每次 gate 结果）+ 可能访问网络（RustSec：`cargo deny`/`audit`） | `ROOT` 在仓库外；断网或接受 |
 
-要「一个字节都不落进本仓库」：`--out /tmp/rust-anything-spike-<日期>/crate`、`CARGO_TARGET_DIR=/tmp/rust-anything-spike-<日期>/target`、`ROOT` 用 `/tmp` 下从 `crates/lightamer-oracle/csrc` 复制的最小副本（不是本仓、不是 darktable 工作区）、不跑 `map --write`/`report`/`enable`/`setup`。收尾用 `git status --porcelain --untracked-files=no` 与本仓比较，`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master status --porcelain` 与暗桌工作区比较。
+要「一个字节都不落进本仓库」：`--out /tmp/rust-anything-spike-<日期>/crate`、`CARGO_TARGET_DIR=/tmp/rust-anything-spike-<日期>/target`、`ROOT` 用 `/tmp` 下从 `crates/lightamer-oracle/csrc` 复制的最小副本（不是本仓、不是 darktable 工作区）、不跑 `map --write`/`report`/`enable`/`setup`。收尾用 `git status --porcelain --untracked-files=no` 与本仓比较，`git -C <spike>/refs/dt-master status --porcelain` 与暗桌工作区比较。
 
 ### 5.4 与逐位门的关系
 

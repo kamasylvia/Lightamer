@@ -99,7 +99,7 @@ target/release/lightamer-cli develop-probe ... --out ours-gamma.png --with-gamma
 
 # dt（自建 0217b5f1d5；--configdir/--cachedir/--tmpdir 全独立，跑前/跑后
 # `defaults export org.darktable` + cmp 退出 0）
-/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5/bin/darktable-cli \
+<spike>/oracle/dt-0217b5f1d5/bin/darktable-cli \
   "$SAMPLE" dt.png --out-ext png --core --threads 1 \
   --configdir "$TMP/cfg" --cachedir "$TMP/cache" --tmpdir "$TMP/tmp" \
   --conf plugins/imageio/format/png/bpp=16 \

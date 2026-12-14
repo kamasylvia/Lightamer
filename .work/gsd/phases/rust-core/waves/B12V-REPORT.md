@@ -142,7 +142,7 @@ EXIT=0
 
 - 三份技能已读：`ohmyrust`（`SKILL.md` + `references/agent-pitfalls.md` + `references/idiomatic-and-lints.md`）、`rust-best-practices`（`SKILL.md`）、`ponytail`（`SKILL.md`）。
   落点：公开项 `///` 文档注释（`verify_session` 的检查顺序注释属公开 API 面，写 `///`）；实现内注释只写为什么（短路理由一行）；不加新抽象/新依赖/新参数（短路是三行控制流，`opened_unlocked` 追加逻辑复用）；错误类型不动（`CatalogError` 手写复用，不引 `thiserror`/`anyhow`）；测试内 `unwrap`/`expect` 沿用文件头既有 `allow`，生产代码零 `unwrap`。
-- `ohmyrust audit`：`node /Users/kamasylvia/.agents/skills/ohmyrust/scripts/ohmyrust.mjs audit --cwd crates/lightamer-catalog`（经分发器调用，13:53）。
+- `ohmyrust audit`：`node ~/.agents/skills/ohmyrust/scripts/ohmyrust.mjs audit --cwd crates/lightamer-catalog`（经分发器调用，13:53）。
   输出 `FAIL (score: 0/100, 29 files, 5 errors, 9 warnings)`，与 B12R 同谱系、全部既有：`src/backup.rs` bool 参数 1 warn + best-effort `let _` 3 error（B12R 已核为既有惯例）、`src/lock.rs` best-effort `let _` 2 error（既有关锁释放面）、`tests/common/mod.rs` 的 `Box<dyn Error>` + 无理由 `allow` 9 warn（测试 helper 惯例）。**本批三处改动（`src/verify.rs` 门 + rustdoc、`tests/verify.rs` 新用例、`docs/SESSION.md` 两句）零命中**。按 AGENTS.md 边界：只作参考，不作门；不改配置，不装工具，不动 `Cargo.lock`。
 - 「技能建议 X，本仓 Y，按 Y」：① rust-best-practices 要结构化错误/禁测试外 `unwrap`——本仓测试 helper 的 `Box<dyn Error>` + `unwrap` 沿用文件头既有 `allow`（B12R 同款），生产代码零 `unwrap`，按本仓；② ohmyrust `BeautifulRust` 对 bool 参数/静默丢错的零容忍——命中全在既有文件，本批不碰，按本仓（AGENTS.md 边界：只读参考）；③ rust-best-practices `?` 上抛惯例 vs 门内"坏库内容检查不跑"——诊断语义优先，不静默丢发现，按后者（B12R 四评同款裁决的延续）。
 

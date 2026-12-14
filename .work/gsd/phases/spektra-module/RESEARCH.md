@@ -2,7 +2,7 @@
 
 > 结论头：**PASS / 0 error + 1 minor**（minor 见文末「验收自查」）。
 > 任务书正本 = `sm-research-prompt.md`（同目录）。全程只读侦察：零 commit / 零构建 / 零测试；产物 = 本文件（chunked 追加写）。
-> **在制注记**：主仓有执行 lane 在飞，`LightamerCore/Sources/Film/{FilmMaterialStore,FilmProfile,PaperGradeTable,SpectralBuildEngine}.swift` 与 `Tests/LightamerTests/{BWProfileAssets,CameraFilter,FilmProfile,SpectralBuildGolden,SpectralConservationFallback,SpectralDualArmGolden,SpectralExposureSemantics,SpectralGrainGolden,SpectralNeutralSolve,SpectralProfileDecode}Tests.swift` 有未提交 diff（`git diff --stat` Film/ 四件 +112/−28）。本文对这四个 Film/ 文件**不引行号**（只引符号名）；其余引用均为 HEAD 已提交字节。dt 仓只读（`/Volumes/UNITEK/Documents/Development/darktable`，本地检出）。
+> **在制注记**：主仓有执行 lane 在飞，`LightamerCore/Sources/Film/{FilmMaterialStore,FilmProfile,PaperGradeTable,SpectralBuildEngine}.swift` 与 `Tests/LightamerTests/{BWProfileAssets,CameraFilter,FilmProfile,SpectralBuildGolden,SpectralConservationFallback,SpectralDualArmGolden,SpectralExposureSemantics,SpectralGrainGolden,SpectralNeutralSolve,SpectralProfileDecode}Tests.swift` 有未提交 diff（`git diff --stat` Film/ 四件 +112/−28）。本文对这四个 Film/ 文件**不引行号**（只引符号名）；其余引用均为 HEAD 已提交字节。dt 仓只读（`<dev>/darktable`，本地检出）。
 
 ## §0 结论先行
 

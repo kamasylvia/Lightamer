@@ -10,7 +10,7 @@
 
 用户的有关裁决，照做，不要重开：项目许可证保持 GPL-3.0，精确变体是 `GPL-3.0-or-later`（用户是唯一版权人，已确认）；darktable 的代码可以移植，保留版权声明并标注修改；解码主路径是 rawspeed；全部用 Rust，界面用 gpui 族；Apple 能力独占一个模块。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，commit message 英文。这条 lane **只写文档、许可文件和一个检查脚本**，不构建，不跑产品测试，不开图形程序。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，commit message 英文。这条 lane **只写文档、许可文件和一个检查脚本**，不构建，不跑产品测试，不开图形程序。
 
 ## 要做的
 
@@ -24,7 +24,7 @@
 
 表后面写清**本项目的许可政策**：允许清单是什么、什么情况要例外、例外谁批；移植来的每个源文件要保留什么、加什么。
 
-**2. rawspeed。** 以 darktable `679d594f5d` 钉住的那个提交为准。darktable 源码在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，它的 `src/external/` 下有 rawspeed 的提交号。本机另有一份 rawspeed 仓库在 `/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/rawspeed`，但它在另一个提交上。取那个钉住的提交里的 `LICENSE` 和源码头部的许可声明（本地仓库没有这个提交，就用 `gh api` 取，或者经 SSH 取到本地仓库里）。回答三个问题，每个都要有原文依据：
+**2. rawspeed。** 以 darktable `679d594f5d` 钉住的那个提交为准。darktable 源码在 `<spike>/refs/dt-master`，它的 `src/external/` 下有 rawspeed 的提交号。本机另有一份 rawspeed 仓库在 `<dev>/Lightamer-rawspeed-spike/rawspeed`，但它在另一个提交上。取那个钉住的提交里的 `LICENSE` 和源码头部的许可声明（本地仓库没有这个提交，就用 `gh api` 取，或者经 SSH 取到本地仓库里）。回答三个问题，每个都要有原文依据：
 
 - 它到底是 LGPL-2.1-only、LGPL-2.1-or-later，还是 LGPL-3.0。仓库里的 `LICENSE` 文件和源码头部的写法可能不一致，不一致就写出来。
 - 一个 GPL-3.0-or-later 的项目怎样用它才是合规的：静态链接要满足什么，动态链接要满足什么。
@@ -46,7 +46,7 @@
 
 **5. 测试脚本。** 三组，命令和输出都写进报告：
 
-- 正例：对两个 spike 的工作区各跑一次。`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/Cargo.toml` 和 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/viewport/Cargo.toml`。它们在仓库外，只读，不要改。只取元数据，不构建。为了通过，要把它们用到的 crate 补进允许清单；补的每一项都要在审计表里有行。
+- 正例：对两个 spike 的工作区各跑一次。`<spike>/Cargo.toml` 和 `<gpui-spike>/viewport/Cargo.toml`。它们在仓库外，只读，不要改。只取元数据，不构建。为了通过，要把它们用到的 crate 补进允许清单；补的每一项都要在审计表里有行。
 - 负例：在临时目录建一个最小的工作区，一个包的许可证写成不允许的（比如 AGPL-3.0-only），另一个包不写许可证字段。脚本必须报出这两个包并以 1 退出。
 - 数据文件：允许清单里写一行非法内容，脚本必须报错退出。测完改回来。
 
@@ -68,7 +68,7 @@
 - 一个 commit，Conventional Commits 格式，message 带 `refs #32`，逐路径 `git add`，禁 `git add -A`。**零 push。**
 - 不构建、不跑产品测试、不下载安装任何软件。`cargo metadata` 只取元数据。
 - 不读、不打印任何凭据文件（`~/.agents/.env` 一类），报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 网络：模型调用走已给定的代理环境变量。`gh api` 和 `git fetch` 先直连，失败再单独给那一条命令加代理。git 走 SSH。
 - 这是工程核查，不是法律意见。审计表开头写一句免责。
 - 数字不编，查不到就写查不到并写出查过什么。

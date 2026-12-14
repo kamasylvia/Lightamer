@@ -1,7 +1,7 @@
 // swift-tools-version:6.0
 import PackageDescription
 
-let rawspeed = "/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike"
+let rawspeed = "<dev>/Lightamer-rawspeed-spike"
 
 let package = Package(
     name: "RawSpeedInterop",

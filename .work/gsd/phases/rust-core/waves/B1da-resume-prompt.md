@@ -6,7 +6,7 @@
 
 **原任务书是 `waves/B1da-prompt.md`（同目录），范围、做法、测试、验收清单、纪律都以它为准**——先完整读它，包括里面「代码写法」一节（先读 `ponytail` 和 `rust-best-practices` 两个技能文件并照做）。下面只写和原任务书不同的地方。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。起点 HEAD 是 `1535a9e2`，先亲核。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。起点 HEAD 是 `1535a9e2`，先亲核。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 盘上的现状（塔台看的，每一条你自己核）
 

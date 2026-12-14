@@ -6,12 +6,12 @@ Lightamer 在用 Rust 全量重写。用户 2026-11-27 指示：「参考项目�
 
 两个参考仓库（都是 GPL-3.0，同许可可以复制，但要逐项核清楚代码、模型权重、训练数据各自的许可）：
 
-- `/Volumes/UNITEK/Documents/Development/AlcedoStudio`：现在在 `f4d36474`（0.3.7，2026-11-25），分支 `main`，工作区干净。
-- `/Volumes/UNITEK/Documents/Development/lumen-raw`：现在在 `f520192`（2.3.2，2026-11-21），分支 `main`，工作区干净。
+- `<dev>/AlcedoStudio`：现在在 `f4d36474`（0.3.7，2026-11-25），分支 `main`，工作区干净。
+- `<dev>/lumen-raw`：现在在 `f520192`（2.3.2，2026-11-21），分支 `main`，工作区干净。
 
 已有的笔记（只读，在 `.work/gsd/` 下）：`research/ALCEDO-FEATURE-MAP.md`、`research/ALCEDO-PARITY-2026-10.md`、`research/ALCEDO-CLI-AI-SURVEY.md`、`research/LUMEN-RAW-NOTES.md`；`phases/masks-research/RESEARCH.md`、`SKIN-FACE-BODY.md`；`phases/rust-core/PLAN-B.md` 里 B14 和 B14A 两张卡；`phases/rust-core/PLAN-AMENDMENTS.md` 的 A-19。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，代码引用保持原文。
+工作目录 `<repo>`。全程中文，代码引用保持原文。
 
 ## 要做的
 
@@ -34,7 +34,7 @@ Lightamer 在用 Rust 全量重写。用户 2026-11-27 指示：「参考项目�
 
 - **只读**：除了两个参考仓库里的 `git pull --ff-only`，不往任何地方写东西（我们仓库里已有的文件一个不改）；产物只落在 `.work/gsd/phases/portrait-research/` 下面（新建目录）。**不提交**——产物留在工作区，由塔台收编。
 - 不构建，不打开图形程序，不运行它们的程序，不下载任何模型权重或软件。
-- 不读 `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 两个目录。不读、不打印任何凭据文件。不碰用户照片库。
+- 不读 `<dev>/darktable` 和 `darktamer` 两个目录。不读、不打印任何凭据文件。不碰用户照片库。
 - 机器上可能有别人同时在跑的 omp 会话，不是你的，不碰。
 - **每一处事实都要亲自读到源码原文**，带 `文件:行号`。「某个功能没有」这类否定性结论要有两个互相独立的证据，其中一个是你直接看到了全貌（把那个目录整个列出来搜过）。权重的许可没有单独声明就写「没有单独声明」，不要替它推断成和代码一样。
 - 数字不编。到时间上限就交已有结果。

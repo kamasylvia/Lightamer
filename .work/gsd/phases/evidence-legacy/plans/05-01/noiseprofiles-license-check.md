@@ -130,6 +130,6 @@ LICENSE-NOTES.md 状态行草案(替换 `:15-17`):
 - 我方既有登记:`LightamerIOP/Resources/NoiseProfiles/LICENSE-NOTES.md`
 - 我方根许可:`LICENSE` / `NOTICE`(208 行,无 noiseprofiles 条目)
 - 我方引入 commit:`99809210`;换牌 commit:`4071402d`;TODO 登记:`.work/TODO.md:220`
-- 上游正本:`/Volumes/UNITEK/Documents/Development/darktable/data/noiseprofiles.json`
-- 上游许可:`/Volumes/UNITEK/Documents/Development/darktable/LICENSE`(GPL-3.0 全文)+ `src/common/noiseprofiles.c:2-5`(GPL-3.0-or-later 头注)
+- 上游正本:`<dev>/darktable/data/noiseprofiles.json`
+- 上游许可:`<dev>/darktable/LICENSE`(GPL-3.0 全文)+ `src/common/noiseprofiles.c:2-5`(GPL-3.0-or-later 头注)
 - 上游 provenance commits:`d770677b691`(2012-11-14)/ `eff9e743c61`(2013-01-04)/ `91b989c7d69`(2015-02-19)/ 基准树 `dc58cf0ba1`(2026-08-02)

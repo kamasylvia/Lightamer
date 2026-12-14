@@ -5,7 +5,7 @@ usage: run_proto.py <tag> --mode drag|timer [--off 602] [--binary ...] [--env K=
 """
 import os, re, subprocess, sys, time
 
-WS = "/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike"
+WS = "<gpui-spike>"
 OUT = WS + "/bisect"
 args = sys.argv[1:]
 tag = args.pop(0)

@@ -6,8 +6,8 @@ Lightamer 在用 Rust 全量重写。用户 2026-11-27 问：「我们的 Rust �
 
 **先读这两个技能文件，并照做**（全程有效）：
 
-- `/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`
-- `/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`（它的 `references/` 各章按需要读）
+- `~/.agents/skills/ponytail/SKILL.md`
+- `~/.agents/skills/rust-best-practices/SKILL.md`（它的 `references/` 各章按需要读）
 
 **用户定的优先级**（两个技能打架的地方按这个来）：
 
@@ -16,7 +16,7 @@ Lightamer 在用 Rust 全量重写。用户 2026-11-27 问：「我们的 Rust �
 - **不跟**两条：一个测试只断言一件事（我们是一条行为一个测试，可以多处断言）；用类型编码状态。
 - 项目自己的门优先：各 crate 根部的六条不崩溃 lint、分层检查、许可证清单、rustdoc 零警告、`cargo fmt`。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台粗量的，每一条你自己精量）
 

@@ -42,9 +42,9 @@ $ bash -n Scripts/check-licenses.sh && echo BASH-N-OK
 BASH-N-OK
 $ command -v shellcheck || echo CONFIRMED-NO-SHELLCHECK
 CONFIRMED-NO-SHELLCHECK
-$ ./Scripts/check-licenses.sh /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike
+$ ./Scripts/check-licenses.sh <spike>
 exit=0  allow=101 exception=2 fail=0 total=103
-$ ./Scripts/check-licenses.sh /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/viewport
+$ ./Scripts/check-licenses.sh <gpui-spike>/viewport
 exit=0  allow=812 exception=2 fail=0 total=814
 $ <负例：AGPL-3.0-only 包 + 无 license 包>/tmp/lic-neg
 exit=1  allow=0 exception=0 fail=2 total=2（两包皆 FAIL）

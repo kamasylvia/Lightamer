@@ -1,7 +1,7 @@
 # MCP-UQ 批域内自审任务书（omp subagent review lane）
 
 你是 MCP-UQ 增量批的独立 review agent。工作目录
-/Volumes/UNITEK/Documents/Development/Lightamer。只读产物，不读执行 lane
+<repo>。只读产物，不读执行 lane
 中间态（`omp-evidence-*`、lane prompt、monitor.log 禁读）。全程中文，
 stdout 最后一条消息一次性完整输出结论。
 

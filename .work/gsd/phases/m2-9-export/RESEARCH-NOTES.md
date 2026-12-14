@@ -2,7 +2,7 @@
 
 **Gathered:** 2026-09-29（discuss/research 起草 subagent）
 **Status:** research input for M2-9-CONTEXT.md — C 档第 1 停前置材料，OQ 交用户裁决前不进 plan
-**参考纪律:** Alcedo 仓（`/Volumes/UNITEK/Documents/Development/AlcedoStudio`，GPL-3.0）只读参考——只对标**行为语义与选项面**，代码不复制入库（本项目 MIT）。
+**参考纪律:** Alcedo 仓（`<dev>/AlcedoStudio`，GPL-3.0）只读参考——只对标**行为语义与选项面**，代码不复制入库（本项目 MIT）。
 
 ---
 

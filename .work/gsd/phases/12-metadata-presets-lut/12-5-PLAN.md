@@ -47,7 +47,7 @@ files_modified:
 
 1. `.work/gsd/phases/12-metadata-presets-lut/12-RESEARCH.md` §6（解析器/kernel/remap/精度/V50/色彩空间/导入库全套规格）、§7 T8、§8.2（12-5 验收草案）、§8.4（脏样本留缝）
 2. `.work/gsd/phases/12-metadata-presets-lut/12-CONTEXT.md` D-12-CONTEXT-6（LUT 裁决全套）、验证红线节（LUT golden）
-3. dt 移植正本（本地 `/Volumes/UNITEK/Documents/Development/darktable`）：`data/kernels/lut3d.cl:29-60`（tetrahedral verbatim 正本）、`src/iop/lut3d.c`（解析器 `:701-751` tokenizer 容错 / `:782-791` DOMAIN 0..1 边界 / `:1020` 插值枚举 / `:1029-1031` lut_profile↔work_profile）
+3. dt 移植正本（本地 `<dev>/darktable`）：`data/kernels/lut3d.cl:29-60`（tetrahedral verbatim 正本）、`src/iop/lut3d.c`（解析器 `:701-751` tokenizer 容错 / `:782-791` DOMAIN 0..1 边界 / `:1020` 插值枚举 / `:1029-1031` lut_profile↔work_profile）
 4. `LightamerCore/Sources/Foundation/V50Order.swift:126`（`("lut3d", 36.0)` 已预留；`terminalTailFloor` 70.0 层内合法性）
 5. iop 文件对惯例正本：`LightamerIOP/Sources/Sharpen/SharpenModule.swift`（头注结构/INTENTIONAL DIVERGENCES 写法/neutral=blit-identity 快路径）+ `LightamerIOP/Sources/Registry.swift`（`LightamerIOPRegistry.populate` 注册位）
 6. **L031 红线正本**：`LESSONS.md` L031 + `LightamerCore/Sources/Pipe/PixelPipe.swift:466`（`makeRoutedCommandBuffer()` 唯一路由获取点——identity blit 硬编队列 = 跨队列竞速假非确定）

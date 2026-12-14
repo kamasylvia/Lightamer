@@ -1,6 +1,6 @@
 # B3-0b 执行报告：解码接入管线
 
-- 工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，起始 HEAD `84fd878c`（已亲核）。
+- 工作目录 `<repo>`，起始 HEAD `84fd878c`（已亲核）。
 - 技能：`ponytail`（full）+ `rust-best-practices`（取舍见 §0）。
 - 上游基线 `release-5.7.0`，只读 `Lightamer-rust-spike/refs/dt-master`（`git show` 读 `imageio_rawspeed.cc`、`image.c`、`imageio_common.h`、`temperature.c`、`demosaic.c`）。
 - 样张：只用两张索尼 ARW（`7RM5-LosslessCompressedLarge.ARW`、`ColorChecker.ARW`）；未碰照片库；未读 darktable/darktamer 工作树。

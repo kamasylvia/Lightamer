@@ -3,7 +3,7 @@
 > Phase M4-1 research 环产物（2026-10-10）。讨论/裁决正本 = 同目录 `M4-1-CONTEXT.md`（OQ 带
 > 推荐，C 档第 1 停的用户过目点）；本文件是技术正本。charter 正本 = ROADMAP §Milestone 4
 > M4-1 行；需求正本 = REQUIREMENTS RASTER-IN-01（收窄注记）+ ALCE-02（推迟注记）。
-> 上游参考 = `/Volumes/UNITEK/Documents/Development/AlcedoStudio/docs/roadmap/alcedo_studio/
+> 上游参考 = `<dev>/AlcedoStudio/docs/roadmap/alcedo_studio/
 > edit/raster_image_input_plan.md`（GPL 项目文档——只读参考设计语义，零复制入库）。
 
 ## 0. 范围（charter 摘录 + 边界）

@@ -28,7 +28,7 @@ FIX2③ controller 零 diff 第四波维持（本批修法落点均不触 McpSer
 
 ### 1.1 现状事实
 
-**Alcedo 面实测**（`/Volumes/UNITEK/Documents/Development/AlcedoStudio`）：
+**Alcedo 面实测**（`<dev>/AlcedoStudio`）：
 
 - 本地仓 `.agents/skills/` = **16 个开发者工作流 skill**（alcedo-create-plan /
   msvc-cmake / opencl-program-registry / raw-processor-module 等——面向

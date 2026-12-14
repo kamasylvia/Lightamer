@@ -19,17 +19,17 @@ B3 把 darktable 的 raw 头段四个模块转写成了 Rust，对照的是 `rel
 - 10-15 `1a4c3687a2` Move loop-invariant calls out of the loop in laplacian HL reconstruction（重构，结果应该不变）
 - 其余多是 OpenCL、gtk4 的界面准备、蒙版导出
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是上一段（UP1-b）的提交，先亲核。工作树里 `waves/VERIFY.md`、`PLAN-AMENDMENTS.md` 和几份任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD 是上一段（UP1-b）的提交，先亲核。工作树里 `waves/VERIFY.md`、`PLAN-AMENDMENTS.md` 和几份任务书可能有塔台没提交的改动，不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
 - **只跟影响像素和提交数据的改动**。图形界面的不跟；OpenCL 的不跟；蒙版导出那一路不做（我们还没有蒙版）；和界面绑在一起、我们没有对应物的行为，不跟，并在报告里列出。
 - 阶段 0 只保证解 A7R5（A-27）。线性 RAW（非马赛克）那两条输入路不转写（留给普通图片的输入来源那一波），上游只改了那两条路的改动不跟。
 - **两个方法要看整张图**（对向法、基于分割）：用户 2026-11-29 说先接受。整张图的那三道门（要求的输入区域是整张、流式在分配前拒绝、整帧被切块时核对区域）保持。
-- **取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
-- 参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，`HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线还新，**不要读它**。
+- **取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
+- 参考源码只读，在 `<spike>/refs/dt-master`，`HEAD` 就是 `679d594f5d`。用 `git show 679d594f5d:<路径>` 读，比较用 `git diff release-5.7.0 679d594f5d -- <路径>`。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。`github/master` 比基线还新，**不要读它**。
 - **C 的边界**（用户 2026-11-29 裁决）：产品里的功能代码全是 Rust，上游的 C 一行都不进产品。对照架里的上游 C 只当测试用。
 - GPL 同许可复制纪律：转写来的代码保留 darktable 的版权声明，SPDX 用 `GPL-3.0-or-later`，加一行 `Modified for Lightamer: <日期> <改了什么>`；`NOTICE` 同步。
 - 随机数是确定的（`splitmix32` 播种、`xoshiro128plus`），换钉子之后序列如果变了，照新版本逐位复现。

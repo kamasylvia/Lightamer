@@ -1,7 +1,7 @@
 # M4-3 RESEARCH-NOTES — IOP-MASK-07 Depth 蒙版（MiDaS 级单目深度 → CoreML）
 
 > 起草：discuss/research subagent（2026-10-09）。配套裁决草案 = 同目录 `M4-3-CONTEXT.md`。
-> 参考仓只读：Lumen RAW（MIT，`/Volumes/UNITEK/Documents/Development/lumen-raw`）；
+> 参考仓只读：Lumen RAW（MIT，`<dev>/lumen-raw`）；
 > 本地无 Alcedo Depth 面（其深度蒙版非对标项）。代码不复制入库。
 > ROADMAP M4-3 字面「MiDaS ONNX→CoreML 转换」——本文 research 结论：**REQUIREMENTS :367
 > 「MiDaS 级单目深度模型」的最佳兑现 = Depth Anything V2 Small（MiDaS 直系后继）的

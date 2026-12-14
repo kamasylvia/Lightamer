@@ -344,7 +344,7 @@ Baseline 1512 passed / 0 failed / 59 ignored. Added 3 non-ignored tests in
   intentionally one test per fixture family with bitwise assertions.
 - **NDEBUG.** The oracle TU is built with `-DNDEBUG`, so upstream's `assert`
   in dynbuf `get`/`set` is compiled out; Rust panics instead (stricter).
-- **ohmyrust audit.** `node /Users/kamasylvia/.agents/skills/ohmyrust/scripts/ohmyrust.mjs audit --cwd crates/lightamer-blend` was run after the last code edit; findings are recorded in §11.
+- **ohmyrust audit.** `node ~/.agents/skills/ohmyrust/scripts/ohmyrust.mjs audit --cwd crates/lightamer-blend` was run after the last code edit; findings are recorded in §11.
 
 ## 10. Open items (not this lane)
 

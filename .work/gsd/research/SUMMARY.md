@@ -225,7 +225,7 @@ These must be resolved early because they are expensive to reverse (they thread 
 - RapidRAW intro (PIXLS): https://discuss.pixls.us/t/introduction-rapidraw-a-gpu-accelerated-open-source-raw-editor/53585
 - RethinkRAW: https://github.com/ncruces/rethinkraw
 
-### Darktable source (local, `/Volumes/UNITEK/Documents/Development/darktable/`, build `nightly-496-gdc58cf0ba1`)
+### Darktable source (local, `<dev>/darktable/`, build `nightly-496-gdc58cf0ba1`)
 - `src/iop/CMakeLists.txt` — 91 registered iop modules (authoritative count)
 - `src/iop/*.c` / `*.cc` — per-module implementations; key port sources: `demosaic.c`, `denoiseprofile.c`, `filmicrgb.c`, `sigmoid.c`, `colorbalancergb.c`, `colorzones.c`, `channelmixerrgb.c`, `toneequal.c`, `diffuse.c`, `lens.cc`, `cacorrect.c`, `cacorrectrgb.c`, `sharpen.c`, `rgbcurve.c`, `rgblevels.c`, `retouch.c`, `liquify.c`, `lut3d.c`, `exposure.c`, `colorin.c`, `colorout.c`
 - `src/iop/demosaicing/` — 10 demosaic algorithms (amaze/ppg/vng/rcd/lmmse/dual/xtrans/etc.)
@@ -247,7 +247,7 @@ These must be resolved early because they are expensive to reverse (they thread 
 - `src/views/{lighttable,darkroom,tethering,map,slideshow,print}.c` — 6 views
 - `src/libs/` — 40+ lib panels; `src/libs/scopes/{histogram,waveform,vectorscope,split}.c`
 
-### yiyin source (local, `/Volumes/UNITEK/Documents/Development/yiyin/`, v1.7.1)
+### yiyin source (local, `<dev>/yiyin/`, v1.7.1)
 - `README.md`, `package.json` — overview, Electron+Svelte+sharp+fluent-ffmpeg+exifreader
 - `electron/src/interface.ts` — `IConfig`, `IFont`, `IPosition`, `IFieldInfoItem`
 - `electron/src/config.ts` — 19 default output params
@@ -261,4 +261,4 @@ These must be resolved early because they are expensive to reverse (they thread 
 - Complete Guide to Sessions: https://support.captureone.com/hc/en-us/articles/360003115137
 
 ### Project context
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.planning/PROJECT.md`
+- `<repo>/.planning/PROJECT.md`

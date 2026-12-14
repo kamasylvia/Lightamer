@@ -8,13 +8,13 @@ Lightamer 正在从 Swift 全量重写成 Rust，功能面是 darktable 的，�
 
 用户 2026-11-26 下午的裁决：接受「Apple 的 Vision 先行，另外派一条调研去核开源人像解析模型的许可证、质量和体积，拿到事实再定」。你就是这条调研。你只读、只查，不写产品代码，不下载模型权重。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，标识符英文。
+工作目录 `<repo>`。全程中文，标识符英文。
 
 ## 先读
 
 - `.work/gsd/phases/masks-research/RESEARCH.md` 的 Q5（已列了候选的方向）和 Q3（我们定下的推理后端：ONNX Runtime 的 Rust 绑定 `ort`，Apple 那一侧收在 `dt-apple`）。
 - `.work/gsd/phases/masks-research/RESEARCH-TABLES.md` 的 T-M5（上一条调研怎样核许可证：代码和权重分开核，证据写文件和行号）。
-- `/Volumes/UNITEK/Documents/Development/Lightamer/docs/APPLE-BOUNDARY.md`：Apple 能力的边界规矩。
+- `<repo>/docs/APPLE-BOUNDARY.md`：Apple 能力的边界规矩。
 - `AGENTS.md` 里「M6-4 图库 stacks + AI 分割蒙版」和「lumen-culling」两条：旧 Swift 版用 Vision 做过什么、走到哪一步（只读文字；要核一个细节再去读 `LightamerCore/` 和 `LightamerIOP/` 下对应的 Swift 源码）。
 
 ## 要查的
@@ -64,8 +64,8 @@ Lightamer 正在从 Swift 全量重写成 Rust，功能面是 darktable 的，�
 - 不构建、不跑测试、不运行 `darktable`、不打开任何图形程序、不下载安装任何软件。
 - 联网：先直连，失败再给那一条命令加代理（`http://127.0.0.1:10809`）。
 - 不读、不打印任何凭据文件，产物里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
-- 不进 `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 两个目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
+- 不进 `<dev>/darktable` 和 `darktamer` 两个目录。
 - 机器上同时有一条执行 lane 在干活，它要构建、要开窗口。你不构建，不做大范围的磁盘扫描。
 - **不要自己另起复审实例。** 复审由塔台在你退出后另派。
 - 数字不编。到时间上限就交已有结果，写明停在哪。

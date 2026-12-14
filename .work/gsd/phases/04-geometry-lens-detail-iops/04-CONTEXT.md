@@ -43,7 +43,7 @@ Geometry（crop、rotate/perspective、lens correction、flip/orientation）+ De
 - `.planning/REQUIREMENTS.md`（IOP-GEO-01..06 [05/06→Phase 6]、IOP-DETAIL-01..04）
 - `.planning/phases/02-pixelpipe-core-color-management-history-stack/` — PipeCacheKey roi 字段、ROI 协商协议、processRec 结构
 - `.planning/phases/03-tone-filmic-iops/03-05-SUMMARY.md` — TilingPlan/EIGF/CorrectionLUT 模式（local contrast 复用）
-- `/Volumes/UNITEK/Documents/Development/darktable/src/iop/{crop,rotatepixels,aspherical,lens,clahe,hazeremoval,highpass,sharpen,equalizer}.c` + `data/kernels/` 对应 OpenCL
+- `<dev>/darktable/src/iop/{crop,rotatepixels,aspherical,lens,clahe,hazeremoval,highpass,sharpen,equalizer}.c` + `data/kernels/` 对应 OpenCL
 - Apple: `VNDetectHorizonRequest`（水平自动检测）、`VNGeneratePerspectiveTransform`（透视）、Metal warp patterns
 - `LESSONS.md`（L005/L008/L010/L013/L018）
 - `AGENTS.md`

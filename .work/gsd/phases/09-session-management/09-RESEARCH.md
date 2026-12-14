@@ -258,7 +258,7 @@ apply(plan): 单事务更新索引 + UI diff 动画
 | culling 内存 | N×PREVIEW 平面（1480px ≈ 23MB/平面） | cap 4 | MemoryBudgetTests 扩 case |
 | 会话切换泄漏 | 切换后 cache.totalBytes==0、LRU 空、无在飞任务 | §1.4 teardown 序列 | E2E 断言 |
 
-- **执行环境注记**：本项目仓库与 fixture 树在 `/Volumes/UNITEK`（USB HDD）——PERF-07 门必须在内置 SSD 上复核一次再钉数字（L009 冷读病态化前科），fixture 放 DerivedData 同卷 SSD；跨机器复测口径写进 plan。
+- **执行环境注记**：本项目仓库与 fixture 树在 `<ext>`（USB HDD）——PERF-07 门必须在内置 SSD 上复核一次再钉数字（L009 冷读病态化前科），fixture 放 DerivedData 同卷 SSD；跨机器复测口径写进 plan。
 
 ### 8. 验证策略
 

@@ -9,11 +9,11 @@ Lightamer 在用 Rust 全量重写，阶段 B 是第 0 期。B1（管线内核�
 读什么（都在 `.work/gsd/phases/rust-core/` 下，除非写了别的路径）：
 
 - 我们自己的管线（刚做完的）：`docs/PIPELINE.md`（仓库根下）；`crates/lightamer-pipeline/src/`（`render.rs`、`cache.rs`、`tiling.rs`、`chain.rs`、`kinds.rs`）；`crates/lightamer-iop-traits/src/module.rs`（模块接口：区域的前推反推、分块请求、处理）；`waves/VERIFY.md` 的最后四节；`waves/B1-b2-REPORT.md` §4（上限的公式）。
-- darktable 的源码，**只读**，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（上游 `master`，提交 `679d594f5d`）：`src/develop/tiling.c`（按模块分块）、`src/develop/pixelpipe_hb.c`、`src/develop/pixelpipe_cache.c`。**不要读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 两个目录。
-- 参考项目（只读，不要 pull，不要构建）：`/Volumes/UNITEK/Documents/Development/lightcraft`（LightCraft，Rust）、`lumen-raw`、`AlcedoStudio`、`RawLab`。找它们怎样处理放不进内存的大图（搜 strip、band、chunk、rows、stream、tile、window 这些词），没有就如实写「没有」。
+- darktable 的源码，**只读**，在 `<spike>/refs/dt-master`（上游 `master`，提交 `679d594f5d`）：`src/develop/tiling.c`（按模块分块）、`src/develop/pixelpipe_hb.c`、`src/develop/pixelpipe_cache.c`。**不要读** `<dev>/darktable` 和 `darktamer` 两个目录。
+- 参考项目（只读，不要 pull，不要构建）：`<dev>/lightcraft`（LightCraft，Rust）、`lumen-raw`、`AlcedoStudio`、`RawLab`。找它们怎样处理放不进内存的大图（搜 strip、band、chunk、rows、stream、tile、window 这些词），没有就如实写「没有」。
 - 已有的调研笔记：`CORE-DESIGN.md` §1、`FRAMEWORK.md`。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，代码引用保持原文。
+工作目录 `<repo>`。全程中文，代码引用保持原文。
 
 ## 要回答的问题（每一条结论带 `文件:行号`）
 

@@ -714,7 +714,7 @@ encodeLeg 体）；`ExportNamer.swift` :30-40/:110-140（BaseNameOccupiedError �
 - **UQ-A2 tmp 残留**：任何 throw 路径 defer 清 tmp——断言 glob 零残留钉死；
   encoder-error catch 腿在 exclusive 臂不触 destination（修订批 F4——防删
   TOCTOU 窗内他进程文件）；link() 在不支持硬链接的卷（exFAT 等——**含本工作
-  区所在 /Volumes/UNITEK 类外置卷**〔修订批 F13 论据修正：原「皆本地卷」论据
+  区所在 <ext> 类外置卷**〔修订批 F13 论据修正：原「皆本地卷」论据
   与实情有隙〕）EOPNOTSUPP/ENOSYS → internalError 兜底 = .fail 档在该类卷从
   「可导出」翻「渲染满成本后必败」——行为变化 DECISIONS 申报，不做特殊分支
   （EOPNOTSUPP 降级回 plain rename 并 log 挂 UPSTREAM-QUEUE 可选项，勿静默）。

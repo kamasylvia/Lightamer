@@ -1,6 +1,6 @@
 # M8-3+ 域内自审 lane 任务书（omp subagent review）
 
-你是 M8-3+「光谱延展批」的域内自审者。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文。零 commit / 零构建 / 零测试——纯只读 review。
+你是 M8-3+「光谱延展批」的域内自审者。工作目录 <repo>。全程中文。零 commit / 零构建 / 零测试——纯只读 review。
 
 ## 审对象
 

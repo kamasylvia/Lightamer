@@ -1,6 +1,6 @@
 FAIL / 1 error + 2 minor
 
-B14-2a（`e83ad089..HEAD`，四提交：8544b4ba 钉子 / 6fb31a9e 对照架 / 03ded722 运算 / e40955df 门）独立自审。只读方式：未改任何被跟踪文件，未跑 `cargo clean`/删 target/`git commit`/`git checkout`；反向对照一律没做。上游只经 `git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读。
+B14-2a（`e83ad089..HEAD`，四提交：8544b4ba 钉子 / 6fb31a9e 对照架 / 03ded722 运算 / e40955df 门）独立自审。只读方式：未改任何被跟踪文件，未跑 `cargo clean`/删 target/`git commit`/`git checkout`；反向对照一律没做。上游只经 `git -C <spike>/refs/dt-master show 0217b5f1d5:<path>` 读。
 
 ## 1. error
 

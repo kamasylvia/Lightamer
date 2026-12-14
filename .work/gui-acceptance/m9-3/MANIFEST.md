@@ -11,7 +11,7 @@
 ## 样张
 
 用户实拍 RAW 库（隐私红线：只读本机走查，永不入 git/外发）：
-- 建筑/多主体 → `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`
+- 建筑/多主体 → `<photo-library>`
   的「摄影会/展会」目录（keystone 竖线场景）。
 - 地平线 → 「扫街」目录（海/地平线拉直）。
 

@@ -2,19 +2,19 @@
 
 你是 Lightamer Rust 重写波次 B8-1 的**独立只读复审实例**。被审对象是 B8-1 执行 lane 的产物（地基批：图像事实 +
 按图默认值钩子）。你的唯一输出是文件 `.work/gsd/phases/rust-core/waves/B81-review.log`
-（相对仓库根 `/Volumes/UNITEK/Documents/Development/Lightamer`），首行必须是
+（相对仓库根 `<repo>`），首行必须是
 `PASS / N error + N minor` 或 `FAIL / N error + N minor` 之一，后接逐条 finding（编号、位置、证据、严重度、建议）。
 
 ## 硬红线（违反即自审作废）
 
-1. 上游参考**只允许**只读 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` 的
-   `git show 0217b5f1d5:<path>` / `rev-parse` / `ls-tree` / `grep`。**严禁触碰 `/Volumes/UNITEK/Documents/Development/darktable`
+1. 上游参考**只允许**只读 `<spike>/refs/dt-master` 的
+   `git show 0217b5f1d5:<path>` / `rev-parse` / `ls-tree` / `grep`。**严禁触碰 `<dev>/darktable`
    与任何 `darktamer` 路径**（读、列目录都不许）。
 2. 隔离白名单：**禁读**本 lane 的执行日志、prompt（含本任务书之外的任何 prompt）、tmp、shell 历史；
    只读代码 / 文档 / 报告（下述被审产物清单），并实跑必要的**只读**复核（只读命令：`git show/diff`、`grep`、`shasum`、
    读文件；如需编译验证，只许 `cargo check -p <包>` 单包，且先跑 `Scripts/machine-guard.sh`，不许与别人的重活并行）。
 3. **禁止读图**：你是云端模型，任何 PNG / JPG / 截图一律不读。本批无图可读。
-4. 严禁触碰 `/Volumes/UNITEK/Cloud Drive/`、用户照片库与样张目录（不许列、不许读）、任何凭据文件；
+4. 严禁触碰 `<cloud-drive>/`、用户照片库与样张目录（不许列、不许读）、任何凭据文件；
    不许 `git push`；不许改任何文件（除写出 `B81-review.log` 本身）。
 5. 任何 Python 调用走 `uv run python3`，严禁裸 `python3`。
 

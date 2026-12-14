@@ -1,8 +1,8 @@
 # M2-10 RESEARCH-NOTES（AI 图库功能 research 实测）
 
 > 2026-10-02 起草。 companion: `M2-10-CONTEXT.md`（决策草案 + OQ）。
-> 参考仓只读：Lumen RAW（MIT，`/Volumes/UNITEK/Documents/Development/lumen-raw`）、
-> Alcedo（GPL-3.0 只读，`/Volumes/UNITEK/Documents/Development/AlcedoStudio`）。
+> 参考仓只读：Lumen RAW（MIT，`<dev>/lumen-raw`）、
+> Alcedo（GPL-3.0 只读，`<dev>/AlcedoStudio`）。
 > 网络实测 2026-10 时点，链接见 §7 Sources。
 
 ## 1. 模型选型实测（web + HF 目录）

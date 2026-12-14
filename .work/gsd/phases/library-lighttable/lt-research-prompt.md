@@ -1,6 +1,6 @@
 # 图库三栏布局（dt lighttable 同构）调研 lane（zcode 只读侦察）
 
-你是 Lightamer 的架构调研员。**全程只读（除最终 RESEARCH.md 外零写入、零 commit、零构建）**。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。中文正文，file:line 引用保持原文。
+你是 Lightamer 的架构调研员。**全程只读（除最终 RESEARCH.md 外零写入、零 commit、零构建）**。工作目录 <repo>。中文正文，file:line 引用保持原文。
 
 ## 用户令（本案目标）
 
@@ -13,7 +13,7 @@
 
 ## 输入集合
 
-**dt 侧**（/Volumes/UNITEK/Documents/Development/darktable，只读）：
+**dt 侧**（<dev>/darktable，只读）：
 - lighttable 左栏：`src/libs/collections.c`（集合树：文件夹/相机/日期/标签/评级层级）、`src/libs/image.c`（image information 模块）、`src/libs/metadata_view.c`（元数据展示行）
 - lighttable 右栏：`src/libs/dtmask?` 不存在——找 actions on selection 实现（4.x+ 在 `src/libs/` 下，tagging.c / labels.c / copy_history.c / selects.c / styles.c / modulegroups 交互）；批量操作如何对多选生效（selection 模型：`src/common/selection.c`）
 - 多选状态与视图：`src/views/lighttable.c` 的 selection/collection 联动

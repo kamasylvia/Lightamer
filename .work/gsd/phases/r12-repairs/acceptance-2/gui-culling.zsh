@@ -3,7 +3,7 @@
 # Presets: legacy gate via env, browser.mode=culling, NSNavLastRootDirectory seam.
 # Cleanup: defaults restored by the caller (values sampled before).
 set -euo pipefail
-SHOT_DIR="/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/r12-repairs/acceptance-2"
+SHOT_DIR="<repo>/.work/gsd/phases/r12-repairs/acceptance-2"
 APP="$HOME/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app"
 
 defaults write com.kamasylvia.lightamer browser.mode culling

@@ -1,5 +1,5 @@
 Process:         gpui-viewport-spike [57278]
-Path:            /Volumes/VOLUME/*/gpui-viewport-spike
+Path:            /Volumes/<volume>/*/gpui-viewport-spike
 Load Address:    0x1047fc000
 Identifier:      gpui-viewport-spike
 Version:         0

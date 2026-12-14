@@ -26,7 +26,7 @@
 - **D-T4:** WB 吸管 = **viewport 点击采样**——EditorMTKView 点击 → 命中 PREVIEW 纹理坐标 → 读 linear Rec2020 值 → 中性色解（fin 常数色温/色调计算）→ 更新 WB 模块参数。Phase 3 UI 最小化：吸管按钮 + 光标十字（UI-SPEC 交互规范内）。
 
 ### Golden 参考输出（验收基建）
-- **D-T5:** golden 参考 = **使用已构建的 darktable-cli**（`/Volumes/UNITEK/Documents/Development/darktable/build/bin/darktable-cli`，版本 1263552fab——与移植参考同源码树，已验证可执行）。流程：固定参数（XMP preset 或 CLI 参数）→ 对 torture set（Phase 1 采集的 18 份样本）生成参考 PNG → 存 `input/golden/`（gitignored，可由脚本再生成：`input/golden/regenerate.sh` 记录命令与参数）。Phase 3 各 iop 的 golden 测试对照这些参考。 — **Reversibility:** reversible — 参考可随时重生成。
+- **D-T5:** golden 参考 = **使用已构建的 darktable-cli**（`<dev>/darktable/build/bin/darktable-cli`，版本 1263552fab——与移植参考同源码树，已验证可执行）。流程：固定参数（XMP preset 或 CLI 参数）→ 对 torture set（Phase 1 采集的 18 份样本）生成参考 PNG → 存 `input/golden/`（gitignored，可由脚本再生成：`input/golden/regenerate.sh` 记录命令与参数）。Phase 3 各 iop 的 golden 测试对照这些参考。 — **Reversibility:** reversible — 参考可随时重生成。
 - **D-T6:** Inspector 参数面板框架 = **Phase 3 建立首个真实 iop 参数面板**（UI-SPEC slider/section token 体系，每模块一面板，ModuleRegistry 驱动面板生成）。这是 D-03b InspectorState 的首个实际消费者。
 
 ### the agent's Discretion
@@ -45,7 +45,7 @@
 - `.planning/phases/02-pixelpipe-core-color-management-history-stack/02-VALIDATION.md` — golden 双判据 harness（Phase 3 各 iop 复用）
 - `.planning/phases/01-foundation-app-skeleton-capability-spikes/spike-b-100mp-perf.md`（性能基线）
 - Darktable 源码（移植参考）：`src/iop/filmicrgb.c`（~2000 行 scene-referred）、`src/iop/sigmoid.c`、`src/iop/toneequal.c` + `src/iop/guidedfilter.c`、`src/iop/exposure.c`、`src/iop/temperature.c`、`src/iop/tonecurve.c`、`src/iop/shadhi.c`、`src/iop/levels.c`、`src/iop/contrast.c` + `data/kernels/` 对应 OpenCL
-- `/Volumes/UNITEK/Documents/Development/darktable/build/bin/darktable-cli`（已构建，golden 参考生成工具）
+- `<dev>/darktable/build/bin/darktable-cli`（已构建，golden 参考生成工具）
 - `LESSONS.md`（L006 sRGB gamma、L013 ParamsCoding、L010/L011）
 - `AGENTS.md`（.swift+.metal 文件对约定、golden 测试硬约定）
 

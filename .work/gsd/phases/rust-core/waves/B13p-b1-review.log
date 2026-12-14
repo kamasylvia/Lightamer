@@ -1,7 +1,7 @@
 PASS / 0 erPASS / 0 error + 2 minor
 
 B13′-b1 域内复审 log（只读复审，可构建测试，不改文件，不提交；唯一落盘即本文件）。
-复审对象 commit 067a1a73，diff 基线 0b11763b。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。
+复审对象 commit 067a1a73，diff 基线 0b11763b。工作目录 <repo>。
 复审时 HEAD 已在 067a1a73（任务书称起始 0b11763b，实为 diff 基线；在复审对象上重跑正确）。
 全程中文，结论头英文。并行度一律 -j6，一次一个重活（顺序执行，未并行）。
 

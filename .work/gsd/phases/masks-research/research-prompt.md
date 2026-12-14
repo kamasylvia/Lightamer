@@ -12,18 +12,18 @@ Lightamer 正在从 Swift 全量重写成 Rust（核心加 gpui 界面），功�
 
 先读：
 
-- `/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/rust-core/PLAN-B.md`：阶段 B 的计划。B14 那张卡、§1.9（命令和作业的界线）、§7（塔台的六处裁定）。
+- `<repo>/.work/gsd/phases/rust-core/PLAN-B.md`：阶段 B 的计划。B14 那张卡、§1.9（命令和作业的界线）、§7（塔台的六处裁定）。
 - 同目录的 `FRAMEWORK.md`（§1 分层，T-F9 的层表在 `FRAMEWORK-TABLES.md`）和 `docs/APPLE-BOUNDARY.md`（在仓库的 `docs/` 下）：我们这边已经定了的架构约束，你提「抄过来」的方案时必须落在它们里面。
-- `/Volumes/UNITEK/Documents/Development/Lightamer/AGENTS.md` 里「参考项目」一节：各项目在哪、什么许可证、定位。
+- `<repo>/AGENTS.md` 里「参考项目」一节：各项目在哪、什么许可证、定位。
 - 旧 Swift 版做过的蒙版（已冻结，不开发，但里面记着哪些路走通了）：`AGENTS.md` 里「M6-4 图库 stacks + AI 分割蒙版」「lumen-culling」两条，「局部调整」那条约束。只看文字，不用去读 Swift 源码，除非你要核一个细节。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，标识符英文。
+工作目录 `<repo>`。全程中文，标识符英文。
 
 ## 参考项目：先拉到最新，再读
 
-**两个目录不许动**：`/Volumes/UNITEK/Documents/Development/darktable` 和 `/Volumes/UNITEK/Documents/Development/darktamer`。它们是用户自己的 darktable 分叉的工作区，里面有未提交的改动，用户的另一条会话正在里面干活。不拉、不读、不进。
+**两个目录不许动**：`<dev>/darktable` 和 `<dev>/darktamer`。它们是用户自己的 darktable 分叉的工作区，里面有未提交的改动，用户的另一条会话正在里面干活。不拉、不读、不进。
 
-其它参考项目（都在 `/Volumes/UNITEK/Documents/Development/` 下）：
+其它参考项目（都在 `<dev>/` 下）：
 
 | 项目 | 分支（塔台刚看的） | 许可证 | 怎么拉 |
 |---|---|---|---|
@@ -36,7 +36,7 @@ Lightamer 正在从 Swift 全量重写成 Rust（核心加 gpui 界面），功�
 
 - 拉之前记下每一个的提交号，拉之后再记一次，写进报告。哪一个拉不动（分叉了、网络不通），不强拉：就地读当前的版本，在报告里说明。
 - 我们已有的文档里引用 LightCraft 的位置写的是提交 `0da998f2`（`FRAMEWORK.md`、`NOTICE`）。你拉到最新之后行号会变。报告里写明新的提交号，并提醒一句：此前的文档按旧的提交号写成。
-- **darktable 读上游最新的，只读，不碰钉住的基线。** 干净的检出在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，它钉在 `679d594f5d`，是实现的基线，不许挪。在那个仓库里 `git fetch` 上游 `darktable-org/darktable` 的 `master`，然后另开一个不跟随分支的工作区来读：`git worktree add --detach ../dt-master-latest FETCH_HEAD`。读的是 `dt-master-latest`。
+- **darktable 读上游最新的，只读，不碰钉住的基线。** 干净的检出在 `<spike>/refs/dt-master`，它钉在 `679d594f5d`，是实现的基线，不许挪。在那个仓库里 `git fetch` 上游 `darktable-org/darktable` 的 `master`，然后另开一个不跟随分支的工作区来读：`git worktree add --detach ../dt-master-latest FETCH_HEAD`。读的是 `dt-master-latest`。
 
 联网走 SSH 或 HTTPS 都行，先直连，失败再给那一条命令加代理（`http://127.0.0.1:10809`）。
 
@@ -78,7 +78,7 @@ Lightamer 正在从 Swift 全量重写成 Rust（核心加 gpui 界面），功�
 - 你能写的只有 `.work/gsd/phases/masks-research/` 下的文件，加上上面写明的在参考项目里拉取和开只读工作区。仓库里的产品代码、计划、别的研究，一个字不许改。
 - 不构建、不跑测试、不运行 `darktable`、不打开任何图形程序、不下载模型权重、不下载安装任何软件。
 - 不读、不打印任何凭据文件，产物里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 机器上同时有一条执行 lane 在干活，它要构建、要开窗口。你不构建；到它开窗口的那几分钟，你也别做大范围的磁盘扫描（读源码、`git` 操作不受影响）。
 - 数字不编。没查到的写没查到。到时间上限就交已有结果，写明停在哪。
 - 总墙钟不超过 150 分钟，含自审。

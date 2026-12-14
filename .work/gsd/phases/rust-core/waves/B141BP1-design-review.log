@@ -3,7 +3,7 @@ GO / 17 issue
 范围：B141BP1-REPORT.md §1 设计（D1–D7）逐条对照
 `crates/lightamer-blend/src/{lib.rs,mask.rs}`、`crates/lightamer-oracle/{build.rs,csrc/mask_tu.c,csrc/mask_shim.h,src/lib.rs,tools/extract.sh}`、
 `crates/lightamer-pipeline/tests/mask_oracle.rs`、B141B 的同类先例；上游只经
-`git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 实读。
+`git -C <spike>/refs/dt-master show 0217b5f1d5:<path>` 实读。
 未跑 cargo、未编译、未启动任何二进制、未读图。评审时树上已有实现（`path.rs`、`mask_path_tu.c` 等）：
 本日志只判设计文本，凡设计没写而实现已自行选定的，一律按「设计缺口」记，并指出当前实现落在哪一行。
 结论：方向可写实现（GO），但第 1 条是会让逐位门全红的转写错误、第 2/4/8 条是开工前必须钉死的语义缺口。

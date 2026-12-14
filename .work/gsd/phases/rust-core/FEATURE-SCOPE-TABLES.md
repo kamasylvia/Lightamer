@@ -1,7 +1,7 @@
 # Feature Scope Tables
 
 > 证据口径：行数 = `wc -l` 单文件主源码；不含测试、数据、kernel、头文件。darktable 侧取
-> `/Volumes/UNITEK/Documents/Development/darktable` 工作树 HEAD `16ca3f76d6`（2026-11-25），
+> `<dev>/darktable` 工作树 HEAD `16ca3f76d6`（2026-11-25），
 > 上游参照 = 本地 ref `github/master` = `679d594f5d`（2026-11-22）。
 > **重要更正**：该目录不是纯净官方 darktable，而是 darktamer 分叉工作树（`git describe` =
 > `darktamer-0.0.4-109-g16ca3f76d6`，含 fork 独有 76 commits）。Q1 的「官方基线」按

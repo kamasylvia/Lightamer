@@ -26,7 +26,7 @@ result: pass
 reported: "侧栏无三段结构 / 网格无缩略图 / recent 显示的不是当前打开的文件夹"
 severity: minor
 root_cause: |
-  用户把整个外置卷根 `/Volumes/UNITEK` 选成了 Session（open 面板
+  用户把整个外置卷根 `<ext>` 选成了 Session（open 面板
   NSOSPLastRootDirectory 取证）。开卷编排对整卷做递归扫描永不完成：
   会话状态立不起来（侧栏三段缺席）、网格空、recent（编排末步）不更新——
   三症状同根，数据面逻辑与 GUI 轮实证一致，非功能回归。

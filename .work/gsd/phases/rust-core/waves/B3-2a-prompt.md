@@ -4,15 +4,15 @@
 
 B3 这一波转写 darktable 的 raw 头段四个模块。对照架 `crates/lightamer-oracle` 已经搭好（B3-1b），`rawprepare` 和 `hotpixels` 已经转写并逐像素对过上游。你这一段照同一条路转写第三个模块 `temperature`。它比前两个大：处理本身只是逐像素乘系数，难在**系数怎么来**——机内白平衡、从色温和色调算系数，后者要用 lcms2。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是上一段（B3-1c）的提交，先亲核（工作树里 `waves/VERIFY.md` 有塔台没提交的改动，不是你的，别碰）。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD 是上一段（B3-1c）的提交，先亲核（工作树里 `waves/VERIFY.md` 有塔台没提交的改动，不是你的，别碰）。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 
-- 阶段 0 只保证解 A7R5（A-27）。**取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录）；`/Volumes/UNITEK/Cloud Drive/` 下面一个字都不写。
+- 阶段 0 只保证解 A7R5（A-27）。**取样只用** `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（CC0 样张）。样张不在就跳过并写明。**不碰用户的照片库** `<photo-library>`（不读、不列目录）；`<cloud-drive>/` 下面一个字都不写。
 - 机内白平衡取自解码给的系数；机内色温不需要（索尼的厂商备注不解析）。
-- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `/Volumes/UNITEK/Documents/Development/darktable` 和 `darktamer` 这两个工作树。
+- darktable 的上游基线钉在 `release-5.7.0`。参考源码只读，在 `<spike>/refs/dt-master`，用 `git show release-5.7.0:<路径>` 读。不改它、不构建它、不运行 darktable。**不读** `<dev>/darktable` 和 `darktamer` 这两个工作树。
 - 模块自动发现、自动注册，不设中央清单。
 - 新增的依赖必须过许可证检查（`Scripts/licenses-allow.txt`）。lcms2 是 MIT，A1 的审计表里已经登记过。**本机已经装了 lcms2 2.19**（Homebrew，`/opt/homebrew/include/lcms2.h`），不用装任何东西。
 - GPL 同许可复制纪律：转写来的代码保留 darktable 的版权声明，SPDX 用 `GPL-3.0-or-later`，加一行 `Modified for Lightamer: <日期> <改了什么>`；`NOTICE` 同步。

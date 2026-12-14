@@ -1,6 +1,6 @@
 # spektra-module P1 PLAN 评审 lane（zcode）
 
-你是 spektra-module P1 的 plan 评审者。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。**只读，零写入（评审报告 `M8SM-PLAN-REVIEW.md` 落盘本 phase 目录除外）、零 commit、零构建。** 全程中文，结论头 `PASS / N blocking + N major + N minor`。
+你是 spektra-module P1 的 plan 评审者。工作目录 <repo>。**只读，零写入（评审报告 `M8SM-PLAN-REVIEW.md` 落盘本 phase 目录除外）、零 commit、零构建。** 全程中文，结论头 `PASS / N blocking + N major + N minor`。
 
 ## 评审对象
 

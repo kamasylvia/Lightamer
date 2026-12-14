@@ -82,7 +82,7 @@ Issue #26 · lane: darktable (first object, owns the shared harness). Machine: M
 
 **未测得**。100 张档的导入/批处理驱动在 22:09–22:12 卡住（darktable 进程存活、日志只有 GTK 警告，`batch-results.csv` 未生成），时间盒耗尽后停止。没有 M3a/M3b/M3c 的墙钟数字，不编造。
 
-可复核的代码路径（darktable 5.6.2，本地源码 `/Volumes/UNITEK/Documents/Development/darktamer/src`）：
+可复核的代码路径（darktable 5.6.2，本地源码 `<dev>/darktamer/src`）：
 
 - `dt_control_paste_history()`（`control/jobs/control_jobs.c:2595`）只把选中图 id 列表包装成后台任务；按钮动作 `lib/copy_history/paste` 返回即回 UI。
 - `_control_paste_history_job_run()`（同文件 `:1787`）逐张调用 `dt_history_paste()`（`common/history.c:2234`），**不解码、不渲染**；任务开始时 `dt_stop_backthumbs_crawler(FALSE)`（`:1789`），结束后 `dt_collection_update_query(..., DT_COLLECTION_CHANGE_RELOAD, ...)`（`:1833`）只做集合失效。

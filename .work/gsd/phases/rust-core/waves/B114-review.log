@@ -1,5 +1,5 @@
 Working...
-Retrying (1/10): 400 OpenCode Go: This OpenCode Go model is hosted outside Europe and the United States. Select Global at https://opencode.ai/console/wrk_01M2S22RETPB066QSRVZQ0GSWM/settings/privacy#regions to use it. (HTTP 400, invalid_request_error) (type=invalid_request_error) raw-http-request=/Users/kamasylvia/.omp/logs/http-400-requests/1796665298271-2q8b2sxvi3fv3.json
+Retrying (1/10): 400 OpenCode Go: This OpenCode Go model is hosted outside Europe and the United States. Select Global at https://opencode.ai/console/wrk_01M2S22RETPB066QSRVZQ0GSWM/settings/privacy#regions to use it. (HTTP 400, invalid_request_error) (type=invalid_request_error) raw-http-request=~/.omp/logs/http-400-requests/1796665298271-2q8b2sxvi3fv3.json
 PASS / 0 error + 2 minor
 #1 [MINOR] 判别门基线渲染 4 次与设计「3 次额外」对不上
 依据：`apps/lightamer-cli/tests/curves_chain_gate.rs:654-661`（full 重渲 1 次 + drop 3 次）vs `.work/gsd/phases/rust-core/waves/B114-REPORT.md:113`（「3 次额外基线渲染」）。

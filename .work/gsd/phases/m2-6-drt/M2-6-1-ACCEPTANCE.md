@@ -24,7 +24,7 @@ BUNDLE-MAP 增行、Project.swift 双登记、实际 executed 逐类吻合——
 
 ### ① 转录忠实性（单列——本轮核心）
 
-**判定：忠实。** 以 `/Volumes/UNITEK/Documents/Development/AlcedoStudio/alcedo_studio/src/
+**判定：忠实。** 以 `<dev>/AlcedoStudio/alcedo_studio/src/
 config/DRTs/OpenDRT.dctl`（GPL 仓只读）为对照源，抽验覆盖：
 
 - **逐段抽验 ≥6 段（实抽 25/25 全对照）**：前置 tonescale 常数块（:943-959）14 项逐式

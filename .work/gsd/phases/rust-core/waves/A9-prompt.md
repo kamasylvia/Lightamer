@@ -14,7 +14,7 @@
 - `apps/lightamer-cli/src/`：命令行工具。它已经有一套退出码：0 成功，1 检查没过，2 用法或输入输出的错误。
 - `Scripts/rust-ci-lite.sh`：总检查。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**不改任何行为**。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**不改任何行为**。
 
 ## 现在的底数（塔台量的，你动手前自己再量一遍）
 

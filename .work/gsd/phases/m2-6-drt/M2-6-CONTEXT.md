@@ -133,7 +133,7 @@
 
 - `research/ALCEDO-FEATURE-MAP.md` §5（DRT 面板/预设/45 参数/EOTF 联动/HDR/实现来源正本）+ §2.6（Post 四件 0.3.0 行为）
 - REQUIREMENTS M2DRT-01..06；ROADMAP M2-6 行 + M2-9 行（导出 ICC 联动明文）
-- 上游（只读）：`/Volumes/UNITEK/Documents/Development/AlcedoStudio/alcedo_studio/src/config/DRTs/OpenDRT.dctl`（jedypod v1.1.0 存档，`License: GPLv3` 于 :7）+ `src/include/edit/graph/drt_node_model.hpp`（GPL-3.0，参数模型/联动语义参考）+ `third_party_licenses/aces-core-LICENSE.md`（AMPAS BSD 全文）
+- 上游（只读）：`<dev>/AlcedoStudio/alcedo_studio/src/config/DRTs/OpenDRT.dctl`（jedypod v1.1.0 存档，`License: GPLv3` 于 :7）+ `src/include/edit/graph/drt_node_model.hpp`（GPL-3.0，参数模型/联动语义参考）+ `third_party_licenses/aces-core-LICENSE.md`（AMPAS BSD 全文）
 - `LightamerCore/Sources/Graph/PipelineDocument.swift:38`（端点语义）+ `App/Sources/Lightamer/UI/Shell/EditorTabRoute.swift:171,254`（占位特面）+ `LightamerIOP/Sources/Registry.swift:39`（D1 缝）+ `LightamerIOP/Sources/NodeOwnershipCatalog.swift:44`（.drtPost 席位）
 - `LightamerCore/Sources/Pipe/PixelPipe.swift:135,649`（EDR leg 降级缝）+ `LightamerCore/Sources/Sidecar/LightamerSidecar.swift:141`（v5 additive 惯例）
 - `phases/m2-4-node-model/M2-4-CONTEXT.md`（CONTEXT 惯例 + 端点裁定 D-M2-4-CONTEXT-1/6/7）+ `phases/m2-4-0-test-bundles/M2-4-0-SPIKE.md`（100MP 预算基线）

@@ -24,7 +24,7 @@
 - `Scripts/rust-session-demo.sh`：第一波的演示脚本，照它的样子写这一波的。
 - `waves/VERIFY.md` 的最后三节。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 要做的
 
@@ -66,7 +66,7 @@
 
 ## 测试
 
-每一条行为一个测试，名字能看出测的是什么。**全部在临时目录里跑**，自己建、自己删；不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录），不写用户真实的应用支持目录。真实会话里的照片用会话库的登记接口登记空的占位文件。
+每一条行为一个测试，名字能看出测的是什么。**全部在临时目录里跑**，自己建、自己删；不碰用户照片库 `<photo-library>`（不读、不列目录），不写用户真实的应用支持目录。真实会话里的照片用会话库的登记接口登记空的占位文件。
 
 - 两条新命令，各在草稿会话和真实会话上：
   - 不给选择：全部模块。

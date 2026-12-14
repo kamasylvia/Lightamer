@@ -4,9 +4,9 @@
 
 B3 把 RAW 头段四个模块转写成了 Rust，它们的输入输出都是单通道的马赛克。下一波 B4 是去马赛克：它是**第一个输出格式和输入格式不一样的模块**——进来是单通道浮点（4 字节每像素），出去是四通道浮点（16 字节每像素）。B3-0a 把整帧那条路改成了按格式记账，但**流式那条路遇到格式变化是直接拒绝的**（`StreamRefusal::FormatChange`：「流式让每个节点共用一对暂存平面」）。超过整帧上限的大图靠流式处理，所以去马赛克一来，大图就处理不了。你这一段把这个缺口补上，让流式能跨过格式变化继续跑。这一段只动管线，不转写任何模块。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`，HEAD 是塔台的最新记账提交，先亲核。工作树里可能有塔台没提交的文件（`waves/` 下的任务书、`VERIFY.md`），不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`，HEAD 是塔台的最新记账提交，先亲核。工作树里可能有塔台没提交的文件（`waves/` 下的任务书、`VERIFY.md`），不是你的，别碰。全程中文，代码注释和标识符英文，commit message 英文。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。项目自己的优先级：公开的项写 `///`，其余注释只写为什么；错误类型手写（不引 thiserror / anyhow）；不跟「一个测试只断言一件事」和类型状态；没人要的代码不写。
 
 ## 用户已定的几条（不许动）
 

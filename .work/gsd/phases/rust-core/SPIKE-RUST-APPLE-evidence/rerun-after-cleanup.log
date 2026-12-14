@@ -1,5 +1,5 @@
 === S1 rerun after target cleanup ===
-file: /Users/kamasylvia/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW
+file: ~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW
 device: Apple M4
 supportedDecoderVersions: ["7", "8", "9"]
 decoderVersion set to: 8
@@ -15,8 +15,8 @@ image extent: 9504x6336
 first-4KB byte sum: 300125
 
 === S1r rerun after target cleanup ===
-file: /Users/kamasylvia/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW
-cameras.xml: /Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml
+file: ~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW
+cameras.xml: <dev>/Lightamer-rawspeed-spike/rawspeed/data/cameras.xml
 rawspeed: SONY ILCE-7RM5 mosaic 9568x6376 cfa=1 xtrans=0 black=512 white=15360
 supportedDecoderVersions(DNG): ["6.dng", "7.dng", "8.dng", "9.dng"]
 decoderVersion after set: 8.dng

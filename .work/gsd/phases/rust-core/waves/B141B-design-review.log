@@ -164,4 +164,4 @@ GO / 16 issue
 
 复核记录：本次只读；未运行 `cargo`、`extract.sh`、基线二进制或任何图形界面；上游仅经
 `git -C .../Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>` 读取，未触碰
-`/Volumes/UNITEK/Documents/Development/darktable` 与 `darktamer`；未读任何图片与凭据文件。
+`<dev>/darktable` 与 `darktamer`；未读任何图片与凭据文件。

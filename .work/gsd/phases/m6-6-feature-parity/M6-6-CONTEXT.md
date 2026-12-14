@@ -27,7 +27,7 @@ status: drafted
 > 处置以挂账清单本体为准，N-1 项级原文 = :124「下一清算批候选」，
 > 见 D7②〕）；`.work/gsd/STATE.md`
 > （M6 Ledger 6/7 正本）；LightCraft 本地仓对照
-> `/Volumes/UNITEK/Documents/Development/lightcraft`（`docs/gaps.md` 排名
+> `<dev>/lightcraft`（`docs/gaps.md` 排名
 > 清单 + `docs/parity-checklist.md` 逐条 ID 表 + `xtask/src/parity.rs`
 > CI 门实现——方法论正本，零代码移植）。
 > **树事实核查均为 2026-10-16 工作树 HEAD 亲核**（`git remote -v` /

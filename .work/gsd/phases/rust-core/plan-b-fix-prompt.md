@@ -9,7 +9,7 @@ Lightamer 的阶段 B 计划 `PLAN-B.md` + `PLAN-B-TABLES.md` 刚被独立评审
 - `.work/gsd/phases/rust-core/PLAN-B.md`
 - `.work/gsd/phases/rust-core/PLAN-B-TABLES.md`
 
-都在 `/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/rust-core/` 下。先读：评审报告 `PLAN-B-REVIEW.md`（全文），两份计划文件里被点到的行。全程中文，标识符英文。
+都在 `<repo>/.work/gsd/phases/rust-core/` 下。先读：评审报告 `PLAN-B-REVIEW.md`（全文），两份计划文件里被点到的行。全程中文，标识符英文。
 
 ## 要改的
 
@@ -81,7 +81,7 @@ Lightamer 的阶段 B 计划 `PLAN-B.md` + `PLAN-B-TABLES.md` 刚被独立评审
 - 只许改上面两个计划文件，只许新建 `PLAN-B-FIX-REPORT.md`。评审报告、`plan-b-fix.log`（塔台重定向你的输出用的）、仓库里任何别的文件都不许动。
 - 不构建、不跑测试、不运行 `darktable`、不打开任何图形程序、不联网、不动 git。
 - 不读、不打印任何凭据文件。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 哪一条你认为塔台的裁决和证据对不上，照改，但在报告里单列出来并写明你的理由，塔台会看。
 - 数字不编。到时间上限就交已有结果，写明停在哪。总墙钟不超过 60 分钟。
 

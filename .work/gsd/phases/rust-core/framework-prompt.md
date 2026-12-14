@@ -16,7 +16,7 @@
 - `.work/gsd/phases/rust-core/PLAN-AMENDMENTS.md` 的 A-9、A-10、A-11，以及前面的全部裁决。
 - `.work/gsd/research/LIGHTCRAFT-NOTES.md`：2026 年 10 月为旧的 Swift 版写的调研，分九个面，还有一张借鉴候选清单。**它是为另一个代码库写的，先拿来定位，然后逐条对源码核实**；看一下它的提交日期之后 Lightamer 这边记的版本号和本机源码的提交是否还对得上。
 - `.work/gsd/phases/rust-core/` 下的 `PLAN.md`（重点 §2 架构基线、阶段 A 和阶段 B 的波次标题）、`PLAN-TABLES.md` 的 T2（现在的 crate 布局）、`HISTORY-COMPAT.md`（darktable 历史格式）、`CORE-DESIGN.md` §1 和 §2（darktable 的管线怎样对应到 Rust、第 0 期的 21 个模块）、`FEATURE-SCOPE.md`。
-- **LightCraft 源码**：`/Volumes/UNITEK/Documents/Development/lightcraft`，只读。先看它的 `AGENTS.md`、`CLAUDE.md`、`docs/`、`ROADMAP.md`，再看 `crates/`。它有 `apps`、`crates`、`nix`、`docs` 等目录，`crates/` 下有 `catalog`、`codecs`、`color`、`denoise`、`develop`、`engine`、`geom`、`gpu`、`heif`、`inpaint`、`lensdb`、`mcp`、`merge`、`meta`、`pipeline`、`preview`、`raster`、`raw`、`scenes`、`segment`、`slideshow`、`sysmem`、`testkit`、`tiff`、`ui-egui` 等。
+- **LightCraft 源码**：`<dev>/lightcraft`，只读。先看它的 `AGENTS.md`、`CLAUDE.md`、`docs/`、`ROADMAP.md`，再看 `crates/`。它有 `apps`、`crates`、`nix`、`docs` 等目录，`crates/` 下有 `catalog`、`codecs`、`color`、`denoise`、`develop`、`engine`、`geom`、`gpu`、`heif`、`inpaint`、`lensdb`、`mcp`、`merge`、`meta`、`pipeline`、`preview`、`raster`、`raw`、`scenes`、`segment`、`slideshow`、`sysmem`、`testkit`、`tiff`、`ui-egui` 等。
 
 **仓库里现在有另一条 lane 在干活**（A3，正在往 `crates/` 里写代码）。所以你**不许改动本仓库里的任何文件**，只许在 `.work/gsd/phases/rust-core/` 下写交付文件；**不许在本仓库里跑构建和测试**。LightCraft 那边也只读，不要在它的目录里构建。它的分层检查是怎么实现的，读脚本源码，不要运行。
 
@@ -67,7 +67,7 @@
 
 - 只写 `.work/gsd/phases/rust-core/` 下的文件：`FRAMEWORK.md`、`FRAMEWORK-TABLES.md`、`framework-review.log`、`omp-framework-summary.md`。本仓库的其它文件、LightCraft 的目录，一个都不改。零 commit，零 push。
 - 不构建、不跑测试、不开图形程序、不下载任何东西。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 总墙钟不超过 170 分钟，含自审。到点交已有结果，标明没完成的部分。
 
 ## 交付

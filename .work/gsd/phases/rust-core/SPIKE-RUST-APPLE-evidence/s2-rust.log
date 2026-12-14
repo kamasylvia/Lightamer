@@ -1,4 +1,4 @@
-image: /Users/kamasylvia/Library/Application Support/Lightamer/TestRAW/ColorChecker.ARW
+image: ~/Library/Application Support/Lightamer/TestRAW/ColorChecker.ARW
 worker thread: ThreadId(2)
 main<-channel: face completion callback on thread ThreadId(3): results=0
 main<-channel: face boxes: 0

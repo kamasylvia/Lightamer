@@ -1,7 +1,7 @@
 # M5-2 RESEARCH NOTES — IOP-HDR-06 Mertens 曝光融合（discuss/research 起草批，2026-10-09）
 
 > 读解正本 = Lumen 本地仓 `lumen/merge.py`（**MIT**，315 行全链亲读；本仓
-> `/Volumes/UNITEK/Documents/Development/lumen-raw`）。我方基座 = Phase 8
+> `<dev>/lumen-raw`）。我方基座 = Phase 8
 > `LightamerCore/Sources/Stack/`（StackMergeService / HDRMergeMath / MTBAlign /
 > FocusStackMerge / BandStreamer / ProvenanceReplay）。OQ 载体 = 同目录
 > `M5-2-CONTEXT.md`。许可纪律见 §0。

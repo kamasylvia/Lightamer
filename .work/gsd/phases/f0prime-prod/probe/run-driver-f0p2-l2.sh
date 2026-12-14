@@ -5,9 +5,9 @@
 # (pre-batch ground truth — acc1-defaults-state.txt prior=UNSET; the current
 # "never" is the lane-1 aborted-chain residue, see acc2 acceptance report).
 set -u
-BASE=/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/f0prime-prod/probe
+BASE=<repo>/.work/gsd/phases/f0prime-prod/probe
 DOM=com.kamasylvia.lightamer
-BIN_B=/Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app/Contents/MacOS/Lightamer
+BIN_B=~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug/Lightamer.app/Contents/MacOS/Lightamer
 
 prev=$(defaults read "$DOM" library.ai.labelingMode 2>/dev/null || echo ABSENT)
 print "prior labelingMode=$prev (lane2; restore target = absent)" > "$BASE/logs/defaults-state-l2.txt"

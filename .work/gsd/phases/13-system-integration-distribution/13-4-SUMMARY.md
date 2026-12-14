@@ -18,7 +18,7 @@
 
 - **LICENSE（MIT）+ README 公开版重写**（commit `66e7d8d`）——移除已废止的 Developer ID/notarization 表述；补 Build/Test/Sample-images/Provenance 节。
 - **压缩史构造**: 13 个 Phase 里程碑快照（P1→P2→P3→P4→P5→P6→P7→P8→P9→P11→P12→P16→P13），逐快照 git archive（allowed-tops 过滤）+ 路径/品牌名 sanitizer + 原始作者日期保留 + 英文 what+why 正文。边界 = 各 phase 签核/收口 commit（572487e/865f5f0/3dffd8b/6505858/4cd9a4e/fcc0d6d/58d456f/64c1820/2bb0f84/4ce5113/407efde/51423a2/HEAD）。
-- **首推前四重验证全过**: gitleaks（no leaks）+ 排除面断言（零 .work/AGENTS.md 进任何 commit）+ 敏感串断言（/Volumes/UNITEK/ts.net/qnap/dev.azure/infisical = 0）+ **末态文件集与 ADO HEAD 过滤树 diff 全等**。pack 仅 2.53 MiB（大体积全在排除面）。
+- **首推前四重验证全过**: gitleaks（no leaks）+ 排除面断言（零 .work/AGENTS.md 进任何 commit）+ 敏感串断言（<ext>/ts.net/qnap/dev.azure/infisical = 0）+ **末态文件集与 ADO HEAD 过滤树 diff 全等**。pack 仅 2.53 MiB（大体积全在排除面）。
 - **仓库**: https://github.com/kamasylvia/Lightamer （public，main = 13 commits，描述/topics 已设）。**ADO origin 未动**（私有全历史保留；origin/main SHA 复核 = 任务前值）。
 - 后续 T3/T4/修复 commit 经 format-patch 重放到公开仓并 push（`ff7bf4f..cab90d9`）。
 

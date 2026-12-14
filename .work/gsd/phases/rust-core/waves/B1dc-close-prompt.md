@@ -4,9 +4,9 @@
 
 B1d-c（流式作业不再先取整帧）的代码已经提交（两个提交：`fix(rust-core): B1d-c probe-first streaming, region-source pipe entry` 和其后的 `docs(rust-core): B1d-c pipeline doc and crate rows`）。执行 lane 的主进程在自审写完之前退出了，报告是带「待填」的草稿。塔台另派的只读复审已经做完：`.work/gsd/phases/rust-core/waves/B1dc-review.log`，结论头 **`PASS / 0 error + 2 minor`**。你做三件事：修掉这两处 minor、把报告填完、把所有东西并成**一个**提交。**不再起复审实例**——改动很小，塔台自己核。
 
-**先读这两个技能文件并照做**：`/Users/kamasylvia/.agents/skills/ponytail/SKILL.md`、`/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`。公开的项写 `///`，其余注释只写为什么；错误类型手写。
+**先读这两个技能文件并照做**：`~/.agents/skills/ponytail/SKILL.md`、`~/.agents/skills/rust-best-practices/SKILL.md`。公开的项写 `///`，其余注释只写为什么；错误类型手写。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核（两个提交都在）。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核（两个提交都在）。全程中文，代码注释和标识符英文，commit message 英文。
 
 先读（都在 `.work/gsd/phases/rust-core/waves/` 下）：
 

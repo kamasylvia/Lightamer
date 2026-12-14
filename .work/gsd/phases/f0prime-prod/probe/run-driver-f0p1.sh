@@ -2,7 +2,7 @@
 # run-driver-f0p1.sh — the D-6 gate driver (F0P-01 T7): THREE rounds of the
 # flipped production binary (B arm), interleaved spacing, spike protocol.
 set -u
-BASE=/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/f0prime-prod/probe
+BASE=<repo>/.work/gsd/phases/f0prime-prod/probe
 DOM=com.kamasylvia.lightamer
 BIN_B=/tmp/f0p1-dd-B/Build/Products/Debug/Lightamer.app/Contents/MacOS/Lightamer
 

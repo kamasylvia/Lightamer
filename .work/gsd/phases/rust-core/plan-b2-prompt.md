@@ -13,7 +13,7 @@ Lightamer 的阶段 B 计划 `PLAN-B.md`（配 `PLAN-B-TABLES.md`）今天刚被
 - `.work/gsd/phases/masks-research/SKIN-FACE-BODY.md`：皮肤、面部、身体三类的外部来源调研。它的独立评审在 `skin-review.log`（`PASS / 0 error + 14 minor`），**评审的事实以评审为准**。其中 m1 最要紧：调研说 CelebAMask-HQ 的非商业条款「只约束数据集再分发」是说过头了，协议原文含「派生数据」和「商业利用」；m2：`yakhyo` 的权重许可证是「项目 MIT、权重没有单独声明」，按 MIT 理解属推断。这两处的准确说法要带进 `PLAN-B.md` 里 B14A 的那一节。
 - `crates/xtask/src/layers.rs` 的层表（就是 `FRAMEWORK-TABLES.md` 的 T-F9）和 `docs/APPLE-BOUNDARY.md`：落新波的时候要守的架构约束。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。全程中文，标识符英文。仓库里同时有别的 lane 在干活，它改的文件不是你的。
+工作目录 `<repo>`。全程中文，标识符英文。仓库里同时有别的 lane 在干活，它改的文件不是你的。
 
 ## 用户的裁决（2026-11-26 下午，都已定，不要重开）
 

@@ -225,7 +225,7 @@ files_modified:
 1. `.work/gsd/phases/m5-3-pano/M5-3-CONTEXT.md` + `M5-3-01-PLAN.md`/
    `M5-3-01-DECISIONS.md`（七生效值 + P1 数学面词汇——typed 三态/stepTotal/
    params 三字段消费契约）
-2. `/Volumes/UNITEK/Documents/Development/lumen-raw/lumen/merge.py`
+2. `<dev>/lumen-raw/lumen/merge.py`
    :100-117（inner_crop）/:192-315（bounded_rois/spherical_map/panorama/
    增益/tile 融合）——MIT 正本逐段对照移植
 3. `LightamerCore/Sources/Stack/StackMergeService.swift`（runMertensLeg 流式

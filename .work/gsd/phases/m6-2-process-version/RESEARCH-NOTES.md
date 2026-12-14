@@ -32,7 +32,7 @@ LightCraft 实测该机制零成本移植（sidecar additive + hash 旁路），
 
 ## 2. LightCraft 参考面（转录正本）
 
-来源：`/Volumes/UNITEK/Documents/Development/lightcraft`（HEAD `25ef65c`，0.7.0）
+来源：`<dev>/lightcraft`（HEAD `25ef65c`，0.7.0）
 `docs/process-versions.md` + `crates/develop/src/settings.rs` +
 `crates/develop/src/tests_process.rs` + `crates/pipeline/src/local.rs`。
 MIT OR Apache-2.0 双许可——**思想/命名/机制转录合法；本批零代码移植**
@@ -265,7 +265,7 @@ LightCraft lenient 原形移植（`settings.rs:25-40`）：
 - 项目：`.work/gsd/ROADMAP.md` §Milestone 6 M6-2 行 / `.work/gsd/REQUIREMENTS.md`
   M6INT-01 / `.work/gsd/phases/m6-1-interop/RESEARCH-NOTES.md` §6（前瞻 B 底稿）/
   `.work/gsd/research/LIGHTCRAFT-NOTES.md`（§2 develop 面 + §六裁决③）
-- 外部（只读，MIT OR Apache-2.0）：`/Volumes/UNITEK/Documents/Development/
+- 外部（只读，MIT OR Apache-2.0）：`<dev>/
   lightcraft`（HEAD `25ef65c`，0.7.0）——`docs/process-versions.md`（规则正本）/
   `crates/develop/src/settings.rs`（ProcessVersion/Process/宽容 decode/
   skip-serializing）/ `crates/develop/src/tests_process.rs`（golden 先例）/

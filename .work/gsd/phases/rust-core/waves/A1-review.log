@@ -16,7 +16,7 @@ PASS
 | 509 | objc2-quartz-core 0.3.2 / Zlib OR Apache-2.0 OR MIT / V:4673 | P |
 | 90 | adler2 2.0.1 / 0BSD OR MIT OR Apache-2.0 / V:94 | PD（非 P 行） |
 
-证据核对（`sed`/`awk` 读锁行）：5 行 `V:<行>` 在仓内锁 `.work/gsd/phases/gpui-viewport/src/Cargo.lock` 均为 `[[package]]` 节起始行，其后 `name`/`version` 与表行逐字一致；同行号在外部锁 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/viewport/Cargo.lock` 逐行一致；`cmp` 证实仓内/外部双锁各 IDENTICAL（V 8870 行、A 1013 行）。
+证据核对（`sed`/`awk` 读锁行）：5 行 `V:<行>` 在仓内锁 `.work/gsd/phases/gpui-viewport/src/Cargo.lock` 均为 `[[package]]` 节起始行，其后 `name`/`version` 与表行逐字一致；同行号在外部锁 `<gpui-spike>/viewport/Cargo.lock` 逐行一致；`cmp` 证实仓内/外部双锁各 IDENTICAL（V 8870 行、A 1013 行）。
 
 license 核对（`cargo metadata --locked --offline --format-version 1`，只读）：viewport 工作区 total=814，5 包 `license` 字段与表行全 MATCH；rust-spike 工作区 total=103，5 包均不在其中（与 V-only 锁列一致）。5 个 license 字符串在 `Scripts/licenses-allow.txt` 全部精确命中（含 PD 行的 `0BSD OR MIT OR Apache-2.0`）。
 
@@ -24,8 +24,8 @@ license 核对（`cargo metadata --locked --offline --format-version 1`，只读
 
 ## 2. 重跑脚本
 
-- 正例 1：`./Scripts/check-licenses.sh /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike` → exit=0，`allow=101 exception=2 fail=0 total=103`，与 A1-REPORT §5 一致（2×HIT 为本工作区 W 例外，另 2 条 UNUSED 为对端工作区例外，符合共享例外清单设计）。
-- 正例 2：`./Scripts/check-licenses.sh /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/viewport` → exit=0，`allow=812 exception=2 fail=0 total=814`，与 A1-REPORT §5 一致（HIT=self_cell E1 + gpui-viewport-spike W）。
+- 正例 1：`./Scripts/check-licenses.sh <spike>` → exit=0，`allow=101 exception=2 fail=0 total=103`，与 A1-REPORT §5 一致（2×HIT 为本工作区 W 例外，另 2 条 UNUSED 为对端工作区例外，符合共享例外清单设计）。
+- 正例 2：`./Scripts/check-licenses.sh <gpui-spike>/viewport` → exit=0，`allow=812 exception=2 fail=0 total=814`，与 A1-REPORT §5 一致（HIT=self_cell E1 + gpui-viewport-spike W）。
 - 负例（自建 `/tmp/a1-lic-neg`：虚拟 workspace + `agpl-pkg` license=AGPL-3.0-only + `nolic-pkg` 无 license，`cargo generate-lockfile --offline` 预生成锁）：`./Scripts/check-licenses.sh /tmp/a1-lic-neg` → exit=1，`allow=0 exception=0 fail=2 total=2`，两包皆 FAIL 并各打印一条 `FAIL <name> <ver>: license ... not in allow list`。
 - 附带：`bash -n Scripts/check-licenses.sh` → BASH-N-OK。
 

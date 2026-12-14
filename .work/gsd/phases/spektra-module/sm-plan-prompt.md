@@ -1,6 +1,6 @@
 # 光谱核 module 化 P1 plan lane（omp）
 
-你是 Lightamer 的 planner。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文，commit 英文。**本 lane 只写 PLAN.md + SUMMARY 级规划产物（.work/gsd/phases/spektra-module/ 下），零产品代码、零构建、零测试、零 commit（产物落盘即可，orchestrator 代提交）。**
+你是 Lightamer 的 planner。工作目录 <repo>。全程中文，commit 英文。**本 lane 只写 PLAN.md + SUMMARY 级规划产物（.work/gsd/phases/spektra-module/ 下），零产品代码、零构建、零测试、零 commit（产物落盘即可，orchestrator 代提交）。**
 
 ## 基线
 

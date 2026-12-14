@@ -4,7 +4,7 @@
 
 ## 0. 铁律（违反即自审作废）
 
-1. **上游参考只允许用只读 worktree `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` 的 `git show 0217b5f1d5:<path>` / `git rev-parse 0217b5f1d5:<path>`**（基线钉死 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`）。**严禁触碰 `/Volumes/UNITEK/Documents/Development/darktable` 与 `darktamer`**（读、列目录、grep 一律禁止）。
+1. **上游参考只允许用只读 worktree `<spike>/refs/dt-master` 的 `git show 0217b5f1d5:<path>` / `git rev-parse 0217b5f1d5:<path>`**（基线钉死 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`）。**严禁触碰 `<dev>/darktable` 与 `darktamer`**（读、列目录、grep 一律禁止）。
 2. **隔离白名单**：只读仓库代码 / 文档 / 交付报告并实跑必要的只读复核（`cargo test` 定向只读门、`extract.sh --check`、`cmp`/`shasum`）。**禁读本 lane 的日志、prompt、tmp、私有笔记**（`B73-REPORT.md` 与代码除外——报告是被审物，可读）。
 3. **禁止读图**：你是云端模型，任何 PNG / JPG / 截图一律不读（读图即外发）。出图验收只看数值与文件事实（尺寸、字节数、逐字节比较），不做裸眼判读。
 4. 只读：除 `B73-review.log` 外不写文件；不跑重活（不跑 61 MP 探针、不跑全量套件、不跑 ca-demo 出图——只读复核限已编译门的小尺寸定向用例）；不杀进程；`git` 只读（`status/diff/log/show`）。

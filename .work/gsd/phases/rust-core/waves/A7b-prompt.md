@@ -22,7 +22,7 @@
 - `.work/gsd/phases/rust-core/waves/A7a-prompt.md` 和 `waves/VERIFY.md` 的 A6、A7a 两节。
 - `.work/gsd/phases/rust-core/PLAN-AMENDMENTS.md`，全部。`PLAN.md` 里 A7b 那张卡是旧的，以这份任务书为准：它写的输入「到达核心」是按旧设计说的，现在意思是到达我们自己的视口模块。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。它应该是 `git log` 里标题为 `docs(rust-core): A7b brief finalised after the user's go` 的那一次提交；如果不是，照实记下你看到的，并在报告里说一句。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。它应该是 `git log` 里标题为 `docs(rust-core): A7b brief finalised after the user's go` 的那一次提交；如果不是，照实记下你看到的，并在报告里说一句。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 探针工具的四个坑，之前都踩过
 
@@ -120,7 +120,7 @@
 - **窗口**：只开我们自己这一个窗口，探针一跑完就让它退出。不碰别的程序的窗口，不往别的程序里发任何输入。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不运行 `darktable`，不跑 Swift 的构建和测试，不下载安装任何软件，不安装任何编译目标。取 crate 先直连，失败再单独给那一条命令加代理（`http://127.0.0.1:10809`）。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。视口里画的是测试图，不需要任何照片。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。视口里画的是测试图，不需要任何照片。
 - 机器上可能有别人同时在跑的 omp 会话，不是你的，不碰。守卫不过就等它过了再构建；用户回来操作了，探针那一步就停，报告写明停在哪。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。

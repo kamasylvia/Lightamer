@@ -129,7 +129,7 @@
 - `.planning/phases/09-session-management/09-CONTEXT.md`（D-09-CONTEXT-5 skip 集 / D-09-CONTEXT-7 预留列 / SESS-07 真身 / `.xmp` 永不红线 :27 / 批量三段式 + 继承定案节）+ `09-01-SUMMARY.md`（SessionIndexSchema v1 冻结 25 列 + EXIF 轻量列 + v99 拒开）
 - `.planning/phases/11-export-pipeline/11-DISCUSSION-LOG.md` 终节（**Phase 12 移交清单五条** + 遗留对表 #4/#5/#6/#9）+ `11-02-DECISIONS.md` D3（XMP 全格式不写宿主事实五途径）/ D8（Swift-WebP 零 mux 面）——META-04 设计的硬事实底座
 - `.planning/phases/02-pixelpipe-core-color-management-history-stack/`（`.lra` schema v1→v2 演进先例 + ONE-WAY 格式锁 + UInt64String——v3 additive 照抄模式）
-- dt 对标正本（本地 `/Volumes/UNITEK/Documents/Development/darktable`）：`src/common/collection.h:74-136`（过滤属性枚举）/ `collection.c:1355`（谓词→SQL）/ `:2625-2668`（过滤谓词族）/ `src/common/tags.c:163/:817/:939`（层级关键字 path 语义）/ `data/kernels/lut3d.cl:29-60`（tetrahedral 移植正本）/ `src/iop/lut3d.c:1029-1031`（lut_profile↔work_profile）/ `src/common/iop_order.c:261`（v50 lut3d=36.0）/ `src/common/presets.c`（per-module preset 语义参考）
+- dt 对标正本（本地 `<dev>/darktable`）：`src/common/collection.h:74-136`（过滤属性枚举）/ `collection.c:1355`（谓词→SQL）/ `:2625-2668`（过滤谓词族）/ `src/common/tags.c:163/:817/:939`（层级关键字 path 语义）/ `data/kernels/lut3d.cl:29-60`（tetrahedral 移植正本）/ `src/iop/lut3d.c:1029-1031`（lut_profile↔work_profile）/ `src/common/iop_order.c:261`（v50 lut3d=36.0）/ `src/common/presets.c`（per-module preset 语义参考）
 - `AGENTS.md`（Phase 执行模型 + 暂停机制 + Conventions：sidecar/依赖最小化/目录惯例）+ `LESSONS.md` L009/L010/L013/L014/L020/L025/L031
 - `.work/GOAL-STATE.md`（Phase 12 续接上下文 + Phase 11 全闭环记录）
 

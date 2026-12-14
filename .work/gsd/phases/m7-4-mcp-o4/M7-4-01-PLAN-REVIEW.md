@@ -29,7 +29,7 @@ verdict:      须修后放行（1 blocking + 3 major + 2 medium + 6 low/info；
 | F10 | LOW | T3 | paste targets 重复项未处理（同 relPath 两次 = 双 compose/claim/write + 应答重复行） |
 | F11 | LOW | T3 | copy/paste source 为 GUI-live 图时读盘 sidecar（≤2s debounce 滞后）——target 有 live 硬拒、source 无对称处理，姿势未申报 |
 | F12 | INFO | T3 | SC hunk 清单漏透传链两签名：`commitPaste`（HistoryStack.swift）与 `composeSegment`（SessionBatchApplier.swift）也须加默认参 |
-| F13 | INFO | T4 | link() 在 exFAT 等不支持硬链接的卷上 EOPNOTSUPP → internalError：.fail 档在部分外置卷（本工作区自身在 /Volumes/UNITEK）从「可导出」翻为「渲染后必败」——plan 风险节已申报但「皆本地卷」论据与实情有隙 |
+| F13 | INFO | T4 | link() 在 exFAT 等不支持硬链接的卷上 EOPNOTSUPP → internalError：.fail 档在部分外置卷（本工作区自身在 <ext>）从「可导出」翻为「渲染后必败」——plan 风险节已申报但「皆本地卷」论据与实情有隙 |
 | F14 | INFO | T2 | 预热在测试语境的副作用未评估：e2e/仲裁 spawn 的真宿主每进程 50s .utility 解析 + 向真实用户 LUT 根 seeding；套件噪音与变慢风险待申报 |
 
 ---
@@ -126,7 +126,7 @@ note/author 到 HistoryItem 的链 = `apply` → `composeSegment` → `paste` �
 
 ### F13（INFO）exFAT 卷 link() 支持面
 
-风险节已申报「不做特殊分支」，但论据「本项目导出目录皆本地卷」有隙：本工作区自身在 /Volumes/UNITEK 外置盘，用户导出目标常见外置卷；exFAT 无硬链接 → .fail 档从「可导出」翻「渲染满成本后 internalError」。建议：DECISIONS 注记该行为变化 + （可选后续）EOPNOTSUPP/ENOSYS 降级回 plain rename 并 log（FAIL 保证退化为快照门——须显式申报，勿静默）。
+风险节已申报「不做特殊分支」，但论据「本项目导出目录皆本地卷」有隙：本工作区自身在 <ext> 外置盘，用户导出目标常见外置卷；exFAT 无硬链接 → .fail 档从「可导出」翻「渲染满成本后 internalError」。建议：DECISIONS 注记该行为变化 + （可选后续）EOPNOTSUPP/ENOSYS 降级回 plain rename 并 log（FAIL 保证退化为快照门——须显式申报，勿静默）。
 
 ### F14（INFO）预热入测试语境的副作用
 

@@ -11,8 +11,8 @@
 **这条 lane 只做调研**：不改代码、不构建、不开图形程序、不 commit。
 
 资料位置：
-- **官方基线是一份干净的工作树**：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（darktable 上游 `master`，提交 `679d594f5d`，2026-11-22）。读它。
-- **不要读** `/Volumes/UNITEK/Documents/Development/darktable` 的工作目录：那是 darktamer 分叉的工作树，带着没做完的自定义功能。要看 darktamer 的差异，用它的 git：`git -C /Volumes/UNITEK/Documents/Development/darktable diff github/master..HEAD -- <路径>`。darktamer 的边框、磨皮等功能在那边没做完，这条 lane 不用管。
+- **官方基线是一份干净的工作树**：`<spike>/refs/dt-master`（darktable 上游 `master`，提交 `679d594f5d`，2026-11-22）。读它。
+- **不要读** `<dev>/darktable` 的工作目录：那是 darktamer 分叉的工作树，带着没做完的自定义功能。要看 darktamer 的差异，用它的 git：`git -C <dev>/darktable diff github/master..HEAD -- <路径>`。darktamer 的边框、磨皮等功能在那边没做完，这条 lane 不用管。
 - 本项目范围盘点：`.work/gsd/phases/rust-core/FEATURE-SCOPE.md`。台账：GitHub #23（ledger）、#32（核心）、#33（界面）、#34（历史兼容）。
 
 ## 要回答的问题
@@ -50,7 +50,7 @@
 - 仓内只写 `.work/gsd/phases/rust-core/` 下的文件：`HISTORY-COMPAT.md`、`HISTORY-COMPAT-TABLES.md`（大表）、`history-review.log`、`omp-history-summary.md`。
 - 只读上面那份工作树，不改它。产品树零改动。零 commit，零 push。
 - 不构建、不跑测试、不开图形程序。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 总墙钟不超过 110 分钟，含自审。到点交已有结果，标明没完成的部分。
 
 ## 交付

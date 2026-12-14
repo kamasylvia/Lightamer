@@ -218,7 +218,7 @@ MertensProvenanceTests 支撑，02 无）。
   gate :151-153 / dialog :321）；`SessionCoordinator.swift`（:127/:131）；
   `LightamerApp.swift`（:883-928 三段形）
 - `Scripts/test-direct.sh`（RSS_LIMIT_MB=8192 :70 / MEMFAIL :139）
-- `/Volumes/UNITEK/Documents/Development/lumen-raw/lumen/merge.py`（全文 315
+- `<dev>/lumen-raw/lumen/merge.py`（全文 315
   行——:39-43 / :120-138 / :141-169 / :157-165 / :167 / :293-315）
 - `.work/config.toml [gsd]`（dual_acceptance/paused/auto）；
   `.work/gsd/phases/m5-1-track/M5-1-VALIDATION.md`（:23/:27/:38/:39 基线）；

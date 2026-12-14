@@ -3,7 +3,7 @@
 日期 2026-11-27；只读 lane；方法 = 读源码原文，每条事实带 `文件:行号`。
 基线：B1 闭环（550 测试），上限公式 `(预算 − 2×单块下限) ÷ 2`，Full/Export 上限 77,510,737 像素
 （`waves/B1-b2-REPORT.md:77-82`）。上游引用皆指 `Lightamer-rust-spike/refs/dt-master @ 679d594f5d`。
-本仓路径为仓库相对路径。外部引用省略机器公共前缀 `/Volumes/UNITEK/Documents/Development/`；
+本仓路径为仓库相对路径。外部引用省略机器公共前缀 `<dev>/`；
 短路径锚点：dt 文件（`tiling.c`/`pixelpipe_hb.c` 等）∈ `Lightamer-rust-spike/refs/dt-master/src/develop/`；
 LC 文件全写 `lightcraft/crates/` 起；`lumen/*.py` ∈ `lumen-raw/lumen/`；
 `renderer/`/`edit/`/`io/`/`image/`/`decoders/` ∈ `AlcedoStudio/alcedo_studio/src/`；

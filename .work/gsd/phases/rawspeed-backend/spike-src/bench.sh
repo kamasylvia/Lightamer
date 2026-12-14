@@ -6,13 +6,13 @@
 #   SPIKE_ROOT=... ./bench.sh  # non-default spike workspace
 #
 # Heavy work (third-party sources, builds, 122 MB DNGs) lives OUTSIDE the repo at
-# $SPIKE_ROOT (default: /Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike).
+# $SPIKE_ROOT (default: <dev>/Lightamer-rawspeed-spike).
 # Only the CSV lands in this evidence directory.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO="$(cd "$HERE/../../../../.." && pwd)"
-SPIKE_ROOT="${SPIKE_ROOT:-/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike}"
+SPIKE_ROOT="${SPIKE_ROOT:-<dev>/Lightamer-rawspeed-spike}"
 QUICK="${1:-}"
 cd "$SPIKE_ROOT"
 

@@ -1,6 +1,6 @@
 # 胶片相框（Film Edge）research lane（omp 执行；纯文本零 commit 零构建）
 
-你是「胶片相框」功能 research lane。工作目录 /Volumes/UNITEK/Documents/Development/Lightamer。全程中文。**纯文本：零 git commit、零构建零测试零 GUI**，产物 = 一个 RESEARCH.md，由 orchestrator 收割。
+你是「胶片相框」功能 research lane。工作目录 <repo>。全程中文。**纯文本：零 git commit、零构建零测试零 GUI**，产物 = 一个 RESEARCH.md，由 orchestrator 收割。
 
 ## 功能定义（用户指令）
 

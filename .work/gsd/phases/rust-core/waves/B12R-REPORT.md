@@ -65,69 +65,69 @@ Q2 追加发现（review-4 之后、实现中）：页 4（photos 表页）撕�
 
 ```text
 GUARD PASS (heavy=0 free=58% swap=?M disk=?GB)
-   Compiling lightamer-catalog v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-catalog)
-   Compiling lightamer-engine v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/crates/lightamer-engine)
-   Compiling lightamer-cli v0.1.0 (/Volumes/UNITEK/Documents/Development/Lightamer/apps/lightamer-cli)
+   Compiling lightamer-catalog v0.1.0 (<repo>/crates/lightamer-catalog)
+   Compiling lightamer-engine v0.1.0 (<repo>/crates/lightamer-engine)
+   Compiling lightamer-cli v0.1.0 (<repo>/apps/lightamer-cli)
     Finished `dev` profile [unoptimized + debuginfo] target(s) in 47.85s
 
 ==> 1. create a session (subcommand)
-line 1: session.new ok outcome={"database":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb","root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=13696086043340055060
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Capture
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Output
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Selects
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Trash
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/session.lock
+line 1: session.new ok outcome={"database":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb","root":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=13696086043340055060
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Capture
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Output
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Selects
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Trash
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo/session.lock
 
 ==> 2. verify it: no findings (subcommand)
-line 1: session.open ok outcome={"database":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb","job":1,"root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=14028837049264075569
+line 1: session.open ok outcome={"database":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb","job":1,"root":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=14028837049264075569
 line 1: job 1 started
 line 1: job 1 progress 0/0
 line 1: job 1 finished success=true cancelled=false
 line 2: session.verify ok outcome={"count":0,"findings":[]} photos=[] digest=10200353861995596978
-line 3: session.close ok outcome={"closed":true,"root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo"} photos=[] digest=10200353861995596978
+line 3: session.close ok outcome={"closed":true,"root":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo"} photos=[] digest=10200353861995596978
 
 ==> 3. drop an empty placeholder in Capture/
 
 ==> 4. back up, list it, check the database (subcommand)
-line 1: session.open ok outcome={"database":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb","job":1,"root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=14028837049264075569
+line 1: session.open ok outcome={"database":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo/Demo.lmsessiondb","job":1,"root":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=14028837049264075569
 line 1: job 1 started
 line 1: job 1 progress 0/0
 line 1: job 1 finished success=true cancelled=false
-line 2: session.backup ok outcome={"dest":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-backup","job":2} photos=[] digest=10223717404013725244
+line 2: session.backup ok outcome={"dest":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo-backup","job":2} photos=[] digest=10223717404013725244
 line 2: job 2 started
 line 2: job 2 progress 1/0
 line 2: job 2 finished success=true cancelled=false
-line 3: session.close ok outcome={"closed":true,"root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo"} photos=[] digest=890363644975379012
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-backup/Capture
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-backup/Capture/placeholder.txt
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-backup/Demo-backup.lmsessiondb
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-backup/Output
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-backup/Selects
-/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-backup/Trash
+line 3: session.close ok outcome={"closed":true,"root":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo"} photos=[] digest=890363644975379012
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo-backup/Capture
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo-backup/Capture/placeholder.txt
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo-backup/Demo-backup.lmsessiondb
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo-backup/Output
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo-backup/Selects
+$TMPDIR//lightamer-session-demo-9q5Da5/Demo-backup/Trash
 
 ==> 5. restore elsewhere, open it, verify (subcommands)
-line 1: session.restore ok outcome={"dest":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-restored","job":1} photos=[] digest=5842870999274708535
+line 1: session.restore ok outcome={"dest":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo-restored","job":1} photos=[] digest=5842870999274708535
 line 1: job 1 started
 line 1: job 1 progress 1/0
 line 1: job 1 finished success=true cancelled=false
 line 1: job 2 started
 line 1: job 2 progress 0/0
 line 1: job 2 finished success=true cancelled=false
-line 1: session.open ok outcome={"database":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-restored/Demo-restored.lmsessiondb","job":1,"root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-restored","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=13553658369086375416
+line 1: session.open ok outcome={"database":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo-restored/Demo-restored.lmsessiondb","job":1,"root":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo-restored","unlocked":false,"uuid":"dd5dc279-d3e1-4c56-a9ae-042f0b45e6b6"} photos=[] digest=13553658369086375416
 line 1: job 1 started
 line 1: job 1 progress 0/0
 line 1: job 1 finished success=true cancelled=false
 line 2: session.verify ok outcome={"count":0,"findings":[]} photos=[] digest=8281447398990942625
-line 3: session.close ok outcome={"closed":true,"root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo-restored"} photos=[] digest=8281447398990942625
+line 3: session.close ok outcome={"closed":true,"root":"$TMPDIR//lightamer-session-demo-9q5Da5/Demo-restored"} photos=[] digest=8281447398990942625
 
 ==> 6. double open refused; kill the holder; open again
-line 1: session.open FAIL session.open: session /var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Demo is already open in lightamer-cli 0.1.0 (process 16197 on this computer); close it there first photos=[] digest=13696086043340055060
+line 1: session.open FAIL session.open: session $TMPDIR//lightamer-session-demo-9q5Da5/Demo is already open in lightamer-cli 0.1.0 (process 16197 on this computer); close it there first photos=[] digest=13696086043340055060
 lightamer-cli: check failed: 1 of 1 lines failed
 reopen after kill: ok
 
 ==> 7. adopt an existing folder; originals untouched (subcommand)
-line 1: session.open ok outcome={"database":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Adopt/Adopt.lmsessiondb","job":1,"root":"/var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T//lightamer-session-demo-9q5Da5/Adopt","unlocked":false,"uuid":"0489e401-67e1-4e91-9823-7ded3e60ab0d"} photos=[] digest=5765509908976049694
+line 1: session.open ok outcome={"database":"$TMPDIR//lightamer-session-demo-9q5Da5/Adopt/Adopt.lmsessiondb","job":1,"root":"$TMPDIR//lightamer-session-demo-9q5Da5/Adopt","unlocked":false,"uuid":"0489e401-67e1-4e91-9823-7ded3e60ab0d"} photos=[] digest=5765509908976049694
 line 1: job 1 started
 line 1: job 1 progress 0/0
 line 1: job 1 finished success=true cancelled=false

@@ -5,7 +5,7 @@ PASS / 0 error + 6 minor
 ## 审查对象与方法
 
 - 基线 `bb56fe72`，审查四个已提交提交：`ecd59dfe`（xmp + oracle）、`2e38c284`（pipeline）、`6dedf25e`（cli）、`8321c7d1`（门）。
-- 只读审查：`git show <sha>`、`git diff bb56fe72 8321c7d1 -- <file>`（逐条核对删除行）、直接读文件；钉版上游一律 `git -C /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master show 0217b5f1d5:<path>`。
+- 只读审查：`git show <sha>`、`git diff bb56fe72 8321c7d1 -- <file>`（逐条核对删除行）、直接读文件；钉版上游一律 `git -C <spike>/refs/dt-master show 0217b5f1d5:<path>`。
 - 只读机检：`extract.sh blend-params --check`、`extract.sh --pincheck`、`cargo xtask check-no-iop-names`、`cargo fmt --all -- --check`、ohmyrust `audit`（经分发器；见 g 节说明）、以及允许的便宜测试/ clippy（读数见文末）。
 - 未读 `waves/B141CC2-design-review.log` 与 `B141CC2-REPORT.md`；未碰 darktable / darktamer；未改任何仓库文件（本日志除外）。
 

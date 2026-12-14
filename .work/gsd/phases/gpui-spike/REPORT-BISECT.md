@@ -1,6 +1,6 @@
 # REPORT: gpui 原型「滚动后拖滑杆不上屏」定位——触发点是探针采样，不是 gpui
 
-日期 2026-11-25 · 仓内 HEAD `6fbc6a885578d99e8f61b9ff5b1301a47e6583f7` · 原型/最小程序在仓外 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike` · 产品树零改动 · 前端 `gpui-kit 0.11.0`（`gpui-pre 0.3.14`）
+日期 2026-11-25 · 仓内 HEAD `6fbc6a885578d99e8f61b9ff5b1301a47e6583f7` · 原型/最小程序在仓外 `<gpui-spike>` · 产品树零改动 · 前端 `gpui-kit 0.11.0`（`gpui-pre 0.3.14`）
 
 ## 0. Verdict
 
@@ -80,7 +80,7 @@
 ## 5. 手测启动与观察
 
 ```bash
-cd /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike
+cd <gpui-spike>
 ./dist/proto-pre-fixed            # stderr 为空；stdout 仅一行 LAYOUT
 ```
 

@@ -119,7 +119,7 @@ should exercise it.
    repo checkout.
 2. **The internal-disk mirror exists for a real environment constraint
    (new finding, recorded):** the repo lives on a USB volume
-   (`/Volumes/UNITEK`, TCC *Removable Volumes* protected). An xctest agent
+   (`<ext>`, TCC *Removable Volumes* protected). An xctest agent
    whose responsible process lacks the grant blocks FOREVER inside
    `open()` when the screen is locked (the consent prompt cannot be
    presented) — diagnosed via sampled stacks stuck in `__open` on the

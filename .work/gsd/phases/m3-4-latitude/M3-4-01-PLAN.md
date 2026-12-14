@@ -351,7 +351,7 @@ f(K) = K + g_m(a−K; C−K) = t,   g_m(Δ,H) = Δ·(1+(Δ/H)^m)^(−1/m) = (Δ^
 1. `.work/gsd/phases/m3-3-fsim/M3-3-03-ACCEPTANCE.md`（§三 独立推导 + §十
    obs-5/obs-6 硬序正本）+ `M3-3-03-DECISIONS.md` §5/§7（m≥2 根深登记 + 扩面
    申报口径）+ `M3-3-03-SUMMARY.md` §八（交接四条）。
-2. `/Volumes/UNITEK/Documents/Development/SpektraLab/rfc/RFC-023-scene-latitude-mapping.md`
+2. `<dev>/SpektraLab/rfc/RFC-023-scene-latitude-mapping.md`
    §5.4/§6.1/§6.4/§7.3/§8/§9（GPL 只读，公式级转录零复制纪律——§6.4 表 =
    golden 向量源、§9.2 = 求解形与 validity rules、§8 = descriptor 方法与
    ISO 6846、§9.3 = Fit 政策）。

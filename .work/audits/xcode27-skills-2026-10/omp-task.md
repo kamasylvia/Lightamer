@@ -1,7 +1,7 @@
 # Lightamer Xcode 27 官方 skills 对照审计——C 路（omp 全量深读）
 
 ## 角色与目标
-你是独立第三路审计员。对 `/Volumes/UNITEK/Documents/Development/Lightamer` 的 App 层 SwiftUI 视图代码做**判断级全量深读审计**，对照 Xcode 27 官方 agent skills 的最佳实践标准。**纯只读**：禁止改任何源码/测试/构建文件，禁止跑构建或测试，只允许写 `.work/audits/xcode27-skills-2026-10/` 下的产物。
+你是独立第三路审计员。对 `<repo>` 的 App 层 SwiftUI 视图代码做**判断级全量深读审计**，对照 Xcode 27 官方 agent skills 的最佳实践标准。**纯只读**：禁止改任何源码/测试/构建文件，禁止跑构建或测试，只允许写 `.work/audits/xcode27-skills-2026-10/` 下的产物。
 
 ## 输入集合
 1. **审计对象**：`App/Sources/` 下所有 `import SwiftUI` 的文件（共 **114 个**，`grep -rl "import SwiftUI" App/Sources --include="*.swift"` 口径），逐文件深读。

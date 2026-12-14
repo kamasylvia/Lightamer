@@ -24,7 +24,7 @@
 
 ## §2 我更正自己的两处说法
 
-- **darktamer 就在本机。** `/Volumes/UNITEK/Documents/Development/darktable` 是 darktamer 的工作树（remote `github` 指上游，`github-fork` 指用户的分叉，HEAD 领先上游 76 个提交）。我此前对用户说「本机没有副本」，并在任务书里把它写成「官方 master、无 remote」，两处都错。lane 按实测纠正，改用树内的 `github/master` 作官方基线。**读官方基线要用那个 ref，不要直接读工作树。**
+- **darktamer 就在本机。** `<dev>/darktable` 是 darktamer 的工作树（remote `github` 指上游，`github-fork` 指用户的分叉，HEAD 领先上游 76 个提交）。我此前对用户说「本机没有副本」，并在任务书里把它写成「官方 master、无 remote」，两处都错。lane 按实测纠正，改用树内的 `github/master` 作官方基线。**读官方基线要用那个 ref，不要直接读工作树。**
 - **项目没有用 ColorSync 的 C 接口。** 我此前说「17 个文件直接用 C API」，那是按「ColorSync」字样数出来的文件数。按 `CMProfile`、`CMWorld` 一类符号数，调用为 0；项目走的是 CoreGraphics 的 `CGColorSpace`（61 处调用、24 个文件）。结论不变：两类接口都能从 Rust 调。
 
 ## §3 带限制的结论

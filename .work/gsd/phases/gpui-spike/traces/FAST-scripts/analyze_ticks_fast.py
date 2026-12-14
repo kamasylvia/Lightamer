@@ -14,7 +14,7 @@ def pct(xs, p):
     return xs[f] + (xs[c]-xs[f])*(k-f)
 
 tag = sys.argv[1]
-base = "/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/runs30/fast"
+base = "<gpui-spike>/runs30/fast"
 frames, events = [], []
 for line in open(f"{base}/{tag}.run"):
     p = line.split()

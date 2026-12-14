@@ -58,8 +58,8 @@
 - `.planning/phases/01-foundation-app-skeleton-capability-spikes/01-CONTEXT.md` — Phase 1 全部决策（模块边界/签名/状态隔离继承）
 - `.planning/phases/01-foundation-app-skeleton-capability-spikes/01-RESEARCH.md` — MetalContext 模式、CIContextPool bitmap 路径（render-to-texture 本机异常的绕行——Phase 2 需复查）
 - `.planning/phases/01-foundation-app-skeleton-capability-spikes/spike-b-100mp-perf.md` — 缓存累积证据、clearCaches 硬需求、15.6ms 帧基线
-- `/Volumes/UNITEK/Documents/Development/darktable/src/develop/pixelpipe_hb.c` (L1838/1893) — 递归 processRec + cache-hit 模式
-- `/Volumes/UNITEK/Documents/Development/darktable/src/common/history.c` + `src/develop/blend.h` — history 身份元组
+- `<dev>/darktable/src/develop/pixelpipe_hb.c` (L1838/1893) — 递归 processRec + cache-hit 模式
+- `<dev>/darktable/src/common/history.c` + `src/develop/blend.h` — history 身份元组
 - `LESSONS.md` — L005（layers 从 pixelpipe 设计之初）、L008（encoder endEncoding 顺序）、L009（USB 卷 I/O）
 - `AGENTS.md` — Swift/macOS 工程约定
 

@@ -23,7 +23,7 @@
 - `docs/SESSION.md`：前一半写了前半部分，你写后半。
 - `waves/VERIFY.md` 的最后三节。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 要做的
 
@@ -128,7 +128,7 @@
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不运行 `darktable`，不下载安装任何软件，不安装任何编译目标，不跑任何非 macOS 目标的检查。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。测试和演示只用临时目录和空的占位文件。不读、不写用户真实的应用支持目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。测试和演示只用临时目录和空的占位文件。不读、不写用户真实的应用支持目录。
 - 机器上可能有别人同时在跑的 omp 会话，不是你的，不碰。演示脚本里强杀的只能是你自己刚起的那个进程。守卫不过就等它过了再构建。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。

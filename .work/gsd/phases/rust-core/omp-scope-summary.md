@@ -9,7 +9,7 @@ darktable 基线 = **103 个 iop 模块源（100 `.c` + 3 `.cc`）/ 149,074 行*
 
 ## 关键更正（必须先说）
 
-- 本机 `/Volumes/UNITEK/Documents/Development/darktable` **不是纯净官方树**，是 darktamer 分叉工作树：`git describe` = `darktamer-0.0.4-109-g16ca3f76d6`，`git remote -v` 有 `github`（上游）与 `github-fork`（kamasylvia/darktamer）两个 remote，HEAD 领先 `github/master` **76 commits**。
+- 本机 `<dev>/darktable` **不是纯净官方树**，是 darktamer 分叉工作树：`git describe` = `darktamer-0.0.4-109-g16ca3f76d6`，`git remote -v` 有 `github`（上游）与 `github-fork`（kamasylvia/darktamer）两个 remote，HEAD 领先 `github/master` **76 commits**。
 - 因此 Q1 的「官方基线」取本地 ref `github/master` = `679d594f5d`（2026-11-22）；Q2 的「darktamer 多了什么」直接用 `github/master..HEAD`，**不需要 GitHub API、不需要浅克隆**，克隆目录大小 = 0。
 - 任务书里「master，无 remote」「本机没有 darktamer 副本」两条事实线索与实测不符，按实测执行。
 

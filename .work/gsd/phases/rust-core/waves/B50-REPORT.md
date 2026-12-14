@@ -4,7 +4,7 @@
 - lane：B5-0（omp 执行，只构建、只验证，不转写模块）
 - 开工 HEAD：`00220370`（任务书要求 `f8651a94` 或更新；`f8651a94` 的下一提交即 `00220370`）
 - 构建根：`~/Library/Caches/LightamerOracle/dt-679d594f5d/`（`src/`、`build/`；`tmp/` 已按收尾要求删除）
-- 安装前缀：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d/`
+- 安装前缀：`<spike>/oracle/dt-679d594f5d/`
 - 全程未装任何软件；未运行 `darktable` 图形二进制；未读写用户照片库；未读凭据文件。
 
 ## 1. 取源与子模块（身份核对）
@@ -28,8 +28,8 @@ $ git log -1 --format='%H %ci %s'
 子模块：
 
 ```
-$ git -C src submodule update --init --reference /Volumes/UNITEK/.../external/rawspeed src/external/rawspeed
-fatal: reference repository '/Volumes/UNITEK/Documents/Development/Lightamer/external/rawspeed' is shallow
+$ git -C src submodule update --init --reference <ext>/.../external/rawspeed src/external/rawspeed
+fatal: reference repository '<repo>/external/rawspeed' is shallow
 fatal: clone of 'https://github.com/darktable-org/rawspeed.git' into submodule path ... failed
 Failed to clone 'src/external/rawspeed' a second time, aborting
 ```
@@ -38,7 +38,7 @@ Failed to clone 'src/external/rawspeed' a second time, aborting
 
 ```
 $ git -C src -c protocol.file.allow=always \
-    -c submodule.src/external/rawspeed.url=file:///Volumes/UNITEK/Documents/Development/Lightamer/external/rawspeed \
+    -c submodule.src/external/rawspeed.url=file://<repo>/external/rawspeed \
     submodule update --init --depth 1 src/external/rawspeed
 Submodule path 'src/external/rawspeed': checked out '0c16fee7772594e98897bded01fc31bc3409b4cb'
 
@@ -128,7 +128,7 @@ cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DUSE_OPENCL=OFF -DUSE_LUA=OFF -DUSE_XCF=OFF \
   -DUSE_LIBRAW=ON -DDONT_USE_INTERNAL_LIBRAW=ON \
   -DBUILD_TESTING=OFF -DBUILD_DOCS=OFF \
-  -DCMAKE_INSTALL_PREFIX=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d
+  -DCMAKE_INSTALL_PREFIX=<spike>/oracle/dt-679d594f5d
 ```
 
 `-- Using system LibRaw` / `-- Found libraw: /opt/homebrew/lib/libraw.dylib (found suitable version "0.22.1", minimum required is "0.21.0")`。LibRaw 只影响 CR3/X3F 与 rawspeed 失败时的回退解码，不进 rawspeed 的像素链；主样张是 ARW，走 rawspeed。
@@ -284,7 +284,7 @@ library     :memory:
   --conf plugins/imageio/format/png/bpp=16 [--threads 1]
 ```
 
-`$IN` = `/Users/kamasylvia/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（主样张，在）。
+`$IN` = `~/Library/Application Support/Lightamer/TestRAW/7RM5-LosslessCompressedLarge.ARW`（主样张，在）。
 
 ### 5.1 默认出图（第 1 次，冷启动）
 
@@ -389,7 +389,7 @@ $ cmp prefs-before.plist prefs-after.plist           # EXIT=0（逐字节相同�
 - 没有验证 `--threads 1` 是否也作用于图像解码阶段（日志只证明 OpenMP 并行段降到 1 线程）。
 - 没有跑 `darktable` 图形二进制，没有截屏，没有验证 GUI。
 - 没有初始化 `LibRaw`/`OpenCL`/`libxcf`/`lua-scripts`/`tests/integration` 子模块。
-- 未读 `darktamer`、`/Volumes/UNITEK/Documents/Development/darktable`、`github/master` 三个工作树。
+- 未读 `darktamer`、`<dev>/darktable`、`github/master` 三个工作树。
 
 ## 10. 风险
 
@@ -399,4 +399,4 @@ $ cmp prefs-before.plist prefs-after.plist           # EXIT=0（逐字节相同�
 - **ICC 时间戳**：每次运行的 iCCP 都带当前时间，文件级 `cmp` 永远不可能相等；B5 起做逐字节对照时必须比 IDAT/解码像素，或先在导出侧关掉 ICC 嵌入。这是最容易误判成「不确定」的坑。
 - **机器负载**：冒烟期间有别人的 mimosa 静态分析在跑，多线程墙钟在 13.6–46.4 s 之间摆；B5 若要用耗时做门，得在空闲机器上重测（单线程 20.9–21.2 s 可先用）。
 - **OpenMP 竞争**：默认链这次 0 像素差，不代表 PPG 路径安全；夹具对照时仍按 B4-1 的结论把多线程当不可复现源。
-- **安装前缀在外置卷**：`/Volumes/UNITEK/...` 掉盘后这份对照不可用；重装只要 `ninja -C build install`（源代码与构建目录在内置盘）。
+- **安装前缀在外置卷**：`<ext>/...` 掉盘后这份对照不可用；重装只要 `ninja -C build install`（源代码与构建目录在内置盘）。

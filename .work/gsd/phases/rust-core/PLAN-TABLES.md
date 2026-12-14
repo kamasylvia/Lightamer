@@ -1,7 +1,7 @@
 # PLAN-TABLES — 分波开发计划的长表（正文见 PLAN.md）
 
 口径与证据：本文件所有上游事实可复现。仓库 HEAD = `1f9c1adb83399b5e403a8419d5fc65859c9f5a2f`（本 lane 亲核）。
-上游参考树 = `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`，`HEAD` = `679d594f5d`，`git describe` = **`release-5.7.0-2234-g679d594f5d`**。
+上游参考树 = `<spike>/refs/dt-master`，`HEAD` = `679d594f5d`，`git describe` = **`release-5.7.0-2234-g679d594f5d`**。
 **因此 master 不是发布版**：凡参数布局、modversion、顺序表，本计划一律钉 `release-5.7.0` tag（`git show release-5.7.0:<file>`，本地已有，不需要下载）；master 只用于已完成的调研对照。
 「推断」= 无实测证据；「估算」= 按 lane 口径折算。
 
@@ -89,7 +89,7 @@ pub struct OrderKeys { pub raw: (f32, u16), pub jpg: (f32, u16) } // (dt 优先�
 **raw 与 jpg 两套是必须的**：`release-5.7.0` 的 v50 与 v50_jpg 名集相同、**24 个模块优先级不同**（如 denoiseprofile 9.0 vs 28.0、lens 13.0 vs 28.0）。复现命令：
 
 ```bash
-cd /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master
+cd <spike>/refs/dt-master
 for t in v50_order v50_jpg_order; do
   git show release-5.7.0:src/common/iop_order.c |
     sed -n "/const dt_iop_order_entry_t $t\[\]/,/^};/p" | grep -c '"'

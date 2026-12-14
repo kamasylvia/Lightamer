@@ -2,7 +2,7 @@
 
 > Phase = M5-3（ROADMAP §Milestone 5 M5-3 行；REQUIREMENTS「Photo Merging
 > Extensions (v2)」IOP-PANO-01）。参考正本 = Lumen 本地仓
-> `/Volumes/UNITEK/Documents/Development/lumen-raw`（**MIT**——算法/公式/模式
+> `<dev>/lumen-raw`（**MIT**——算法/公式/模式
 > 可转录；成段移植须保留 MIT 归属注记，Mertens 先例 = `MertensFusion.swift`
 > 头注）。OpenCV `cv2.detail`（BSD）API 语义只读参考，代码零复制；darktable
 > GPL 参考位不触。状态 = research 起草（2026-10-15 合并批 subagent），OQ

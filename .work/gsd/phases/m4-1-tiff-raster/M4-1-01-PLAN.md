@@ -184,7 +184,7 @@ M4-1 OQ-1..7 **全部按推荐裁**（CONTEXT 裁决记录 2026-10-10，用户�
 8. `LightamerCore/Sources/Foundation/StableHash.swift` + `WorkingSpace.swift`（FNV/线性 Rec2020 常数）
 9. `Tests/LightamerTests/Aces2KernelGoldenTests.swift` + `DrtKernelGoldenTests.swift`（golden 测试基建：fence 纪律 L014/网格驱动/比较域）
 10. `.work/gsd/phases/m2-6-drt/M2-6-2-SUMMARY.md`（移植纪律先例）+ `Scripts/gen-float-fixtures.py`（fixture 生成器先例）
-11. 上游 CTL（T4 期获取，KD-3）+ `/Volumes/UNITEK/Documents/Development/AlcedoStudio/docs/roadmap/alcedo_studio/edit/raster_image_input_plan.md` §5/§10（GPL 只读——FMA 教训与 round-trip fixture 自证形态）
+11. 上游 CTL（T4 期获取，KD-3）+ `<dev>/AlcedoStudio/docs/roadmap/alcedo_studio/edit/raster_image_input_plan.md` §5/§10（GPL 只读——FMA 教训与 round-trip fixture 自证形态）
 
 ## 纪律（强制）
 

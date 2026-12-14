@@ -1,6 +1,6 @@
 # LightCraft 调研速记（2026-10-09）
 
-> 来源：github.com/storytold/lightcraft（本地克隆 `/Volumes/UNITEK/Documents/Development/lightcraft`，HEAD `25ef65c` Release 0.7.0，2026-10-11 docs）。
+> 来源：github.com/storytold/lightcraft（本地克隆 `<dev>/lightcraft`，HEAD `25ef65c` Release 0.7.0，2026-10-11 docs）。
 
 ## 〇、历史重写通告（2026-10-13 对表批，先读本节）
 
@@ -127,7 +127,7 @@ MIT OR Apache-2.0（任选其一）——**代码级移植合法**（与 darktab
 
 ## Sources
 
-- 本地克隆：`/Volumes/UNITEK/Documents/Development/lightcraft`（HEAD `25ef65c`，0.7.0）
+- 本地克隆：`<dev>/lightcraft`（HEAD `25ef65c`，0.7.0）
 - `README.md` / `ROADMAP.md` / `AGENTS.md`（clean-room 与 never-crash 纪律）
 - `docs/architecture.md`（分层与规模）、`docs/gpu-pipeline.md`（oracle/健壮性/内存）、`docs/process-versions.md`（process 版本规则）、`docs/mcp.md` + `docs/control-protocol.md`（命令注册表/MCP/库锁/进度取消）、`docs/xmp-interop.md`（sidecar owned-properties 合并）、`docs/denoise.md` + `docs/ai-masks.md`（模型安装器/SAM 3）、`docs/merge.md`（HDR/全景）、`docs/gaps.md`（排名 gap 方法论）、`docs/raw/coverage.tsv`（逐机型验证）
 - 对照内部正本：本仓 AGENTS.md（M2-2/.lalb、M2-6 DRT、M2-7 蒙版、M2-8 versions、M2-9 导出、M2-10 AI、M5 MCP-09/ALCE 挂账）、`.work/gsd/research/LUMEN-RAW-NOTES.md`（格式先例）

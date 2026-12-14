@@ -1,4 +1,4 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
 Test Suite 'All tests' started at 2026-10-31 08:42:28.803.
 Test Suite 'LightamerTestsApp.xctest' started at 2026-10-31 08:42:28.804.
 Test Suite 'ACASettingsTests' started at 2026-10-31 08:42:28.804.
@@ -470,19 +470,19 @@ Test Suite 'DefaultLookTests' passed at 2026-10-31 08:44:10.199.
 	 Executed 5 tests, with 0 failures (0 unexpected) in 12.443 (12.447) seconds
 Test Suite 'DepthGoldenTests' started at 2026-10-31 08:44:10.200.
 Test Case '-[LightamerTestsApp.DepthGoldenTests testDeterminismDoubleRunByteIdentical]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/DepthGoldenTests.swift:166: -[LightamerTestsApp.DepthGoldenTests testDeterminismDoubleRunByteIdentical] : Test skipped - depth package absent
+<repo>/Tests/LightamerTests/DepthGoldenTests.swift:166: -[LightamerTestsApp.DepthGoldenTests testDeterminismDoubleRunByteIdentical] : Test skipped - depth package absent
 Test Case '-[LightamerTestsApp.DepthGoldenTests testDeterminismDoubleRunByteIdentical]' skipped (0.059 seconds).
 Test Case '-[LightamerTestsApp.DepthGoldenTests testPrecisionGateAgainstF32Reference]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/DepthGoldenTests.swift:130: -[LightamerTestsApp.DepthGoldenTests testPrecisionGateAgainstF32Reference] : Test skipped - depth package absent
+<repo>/Tests/LightamerTests/DepthGoldenTests.swift:130: -[LightamerTestsApp.DepthGoldenTests testPrecisionGateAgainstF32Reference] : Test skipped - depth package absent
 Test Case '-[LightamerTestsApp.DepthGoldenTests testPrecisionGateAgainstF32Reference]' skipped (0.000 seconds).
 Test Case '-[LightamerTestsApp.DepthGoldenTests testWorkerLoopEndToEndDepthRoundTrip]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/DepthGoldenTests.swift:195: -[LightamerTestsApp.DepthGoldenTests testWorkerLoopEndToEndDepthRoundTrip] : Test skipped - depth package not installed (worker resolvable root)
+<repo>/Tests/LightamerTests/DepthGoldenTests.swift:195: -[LightamerTestsApp.DepthGoldenTests testWorkerLoopEndToEndDepthRoundTrip] : Test skipped - depth package not installed (worker resolvable root)
 Test Case '-[LightamerTestsApp.DepthGoldenTests testWorkerLoopEndToEndDepthRoundTrip]' skipped (0.001 seconds).
 Test Suite 'DepthGoldenTests' passed at 2026-10-31 08:44:10.265.
 	 Executed 3 tests, with 3 tests skipped and 0 failures (0 unexpected) in 0.061 (0.065) seconds
 Test Suite 'DepthPerfProbeTests' started at 2026-10-31 08:44:10.265.
 Test Case '-[LightamerTestsApp.DepthPerfProbeTests testDepthInferenceLatencyProbe]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/DepthPerfProbeTests.swift:62: -[LightamerTestsApp.DepthPerfProbeTests testDepthInferenceLatencyProbe] : Test skipped - perf probe runs only under LIGHTAMER_PERF_PROBE=1
+<repo>/Tests/LightamerTests/DepthPerfProbeTests.swift:62: -[LightamerTestsApp.DepthPerfProbeTests testDepthInferenceLatencyProbe] : Test skipped - perf probe runs only under LIGHTAMER_PERF_PROBE=1
 Test Case '-[LightamerTestsApp.DepthPerfProbeTests testDepthInferenceLatencyProbe]' skipped (0.000 seconds).
 Test Suite 'DepthPerfProbeTests' passed at 2026-10-31 08:44:10.265.
 	 Executed 1 test, with 1 test skipped and 0 failures (0 unexpected) in 0.000 (0.001) seconds
@@ -1954,10 +1954,10 @@ Test Suite 'NodesPanelModelTests' passed at 2026-10-31 08:51:31.435.
 	 Executed 14 tests, with 0 failures (0 unexpected) in 0.004 (0.005) seconds
 Test Suite 'PanelParamsDecodeProbeTests' started at 2026-10-31 08:51:31.435.
 Test Case '-[LightamerTestsApp.PanelParamsDecodeProbeTests testDecodeProbeDefaultGated]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/PanelParamsDecodeProbeTests.swift:31: -[LightamerTestsApp.PanelParamsDecodeProbeTests testDecodeProbeDefaultGated] : Test skipped - panel params decode probe runs only under LIGHTAMER_PERF_PROBE=1
+<repo>/Tests/LightamerTests/PanelParamsDecodeProbeTests.swift:31: -[LightamerTestsApp.PanelParamsDecodeProbeTests testDecodeProbeDefaultGated] : Test skipped - panel params decode probe runs only under LIGHTAMER_PERF_PROBE=1
 Test Case '-[LightamerTestsApp.PanelParamsDecodeProbeTests testDecodeProbeDefaultGated]' skipped (0.025 seconds).
 Test Case '-[LightamerTestsApp.PanelParamsDecodeProbeTests testParamsDecodeMicrosecondBaseline]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/PanelParamsDecodeProbeTests.swift:45: -[LightamerTestsApp.PanelParamsDecodeProbeTests testParamsDecodeMicrosecondBaseline] : Test skipped - panel params decode probe runs only under LIGHTAMER_PERF_PROBE=1
+<repo>/Tests/LightamerTests/PanelParamsDecodeProbeTests.swift:45: -[LightamerTestsApp.PanelParamsDecodeProbeTests testParamsDecodeMicrosecondBaseline] : Test skipped - panel params decode probe runs only under LIGHTAMER_PERF_PROBE=1
 Test Case '-[LightamerTestsApp.PanelParamsDecodeProbeTests testParamsDecodeMicrosecondBaseline]' skipped (0.000 seconds).
 Test Suite 'PanelParamsDecodeProbeTests' passed at 2026-10-31 08:51:31.460.
 	 Executed 2 tests, with 2 tests skipped and 0 failures (0 unexpected) in 0.025 (0.025) seconds

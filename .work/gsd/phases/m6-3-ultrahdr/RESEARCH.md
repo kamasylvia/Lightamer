@@ -219,7 +219,7 @@ D1 容器结构定格（marker dump）：
 
 - 本仓：`LightamerCore/Sources/Export/{ExportRecipe,ExportEncoder,ImageIOEncoders,ExportQueue,DrtOutputColorSpace,ExportChainBuilder}.swift`（M2-9 面亲读）；AGENTS.md「M2-9 架构增量」「M4-1 架构增量」节
 - charter/前瞻：`.work/gsd/ROADMAP.md` §M6 M6-3 行；`.work/gsd/REQUIREMENTS.md` ALCE-03 行（663）；`.work/gsd/phases/v2-station/V2-PROPOSAL.md`（97/146）；`.work/gsd/phases/m6-1-interop/RESEARCH-NOTES.md` §5（底稿）
-- LightCraft 本地仓（只读）：`/Volumes/UNITEK/Documents/Development/lightcraft` `crates/codecs/src/gainmap.rs`（834 行亲读）+ `crates/engine/src/export.rs:1374-1395,1628-1678`；`research/LIGHTCRAFT-NOTES.md` §二.5/§三/§四
+- LightCraft 本地仓（只读）：`<dev>/lightcraft` `crates/codecs/src/gainmap.rs`（834 行亲读）+ `crates/engine/src/export.rs:1374-1395,1628-1678`；`research/LIGHTCRAFT-NOTES.md` §二.5/§三/§四
 - Apple SDK headers（macOS 27 SDK，本批亲读）：ImageIO `CGImageDestination.h:250-260,380-423`、`CGImageProperties.h:2336-2400,2437-2439`、`CGImageSource.h:559-577`；CoreImage `CIContext.h:730-772,850-870`、`CIImage.h:278-290,598-611,684-686`
 - JuniperPhoton（PhotonCam 作者，RGB gain map pitfalls）：aux dict 四键（Data/DataDescription/Metadata/**ColorSpace**）与读侧 '420f' 拒收行为——https://juniperphoton.substack.com/p/pitfalls-and-workarounds-when-dealing
 - spike 产物（即弃于 /tmp/m63probe/，不入仓）：probe main/round2-round6 源 + 全部输出 jpg/heic + probe*.log

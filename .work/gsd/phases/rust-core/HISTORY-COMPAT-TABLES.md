@@ -1,6 +1,6 @@
 # HISTORY-COMPAT-TABLES — 长表（HISTORY-COMPAT.md 的附表）
 
-> 基线：`dt-master` = `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` @ `679d594f5d`（2026-11-22）。
+> 基线：`dt-master` = `<spike>/refs/dt-master` @ `679d594f5d`（2026-11-22）。
 > 下表路径均相对该树。行数命令：`wc -l <文件>`；key 计数：`sed -n '447,467p' src/common/exif.cc | grep -o 'Xmp\.[^"]*' | wc -l` = 41。
 
 ## Table 1 — `dt_xmp_keys` 全表（exif.cc:447-467，读/写位置）

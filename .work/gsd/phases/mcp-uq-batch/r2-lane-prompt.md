@@ -1,7 +1,7 @@
 # MCP-UQ 批域内终审任务书（omp subagent review lane R2）
 
 你是 MCP-UQ 增量批的终审 agent。工作目录
-/Volumes/UNITEK/Documents/Development/Lightamer。只读产物。R1 报告
+<repo>。只读产物。R1 报告
 `.work/gsd/phases/mcp-uq-batch/r1-report.md`（FAIL/2+14）可读——它是审查
 对象的一部分（对照输入），不是中间态。lane prompt/monitor/omp-evidence
 禁读。全程中文，stdout 最后一条消息一次性完整输出结论。

@@ -11,7 +11,7 @@ import sys
 import threading
 import time
 
-WS = "/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike"
+WS = "<gpui-spike>"
 BIN = WS + "/target/debug/gpui_minimal"
 PROBE = WS + "/measure/frameprobe"
 SCRIPT = WS + "/minimal/wait6.run"

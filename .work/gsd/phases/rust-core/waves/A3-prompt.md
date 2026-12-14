@@ -13,7 +13,7 @@
 
 用户的有关裁决，照做，不要重开：**模块必须自动被发现和注册。核心里不写模块名单，也不写槽号。每个模块自带一份描述。darktable 模块的描述里带着 darktable 的名字、顺序优先级、参数格式，这是模块自己的数据。** 新增一个模块就是加一个目录，不改核心。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**不写任何像素处理**，不碰 `dt-core` 和 `dt-api`。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。这一波**不写任何像素处理**，不碰 `dt-core` 和 `dt-api`。
 
 ## 要做的
 
@@ -27,7 +27,7 @@
 - `dt-registry` 依赖四个域 crate（反过来不行），从它们各自的描述表汇总，提供三样东西：全部描述的列表、按标识查找、raw 和 jpg 两条默认顺序链。默认顺序链的算法是按（优先级，行内序）排序。
 - 标识重复必须在测试里查出来。
 
-**3. 给基线里的每个模块建一个描述桩。** 基线是 darktable `master` 的提交 `679d594f5d`，源码在 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`（只读它；不要读 `/Volumes/UNITEK/Documents/Development/darktable`，那是 darktamer 的工作树）。
+**3. 给基线里的每个模块建一个描述桩。** 基线是 darktable `master` 的提交 `679d594f5d`，源码在 `<spike>/refs/dt-master`（只读它；不要读 `<dev>/darktable`，那是 darktamer 的工作树）。
 
 - 写一个 `xtask` 子命令，解析这个提交的 `src/common/iop_order.c` 里的 `v50_order` 和 `v50_jpg_order` 两张表，给每个具名模块生成一个描述桩目录。桩里只填标识、顺序键，其余字段留明确的「未设」值。哨兵条目不生成桩。
 - **哪些模块放进哪个域 crate**：T2 里点过名的按 T2；其余的按一条确定的规则分，规则写进报告和 `crates/README.md`。可以用 darktable 各模块声明的操作标签来分。分错的以后挪一个目录就行，发现机制不在乎。
@@ -74,7 +74,7 @@
 - 构建之前跑一次 `Scripts/machine-guard.sh` 并记录输出。并行度 6 以内。不用 `caffeinate`；一定要用就带秒数上限，不留孤儿进程。
 - 不跑 Swift 的构建和测试，不打开任何图形程序，不下载安装任何软件。
 - 不读、不打印任何凭据文件，报告里不出现密钥。
-- 不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`：不读、不列目录。
+- 不碰用户照片库 `<photo-library>`：不读、不列目录。
 - 每个源文件带 SPDX 头 `GPL-3.0-or-later`。
 - 数字不编。哪一项没做成，写没做成和卡在哪一步。到时间上限就交已有结果。
 - 总墙钟不超过 240 分钟，含自审。

@@ -239,7 +239,7 @@ REQUIREMENTS TURN-01..04（:445-448）；对表锚 = Alcedo Studio AU14（HEAD
 | S-2 | minor-2 strerror clobber 一行（`LightamerCore/Sources/Export/ExportRenderer.swift` :823——`strerror(errno)` 求值先于 fallback `errno \(errno)` 判读；POSIX 不保证 errno 保全；防覆盖语义不损） | **让渡下一 Export 波**（显式申报见上③） |
 | S-3 | S2 预热后 stdio 首调实测（`list_luts` 预热环境首调计时——对照 M7-3 冷窗正本 50.2s） | **本波走查顺路实测**（T5：spawn 真二进制计时一行，数据落 `evidence/s3-preheat-first-call.log`；T7 走查清单引用） |
 | S-4 | FIX2③ 维持注记（`LibraryProjectController` 零 diff 连续三波） | **第四波维持注记随批**（GUI 门设计加调用点视图层——controller 零 diff 红线延续） |
-| S-5 | 观察项 A 卷归类勘误（/Volumes/UNITEK = Case-sensitive APFS——申报文字勘误） | **条件顺路——本波不触**：M7-5 DECISIONS 不涉 exFAT/EOPNOTSUPP 卷归类句，显式申报无动作（若执行期意外触该句则随批勘正 + 申报） |
+| S-5 | 观察项 A 卷归类勘误（<ext> = Case-sensitive APFS——申报文字勘误） | **条件顺路——本波不触**：M7-5 DECISIONS 不涉 exFAT/EOPNOTSUPP 卷归类句，显式申报无动作（若执行期意外触该句则随批勘正 + 申报） |
 
 ## 键族 / 登记面
 

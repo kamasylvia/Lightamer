@@ -109,7 +109,7 @@ M3-2 OQ-1..7 **全部按推荐裁**（M3-2-CONTEXT 裁决记录 2026-10-08）。
 
 ### KD-2 资产引入（T2，五件套任务面）
 
-- **来源**：本地 SpektraLab 仓 `/Volumes/UNITEK/Documents/Development/SpektraLab/
+- **来源**：本地 SpektraLab 仓 `<dev>/SpektraLab/
   engine/resources/`（profiles/ 28 文件 + `neutral_print_filters.json`）。
   **copy 字节原样**（`cp` + `shasum -a 256` 双机对账），禁止任何重排/重编码/
   字段删改（含光谱字段）。
@@ -265,7 +265,7 @@ M3-2 OQ-1..7 **全部按推荐裁**（M3-2-CONTEXT 裁决记录 2026-10-08）。
 4. `LightamerCore/Sources/Pipe/History/HistoryStack.swift`——:114-167
    HistoryItem.drtRecord、:249-270 commitDrt、:466-471 effectiveDrtRecord；
    `HistoryHash.swift`——三个 hash 重载与 drtRecord 折叠位。
-5. 资产正本：`/Volumes/UNITEK/Documents/Development/SpektraLab/engine/resources/
+5. 资产正本：`<dev>/SpektraLab/engine/resources/
    profiles/kodak_portra_400.json`（film 形）+ `kodak_portra_endura.json`（paper
    形，`edr_tone_map` 存在但**不消费**）+ `neutral_print_filters.json`（sanity 带
    实值）。`Tests/LightamerTests/Phase6SidecarTests.swift`（LIB 侧car additive

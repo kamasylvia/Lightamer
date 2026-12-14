@@ -1,6 +1,6 @@
 # T1 — gpui-fast 本机实测
 
-> 侦察 T1（三路之一，唯一重活）。仓外工作区 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike`；产品树零改动；零 commit。
+> 侦察 T1（三路之一，唯一重活）。仓外工作区 `<gpui-spike>`；产品树零改动；零 commit。
 > 机器：MacBook（Apple Silicon，10 核，16 GB），macOS 27.3（26C5035r），主显示器 3008×1692 物理 / 1504×846 点 @ 60 Hz。
 > 被测二进制（sha256）：pre = `98bb3430ba7b4745e1a80a535f2f2014f2a70832f4f85b938c4bd17fa95fda18`（dist/proto-pre-clean，与 proto-pre-fixed 逐字节相同）；fast = `6749a3ddc7e00d260a7f8bd37c923c0d2fefed15588bc466ccc713b58332a874`（dist/proto-fast-clean）。
 
@@ -204,7 +204,7 @@ pixel_format == kCVPixelFormatType_420YpCbCr8BiPlanarFullRange   // NV12，双�
 | opaque / drawable 数 | `setOpaque(!transparent)`、`setMaximumDrawableCount(3)` | 同左 | `set_opaque(false)`、`max 3` |
 | 额外层 | 无 | 有：overlay 各用一张 CAMetalLayer，复制 base 的 colorspace | 无 |
 
-出处（本机 cargo 缓存，路径前缀 `/Volumes/UNITEK/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/`）：
+出处（本机 cargo 缓存，路径前缀 `<ext>/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/`）：
 - pre：`gpui-pre-apple-0.3.14/src/metal_renderer.rs:186-210`（`configure_layer`；:190 像素格式，:191-197 P3 分支，:202 opaque，:203 drawable 数）。
 - fast：`gpui-fast-apple-0.1.19/src/metal_renderer.rs:196-224`（:200 像素格式，:201-207 P3 分支，:212 opaque，:213 drawable 数）；overlay 层：`gpui-fast-apple-0.1.19/src/fast/composition.rs:28-48`（新建 CAMetalLayer + `copy_colorspace`）。
 - zed：`gpui-0.2.2/src/platform/mac/metal_renderer.rs:143-146`（`set_pixel_format(BGRA8Unorm)`、`set_opaque(false)`、`set_maximum_drawable_count(3)`）；全 crate 检索 `setColorspace|wantsExtendedDynamicRangeContent|RGBA16Float` 无窗口面命中（只有离屏测试纹理用 16F）。

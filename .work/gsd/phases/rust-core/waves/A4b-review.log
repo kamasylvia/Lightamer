@@ -26,7 +26,7 @@ HEAD 亲核：`git rev-parse HEAD` = `d65209ca5b09c2bbcd8e004e115fd97351fbd6f0`�
 
 ## 2. process-versions.md 逐规则核 settings.rs（无抄漏抄错）
 
-对照正本 `/Volumes/UNITEK/Documents/Development/lightcraft/docs/process-versions.md`：
+对照正本 `<dev>/lightcraft/docs/process-versions.md`：
 
 - 缺失→V1：`settings.rs:427` 字段级 `default = "ProcessVersion::legacy"`，非 struct Default；单测 `missing_or_damaged_process_reads_as_v1`（L760）断言缺失读 V1 ✓（正本 L35-37、L45）。
 - 非法→V1：`settings.rs:50-77` untagged 三臂——`Whole(u64)` 超 u32 回 legacy（L69）；`Number(f64)` 非整数/越界回 legacy（L74）；文本/null/数组/对象走 `Other(IgnoredAny)` 回 legacy（L74）；单测覆盖 `"x"/-1/1.5/2^32/null/[1]/{n:1}` 七种（L763-775）✓（正本 L68-71）。

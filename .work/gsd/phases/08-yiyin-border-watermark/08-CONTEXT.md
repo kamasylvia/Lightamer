@@ -87,7 +87,7 @@ dt 语义：用户显式添加（手动挂 borders/watermark 实例或一键应�
 - `.planning/phases/08-yiyin-border-watermark/08-RESEARCH.md`（正本：yiyin 七步管线拆解 file:line / V50 槽位 / 渲染选型 / 数据模型 / 性能 / §6 验证策略 / §8 风险 / §9 plan 拆分）
 - `.planning/ROADMAP.md` §Phase 10（:165-179，SC#1-5 + Notes「same config shared between editor preview and export」）/ §Phase 11（:181-193，EXP-05 依赖序）/ §Phase 8（:135-147，77 槽位冲突原文——D-08-CONTEXT-1 已裁决）
 - `.planning/REQUIREMENTS.md` YIYIN-01..08（:167-178 正本）+ EXP-03..07（:200-206，Phase 11 消费面）+ PRES-01..04（:191-194）
-- yiyin 正本：`/Volumes/UNITEK/Documents/Development/yiyin`（v1.7.1，全部 file:line 见 RESEARCH §Sources——**只读参考，独立维护**）
+- yiyin 正本：`<dev>/yiyin`（v1.7.1，全部 file:line 见 RESEARCH §Sources——**只读参考，独立维护**）
 - Darktable：`src/iop/borders.c:429-470`（modify_roi_out 语义参考）、`src/common/iop_order.c`（槽位正本）；dt `watermark.c` 仅 ROI 语义参考（SVG/position 面不移植）
 - `.planning/phases/07-ai-modules/07-DISCUSSION-LOG.md` 终节（Phase 8 移交清单六面）+ `07-3-SUMMARY.md`（体例与收口范本）
 - `.work/gui-acceptance/PLAYBOOK.md`（GUI 验收口径）；`LESSONS.md` L010/L013/L014/L017/L018/L019b/L020/L021/L022/L025

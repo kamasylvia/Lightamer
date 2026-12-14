@@ -1,6 +1,6 @@
 # REPORT: same matrix on the gpui-fast backend (gpui-kit `fast-backend` feature)
 
-日期 2026-11-25 · 仓内 HEAD `5161c3dda4129fd7e7df28349342a93a72dace88`（本文件所在提交之前）· 原型 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike`（仓外，产品树零改动）· 后端 = `gpui-kit 0.11.0` + 特性 `gpui-fast`（`gpui-fast 0.1.19`；不打开特性仍是 `gpui-pre 0.3.14`）· 探针 = `measure/FrameProbe.swift`（与 MATRIX 轮同一个二进制、同一判据：`cells>=1 && maxd>=10`）
+日期 2026-11-25 · 仓内 HEAD `5161c3dda4129fd7e7df28349342a93a72dace88`（本文件所在提交之前）· 原型 `<gpui-spike>`（仓外，产品树零改动）· 后端 = `gpui-kit 0.11.0` + 特性 `gpui-fast`（`gpui-fast 0.1.19`；不打开特性仍是 `gpui-pre 0.3.14`）· 探针 = `measure/FrameProbe.swift`（与 MATRIX 轮同一个二进制、同一判据：`cells>=1 && maxd>=10`）
 
 ## 0. Conclusion
 
@@ -85,14 +85,14 @@ fast-backend = ["gpui-kit/gpui-fast"]
 二进制：`dist/proto-fast-clean`（默认无色条、无日志副作用，stderr 0 字节）。资源是相对路径，**必须在工作区目录下启动**：
 
 ```bash
-cd /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike
+cd <gpui-spike>
 ./dist/proto-fast-clean
 ```
 
 关滚动图层再跑一遍（对照）：
 
 ```bash
-cd /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike
+cd <gpui-spike>
 GPUI_SCROLL_LAYERS=0 ./dist/proto-fast-clean
 ```
 

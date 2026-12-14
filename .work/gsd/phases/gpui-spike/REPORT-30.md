@@ -1,6 +1,6 @@
 # gpui 原型补测：30 个模块的面板（滚动 / 拖动 / 展开后滚动）
 
-日期 2026-11-25 · 开工 HEAD `eac61e2d`（仓内产品树零改动）· 原型在仓外 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/` · 机器 Apple M4 / 16 GB / macOS 27.3 / 内建 60 Hz 面板（1504×846 pt），窗口 1440×816。
+日期 2026-11-25 · 开工 HEAD `eac61e2d`（仓内产品树零改动）· 原型在仓外 `<gpui-spike>/` · 机器 Apple M4 / 16 GB / macOS 27.3 / 内建 60 Hz 面板（1504×846 pt），窗口 1440×816。
 
 ## 0. Verdict
 
@@ -73,7 +73,7 @@
 ## 5. 复现
 
 ```bash
-cd /Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike
+cd <gpui-spike>
 cargo build -j 6
 caffeinate -dis ./target/debug/lightamer_gpui_proto > proto.out 2> proto.err &
 ./measure/frameprobe list | grep lightamer_gpui_proto          # 取 windowID

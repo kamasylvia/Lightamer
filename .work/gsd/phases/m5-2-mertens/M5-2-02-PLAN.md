@@ -197,7 +197,7 @@ files_modified:
 7. `.work/gsd/phases/m4-1-tiff-raster/M4-1-02-PLAN.md`（wave-2 收口批体例与切换批红线先例）
 8. `.work/gsd/phases/m2-4-0-test-bundles/M2-4-0-BUNDLE-MAP.txt`（落域正本 + probe 落域先例 GradeEnvelopePerfProbeTests/DepthPerfProbeTests）+ `Tests/LightamerTests/DepthPerfProbeTests.swift`（env 门 probe 形）
 9. `Tests/LightamerTests/HDRPipelineMatrixTests.swift`（合成 decode 腿端到端先例）+ `Scripts/test-direct.sh`（MEMFAIL/ru_maxrss 机检口径）
-10. `/Volumes/UNITEK/Documents/Development/lumen-raw/lumen/merge.py`（G4 对照正本 + fuse_hdr 调用形 :167）
+10. `<dev>/lumen-raw/lumen/merge.py`（G4 对照正本 + fuse_hdr 调用形 :167）
 
 ## 纪律（强制）
 

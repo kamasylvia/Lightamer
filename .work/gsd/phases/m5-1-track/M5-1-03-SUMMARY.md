@@ -97,7 +97,7 @@
 ## 7. M5-2 交接（Mertens 曝光融合，IOP-HDR-06）
 
 - 下波 = M5-2（`REQUIREMENTS` IOP-HDR-06「→ M5-2」）：Mertens 曝光融合——
-  **Lumen 借鉴②**（`/Volumes/UNITEK/Documents/Development/lumen-raw` MIT，
+  **Lumen 借鉴②**（`<dev>/lumen-raw` MIT，
   `lumen/merge.py` 参考实现；本地调研正本 = `.work/gsd/research/LUMEN-RAW-NOTES.md`）。
 - 本族可复用面：ColorMatchDocument 值面 + throwaway PipeCache 的 headless
   提取形（M5-1-02 E6）；multi-image 合成的 pipeline 级 API 惯例；`.cube`

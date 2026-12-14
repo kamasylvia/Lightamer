@@ -1,4 +1,4 @@
-sandbox_extension_issue_file_to_process failed for /Users/kamasylvia/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
+sandbox_extension_issue_file_to_process failed for ~/Library/Developer/Xcode/DerivedData/Lightamer-dgzsvdwwznxhozhdtijsbcwmglbi/Build/Products/Debug//Lightamer.app: 1 (Operation not permitted)
 Test Suite 'All tests' started at 2026-10-31 07:34:19.995.
 Test Suite 'LightamerTestsIOP.xctest' started at 2026-10-31 07:34:19.995.
 Test Suite 'BilateralGrid3DTests' started at 2026-10-31 07:34:19.995.
@@ -1600,7 +1600,7 @@ Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testMultiFaceUnion]' pass
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testPersonMatteIntersectionWithResample]' started.
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testPersonMatteIntersectionWithResample]' passed (0.079 seconds).
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/SkinRegionGeometryTests.swift:333: -[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing] : Test skipped - no face detected in the cartoon drawing (host Vision state)
+<repo>/Tests/LightamerTests/SkinRegionGeometryTests.swift:333: -[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing] : Test skipped - no face detected in the cartoon drawing (host Vision state)
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testVisionProviderOnSynthesizedFaceDrawing]' skipped (4.010 seconds).
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testYawGateExcludesAndWarns]' started.
 Test Case '-[LightamerTestsIOP.SkinRegionGeometryTests testYawGateExcludesAndWarns]' passed (0.130 seconds).

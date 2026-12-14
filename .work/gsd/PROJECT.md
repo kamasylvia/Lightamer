@@ -43,9 +43,9 @@ Lightamer 是一个 **macOS 独占的 Alcedo Studio 克隆**（**2026-09-27 用�
 ## Context
 
 **参考源码：**
-- **Alcedo Studio**（`/Volumes/UNITEK/Documents/Development/AlcedoStudio`，2026-09-27 引入）：**功能对标基准**（GPL-3.0 C++20，Windows CUDA/OpenCL + macOS Metal）。节点式调色图（Develop → Color Grade×N → Display Transform，每节点独立调整+蒙版）与本项目 adjustment layers 同构；其 GPU demosaic 算子（RCD/DemosaicNet 蒸馏 NN）、inpaint-opposed 高光重建、ACES 2.0/OpenDRT DRT、图库（DuckDB + CLIP 自然语言搜索 + AI 评片）、导出（OpenEXR/Ultra HDR JPEG）为增量功能参考。同 GPL-3.0——只读参考算法思路，代码不复制入库（本项目 MIT）。
-- **Darktable**（`/Volumes/UNITEK/Documents/Development/darktable`）：**历史算法资产**（2026-09-27 起不再是功能对标基准）。Phase 3/4/5 已按其模块簇交付 39 个 iop（filmicrgb/sigmoid/agx/toneequal/denoiseprofile/colorzones 等），OpenCL kernel（`data/kernels/*.cl`）仍是缺口算法的参考源。sidecar（.xmp）与预设（.dtstyle）**不互通**（Lock-early 决策，见 Constraints）。
-- **yiyin / 壹印**（`/Volumes/UNITEK/Documents/Development/yiyin`）：Electron + Svelte + sharp + fluent-ffmpeg + exif-parser/exifreader 的照片印框/水印工具。其印框布局算法、EXIF 提取、字体管理、输出参数需移植为 Swift/Core Image/Core Text 实现。yiyin 项目继续独立维护，Lightamer 内置面板为重写但功能对齐。
+- **Alcedo Studio**（`<dev>/AlcedoStudio`，2026-09-27 引入）：**功能对标基准**（GPL-3.0 C++20，Windows CUDA/OpenCL + macOS Metal）。节点式调色图（Develop → Color Grade×N → Display Transform，每节点独立调整+蒙版）与本项目 adjustment layers 同构；其 GPU demosaic 算子（RCD/DemosaicNet 蒸馏 NN）、inpaint-opposed 高光重建、ACES 2.0/OpenDRT DRT、图库（DuckDB + CLIP 自然语言搜索 + AI 评片）、导出（OpenEXR/Ultra HDR JPEG）为增量功能参考。同 GPL-3.0——只读参考算法思路，代码不复制入库（本项目 MIT）。
+- **Darktable**（`<dev>/darktable`）：**历史算法资产**（2026-09-27 起不再是功能对标基准）。Phase 3/4/5 已按其模块簇交付 39 个 iop（filmicrgb/sigmoid/agx/toneequal/denoiseprofile/colorzones 等），OpenCL kernel（`data/kernels/*.cl`）仍是缺口算法的参考源。sidecar（.xmp）与预设（.dtstyle）**不互通**（Lock-early 决策，见 Constraints）。
+- **yiyin / 壹印**（`<dev>/yiyin`）：Electron + Svelte + sharp + fluent-ffmpeg + exif-parser/exifreader 的照片印框/水印工具。其印框布局算法、EXIF 提取、字体管理、输出参数需移植为 Swift/Core Image/Core Text 实现。yiyin 项目继续独立维护，Lightamer 内置面板为重写但功能对齐。
 - **Lightroom / Capture One**：仅作为 UX 与功能对标参考，无源码。
 
 **关键技术依赖：**

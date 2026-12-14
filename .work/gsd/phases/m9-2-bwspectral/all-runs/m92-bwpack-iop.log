@@ -1,7 +1,7 @@
 BUNDLE|IOP|840/1/1|peakRSS=6001MB|1002s|sampling=time
   ↳ IOP FAILED（fail；host exit=1 仅参考）— 完整输出: /tmp/la-direct-tests-IOP.log
 Test Case '-[LightamerTestsIOP.SpectralNeutralSolveTests testAnchoredRoundsAcrossThe28Pairs]' started.
-/Volumes/UNITEK/Documents/Development/Lightamer/Tests/LightamerTests/SpectralNeutralSolveTests.swift:285: error: -[LightamerTestsIOP.SpectralNeutralSolveTests testAnchoredRoundsAcrossThe28Pairs] : XCTAssertEqual failed: ("23") is not equal to ("20")
+<repo>/Tests/LightamerTests/SpectralNeutralSolveTests.swift:285: error: -[LightamerTestsIOP.SpectralNeutralSolveTests testAnchoredRoundsAcrossThe28Pairs] : XCTAssertEqual failed: ("23") is not equal to ("20")
 Test Case '-[LightamerTestsIOP.SpectralNeutralSolveTests testAnchoredRoundsAcrossThe28Pairs]' failed (1.405 seconds).
 --
 Test Case '-[LightamerTestsIOP.SpectralNeutralSolveTests testSafetyPairsHoldBandIdentityAcrossSeeds]' started.

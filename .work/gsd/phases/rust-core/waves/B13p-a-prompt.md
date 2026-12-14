@@ -21,7 +21,7 @@
 - `waves/B12p-a-REPORT.md` 和 `waves/B12p-b-REPORT.md`：第一波交出来的接口一览。
 - `waves/VERIFY.md` 的最后三节。
 
-工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
+工作目录 `<repo>`。HEAD 先亲核并记录。全程中文，代码注释和标识符英文，commit message 英文。
 
 ## 现在的起点（塔台看的，每一条你自己核）
 
@@ -59,7 +59,7 @@
 
 ## 测试
 
-每一条行为一个测试，名字能看出测的是什么。**全部在临时目录里跑**，自己建、自己删；不碰用户照片库 `/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`（不读、不列目录），不写用户真实的应用支持目录。
+每一条行为一个测试，名字能看出测的是什么。**全部在临时目录里跑**，自己建、自己删；不碰用户照片库 `<photo-library>`（不读、不列目录），不写用户真实的应用支持目录。
 
 - **六条写路径不变量**（T-B1 末尾），每条至少一个测试：
   1. 一步是一条事务：推一步之后，快照、历史步、照片行三处都变了；推到一半出错，三处都没变。

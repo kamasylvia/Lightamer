@@ -5,7 +5,7 @@ can hit `database is locked ... aborting` from a stale lock, use independent HOM
 after the previous process exits; always double-check output file + rc):
 
 ```bash
-DT=/Volumes/darktable/darktable.app/Contents/MacOS/darktable-cli
+DT=/Volumes/<volume>/darktable.app/Contents/MacOS/darktable-cli
 export HOME=/tmp/dt-oracle/runcpu CFFIXED_USER_HOME=/tmp/dt-oracle/runcpu   # CPU leg
 export HOME=/tmp/dt-oracle/run1  CFFIXED_USER_HOME=/tmp/dt-oracle/run1      # OpenCL leg
 ```
@@ -64,8 +64,8 @@ XMP rules found the hard way:
 C3-DNG diagnosis commands (T0/T1/T2; outputs dngfix-cmp-t{0,1,2}.log in this dir):
 
 ```bash
-RS=/Volumes/UNITEK/Documents/Development/Lightamer-rawspeed-spike
-SPIKE=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/core-design-spike
+RS=<dev>/Lightamer-rawspeed-spike
+SPIKE=<spike>/core-design-spike
 # T0 baseline DNG (built by the rawspeed lane): $RS/work/a7r5-ds0.dng
 # T1/T2 DNGs (this lane, rs2dng_fix --neutral; sources decode-spike-src/rs2dng.cpp+dngwriter.h):
 #   $SPIKE/fix-t1-unit.dng  (--neutral 1,1,1)

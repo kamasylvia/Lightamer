@@ -1,6 +1,6 @@
 # REPORT: 面板滚动后拖滑杆不刷新（gpui 原型排障）
 
-日期 2026-11-25 · 原型 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike`（仓外）· 产品树零改动 · 基座 `gpui-kit 0.11.0`（`gpui-pre 0.3.14` / `gpui-pre-macos 0.3.14` / `gpui-pre-wgpu 0.3.14`）· 判据与动作序列沿用补测 lane（`measure/FrameProbe.swift`，40 步 × 8 ms，`cells>=1 && maxd>=10`）。
+日期 2026-11-25 · 原型 `<gpui-spike>`（仓外）· 产品树零改动 · 基座 `gpui-kit 0.11.0`（`gpui-pre 0.3.14` / `gpui-pre-macos 0.3.14` / `gpui-pre-wgpu 0.3.14`）· 判据与动作序列沿用补测 lane（`measure/FrameProbe.swift`，40 步 × 8 ms，`cells>=1 && maxd>=10`）。
 
 ## 0. Verdict
 
