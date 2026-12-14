@@ -1,6 +1,6 @@
 BUNDLE|App|1066/6/1|peakRSS=1792MB|658s|sampling=time
   ↳ App FAILED（fail；host exit=1 仅参考）— 完整输出: /tmp/la-direct-tests-App.log
-<repo>/Tests/LightamerTests/SmallPoolUITests.swift:205: error: -[LightamerTestsApp.SmallPoolUITests testFinderDoorsResolveAllThreePathKindsBeforeReveal] : XCTAssertTrue failed - kind 1 (var/folders/l9/q57wlq2n7x3d_t0xb8g2jtyr0000gn/T/m94-finder-resolve-522F7239-8316-4EF4-9BC3-68A3BA6AEDA1/abs-DSC00012.ARW) must resolve and reveal
+<repo>/Tests/LightamerTests/SmallPoolUITests.swift:205: error: -[LightamerTestsApp.SmallPoolUITests testFinderDoorsResolveAllThreePathKindsBeforeReveal] : XCTAssertTrue failed - kind 1 ($TMPDIR/m94-finder-resolve-522F7239-8316-4EF4-9BC3-68A3BA6AEDA1/abs-DSC00012.ARW) must resolve and reveal
 <repo>/Tests/LightamerTests/SmallPoolUITests.swift:208: error: -[LightamerTestsApp.SmallPoolUITests testFinderDoorsResolveAllThreePathKindsBeforeReveal] : XCTAssertEqual failed: ("[]") is not equal to ("[file://$TMPDIR/m94-finder-resolve-522F7239-8316-4EF4-9BC3-68A3BA6AEDA1/abs-DSC00012.ARW]") - kind 1 must hand the RESOLVED file URL to Finder
 Test Case '-[LightamerTestsApp.SmallPoolUITests testFinderDoorsResolveAllThreePathKindsBeforeReveal]' failed (10.604 seconds).
 --

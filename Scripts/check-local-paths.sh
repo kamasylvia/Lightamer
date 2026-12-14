@@ -12,7 +12,8 @@
 #     as <disk> / * / ... (the name strips to empty or starts with <).
 #   * /Users/<name>    unless <name> is someone, username, Shared (the
 #     standard macOS shared folder) or USER (anonymised sample output).
-#   * /[private/]var/folders/<xx>/<id>/ with a real-looking id (8+ chars);
+#   * [private/]var/folders/<xx>/<id>/ with a real-looking id (8+ chars),
+#     with or without the leading slash (shell error messages drop it);
 #     <id> and ... placeholders are not hits.
 #   * /System/Volumes/... is a system mount and never a hit.
 #
@@ -91,11 +92,12 @@ BEGIN {
     off = abs + 6
   }
 
-  # /[private/]var/folders/<xx>/<id>/ with a real-looking id
+  # [private/]var/folders/<xx>/<id>/ with a real-looking id, with or without
+  # the leading slash (shell error messages drop it).
   s = content; off = 0
-  while ((k = index(s, "/var/folders/")) > 0) {
+  while ((k = index(s, "var/folders/")) > 0) {
     abs = off + k
-    rest2 = substr(content, abs + 13)
+    rest2 = substr(content, abs + 12)
     q = index(rest2, "/")
     if (q > 0) {
       c1 = substr(rest2, 1, q - 1)
@@ -104,8 +106,8 @@ BEGIN {
       c2 = (q2 > 0) ? substr(rest3, 1, q2 - 1) : rest3
       if (length(c1) >= 1 && length(c1) <= 4 && length(c2) >= 8 && c2 ~ /^[A-Za-z0-9_-]+$/) bad = 1
     }
-    s = substr(s, k + 13)
-    off = abs + 12
+    s = substr(s, k + 12)
+    off = abs + 11
   }
 
   if (!bad) next
@@ -113,7 +115,7 @@ BEGIN {
   out = content
   gsub(/\/Volumes\/[A-Za-z0-9._ -]+/, "/Volumes/<volume>", out)
   gsub(/\/Users\/[A-Za-z0-9._-]+/, "/Users/<user>", out)
-  gsub(/(\/private)?\/var\/folders\/[^\/[:space:]]+\/[^\/[:space:]]+/, "/var/folders/<xx>/<id>", out)
+  gsub(/(\/private)?\/?var\/folders\/[^\/[:space:]]+\/[^\/[:space:]]+/, "/var/folders/<xx>/<id>", out)
   print file ":" line ":" out
   hits++
   files[file] = 1
@@ -125,7 +127,7 @@ END {
 }
 AWK
 
-git -C "$root" grep -n -I -E '(/Volumes/|/Users/|/var/folders/)' -- . > "$raw"
+git -C "$root" grep -n -I -E '(/Volumes/|/Users/|var/folders/)' -- . > "$raw"
 st=$?
 case $st in
   0 | 1) ;;
