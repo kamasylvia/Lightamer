@@ -247,7 +247,7 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 6. 61 MP 引擎路门（ASH61）：`apps/lightamer-cli/tests/ashift_gate.rs` 追加
    `ashift_engine_export_61mp_matches_probe`（rot3）与 `ashift_engine_export_61mp_chain_matches_probe`
    （rot 2° + 竖移 0.2）——设置里的 `ashift` 实例经引擎导出对探针链：尺寸相等 + 16 位 PNG 逐字节相等。
-   两条都按 61 MP 内存线择机跑（`memory_pressure` 空闲 ≥55% 且 `vm.swapusage` 已用 <8.5 GB），
+   两条都按 61 MP 内存线择机跑（`vm_stat` 可用内存 ≥5.0 GiB 且 `vm.swapusage` 已用 <8.5 GB），
    线关打印 `SKIPPED below memory line` 并按读数登记，不重试；不跑基线二进制，因此不比对
    `org.darktable` 偏好。两侧都走整幅：引擎 Export 管预算 `quota_for(Export, 16 GiB)` =
    2,748,779,069 B，大于最紧节点 footprint（ashift rot2-shift 约 2.37 GB），`demosaic` 恒整幅，

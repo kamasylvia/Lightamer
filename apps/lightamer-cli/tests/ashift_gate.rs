@@ -924,7 +924,7 @@ fn ashift_roi_log_matches_forward() {
 // ---------------------------------------------------------------------------
 
 #[test]
-#[ignore = "needs the pinned binary, the CC0 A7R5 sample, and the 61 MP memory line (free >=40%, swap used <8.5 GB)"]
+#[ignore = "needs the pinned binary, the CC0 A7R5 sample, and the runner's 61 MP line (available memory >= 4.5 GiB, swap used < 8.5 GB)"]
 fn ashift_61mp_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -955,12 +955,13 @@ fn ashift_61mp_matches_baseline() {
 }
 
 // ---------------------------------------------------------------------------
-// 61 MP compound gates (memory line: free >= 55%, swap used < 8.5 GB).
+// 61 MP compound gates (the runner's line: available memory >= 4.5 GiB,
+// swap used < 8.5 GB).
 // ---------------------------------------------------------------------------
 
 /// The A7R5 frame with rotation and vertical shift, both sides.
 #[test]
-#[ignore = "needs the pinned binary, the CC0 A7R5 sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and minutes of rendering"]
+#[ignore = "needs the pinned binary, the CC0 A7R5 sample, the runner's 61 MP line (available memory >= 4.5 GiB, swap used < 8.5 GB), and minutes of rendering"]
 fn ashift_61mp_chain_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -994,7 +995,7 @@ fn ashift_61mp_chain_matches_baseline() {
 /// The A7R IV portrait frame (EXIF 8) with the default flip plus ashift:
 /// ours takes the explicit direction, the baseline autodetects it.
 #[test]
-#[ignore = "needs the pinned binary, the CC0 ColorChecker sample, the 61 MP memory line (free >=40%, swap used <8.5 GB), and minutes of rendering"]
+#[ignore = "needs the pinned binary, the CC0 ColorChecker sample, the runner's 61 MP line (available memory >= 4.5 GiB, swap used < 8.5 GB), and minutes of rendering"]
 fn ashift_61mp_flip_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -1146,27 +1147,45 @@ fn ashift_engine_export_matches_probe() {
 // gates, not to them.
 // ---------------------------------------------------------------------------
 
-/// The 61 MP memory line: free >= 55% and swap used < 8.5 GB.
+/// The 61 MP memory line: available memory >= 5.0 GiB and swap used < 8.5 GB.
 ///
-/// Kept at the wide-band line, not the 40% one: this gate's process peaked at
-/// 5091 MB (tower measurement, 2026-12-10), and two times that is about 10 GB,
-/// over six tenths of this machine's 16 GB — the same band as the whole-frame
-/// demo gates (4.7-5.3 GB at 55%).
-const GATE_FREE_PERCENT_MIN: u32 = 55;
+/// The tower measured this gate's peak RSS with `/usr/bin/time -l` on
+/// 2026-12-14: 5.67 GiB for `ashift_engine_export_61mp_chain_matches_probe`
+/// and 6.10 GiB for `ashift_engine_export_61mp_matches_probe`; the 2026-12-10
+/// reading was 5091 MB. The line is 5.0 GiB because the user's ruling is that
+/// the gates must open on a machine at its lowest footprint (the measured
+/// available-memory floor is 5.04-5.30 GiB); the ~1.1 GiB between the line and
+/// the peak is left to compression and swap, with `GATE_SWAP_USED_MB_MAX` and
+/// the runner's own 9 GiB live sample as the backstop. Starting these two
+/// gates at that floor has not been measured yet.
+///
+/// It replaces `memory_pressure`'s free percentage, which is not a line: after
+/// any heavy run the compressed pages do not come back, so the percentage
+/// stays low (one 3.8 GiB 22 MP gate took it from 64% to 41-50% on 2026-12-14)
+/// while available memory does not move (5.0-5.2 GiB before and after). The
+/// percentage remains only the `Scripts/machine-guard.sh` G2 floor.
+const GATE_AVAIL_GIB_MIN: f64 = 5.0;
 const GATE_SWAP_USED_MB_MAX: f64 = 8_500.0;
 
-/// The 61 MP memory line, sampled live: `memory_pressure`'s system-wide free
-/// percentage (the `Scripts/machine-guard.sh` reading) and `vm.swapusage`'s
-/// used megabytes (the `Scripts/rust-budget.sh` reading; decimals kept).
-fn memory_reading() -> (Option<u32>, Option<f64>) {
-    let free = Command::new("memory_pressure")
+/// The 61 MP memory line, sampled live: available memory in GiB (`vm_stat`'s
+/// free + inactive + speculative pages, the reading `AGENTS.md` fixed as the
+/// machine line on 2026-12-14) and `vm.swapusage`'s used megabytes (decimals
+/// kept).
+fn memory_reading() -> (Option<f64>, Option<f64>) {
+    let avail_gib = Command::new("vm_stat")
         .output()
         .ok()
         .and_then(|out| String::from_utf8(out.stdout).ok())
         .and_then(|text| {
-            text.lines()
-                .find_map(|line| line.strip_prefix("System-wide memory free percentage:"))
-                .and_then(|rest| rest.trim().trim_end_matches('%').parse().ok())
+            let mut pages = 0_u64;
+            for key in ["Pages free:", "Pages inactive:", "Pages speculative:"] {
+                let line = text
+                    .lines()
+                    .find(|line| line.trim_start().starts_with(key))?;
+                let digits: String = line.chars().filter(char::is_ascii_digit).collect();
+                pages += digits.parse::<u64>().ok()?;
+            }
+            Some(pages as f64 * 16384.0 / 1_073_741_824.0)
         });
     let swap_used_mb = Command::new("sysctl")
         .args(["-n", "vm.swapusage"])
@@ -1178,22 +1197,25 @@ fn memory_reading() -> (Option<u32>, Option<f64>) {
             let used = words.iter().position(|word| *word == "used")? + 2;
             words.get(used)?.trim_end_matches('M').parse().ok()
         });
-    (free, swap_used_mb)
+    (avail_gib, swap_used_mb)
 }
 
 /// One memory-line sample rendered for `eprintln!`.
-fn describe_memory(free: Option<u32>, swap_used: Option<f64>) -> String {
-    let free = free.map_or_else(|| "unreadable".to_owned(), |value| format!("{value}%"));
+fn describe_memory(avail: Option<f64>, swap_used: Option<f64>) -> String {
+    let avail = avail.map_or_else(
+        || "unreadable".to_owned(),
+        |value| format!("{value:.2} GiB"),
+    );
     let swap = swap_used.map_or_else(
         || "unreadable".to_owned(),
         |value| format!("{value:.2} MiB"),
     );
-    format!("free={free} swap_used={swap}")
+    format!("avail={avail} swap_used={swap}")
 }
 
 /// A missing reading closes the line too: never run a 61 MP render blind.
-fn memory_line_open(free: Option<u32>, swap_used: Option<f64>) -> bool {
-    free.is_some_and(|value| value >= GATE_FREE_PERCENT_MIN)
+fn memory_line_open(avail: Option<f64>, swap_used: Option<f64>) -> bool {
+    avail.is_some_and(|value| value >= GATE_AVAIL_GIB_MIN)
         && swap_used.is_some_and(|value| value < GATE_SWAP_USED_MB_MAX)
 }
 
@@ -1276,15 +1298,15 @@ fn run_engine_61mp_gate(tag: &str, variant: &Variant, engine_ashift: AshiftParam
         return;
     };
     assert_sample_meta(&sample, &A7R5, 1, tag);
-    let (free, swap_used) = memory_reading();
+    let (avail, swap_used) = memory_reading();
     eprintln!(
         "ashift-gate: {tag} memory line before ({})",
-        describe_memory(free, swap_used)
+        describe_memory(avail, swap_used)
     );
-    if !memory_line_open(free, swap_used) {
+    if !memory_line_open(avail, swap_used) {
         eprintln!(
             "ashift-gate: SKIPPED below memory line ({})",
-            describe_memory(free, swap_used)
+            describe_memory(avail, swap_used)
         );
         return;
     }
@@ -1334,10 +1356,10 @@ fn run_engine_61mp_gate(tag: &str, variant: &Variant, engine_ashift: AshiftParam
         "ashift-gate: {tag} engine export took {engine_secs:.1} s, probe took {probe_secs:.1} s (total {:.1} s)",
         engine_secs + probe_secs
     );
-    let (free, swap_used) = memory_reading();
+    let (avail, swap_used) = memory_reading();
     eprintln!(
         "ashift-gate: {tag} memory line after ({})",
-        describe_memory(free, swap_used)
+        describe_memory(avail, swap_used)
     );
     assert_eq!(
         (width, height),
@@ -1356,7 +1378,7 @@ fn run_engine_61mp_gate(tag: &str, variant: &Variant, engine_ashift: AshiftParam
 /// The 61 MP main variant through the engine settings instance and the
 /// probe chain, same 13 cells: sizes and file bytes must agree.
 #[test]
-#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and two 61 MP renders (engine + probe)"]
+#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (available memory >= 5.0 GiB, swap used < 8.5 GB), and two 61 MP renders (engine + probe)"]
 fn ashift_engine_export_61mp_matches_probe() {
     let variant = variants_22mp()[0];
     run_engine_61mp_gate("61mp-engine", &variant, variant.ashift);
@@ -1365,7 +1387,7 @@ fn ashift_engine_export_61mp_matches_probe() {
 /// The 61 MP rotation + vertical shift chain through the engine settings
 /// instance and the probe chain: sizes and file bytes must agree.
 #[test]
-#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (free >=55%, swap used <8.5 GB), and two 61 MP chain renders (engine + probe)"]
+#[ignore = "needs the CC0 A7R5 sample, the 61 MP memory line (available memory >= 5.0 GiB, swap used < 8.5 GB), and two 61 MP chain renders (engine + probe)"]
 fn ashift_engine_export_61mp_chain_matches_probe() {
     let variant = rotation_and_shift(None, "rot2-shift");
     run_engine_61mp_gate("61mp-chain-engine", &variant, variant.ashift);
