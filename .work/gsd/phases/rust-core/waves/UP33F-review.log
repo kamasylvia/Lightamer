@@ -1,0 +1,30 @@
+PASS / 0 error + 0 minor
+
+**1. PASS — 提交只改一个文件，且全部改动行都是 `//!` 注释行**
+- `git show --stat --format= 08fedb71` → `crates/lightamer-iop-geom/src/modules/flip/mod.rs | 5 +++--`，`1 file changed, 3 insertions(+), 2 deletions(-)`；`git diff-tree --no-commit-id --name-status -r 08fedb71` 只有一行 `M	crates/lightamer-iop-geom/src/modules/flip/mod.rs`。
+- `git diff 233f43b3 08fedb71 -- crates apps | grep -cE '^[-+][^-+]'` → **5**（删 2 增 3）。逐行看 diff：被删两行是 `//! point transforms through [`RoiCtx`] — so only the main arm (`:258-260`) is` / `//! transcribed, fed by [`RoiCtx::processed_scale`].`，新增三行全部以 `//!` 开头（`mod.rs:26-28`），无任何代码行变动（hunk 只覆盖 `@@ -23,8 +23,9 @@` 的注释区，`#![allow(` 仍是其后第一行代码，行号由 28 变 29 属正常位移）。
+- 父提交确认：`git rev-parse 08fedb71^` = `233f43b3…`（UP3-3 的记录提交），`544d07d3` 为其父，拓扑与任务简报一致。
+
+**2. PASS — 两个链接的字符串正确，且路径所指条目确实存在且公开**
+- 提交内容 `git show 08fedb71:...mod.rs | sed -n '1,30p'`：第 26 行 `//! point transforms through [`lightamer_iop_traits::RoiCtx`] — so only the`，第 28 行 `//! [`lightamer_iop_traits::RoiCtx::processed_scale`].`，两处拼写与要求完全一致。
+- 目标存在性：`crates/lightamer-iop-traits/src/roi.rs:47` `pub struct RoiCtx {`，`roi.rs:57` `pub processed_scale: f32,`；`crates/lightamer-iop-traits/src/lib.rs:39` 为 `mod roi;`（私有）、`lib.rs:55` `pub use roi::{Roi, RoiCtx};` —— 因此 crate 根路径 `lightamer_iop_traits::RoiCtx` 是**唯一正确**的公开路径（`…::roi::RoiCtx` 反而不可达），字段链接 `RoiCtx::processed_scale` 指向公开字段。
+- 路径可用性：`crates/lightamer-iop-geom/Cargo.toml:10` `lightamer-iop-traits = { path = "../lightamer-iop-traits" }`（依赖包名 `Cargo.toml:2` 为 `lightamer-iop-traits`，crate 名 `lightamer_iop_traits`），`mod.rs:44-47` 本身也 `use lightamer_iop_traits::{…, RoiCtx, …}`。按规则未运行 cargo/rustdoc，故此处为结构性验证（依赖 + 公开再导出 + 公开字段三者齐备，链接可解析）。
+
+**3. PASS — 模块头部不再残留其他方括号 intra-doc 链接**
+- `git show 08fedb71:...mod.rs | sed -n '1,30p'` 中所有含 `[` 的行共 3 行：第 26 行 `[`lightamer_iop_traits::RoiCtx`]`、第 28 行 `[`lightamer_iop_traits::RoiCtx::processed_scale`]`，以及第 29 行 `#![allow(` 的内层属性方括号（不是文档链接，且已在 `//!` 头部块结束之后）。即头部块（第 7-28 行）内的方括号链接恰为这两处修复后的链接，无其他裸链接。
+
+**4. PASS — `Scripts/check-local-paths.sh` 退出 0**
+- 实跑输出：`check-local-paths: 0 hit(s) in 0 file(s)`，`exit=0`（约 16 s）。脚本尾部 `awk` 的 `files[file]` 只在命中时置位（`Scripts/check-local-paths.sh:119-124`），所以 “0 file(s)” 表示**命中文件数为 0**（即 `git grep` 未找到任何 `/Volumes/`、`/Users/`、`var/folders/` 候选），不是“扫描了 0 个文件”，结论有效。
+
+**5. PASS — 提交信息无本机绝对路径，trailer 恰为 `refs #51`，工作树干净**
+- `git log -1 --format=%B 08fedb71` 全文（11 行）以 `fix(geom): spell flip's module-header links with full paths` 起，正文说明原因与改法；`grep -nE '/Volumes/|/Users/|/private/var/|/var/folders/'` 无任何命中（输出 `none`）。
+- 字节级确认：`git cat-file commit 08fedb71 | od -c` 结尾为 `… c o d e   t o u c h e d . \n \n r e f s   # 5 1 \n` 后即对象结束（偏移 0000726），即 trailer 之后只有提交对象本身的收尾换行，无空行、无附加 trailer；去空白后最后非空行 = `refs #51`。
+- `git status --porcelain --untracked-files=no` 输出为空（`status_exit=0`），HEAD = `08fedb71`（本地分支 `main`，未推送）。
+
+**补充核验（超出清单，供记录）**
+- 散文未变的机械验证：把两版 `mod.rs` 第 22-28 行去掉 `//!` 前缀、合并空白，并把新链接文本替换回旧链接文本后，`233f43b3` 与 `08fedb71` 的段落字符串逐字相同——仅链接书写与折行变化，语义文字一致。
+- 行宽：该文件现有 `//` 注释最大宽度为 78 列（`mod.rs:143`），提交信息所称 “reflow … to the file's 78-column comment width” 与文件实际一致；新行最长 75 列（第 26 行），未超宽，无行尾空白（`grep -nE '^\+.*[ \t]+$'` 无命中）。
+- 仓库内其他模块头部的裸链接（如 `lightamer-blend/src/blendif.rs:15` 的 `BlendError`、`lightamer-apple/src/viewport.rs:6` 的 `ViewportHandle`）其目标均在父模块/crate 根可见，与本提交的成因判断不矛盾；且这些均属既有代码，不在本补丁范围内。
+- 无副作用性：本次审查只执行了只读 git/grep/awk 与 `check-local-paths.sh`，未运行 cargo，未改动任何文件。
+
+审毕 2026-12-14
