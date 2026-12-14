@@ -3059,5 +3059,65 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
   6. **RC-6（B14-1c-c-2，`crates/lightamer-pipeline/src/render.rs:1241`）**：`guides.as_ref()` 改传 `None` → `mask_gate::parametric_matches_baseline` 红在 `mask_gate.rs:677:5`（`parametric-highlight: mean_lsb 2812.9336740300687`、`in_tol=0.101012159`，30.19 s，exit 101）。
 - **还原、重编与卫生**：六个文件全部还原并通过 `git hash-object == HEAD:<file>` 逐字节校验（`ALL 6 RESTORED EXACT`），跟踪面空；`CI=1 cargo test --release -p lightamer-cli --test mask_transform_gate --test blend_mode_gate --test mask_gate --no-run` 确认重编发生（`lightamer-pipeline` / `lightamer-engine` / `lightamer-cli`，2m 43s）；还原后复跑 `blend_mode_engine_export_matches_probe`（`engine-exposure-multiply`，7.25 s）与 `mask_engine_parametric_export_matches_probe`（7.20 s）均通过；`defaults export org.darktable` 首尾逐字节相同（`f6e5d8859900317f`）；临时目录残留 0 个。
 
+## B14 波后：用户裁决、开门线重定与下一波队列（2026-12-14 08:50 → 09:40，塔台；对 B14 收口汇报的答复）
 
+- **用户裁决**（08:50 前后，对汇报里四节的逐条答复）：
+  1. `lens` 分块接缝：按推荐——单开 issue 登记并量一次上游分块输出。**#45 已建**（验收 = 在钉版基线上逼出 `lens` 分块、比 untiled / tiled、把 `mask_transform_gate.rs:1181-1182` 那句没量过的「upstream has the same seam class」换成实测）。
+  2. 下一波：继续非 UI 核心任务 → **B15**（导入、会话浏览、缩略图；计划卡 `PLAN-B.md:470-482`），跟踪 issue **#48**；B16 之后仍在 UI 层前停（A-40）。
+  3. lane 线：「当前机器已经是最低资源占用模式，如果门还是不开，就要调整开门线」→ 见下一条。lensfun 钉线：「上游有更新就追」→ **#47**。RGP3：按推荐（单测保持手跑，不接进门）。跟踪文件里的本机路径：「新旧文件都收紧」→ **#46**（PATH-1：检查门 + 清扫），规矩已写进 `AGENTS.md` Conventions。
+  4. 用户引了汇报里「61 MP 遗留门未在本波重跑」一句并重申：门不开就调线。
+- **开门线重定（实测依据，已写进 `AGENTS.md`「Where the gate runs」的本机线条目）**：
+  - 最低占用下的地板（08:56 起）：可用内存（`vm_stat` 的 Pages free + inactive + speculative × 16384）5.04–5.30 GiB，负载 1.3–2.3，Data 26.5 GB。原线「可用 ≥ 6 GiB」是「内存三分之一取整」来的，不是量出来的需求，在这个地板上永远不开。
+  - 新线：**lane 线**（只编译和跑单元测试的 lane）= 可用 ≥ 4 GiB + 负载 < 5 + 机器安静；**门线**（22 MP 门、演示、全套、静态门）= 可用 ≥ 4.5 GiB + 负载 < 5 + 守卫通过 + 机器安静；**61 MP 门** = 可用 ≥ 4.5 GiB（实测峰值约 5 GB 的两道 `ashift` 引擎门 5.0 GiB）+ swap 已用 < 8500 MB + 负载 < 5 + 守卫通过 + 机器安静。依据：26 道 22 MP 门的实测峰值常驻最大 4.64 GiB；门线取地板下方 0.5 GiB。
+  - **`memory_pressure` 的空闲百分比不再当线**：原先 22 MP 门要 ≥ 50%、61 MP 门 2.5 GB 档 ≥ 40% / 5 GB 档 ≥ 55%。09:21–09:29 实测：一道峰值 3.8 GiB 的 22 MP 门把它从 64% 压到 41–50%，此后好几分钟一直低着，而可用内存没变（5.0–5.2 GiB）——被挤压的页留在压缩器里不回来。`ashift_gate.rs` 门内自带的线（`GATE_FREE_PERCENT_MIN :1155`、`memory_reading :1161-1182`、`memory_line_open :1195-1198`）还是旧口径：空闲百分比被压低的时候（最低占用下跑过一道重活之后），两道引擎门会自报「SKIPPED below memory line」；换成可用内存口径排成小 lane **MGD1（#49）**。
+  - **守卫脚本对 Rust 时代的盲区**（实读 `Scripts/machine-guard.sh`，57 行）：G1 与 `--monitor` 只认 `xcodebuild` / `test-direct.sh` / `xctest` / `Lightamer.app`；PASS 行的 `swap=?M disk=?GB` 是显示变量没赋值，G4 的判断本身在跑。对 Rust 的门实际起作用的是 G2、G4 与塔台 runner 自己的条件。MGD1（#49）一并处理：G1 与看门狗补 Rust 测试二进制（及其 `darktable-cli` 子进程；不是子进程的 `darktable-cli` 永不碰）、5 秒一拍、dry-run 自测。
+  - 塔台的门 runner（`g-all-gates.sh`）自带一拍 5 秒的实时采样：测试二进制加它们的 `darktable-cli` 子进程求和，9 GiB 杀测试二进制；`/usr/bin/time -l` 的峰值超过 8 GiB 记 MEMFAIL。
+- **lensfun 的读数（换钉研究 LF2-R 的输入）**：钉子 `101c745e`（v0.3.4，2023-07-12）不在上游 master 的历史上；`origin/master` = `f6becae1`（2026-12-07，库版本 0.3.99），比钉子多 3389 个提交；`release_0.3.x` 维护线上有 62 个提交 master 没有；`v0.3.95` 标签是 2018 年的旧线；GitHub 最新发布仍是 v0.3.4。塔台只在子模块对象库里取回了上游对象（工作树没动）。
+- **本机路径的盘点**（单遍扫全部跟踪文本文件）：外置卷前缀 496 个文件 / 62,733 处；家目录前缀 121 个文件 / 97,659 处；Darwin 用户临时 / 缓存目录 52 个文件 / 85 处；绝大多数在 `.work/` 与 `evidence/` 下，跟踪面里剩下的十来个文件（`AGENTS.md`、`docs/` 下两份、`Scripts/oracle-baseline.lock`〔功能文件，进例外清单〕等）由 PATH-1 逐个处置。按目录的细分与逐文件命中数以 PATH-1 报告为正本。
+- **新开的 issue**：#45（lens 分块接缝）、#46（本机路径）、#47（lensfun 追上游）、#48（B15）、#49（守卫与门内线现代化）。置顶台账 #23 已挂上这五条（另补了先前漏挂的 #39）与空闲百分比这条教训（#49 评论 `7684750275`）。
+- **任务书已写（未跟踪文件，`waves/` 下，基线 HEAD 待填）**：`PATH1-prompt.md`、`LF2R-prompt.md`、`B15R-prompt.md`、`MGD1-prompt.md`。
+- **队列**：① B14 后全量 oracle 门回归扫描（塔台，见下一节）→ ② PATH-1（文本活，lane 线）→ ③ MGD1 → ④ LF2-R → ⑤ B15-R → B15-1 起按研究定稿切分。
+- **风险**：新线下 22 MP 门的最重一道（4.64 GiB）几乎填满可用内存，靠压缩 / 交换撑过去；swap 文件在 Data 卷上，61 MP 门会把 swap 已用量往上顶，G4（Data ≥ 25 GB）的余量因此变小；全套在新线下还没跑过，跑的时候要记峰值。
+
+## B14 后 oracle 门回归扫描：树 `c2de98ae`（2026-12-14 09:30:41 → 10:02:36，31.9 分钟；27 道 `--ignored` 门全过）
+
+- **范围**：`apps/lightamer-cli/tests` 里，除本机链已经跑过的四个二进制（`mask_gate`、`blend_gate`、`blend_mode_gate`、`mask_transform_gate`）和 `*demo*` 之外的全部 `--ignored` 门。22 个测试二进制里 10 个有忽略门，共 27 道；另 12 个（`ashift_crop_chain`、`ca_order`、`decode_dump`、`default_chain`、`dims_oracle`、`flip_crop_chain`、`geom_stream`、`lens_link`、`raw_input`、`run_session`、`session_cmds`、`session_verify_exit`）没有忽略门，由全套覆盖。上一波欠的 61 MP 门都在里面。
+- **线**：门线（可用内存 ≥ 4.5 GiB、负载 < 5、守卫通过、机器安静）；61 MP 档另加 swap 已用 < 8500 MB，两道 `ashift` 引擎门要可用 ≥ 5.0 GiB。每道门前过一次守卫；5 秒一拍的实时采样（测试二进制加它们的 `darktable-cli` 子进程求和，9 GiB 只杀测试二进制）。空闲百分比只记不当线。
+- **结果**：27/27 rc 0；0 道自报 SKIPPED（09:38 空闲百分比回到 60% 以上，两道引擎门的旧线也开了）；0 次 MEMFAIL；0 次 RSS 击杀；实时采样峰值 7312 MiB；`defaults export org.darktable` 首尾 `f6e5d8859900317f` 逐字节相同；跑完的跟踪面只有塔台自己的两处未提交改动（`AGENTS.md` 与本文件）。
+- **逐门读数**（峰值常驻取 `/usr/bin/time -l`；秒数取测试自己的 `finished in`）：
+
+| 门 | 峰值 GiB | 秒 |
+|---|---|---|
+| `ashift_gate::ashift_22mp_matches_baseline` | 3.55 | 88 |
+| `ashift_gate::ashift_61mp_chain_matches_baseline` | 3.77 | 34 |
+| `ashift_gate::ashift_61mp_flip_matches_baseline` | 5.25 | 43 |
+| `ashift_gate::ashift_61mp_matches_baseline` | 5.23 | 39 |
+| `ashift_gate::ashift_engine_export_61mp_chain_matches_probe` | 5.67 | 21 |
+| `ashift_gate::ashift_engine_export_61mp_matches_probe` | 6.10 | 20 |
+| `ashift_gate::ashift_engine_export_matches_probe` | 3.44 | 7 |
+| `ashift_gate::ashift_roi_log_matches_forward` | 4.82 | 69 |
+| `b140b_probe::probe_uniform_blend_pipe_leg` | 1.06 | 13 |
+| `curves_chain_gate::curves_chain_22mp_matches_baseline` | 2.61 | 48 |
+| `curves_chain_gate::curves_chain_61mp_matches_baseline` | 4.57 | 32 |
+| `curves_engine_gate::curves_engine_export_matches_probe` | 2.70 | 5 |
+| `default_gate::engine_default_export_matches_baseline` | 5.01 | 39 |
+| `default_gate::engine_default_export_transposes_for_exif8` | 5.22 | 31 |
+| `default_gate::engine_geometry_export_matches_probe` | 2.19 | 4 |
+| `develop_gate::develop_probe_matches_dt_whole_chain` | 5.44 | 46 |
+| `flip_crop_gate::flip_crop_22mp_matches_baseline` | 2.60 | 38 |
+| `flip_crop_gate::flip_crop_61mp_matches_baseline` | 5.48 | 59 |
+| `flip_crop_gate::flip_crop_roi_log_matches_forward` | 2.73 | 34 |
+| `flip_crop_gate::flip_direction_renders_transposed` | 5.31 | 28 |
+| `lens_gate::lens_gate_gfx100s`（100 MP） | 7.14 | 13 |
+| `rgbcurve_gate::rgbcurve_22mp_matches_baseline` | 2.60 | 33 |
+| `rgbcurve_gate::rgbcurve_61mp_matches_baseline` | 5.62 | 27 |
+| `rgblevels_gate::rgblevels_22mp_matches_baseline` | 2.63 | 37 |
+| `rgblevels_gate::rgblevels_61mp_matches_baseline` | 5.54 | 32 |
+| `tonecurve_gate::tonecurve_22mp_matches_baseline` | 2.27 | 46 |
+| `tonecurve_gate::tonecurve_61mp_matches_baseline` | 5.62 | 28 |
+
+- **中途停等一次（没有绕门）**：09:33:16 守卫 G4 红（Data 卷可用 25058 MB < 25600）。61 MP 链门把 swap 已用从 4585 MB 顶到 6735 MB，swap 文件在 Data 卷上；塔台自己 12-10 还在系统临时目录里留着 2 GB 旧数据（PGO 试验的训练图与构建产物、一份 927 MB 的失控日志）。删掉自己的旧数据后 09:36:16 线开续跑。
+- **前三次启动作废的原因**（都在起步阶段停掉，读数不入账）：① 实时峰值文件初始为空，整数比较报错；② 61 MP 线按空闲百分比 ≥ 55%，跑完一道门它就掉下去，扫描卡住；③ 22 MP 线里的空闲百分比 ≥ 50% 同样要卡（一道峰值 3.8 GiB 的门把它从 64% 压到 41–50%）。改成可用内存口径后第四次跑通。
+- **新读数与线的差距**：61 MP 门峰值 3.77–6.10 GiB（多数 5.2–5.6），这次起跑时可用内存都在 6.98 GiB 以上；线（4.5 / 5.0 GiB）比峰值低 0.7–1.6 GiB，**在最低占用（可用约 5 GiB）下起跑还没量过**。`lens_gate_gfx100s` 是 100 MP 档（7.14 GiB），塔台的 runner 按测试名分类，把它当成 22 MP 门排了（起跑时可用 7.59 GiB）；今后按 7.5 GiB 排，runner 的分类已改。22 MP 门这次最大 4.82 GiB（`ashift_roi_log_matches_forward`）。
+- **卫生**：第三次启动被停掉时留了一个 385 MB 的门临时目录；远程门的上传暂存包（样张包 578 MB、各轮的源码包合计约 160 MB）早就用完了。两者一并清掉，Data 卷回到 27.15 GB。Data 卷的大头不是塔台的：系统临时目录 82.5 GB，其中 `dt*` 开头的 108 项占 68.9 GB（用户的），塔台与 lane 的残留合计 0.12 GB。
 

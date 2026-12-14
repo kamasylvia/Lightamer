@@ -29,6 +29,8 @@
 
 **守卫红时的处置（2026-12-13 用户裁决：不给例外）**：`Scripts/machine-guard.sh` 四门任何一门红都等（`--wait` 轮询，或 lane 任务书里写明的等法），**不许绕**——不把 `TMPDIR` 挪到别的盘、不改脚本副本、不拿别的批的先例当例外（B14-2c 的 lane 在 G4 红着时照跑过，没出事，未追认；正本 = `.work/gsd/phases/rust-core/waves/VERIFY.md` 的 B14-2c 段）。22 MP 门类的 lane 任务书写明这一条；派发前的等线脚本把 G4 与门线一并当条件。本机 Data 卷被别的应用写到 90% 以上时门就跑不了，如实报给用户、由用户腾空间；没跑过的门文件不提交。
 
+**守卫脚本对 Rust 时代的盲区（2026-12-14 塔台实读 `Scripts/machine-guard.sh`）**：G1 与 `--monitor` 的进程名只认 Swift 时代的 `xcodebuild` / `test-direct.sh` / `xctest` / `Lightamer.app`，Rust 的测试二进制与 `cargo` 不在它的视野里——对 Rust 的门，实际起作用的是 G2（空闲 ≥ 30%）、G4（Data ≥ 25 GB）和塔台门 runner 自己的条件；PASS 行里的 `disk=?GB` 只是显示变量没赋值，G4 的判断本身在跑。塔台的门 runner 自带一拍 5 秒的采样（测试二进制加它们的 `darktable-cli` 子进程求和，9 GiB 杀测试二进制）。把守卫脚本改到能看 Rust 进程排成小 lane。
+
 ### Where the gate runs（2026-12-11 用户指令：跑东西不必等本机内存线）
 
 跑门之前先看资源线，按序定在哪跑：
@@ -41,7 +43,7 @@
 
 **本机**（Apple M4，10 核，16 GiB）
 
-- 线：1 分钟负载 < 5，且可用内存（`vm_stat` 的 free + inactive + speculative × 16384）≥ 6 GiB（内存的三分之一是 5.3 GiB，取整到 6）。`memory_pressure` 的「空闲百分比」口径更宽，不拿它替代。
+- 线（2026-12-14 用户裁决后按实测重定）：1 分钟负载 < 5，且可用内存（`vm_stat` 的 free + inactive + speculative × 16384）≥ 4.5 GiB（门线；lane 线——只编译和跑单元测试的 lane——是 4 GiB），再加 `Scripts/machine-guard.sh` 通过（它的 G2 是 `memory_pressure` 空闲 ≥ 30%、G4 是 Data ≥ 25 GB）与「机器上没有别的重活」。**来历**：原线是「内存的三分之一，取整到 6 GiB」，不是量出来的需求；用户 12-14 说机器已是最低资源占用模式，门还不开就调线。当天最低占用下连采的地板：可用 5.04–5.30 GiB；26 道 22 MP 门的实测峰值常驻最大 4.64 GiB（`mask_engine_group_invert_export_matches_probe`），多数在 1.1–3.6 GiB。所以门线取地板下方 0.5 GiB。**`memory_pressure` 的「空闲百分比」不当线用**（原先 22 MP 门要 ≥ 50%、61 MP 门 2.5 GB 档 ≥ 40% / 5 GB 档 ≥ 55%）：任何一次重活之后，被挤压的页留在压缩器里不回来，这个百分比就一直低——12-14 09:21–09:29 一道峰值 3.8 GiB 的 22 MP 门把它从 64% 压到 41–50%，而可用内存没变（5.0–5.2 GiB）；最低占用模式下它就长期关着门。**61 MP 门用同一条口径**：可用内存 ≥ 4.5 GiB（两道 `ashift` 引擎门 5.0 GiB）、swap 已用 < 8.5 GB、负载 < 5、守卫通过、机器上没有别的重活。**100 MP 的 `lens_gate_gfx100s` 要 7.5 GiB**（实测峰值 7.14 GiB；名字里没有 `61mp`，塔台 12-14 的第一版扫描把它当 22 MP 门排了，起跑时可用内存有 7.59 GiB 才没出事——排门的时候按样张的像素档分类，不按测试名）。`ashift_gate.rs` 里门自带的线（`GATE_FREE_PERCENT_MIN`、`memory_reading`、`memory_line_open`，`:1155-1198`）还是旧的空闲百分比口径，改成可用内存口径排成小 lane（MGD1，#49）；空闲百分比被压低的时候，那两道引擎门会自报「SKIPPED below memory line」。**12-14 的 B14 后回归扫描（27 道 `--ignored` 门，全过）量到的峰值**：22 MP 门最大 4.82 GiB（`ashift_roi_log_matches_forward`）；61 MP 门 3.77–6.10 GiB，多数 5.2–5.6（两道引擎门 5.67 / 6.10）。这批 61 MP 门起跑时可用内存都在 6.98 GiB 以上——**线（4.5 / 5.0 GiB）比峰值低 0.7–1.6 GiB，在最低占用（可用约 5 GiB）下起跑还没量过**，量过再定。每次跑门都记峰值常驻（`/usr/bin/time -l`），超过 8 GiB 记 MEMFAIL。
 - 耗时：全套 10–15 分钟（2026-12-11 两次实测：9 分 22 秒、14 分 47 秒）；370 个单元全量重编约 20 分钟；十项静态门 5–13 分钟（同日两次：02:19 → 02:32 是 13 分钟，04:49 → 04:55 是 5 分 20 秒）。
 - 只能在本机跑的门：对照架逐位门（比的是 Apple clang 与 libm 的字节）、`darktable-cli` 门（要官方 macOS 二进制和 CC0 样张）、22 / 61 MP 重门（内存线见上文）。
 
@@ -362,6 +364,7 @@ Lightamer 是一个 **macOS 独占的 Alcedo Studio 克隆**（**2026-09-27 用�
 ### 语言与沟通
 - 用户面向输出（问题、解释、状态总结）使用中文；代码、API 名称、文件路径、技术术语保持英文。
 - 每轮对话完成后，如有需要，更新 `.work/TODO.md` 和 AGENTS.md（继承自全局指南；TODO/LESSONS 真身在 `.work/` 下，**根目录不留垫片**——2026-09-28 用户裁决，引用一律写 `.work/` 真路径）。
+- **跟踪文件里不写本机绝对路径（2026-12-14 用户裁决：新旧文件都收紧）**：仓库是公开的，`/Volumes/<卷名>/…`、`/Users/<用户名>/…`、`/private/var/folders/…`、`/var/folders/…` 这类只对这一台机器成立的路径不进跟踪文件，新写的报告、任务书、日志一律用仓库相对路径或 `~/…`；读上游与参考项目写「钉版 `refs/dt-master` 的 `<路径>`」这种说法，不抄本机前缀。通用的前缀示例（`/Volumes/X/…`、`/Users/someone` 这种讲规则的占位）不算。存量按同一条规则清扫；清扫用的对照表与检查脚本由 lane 落地（B15 波前的 PATH 批）。
 
 ### 项目台账 = GitHub issues（2026-11-24 用户指令）
 
@@ -395,6 +398,7 @@ Lightamer 是一个 **macOS 独占的 Alcedo Studio 克隆**（**2026-09-27 用�
 - **SpektraLab**（`/Volumes/UNITEK/Documents/Development/SpektraLab`；GPL-3.0 代码 + CC BY-SA 4.0 资产）— 胶片模拟/宽容度 UX/CLI+MCP 三前门参考（M3/M8 基建来源）。正本 = `.work/gsd/research/SPEKTRALAB-NOTES.md`。
 - **LightCraft**（`/Volumes/UNITEK/Documents/Development/lightcraft`；MIT OR Apache-2.0）— LR clean-room Rust 复刻：MCP 单写者锁/UltraHDR 纯 Rust/量化对标方法论。正本 = `.work/gsd/research/LIGHTCRAFT-NOTES.md`。
 - **RawLab**（`/Volumes/UNITEK/Documents/Development/RawLab`；GPL-3.0，同许可复制可用）— 跨四平台 C++ 核 RAW 显影器（AI 辅助高频迭代）。UQ-R1..R6 正本 = `research/RAWLAB-NOTES.md`。
+- **lensfun 子模块的钉子（2026-12-14 用户裁决：上游有更新就追）**：与 darktable 的「钉死不追」不同，`external/lensfun` 跟上游。12-14 读数：钉的是 `101c745e`（v0.3.4，2023-07-12；darktable 钉版自己不带 lensfun 子模块——它的 `src/external/` 下只有 rawspeed、LibRaw、OpenCL 等几项，对照架链接的是系统里的 lensfun，本机是 Homebrew 的、容器里是发行版的包，那份库数据与 v0.3.4 是否一致由 LF2-R 先核实）；上游最新的发布仍是 v0.3.4，但 `master` 已到 `f6becae1`（2026-12-07，库版本 0.3.99），比钉子多 3389 个提交，而且钉子不在 master 的历史上——`release_0.3.x` 维护线上有 62 个提交是 master 没有的；`libs/lensfun`（`database.cpp`、`lens.cpp`、`mod-coord.cpp`、新增 `mod-pc.cpp`）与库数据都大改。换钉作为一波来做：先研究（API、构建、库数据对样张镜头的影响），再换钉、重验 LF1 的进程级锁、重跑镜头门；对照二进制仍按 darktable 钉版子模块构建，两边库数据不同导致的门差要如实报，不放宽门。
 
 ### Phase 2 架构增量（2026-09-19，Plan 02-06 签核批）
 - **Sidecar（`.lra`）**：JSON schemaVersion 1，`<原文件完整名>.lra` 与原片同目录，`.xmp` 永不读写删。**所有入盘 UInt64 哈希一律 decimal String**（`UInt64String` wrapper；FNV-1a 64 超 2^53，JSON number 会被非 Swift 工具降精度）——ONE-WAY 格式锁，后续持久化文档（Phase 6 layer、Phase 11 export manifest）沿用同规则。`paramsData` 保持 Data→base64（字节精确 > 可读性）。
