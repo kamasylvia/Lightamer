@@ -229,7 +229,7 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 
 5. 重门与演示（B10-3）：`apps/lightamer-cli/tests/ashift_gate.rs` 追加 A7R5 61 MP 旋转+竖移整链门、
    A7R IV 61 MP 竖拍（EXIF 8）翻转+整链门、以及 22 MP 引擎实例对探针出图的逐字节门；61 MP 两门按
-   内存线（`memory_pressure` 空闲 ≥40% 且 `vm.swapusage` 已用 <8.5 GB）择机跑，未跑按读数登记。
+   runner 的 61 MP 线（`vm_stat` 可用内存 ≥4.5 GiB 且 `vm.swapusage` 已用 <8.5 GB）择机跑，未跑按读数登记。
    上报的残差里落在变形后黑边交界的单像素离群，按上游逐像素插值在画幅外直接写 0 的分支归因
    （两侧坐标差远小于 1 px，最佳偏移仍 (0,0)）。演示 `ashift-demo` 用 24 MP CC0 Panasonic DC-S9
    RW2（raw.pixls.us 7702，CC0，sha256 钉在 `Scripts/rust-b10-ashift-demo.sh` 头注）：四变体尺寸

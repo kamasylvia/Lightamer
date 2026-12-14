@@ -150,7 +150,7 @@ pids="$pids $cargo_pid"
 sleep 1
 blocked=$("$BASH" "$GUARD" 2>&1)
 code=$?
-kill -9 "$cargo_pid" 2>/dev/null
+kill_tree "$cargo_pid"
 wait "$cargo_pid" 2>/dev/null
 if [ "$code" -eq 1 ] && printf '%s\n' "$blocked" | grep -q 'GUARD BLOCK' && printf '%s\n' "$blocked" | grep -q 'G1'; then
   ok "a process named cargo blocks the guard on G1: $blocked"
