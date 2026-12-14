@@ -3136,3 +3136,26 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **行号挪动**：`docs/ORACLE-BASELINE.md` 头部多了 2 行（文件头之后的引用一律 +2，例如 61 MP 内存线那句从 `:248` 到 `:250`）；`AGENTS.md` 在 `:368` 之后多 1 行。MGD1 任务书已按新行号改过。
 - **遗留**：`Scripts/oracle-baseline.lock` 的机器无关化（后续 lane）；本机路径门现在只是手跑的脚本，还没接进任何门链或 CI——塔台的静态门脚本已把它当第 12 项，后面几条 lane 的任务书写明收尾前跑一遍；裸卷名 62 处与 `/private/tmp` 31 处按规则保留。
 
+## MGD1：守卫看见 Rust 进程、61 MP 引擎门换可用内存口径、PATH-1 的漏网补齐（2026-12-14 11:28:10 → 12:22，lane 54 分钟〔盒 120〕，exit 0，无孤儿；提交 `d72c625a` `50b1f0e8` `8acf6d18` `70fe9761` `c6ed8c30` `bb1c5342`；塔台收割 12:23 起，本节写于 12:41）
+
+- **交付**（#49 全部，加 #46 的收尾块）：
+  - `Scripts/check-local-paths.sh`：粗筛、分类器、打码三处都改成「`var/folders/<xx>/<id>/` 带不带前导斜杠都算」；`.work/gsd/phases/m9-4-smallpool/all-runs/m1p-fix-app.log:3` 那一段换成 `$TMPDIR/…`（行数不变）。#46 的最后一个验收项到此补齐。
+  - `Scripts/machine-guard.sh` v1.5：G1 加 `cargo` / `rustc` / `rust-test.sh` 并排除守卫自己的祖先链；`--monitor` 5 秒一拍，Rust 测试二进制按「自身 RSS 加以它为父进程的 `darktable-cli`」求和、≥ 9 GiB 只杀测试二进制；`--monitor-dry-run <上限 MB>` 只打印名单；PASS 行印真实的 `swap=` 与 `disk=`。新文件 `Scripts/machine-guard-selftest.sh`（14 项，无依赖）。
+  - `apps/lightamer-cli/tests/ashift_gate.rs`：`GATE_FREE_PERCENT_MIN = 55` 换成 `GATE_AVAIL_GIB_MIN = 5.0`（`vm_stat` 的 free + inactive + speculative），`memory_reading` / `describe_memory` / `memory_line_open` 与两处调用点跟着换，五条 `#[ignore]` 字符串改口径；`GATE_SWAP_USED_MB_MAX` 不变。
+  - 文档三处：`apps/lightamer-cli/README.md`（ASH61 行补上数字）、`docs/ORACLE-BASELINE.md` §12 第 5 条（三道基线门写 runner 的 61 MP 线）与第 6 条（引擎两道门 5.0 GiB）、`AGENTS.md`「Where the gate runs」那一句。
+- **提交的面**：`d72c625a` 路径门加日志一行（`refs #46`）；`50b1f0e8` 守卫加自测；`8acf6d18` 门内线加三处文档；`70fe9761` 自审修复；`c6ed8c30` 二轮的两条 minor；`bb1c5342` 报告 `waves/MGD1-REPORT.md` 与终审日志 `waves/MGD1-review.log`。合计 10 个文件 +582 / −60。
+- **塔台的独立核对**（不只读报告）：
+  - `bash Scripts/machine-guard-selftest.sh` 在 bash 5.3 与 `/bin/bash` 3.2.57 下各一遍，14 项全过，跑完没有 `sleep` 残留；三个脚本 `bash -n` 与 `/bin/bash -n` 都干净。守卫现在印 `GUARD PASS (heavy=0 free=66% swap=6094M disk=27GB)`，`swap=` 与 `disk=` 是真读数；`--monitor-dry-run 1` 名单为空、exit 0。
+  - `ashift_gate.rs`：`git diff -U0 38313fbe..HEAD` 的 16 个 hunk 全落在允许的范围里（五条 ignore 字符串、分节注释、常量与文档注释、三个辅助函数、两处调用点的变量名）；别的测试与辅助函数零改动。`vm_stat` 的数字带千分位逗号，实现是取数字字符再解析，处理到了。
+  - `apps` 与 `docs` 里 `GATE_FREE_PERCENT_MIN` / `free >=55` 零命中（带日期的历史台账 `ASH61-REPORT.md:243` 与本文件 `:3072` 按规矩不改）。
+  - 路径门的反向对照（塔台自己做的）：在例外清单里临时加一行合成的 `(var/folders/<xx>/<id>/T/x)` → 门 exit 1、只列这一行、输出里 id 已打码 → 还原后 `git hash-object` 与 HEAD 相同，门 exit 0。真实的那段 id 在跟踪面 `git grep -F` 零命中；那一行日志只动了路径段。
+  - 门内线的反向对照（塔台做的，两道都跑）：把 `GATE_AVAIL_GIB_MIN` 临时改成 `1000.0`，跑 `ashift_engine_export_61mp` 过滤出的两道，原文行 `61mp-chain-engine memory line before (avail=5.94 GiB swap_used=6078.75 MiB)` → `SKIPPED below memory line (avail=5.94 GiB swap_used=6078.75 MiB)`，另一道同样两行；`finished in 1.00s`（一次渲染都没发生；线关时测试函数按设计直接 `return`，harness 报 `ok`）。还原后 `RESTORED`。
+  - 正向实跑（塔台做的，第二道引擎门 `ashift_engine_export_61mp_chain_matches_probe`；lane 跑的是第一道）：12:39:42 起跑，可用内存 6.36 GiB、swap 已用 6079 MB、守卫通过；门内读数起跑 6.04 GiB；engine export 11.2 秒 + probe 10.9 秒，`engine == probe at 10513x6713`；进程峰值常驻 **4.55 GiB**（`/usr/bin/time -l`，4889559040 字节；B14 后扫描那轮是 5.67 GiB）；门内收尾读数可用内存 3.89 GiB。`org.darktable` 偏好跑前跑后逐字节相同（这道门不调对照二进制，照例核了一遍）。
+  - 常跑测试：`CI=1 cargo test -p lightamer-cli --test ashift_gate --locked` → `1 passed; 0 failed; 8 ignored`（3 秒）。
+  - 隐私：六笔提交新增的 592 行与提交说明里，本机卷名、家目录前缀、Darwin 临时目录 id、tailnet 主机名都是 0 处；lane 的 `/tmp` 与自测临时目录已清空。
+- **lane 的自审**（三轮）：第一轮 `FAIL / 1 error + 2 minor`——**error 是真 bug**：旧名字分支把 KiB 的 RSS 直接跟常数 9216 比，实际阈值成了 9 MiB，任何活着的 GUI 实例都会在 `--monitor` 第一拍被 `kill -9`。lane 在 `70fe9761` 改成 `9216 * 1024`，并给自测加了规则级合成 ps 行（97 MB 的 GUI 不进名单、9277 MB 的进——旧代码下前者必红）。两个 minor：`target/` 下自带的 `darktable-cli` 会被当成测试二进制（同一笔修掉）、自测留 `sleep` 孤儿（改 `kill_tree`）。第二轮 `PASS / 0 error + 2 minor`（假 cargo 的清理、ORACLE §12 第 5 条的 40% 旧口径），`c6ed8c30` 修掉。终审 `PASS / 0 error + 0 minor`。
+- **静态门**：14 项在 `bb1c5342` 上全绿，12:28:47 → 12:38:17：fmt 1 秒；clippy 4 秒；rustdoc 34 秒；`layers` 1 秒（31 个 crate）；`check-order-sync`（97 个模块）；`check-no-iop-names`（97 个名字、4 个根）；`check-ashift-manual`（13 个手填字段）；`check-oracle-symbols` 135 秒（3 个归档、522 个全局符号）；`cargo deny check` 33 秒（挂本机开着的代理，advisories / bans / licenses / sources 全 ok）；`rust-budget.sh` 313 秒（`target/` 22365 MB；界面重建 101 秒、`check` 19 秒，都是 advisory）；三项 oracle 检查；本机路径门 44 秒（0 命中；跑的时候塔台对 `AGENTS.md` 的改动已经在工作树里）。
+- **塔台收割时读到的缺口（三处都在塔台的任务书里，不在 lane 的实现里；排成微 lane MGD1b，排在 LENS-T 之后、B15 波之前）**：①看门狗的杀名单按「路径里带 `target/{debug,release}/`」认，不限本仓的 `target/`——别的仓库的 Rust 二进制过线也会被杀，违反「只杀自己起的进程」；②G1 不认直接起的测试二进制（塔台的门 runner 就是这样起门的）；③G1 的 `cargo` / `rustc` 匹配整条命令行，参数里出现「空格 cargo 空格」的进程（omp 的任务书里到处是）也算重活——lane 自己调守卫时自己的 omp 是祖先，所以没撞上；用户同时开着别的 omp 会话时，我们的 lane 会被白挡。`--monitor` 现在没有任何脚本自动起（只有 `AGENTS.md` 写着手动伴跑），所以①在有人手动起看门狗之前不构成实际风险。
+- **文档同步（塔台）**：`AGENTS.md`「机器级并发上限」里的「守卫脚本对 Rust 时代的盲区」一段改成 v1.5 的现状（规则、自测、上面三条缺口；盲区的来历保留），`:28` 的「v1.4 运行时看门狗」一句改成 v1.5 的规则。
+- **遗留**：lane 报告 §4 的几条——`Scripts/rust-budget.sh` 与 `Scripts/rust-gui-viewport-probe.sh` 仍读 `memory_pressure`（任务书明确不动）；三道 61 MP 基线门没有门内检查，仍由跑门的人守线；`rust-test.sh` 不调守卫。两道引擎门在新线下的两次正向实跑起跑读数是 5.94 与 6.04 GiB，**在最低占用地板（5.04–5.30 GiB）下起跑仍然没量过**——等机器自然处在最低占用时带 `/usr/bin/time -l` 跑一遍，不拿占内存的假进程去凑。
+
