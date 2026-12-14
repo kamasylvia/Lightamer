@@ -23,8 +23,9 @@
 //! reaches: `iscale <= 0` (the v1 mask migration's pipe-less piece,
 //! `flip.c:236-242`) and `iscale > 1` (the darkroom preview pipe,
 //! `:243-257`). There is no preview pipe here — masks ride full-resolution
-//! point transforms through [`RoiCtx`] — so only the main arm (`:258-260`) is
-//! transcribed, fed by [`RoiCtx::processed_scale`].
+//! point transforms through [`lightamer_iop_traits::RoiCtx`] — so only the
+//! main arm (`:258-260`) is transcribed, fed by
+//! [`lightamer_iop_traits::RoiCtx::processed_scale`].
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
