@@ -1406,3 +1406,9 @@ lensfun 不是 cargo crate（`Cargo.lock` 无新外部包：只增工作区成�
 - 对照架：`extract.sh` 增 `tiling` 模块 11 行（清单 296→307，`--pincheck` 照过）：`src/develop/tiling.c` 十段（RESERVE、三对齐、MAX_TILES、`_nm_fitness`+Hutt+simplex、`_nm_fit`、`_fit`、ptp、roi、派发、默认回调）+ `src/develop/format.c:22-40`；`csrc/tiling_tu.c`（C11，测试专用）与 `csrc/lens_tu.cpp` 追加 `oracle_lens_tiling_run`。Hutt 的 nmsimplex.c 版权与许可声明按上游原文进入 NOTICE 与 `tiling.rs` 注释。
 - 依赖：零新增外部 crate。`Cargo.lock` 只增工作区内部 dev 边（pipeline → iop-geom/lensfun/oracle）。
 - 验证：对照架 vs 产品四字段瓦片方案（多组 ROI/预算/重叠/对齐）、位置 fake 与 lens 真模块像素逐位、默认回调 overlap 4、无增益/块数超限/拟合失败三条回落、Nelder-Mead 进入与 1001 轮失败、产品 ptp 回归；详见 `.work/gsd/phases/rust-core/waves/B84b-REPORT.md`。
+
+## §35 UP3-1 基线对照二进制换钉 `932be3daa`（2026-12-14，lane UP3-1，append-only）
+
+- 来源：darktable 提交 `932be3daa01f0d1bb765bcf2bb868acfcb995fb7`（master，2026-12-13，`nightly-45-g932be3daa`），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块 `0247e2382cabbb3bb3f74b482e208e027a6c41b8`（develop）。
+- 本地安装前缀 `<spike>/oracle/dt-932be3daa`（自建 `darktable-cli`，Release 配方同 UP2-b，唯一偏离 `-Wno-unused-function`）；只在本机当开发对照工具，不进产物、不分发。
+- `Cargo.lock` 零变动；`Scripts/oracle.lock`、`Scripts/oracle.sh` 与 `NOTICE` 零改动。

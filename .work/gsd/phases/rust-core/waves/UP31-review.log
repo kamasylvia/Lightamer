@@ -1,0 +1,56 @@
+PASS / 0 error + 2 minor
+
+复审：lane UP3-1（整链对照 `darktable-cli` 换钉到 `932be3daa`）的四份产物，按任务书 12 条逐条核。
+口径：`<repo>` = 仓库根；`<spike>` = Lightamer-rust-spike 工作区；构建根 = `~/Library/Caches/LightamerOracle/dt-932be3daa/`。
+只读：只读文件、`git` 只读命令、`grep`/`awk`/`sed`/`ls`/`cmp`/`otool`/`nm`，并运行被复审二进制一次 `--version`；未改任何被复审文件，未跑 cargo、未运行 `darktable` 图形程序、未重跑冒烟、未读任何图片、未碰 `refs/dt-master`/子模块/同级克隆。
+
+1. 锁文件六键 — PASS
+   读 `Scripts/oracle-baseline.lock` 实值：`commit=932be3daa01f0d1bb765bcf2bb868acfcb995fb7`、`rawspeed=0247e2382cabbb3bb3f74b482e208e027a6c41b8`、`built=2026-12-14`、`prefix=<spike>/oracle/dt-932be3daa`、`binary=<prefix>/bin/darktable-cli`、`cmake=Release, OpenMP_ROOT=/opt/homebrew/opt/libomp, USE_OPENCL=OFF, USE_LUA=OFF, USE_XCF=OFF, USE_LIBRAW=ON, DONT_USE_INTERNAL_LIBRAW=ON, BUILD_TESTING=OFF, CFLAGS_RELEASE=-O3 -DNDEBUG -Wno-unused-function, CXXFLAGS_RELEASE=同 C`。与报告 §0（摘要/版本/严格旗标）、§1（两个哈希）、§3（版本与安装前缀）、§2.2–§2.3（cmake 选项与旗标）逐项一致；`build/CMakeCache.txt` 复核 `CMAKE_INSTALL_PREFIX`、`CMAKE_C_FLAGS_RELEASE`/`CMAKE_CXX_FLAGS_RELEASE`（两者同为 `-O3 -DNDEBUG -Wno-unused-function`）、`USE_*` 六个开关，全部相符。
+
+2. 源码身份 — PASS
+   `git -C <构建根>/src rev-parse HEAD` = `932be3daa01f0d1bb765bcf2bb868acfcb995fb7`；`git -C <构建根>/src/src/external/rawspeed rev-parse HEAD` = `0247e2382cabbb3bb3f74b482e208e027a6c41b8`；`git -C <构建根>/src status --porcelain` 输出为空。`git log -1` = `2026-12-13 23:03:11 +0100 src/tests/integration: Update sub-module.`，与 §1 相同。`submodule status`：rawspeed（`heads/develop`）与 whereami（`e07bc35ecd92ee4c3ac71cf0fb6b01132bfa50de`）实到，其余 5 个为 `-` 前缀，与 §1 陈述一致。
+
+3. 版本 — PASS
+   `<spike>/oracle/dt-932be3daa/bin/darktable-cli --version` 运行一次，EXIT=0；首行 `darktable 932be3d`；其余 4 行（Copyright 行、空行、两条 See 链接）与报告 §3 引文逐字相同。
+
+4. 编译旗标逐字可查 — PASS
+   `build/build.ninja` 内 `grep -F` 命中：`-fno-fast-math -ffp-contract=off` 13 处、`-include iop/iop_api.h -fno-fast-math` 9 处、`-O3 -ffast-math -fno-finite-math-only` 580 处。按目标 FLAGS 行实读：colorin/demosaic/cacorrect/channelmixerrgb 行尾 = `-Werror -Wfatal-errors -Wno-error=pass-failed -include common/module_api.h -include iop/iop_api.h -fno-fast-math -ffp-contract=off`；highlights 行尾 = `-include iop/iop_api.h -fno-fast-math`；lens 行含 `-stdlib=libc++ … -O3 -ffast-math -fno-finite-math-only -std=c++17 … -include iop/iop_api.h -fno-fast-math -ffp-contract=off`；colorout/gamma/flip 含全局 `-O3 -ffast-math -fno-finite-math-only` 且无严格后缀。与 §2.4 每段摘录一致。`build bin/libdarktable.dylib` 链接行内 `/opt/homebrew/lib/libraw_r.dylib` 恰 2 次，另含 `lib/darktable/rawspeed/librawspeed.a`（§2.5）。生成文件 `build/lib/darktable/plugins/introspection_colorin.c` 第 119 行 = `#include "<构建根>/src/src/iop/colorin.c"`（§2.7）。awk 按编译边复算：C 392 条 / 391 条带 `-D_DARKTABLE_RELEASE`（唯一缺 = `bin/external/…/whereami.c.o`）、C++ 105 条 / 0 条带宏——与 §2.6 的 391/392、0/105 完全一致。
+
+5. lcms 链接 — PASS
+   `otool -L <prefix>/lib/darktable/libdarktable.dylib` 的 lcms 行 = `/opt/homebrew/opt/little-cms2/lib/liblcms2.2.dylib (compatibility version 3.0.0, current version 3.18.0)`，与 §3 一致。同段其余 5 行（lensfun 0.3.4 / exiv2 0.28.8 / libomp 5.0.0 / pugixml 1.15.0 / libraw_r.25 26.0.0）也与 §3 相同。
+
+6. 像素比较数字自洽 — PASS
+   awk 复算：1908/183,016,704 = 0.0000104253 = 0.001043%；1905/61,005,568 = 0.0000312267 = 0.003123%；`mean_abs` 0.000010425 与 1.0425e-5 一致；183,016,704 = 61,005,568×3。§4 表与 §6 第 12 行同组数字一致（§0 的 0.0031%/0.0010% 为四舍五入）。旧钉本次 IDAT/解压流前缀 `e8e5ab432aa0102b` / `697ab472f8043ac0` 与 `UP2b-REPORT.md` 所载 `0217b5f1d5` 新钉三跑读数（同表 195/196 行）完全相同。
+
+7. 文档纯追加 — PASS
+   `git diff --numstat -- docs` = `6 0 docs/LICENSE-AUDIT.md`、`2 0 docs/ORACLE-BASELINE.md`，与报告 §6 第 16 行一致；`git diff -U0 -- docs` 新增 8 行、删除 0 行，无 `-` 行。
+
+8. 零改动面 — PASS
+   `git status --porcelain -- Scripts/oracle.lock Scripts/oracle.sh NOTICE external/rawspeed Cargo.lock` = 0 行（空）。
+
+9. 旧安装目录还在 — PASS
+   `ls <spike>/oracle/` 同时有 `dt-0217b5f1d5` 与 `dt-932be3daa`。
+
+10. 无本机绝对路径 — PASS
+    `git diff` 三份已跟踪文件的新增行扫描本机绝对路径四类前缀：只命中 `Scripts/oracle-baseline.lock` 的 `prefix=`/`binary=` 两行（任务书既定功能文件例外；该文件也确实在 `Scripts/local-paths-allow.txt` 中并写明理由），两份 docs 零命中。`UP31-REPORT.md` 为未跟踪、不在 `git diff` 内，单独全文扫描：只有两处 `df` 目标为 macOS 系统卷（`Scripts/check-local-paths.sh` 头注明示系统挂载路径不算命中），无家目录、私有临时目录或外置卷私有路径；其余位置均用 `<spike>`/`~` 占位。
+
+11. 提交边界预检 — PASS
+    `git status --porcelain --untracked-files=no` 只有 `M Scripts/oracle-baseline.lock`、`M docs/LICENSE-AUDIT.md`、`M docs/ORACLE-BASELINE.md`；`UP31-REPORT.md` 与本日志为未跟踪新文件（预期）；`Scripts/oracle.lock`/`Scripts/oracle.sh`/`NOTICE` 不在其列。
+
+12. 报告自身完整 — PASS（2 处 minor 见下）
+    §0–§8 标题齐全；§2.7 的 lens 严格旗标与源码 `src/src/iop/CMakeLists.txt:192-194` 一致；§2.4 源码座位 88/100/127/135/173/192-194 逐行核对无误；§2.7 的生成文件第 119 行 include 原 iop 源与实测一致；`--version` 全文、otool 六行、`bin/` 七件、`build/` 204 MB 与前缀 62 MB、share 名单 18 个名字均与实测一致；插件目录总项数 99 与实测一致（拆分见 M1）。
+
+M1（minor）— 位置：报告 §3 第 137 行“`lib/darktable/plugins/` 99 项（98 个 `lib*.so` + `imageio/`）”。
+   实测：99 项 = 97 个 `lib*.so` + `imageio/` + `lighttable/`（后两者均为目录；`find -maxdepth 1 -type f -name 'lib*.so'` = 97）。总数 99 正确，但拆分不成立（98 应为 97，且漏列 `lighttable/`）。
+   建议：改为“99 项（97 个 `lib*.so` + `imageio/` + `lighttable/`）”。
+
+M2（minor）— 位置：报告 §3 第 160 行“`share/darktable/` 19 项”。
+   实测：`ls -1` 与 `ls -1A` 均为 18 项，紧随其后列出的名字也是 18 个。若按 `find` 含目录自身计得 19，应写明计数口径；否则应为 18 项。
+   建议：改为“18 项”，或在保留 19 时点明“含目录自身”的口径。
+
+边界说明（不计问题）：
+- §7 仍是“复审后按日志结论补齐”的占位，与本报告处于待复审状态相符，不算缺节。
+- 未复算项：ninja 版本、PNG/TIFF 版本、§3 的 GUARD/耗时、§4 的墙钟/RSS/PNG 内部块与像素读数、§5 的 df——这些需要重跑构建或读取已删除的 tmp 产物/图片，超出只读复审范围；其余可由静态文件与二进制元数据交叉验证的读数已全部复核。
+- 报告 §6 第 17 行（提交边界）在当前时点尚未发生（报告与本日志仍未跟踪），属预期。
+
+结论：0 error + 2 minor；两条 minor 均为计数/拆分表述，不影响换钉结论与功能读数。建议 lane 修正 §3 两处数字、在报告 §7 补上本日志结论后，再按 §6 第 17 行的 5 条允许路径提交。
