@@ -1,0 +1,88 @@
+FAIL / 4 error + 2 minor
+
+审查对象：base `9e59ecb4` 之上的 5 个提交（d121c552 / 59ad2400 / 6a10ae43 / 356edf8c / 9ff0b915）
++ 未提交的报告 `.work/gsd/phases/rust-core/waves/PATH1-REPORT.md`。只读审查；本日志是唯一写入。
+本日志内不写真实卷名、用户名、Darwin id，涉及处一律用占位符或门脚本的打码形（`<volume>` / `<user>` / `<xx>/<id>`）。
+
+(a) 检查门 —— PASS
+  命令 `bash Scripts/check-local-paths.sh` 在 HEAD 工作树上 exit 0。末行原文：
+  `check-local-paths: 0 hit(s) in 0 file(s)`
+  运行前 `git status --porcelain --untracked-files=no` 为空；单次运行约 30 s。
+
+(b) 清扫提交增删平衡 —— PASS
+  - 59ad2400：545 文件，add 67,390 / del 67,390，整体相等；逐文件亦无不等的文件。
+  - 6a10ae43：7 文件，add 34 / del 28。不等的恰是三个已知例外，且净值与清单一致：
+    AGENTS.md +18/−17（净 +1，即占位符说明行）、docs/ORACLE-BASELINE.md +6/−4（净 +2，头部说明）、
+    .gitignore +3/−0。其余 4 个文件（Scripts/licenses-allow.txt、crates/lightamer-registry/fixtures/README.md、
+    docs/LICENSE-AUDIT.md、research/RAWLAB-NOTES.md）全部相等。清单外无别的例外。
+  - 356edf8c：8 文件，add 13 / del 13，相等。
+  - 9ff0b915：1 文件，add 1 / del 1，相等。
+  - d121c552：2 个纯新增文件（Scripts/check-local-paths.sh +138、Scripts/local-paths-allow.txt +12），属允许例外。
+
+(c) 五提交文件清单 —— PASS
+  - 并集 563 个路径。除 d121c552 的 2 个 `A`（恰为两个允许的新文件）外，全部是 `M`（已跟踪文件的修改）；
+    新文件集合 == {Scripts/check-local-paths.sh, Scripts/local-paths-allow.txt}，无其它新增。
+  - 无 `.mimosa` 路径；无 `*.pid`；无 `.work/local-paths.toml`。
+  - 路径里带 `omp` 关键字的 19 个全部是 base 已跟踪的 `*-evidence/*.log`（状态均为 M），
+    不是本批新增的 omp 运行日志（新文件已由上一句限死为两个脚本）。
+  - `*-prompt.md`：提交清单里出现的 97 个全部落在 base（`git ls-tree -r --name-only 9e59ecb4`）的 97 个之内，
+    差集为空；无新 prompt 文件。
+
+(d) 抽样 hunk 语义 —— PASS（20 个编号样本见下；另把 6a10ae43 / 356edf8c / 9ff0b915 的全部 33 个 hunk
+    也读了一遍，合计看过 45 个 hunk，引号 / 反引号 / 命令续行 / 路径分隔均未见损坏；本批无 JSON 文件）
+  随机 12 个（59ad2400，随机种子 12146；全部落在大构建日志，分布如实）：
+  1. .work/gsd/phases/f0prime-prod/all-runs/acc-1-build.log:13162 —— SwiftCompile 行与 `cd` 行 → `<repo>`，行结构完整。
+  2. .work/gsd/phases/f0prime-prod/all-runs/acc-1-build.log:13881 —— 同上。
+  3. .work/gsd/phases/f0prime-prod/host-equivalence/roundA-build.log:3791 —— clang 命令行：
+     `<ext>/Applications/...`、`~/Library/...`、`-fbuild-session-file\=~/...`；反斜杠转义与参数串完整。
+  4. .work/gsd/phases/lens-01-lensfun/fix-batch/build.log:9734 —— 警告行 `<repo>/Tests/...:138:13: warning:` 结构完整。
+  5. .work/gsd/phases/m9-4-smallpool/all-runs/repair-build-all.log:4187 —— SwiftCompile 行 + `cd` 行。
+  6. .work/gsd/phases/m9-4-smallpool/all-runs/repair-build1.log:1305 —— WriteAuxiliaryFile 三行 → `~/Library/...`。
+  7. .work/gsd/phases/m9-4-smallpool/omp-evidence/build-omp.log:3546 —— SwiftCompile 行 + `cd <repo>`。
+  8. .work/gsd/phases/r13-repairs/all-runs/build-head.log:3887 —— SwiftCompile 行 + `cd <repo>`。
+  9. .work/gsd/phases/r13-repairs/all-runs/build-r13-2.log:6295 —— SwiftCompile 行 + `cd <repo>`。
+  10. .work/gsd/phases/r7-repairs/omp-evidence/build.log:1114 —— clang 命令行，参数串完整。
+  11. .work/gsd/phases/r7-repairs/omp-evidence/build.log:1737 —— 同上。
+  12. .work/gsd/phases/r7-repairs/omp-evidence/build.log:7196 —— `file:line:col: warning:` 行结构完整。
+  语义敏感文件（全量读过，摘引 8 处）：
+  13. .gitignore:86-88 —— 插入空行 + 注释 + `.work/local-paths.toml` 条目，语法正确。
+  14. AGENTS.md:107 —— 表格单元格 `~/.agents/skills/...`，反引号成对。
+  15. AGENTS.md:130 —— `node ~/.agents/skills/ohmyrust/scripts/ohmyrust.mjs <audit|doctor|clean|init> …` 命令行完整。
+  16. AGENTS.md:135 —— 实拍库根 → `<photo-library>`，加粗/标点完整。
+  17. AGENTS.md:349 —— 四行参考路径 → `<dev>/...`；:395 起七条参考项目路径 → `<dev>/...`，链接语法完整。
+  18. AGENTS.md:368 —— 新增「路径占位符」条（见 (f)）。
+  19. Scripts/licenses-allow.txt:9 —— `--manifest-path <spike>/Cargo.toml \` 的行尾续行符保留。
+  20. LightamerCore/Sources/Library/ImageLinker.swift:12 —— 注释里改 `/Volumes/<disk>`，注释语义未变。
+  另读过：crates/lightamer-registry/fixtures/README.md:3；docs/LICENSE-AUDIT.md:7/9/1232/1247（散文与行内代码）；
+  docs/ORACLE-BASELINE.md:3/9/11/122；research/RAWLAB-NOTES.md:39（`/tmp/...` 未动，正确）；
+  evidence/gui/darktable-b-selfcheck.py:2/20、darktable-c-selfcheck.py:8（Python 字符串引号闭合）；
+  evidence/gui/{alcedo,darktable,lightcraft,rawlab}-selfreview-prompt*.md 的工作目录/输出路径行（反引号与「工作目录 <repo>」句式完整）。
+
+(e) 真实路径不外泄 —— FAIL（仅报告文件；提交面干净）
+  用门脚本同款 awk 分类器（从 Scripts/check-local-paths.sh 原样抽出）逐面跑：
+  - 五提交新增行（`git show <sha> | grep '^+'`，共 67,588 行）：`check-local-paths: 0 hit(s) in 0 file(s)`，exit 0。
+  - 五个提交说明（`git log -5 --format=%B`）：0 hit(s)。
+  - 报告 PATH1-REPORT.md（当前未跟踪）：`check-local-paths: 4 hit(s) in 1 file(s)`，exit 1。逐条：
+    E-1 报告:16 —— 真实外置卷名前缀（打码形 `/Volumes/<volume>`）。
+    E-2 报告:17 —— 真实家目录用户名（打码形 `/Users/<user>`）。
+    E-3 报告:19 —— 另一个真实卷名（`/Volumes/<volume>`；该卷名含空格，分类器仍判命中）。
+    E-4 报告:80 —— 真实卷名（`/Volumes/<volume>/*`；改写对照把旧值原样抄回了一侧）。
+    处置建议：这四行改成叙述性说法（例如「真实外置卷前缀」「真实家目录前缀」）或直接用打码形，
+    改后重跑分类器到 0 再提交报告。
+  - M-1（minor）报告:24 / :100 / :117 —— 裸卷名 3 处（无 `/Volumes/` 前缀）。按判据不构成绝对路径（门不判），
+    但同一标识符正是本批要隐藏的对象，建议随 E-1..E-4 一并泛化。
+
+(f) AGENTS.md 占位符说明 —— PASS
+  AGENTS.md:368（Conventions 一节、以「路径占位符」开头的那条）在：列出 `<repo>` / `<dev>` / `<spike>` /
+  `<gpui-spike>` / `<ext>` / `<ext-ssd>` / `<photo-library>` / `<cloud-drive>` / `<volume>` 与 `~`，
+  并写明「真实位置记在未跟踪的 `.work/local-paths.toml`」，同时指向门与例外清单。
+
+(g) 工作树与未跟踪表 —— PASS
+  - `git status --porcelain --untracked-files=no` 输出为空。
+  - `git ls-files --error-unmatch .work/local-paths.toml` 报「did not match any file(s) known to git」，exit 1；
+    该文件未被跟踪，且 .gitignore:88 有条目。
+  - M-2（minor）归档可执行片段替换后不能直接跑：docs/ORACLE-BASELINE.md:122 的 bash 块（`DT=<spike>/refs/dt-master`）
+    位于「方法与命令（可重跑）」节，evidence/gui 下两个 selfcheck.py 的路径常量同样；按占位符政策属预期
+    （文档头已有说明、脚本属归档证据），记录在案不作缺陷。
+
+退出时间：2026-12-14 10:48:16
