@@ -1,0 +1,32 @@
+PASS / 0 error + 0 minor
+
+范围与纪律：只读复审 MGD1 第三轮（终审），工作区 = 仓库根，HEAD = c6ed8c30（c6ed8c306151144965b0bc381e69c80df629269a，父提交 70fe9761）。被审提交 c6ed8c30「fix(scripts): kill the fake cargo's sleep and sync the 40% line」，2 文件 +2/−2。工作树相对 HEAD 零改动（`git status --porcelain --untracked-files=no` 为空）。未跑 cargo build/test/clippy，未跑 22 MP / 61 MP 门，未读图，未联网，未杀任何进程；命令均在仓库根用相对路径跑。跑过：git show/log/rev-parse/status/grep；bash 5.3.0 与 /bin/bash 3.2.57 的 `--version`；两脚本的 `bash -n` 与 `/bin/bash -n`；Scripts/machine-guard-selftest.sh 各一次（bash 5.3 与 /bin/bash 3.2，均 14 项 PASS、rc 0），每次退出后等 3 秒采 `ps -axo pid=,ppid=,command=`；`bash Scripts/machine-guard.sh --monitor-dry-run 1`（rc 0）；`bash Scripts/check-local-paths.sh`（rc 0）；grep（含 `git grep`）。
+
+A. 自测 mid-run 的 fake cargo 改走 kill_tree —— PASS。
+   静态：`Scripts/machine-guard-selftest.sh:21-31` 的 `kill_tree` 先递归 `pgrep -P "$p"` 从最深的子进程往上杀（:23），再 `kill -9 "$p"`（:24）、`disown`、`wait`；`cleanup`（:28-31）遍历 `$pids` 调 `kill_tree` 并删自己的 tmp。调用点两处：:29（cleanup 循环）与 :153（fake cargo 的 mid-run 清理）。`git show c6ed8c30 -- Scripts/machine-guard-selftest.sh` 的 hunk `@@ -150,7 +150,7 @@` 把 `kill -9 "$cargo_pid" 2>/dev/null` 换成 `kill_tree "$cargo_pid"`；:154 的 `wait "$cargo_pid"` 保留（kill_tree 内已 wait，冗余但无害）。
+   全脚本 `grep -n 'kill'`：裸 `kill -9` 仅 :24（kill_tree 函数体内）；其余为 :21/:23/:29/:153 的 kill_tree、:75-78 的 `kill -0` 存在性检查与 :65/:76/:78/:80 的文案匹配；无 pkill / killall。
+   运行核验：`bash Scripts/machine-guard-selftest.sh` → rc 0、14 项 PASS；退出 3 秒后 `ps -axo pid=,ppid=,command=` 无任何 mgd1-guard-selftest 进程、无属于该次运行的 `sleep 30` / `sleep 60`；`/bin/bash Scripts/machine-guard-selftest.sh` → rc 0、14 项 PASS，同样无残留。两轮后 `${TMPDIR}/mgd1-guard-selftest.*` 目录均已删。
+   注：采样里唯一见到的 `sleep 30` 是 `46711 40138 sleep 30`，父进程 40138 = `bash /tmp/tower-dispatch.sh MGD1 38313fbe …MGD1-prompt.md 9000`（本 lane 的塔台轮询），该 sleep 在自测起跑前已存在（跑前 pid 46421、跑后 pid 46711，parent 不变），不是自测残留；按题面「别的 lane 的进程不算」剔除。上一轮遗留的 fake cargo `sleep 30` 孤儿（ppid 变 1 的那位）本轮两跑均未再出现。
+
+B. docs/ORACLE-BASELINE.md §12 第 5 条口径同步 —— PASS。
+   `docs/ORACLE-BASELINE.md:232`（§12 第 5 条，B10-3）现为「runner 的 61 MP 线（`vm_stat` 可用内存 ≥4.5 GiB 且 `vm.swapusage` 已用 <8.5 GB）择机跑，未跑按读数登记。」；上轮遗留的「`memory_pressure` 空闲 ≥40%」已不在。同一份文档 :250（§12 第 6 条，引擎两道门）保持「可用内存 ≥5.0 GiB 且已用 <8.5 GB」，与 `apps/lightamer-cli/tests/ashift_gate.rs` 的 :1381/:1390 ignore 串（`the 61 MP memory line (available memory >= 5.0 GiB, swap used < 8.5 GB)`）一致；基线三道的 ignore 串仍在 :927/:964/:998（`the runner's 61 MP line (available memory >= 4.5 GiB, swap used < 8.5 GB)`，3 处）。
+   `grep -rnE 'GATE_FREE_PERCENT_MIN|free >= *55|free >=55|空闲 ≥40%|free >= *40' apps docs AGENTS.md` → rc 1，零命中。
+   `git grep -n 'GATE_FREE_PERCENT_MIN'` 全跟踪树只命中 `.work/gsd/phases/rust-core/waves/ASH61-REPORT.md:243` 与 `.work/gsd/phases/rust-core/waves/VERIFY.md:3072`——两处都是带日期的历史台账（记录旧 55% 线与 MGD1 的改动），不在题面范围（apps docs AGENTS.md），按 AGENTS.md「历史状态行不可改写」保留，非缺陷。
+   `docs/ORACLE-BASELINE.md:705` 残留的 `memory_pressure` 空闲 61–66% 是历史读数记录（非门线），也不命中上述旧口径模式。
+
+C. 最终树与提交边界 —— PASS。
+   `git rev-parse HEAD` = c6ed8c306151144965b0bc381e69c80df629269a。
+   `git show --name-only --format= c6ed8c30` 恰两行：`Scripts/machine-guard-selftest.sh`、`docs/ORACLE-BASELINE.md`；stat = 2 files changed, 2 insertions(+), 2 deletions(-)，无越界文件。
+   commit message 末行为 `refs #49`（`git log -1 --format=%B | tail` 逐字核对；`%(trailers)` 解析器不把无冒号的 `refs #49` 当 trailer，但正文尾行确为它）。
+   `git status --porcelain --untracked-files=no` 为空（0 行）。
+
+D. 上一轮 PASS 关键项快速回归 —— PASS。
+   - 自测 14 项全过（bash 5.3.0 与 /bin/bash 3.2.57 各一次，rc 0），逐项含：`PASS: a 97 MB Lightamer.app instance is not listed`、`PASS: a 9277 MB Lightamer.app instance is listed`、`PASS: darktable-cli processes outside the tree are not listed`、`PASS: a test binary plus its darktable-cli child is summed (children=1)`、`PASS: a shell-run script takes argv1 as the binary path`、`PASS: dry-run lists dummy-gate as pid=… with children=1`、`PASS: dry-run does not list the independent darktable-cli`、`PASS: dry-run killed nothing`、`PASS: dry-run footer: dry-run: would kill 1 test binaries`、`PASS: a cargo ancestor of the guard is not counted as heavy`、`PASS: a process named cargo blocks the guard on G1`、`PASS: guard passes once cargo is gone`、`PASS: PASS line prints a real swap reading`、`PASS: PASS line prints a real disk reading`。
+   - `bash -n Scripts/machine-guard.sh`、`bash -n Scripts/machine-guard-selftest.sh`、`/bin/bash -n` 同两文件：全部干净。
+   - `bash Scripts/machine-guard.sh --monitor-dry-run 1` → rc 0，末行 `dry-run: would kill 0 test binaries`，匹配 `^dry-run: would kill [0-9]+ test binaries$`。
+   - `bash Scripts/check-local-paths.sh` → `check-local-paths: 0 hit(s) in 0 file(s)`，rc 0。
+   - `grep -rn 'GATE_FREE_PERCENT_MIN' apps docs AGENTS.md` 零命中（同 B）。
+
+汇总：第二轮两条 minor 在 c6ed8c30 均已修——A 的 fake cargo mid-run 清理改走 `kill_tree`（两 shell 实跑无孤儿 sleep，唯一 `sleep 30` 属塔台轮询、跑前已在）；B 的 ORACLE:232 旧 40% 口径已同步为 runner 的 61 MP 线（vm_stat 可用内存 ≥4.5 GiB 且 swap 已用 <8.5 GB）。提交边界干净（2 文件、尾注 refs #49、工作树零改动），D 的回归项全绿。无 error，无 minor。
+
+PASS / 0 error + 0 minor
