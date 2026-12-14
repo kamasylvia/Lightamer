@@ -36,7 +36,7 @@ MCP 32 工具 + turn-taking（其 Agent JSON 0.8.0 才完整，无 MCP）；AI �
 ## 处置建议（待用户裁）
 - **GPL-3.0 可加入参考项目**（第七个；只读纪律同 darktable/Alcedo）：价值点 = 透视校正/Lensfun 数据路线/DNG 导出/配方系统四件的**实现形态参照**（C++ 核 + 四端一致性设计有可读性）。
 - 六真缺口入 `research/UPSTREAM-QUEUE.md`（编号 UQ-R1..R6）待下一特性批裁；推荐优先级 = ①DNG 导出 ②透视校正 ③自动曝光（小件高感知）④Lensfun 数据路线 ⑤续传导出 ⑥配方系统。
-- 本地克隆：`/tmp/rawlab-inspect`（shallow，即弃）；若采纳则正式克隆到 `/Volumes/UNITEK/Documents/Development/RawLab`。
+- 本地克隆：`/tmp/rawlab-inspect`（shallow，即弃）；若采纳则正式克隆到 `<dev>/RawLab`。
 
 ---
 

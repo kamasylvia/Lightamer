@@ -1,6 +1,6 @@
 # Order fixture
 
-Upstream: /Volumes/UNITEK/Documents/Development/Lightamer/../Lightamer-rust-spike/refs/dt-master
+Upstream: <spike>/refs/dt-master
 Commit: 679d594f5d93cde043703ba8ff26873d0e475905 (short 679d594f5d)
 
 Regenerate with (from the workspace root):

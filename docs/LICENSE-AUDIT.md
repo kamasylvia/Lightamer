@@ -4,9 +4,9 @@
 
 > 核查基线（2026-11-26，lane A1）：
 > - 本仓库 HEAD = `a97cd47af6f550009d9bc29a7e61cbc2cbed9b74`（`git rev-parse HEAD` 亲核；计划落盘基线 `1f9c1adb` 已是三提交之前）。
-> - 上游参考树 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master` HEAD = `679d594f5d`（= `release-5.7.0-2234`），A-1 之后参数/顺序/版本一律钉它。
+> - 上游参考树 `<spike>/refs/dt-master` HEAD = `679d594f5d`（= `release-5.7.0-2234`），A-1 之后参数/顺序/版本一律钉它。
 > - rawspeed 钉 `0c16fee7772594e98897bded01fc31bc3409b4cb`（A-6；`git ls-tree HEAD src/external/rawspeed` 亲核与 A-6 一致）。
-> - spike 工作区（只读）：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/Cargo.toml`（Apple 能力）与 `/Volumes/UNITEK/Documents/Development/Lightamer-gpui-spike/viewport/Cargo.toml`（视口）；仓内锁表 `.work/gsd/phases/rust-core/SPIKE-RUST-APPLE-src/Cargo.lock` 与 `.work/gsd/phases/gpui-viewport/src/Cargo.lock` 经逐项比对与外部工作区**零差集**（§4.1）。
+> - spike 工作区（只读）：`<spike>/Cargo.toml`（Apple 能力）与 `<gpui-spike>/viewport/Cargo.toml`（视口）；仓内锁表 `.work/gsd/phases/rust-core/SPIKE-RUST-APPLE-src/Cargo.lock` 与 `.work/gsd/phases/gpui-viewport/src/Cargo.lock` 经逐项比对与外部工作区**零差集**（§4.1）。
 > - 本项目许可证：`GPL-3.0-or-later`，版权持有人 2026-11-26 确认（A-3）。
 
 ---
@@ -1229,7 +1229,7 @@
 
 ## §20 自建基线对照二进制（2026-12-02，lane B5-0，append-only）
 
-- 来源：darktable 提交 `679d594f5d93cde043703ba8ff26873d0e475905`（master，2026-11-22），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块 `0c16fee7772594e98897bded01fc31bc3409b4cb`。从 GitHub 公开仓按提交号浅取（无凭据），装在本机 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d`。
+- 来源：darktable 提交 `679d594f5d93cde043703ba8ff26873d0e475905`（master，2026-11-22），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块 `0c16fee7772594e98897bded01fc31bc3409b4cb`。从 GitHub 公开仓按提交号浅取（无凭据），装在本机 `<spike>/oracle/dt-679d594f5d`。
 - 用途：整条管线（B5 起的 colorin / colorout / gamma 及其后全链）的 CPU 对照；只在开发机当对照工具用，**不进产物、不分发**。它是本机路径上的独立二进制，不被 `lightamer-cli`、`crates/` 或发布物引用。
 - 许可义务：源码构建物随源码受 GPL-3.0-or-later 约束；本仓库只提交钉点文件 `Scripts/oracle-baseline.lock`（版本/提交/选项事实），不提交二进制，也不把它链接进本项目。构建所需依赖全部是本机已有的 Homebrew/系统库，未新增任何 crate，`Cargo.lock` 不变。
 - 构建选项（事实）：`Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，`USE_LIBRAW=ON` + `DONT_USE_INTERNAL_LIBRAW=ON`（系统 LibRaw 0.22.1；该提交关掉 LibRaw 会编译失败），OpenMP 走 `/opt/homebrew/opt/libomp`。细节与验收输出见 `.work/gsd/phases/rust-core/waves/B50-REPORT.md`。
@@ -1244,7 +1244,7 @@
 
 ## §22 自建基线对照二进制换钉至 0217b5f1d5（2026-12-02，lane UP2-b，append-only）
 
-- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01；`git describe` = `release-5.7.0-2346-g0217b5f1d5`），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块 `b94b92bf65996b7364b1f62950578fefea1fd299`（LGPL-2.1-or-later）。从 GitHub 公开仓按提交号浅取（无凭据），装在本机 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5`；旧钉 `dt-679d594f5d` 的构建与安装目录已删除。
+- 来源：darktable 提交 `0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`（master，2026-12-01；`git describe` = `release-5.7.0-2346-g0217b5f1d5`），GPL-3.0-or-later，与本项目同变体；rawspeed 子模块 `b94b92bf65996b7364b1f62950578fefea1fd299`（LGPL-2.1-or-later）。从 GitHub 公开仓按提交号浅取（无凭据），装在本机 `<spike>/oracle/dt-0217b5f1d5`；旧钉 `dt-679d594f5d` 的构建与安装目录已删除。
 - 用途：整条管线（B5 起的 colorin / colorout / gamma 及其后全链）的 CPU 对照；只在开发机当对照工具用，**不进产物、不分发**。它是本机路径上的独立二进制，不被 `lightamer-cli`、`crates/` 或发布物引用。
 - 许可义务：源码构建物随源码受 GPL-3.0-or-later 约束；本仓库只提交钉点文件 `Scripts/oracle-baseline.lock`（版本/提交/选项事实），不提交二进制，也不把它链接进本项目。构建所需依赖全部是本机已有的 Homebrew/系统库，未新增任何 crate，`Cargo.lock` 不变。
 - 构建选项（事实）：`Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，`USE_LIBRAW=ON` + `DONT_USE_INTERNAL_LIBRAW=ON`（系统 LibRaw 0.22.1），OpenMP 走 `/opt/homebrew/opt/libomp`；额外 `-Wno-unused-function`（该提交在 `USE_OPENCL=OFF` 下 `src/develop/tiling.c` 的 OpenCL 专属静态函数触发上游 `-Werror`；只压诊断，不改代码生成与优化/浮点旗标）。细节与验收输出见 `.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`。

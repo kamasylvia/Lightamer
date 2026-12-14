@@ -104,9 +104,9 @@
 
 | 技能 | 正本 | 用途 |
 |---|---|---|
-| `ohmyrust` | `/Users/kamasylvia/.agents/skills/ohmyrust/SKILL.md`（+ `references/`、`scripts/`） | 工作流路由：环境体检、12 条反模式静态扫描；构建缓存 / 快速迭代 / 惯用法与 lint / 移植四类参考知识 |
-| `ponytail` | `/Users/kamasylvia/.agents/skills/ponytail/SKILL.md` | 惰性资深开发纪律：最小完整改动、复用既有结构、不加没人要的抽象与依赖 |
-| `rust-best-practices` | `/Users/kamasylvia/.agents/skills/rust-best-practices/SKILL.md`（+ `references/`） | 惯用写法：借用优先、Option / Result、迭代器、错误处理、测试与文档 |
+| `ohmyrust` | `~/.agents/skills/ohmyrust/SKILL.md`（+ `references/`、`scripts/`） | 工作流路由：环境体检、12 条反模式静态扫描；构建缓存 / 快速迭代 / 惯用法与 lint / 移植四类参考知识 |
+| `ponytail` | `~/.agents/skills/ponytail/SKILL.md` | 惰性资深开发纪律：最小完整改动、复用既有结构、不加没人要的抽象与依赖 |
+| `rust-best-practices` | `~/.agents/skills/rust-best-practices/SKILL.md`（+ `references/`） | 惯用写法：借用优先、Option / Result、迭代器、错误处理、测试与文档 |
 
 - **任务书**：每份执行 lane 的任务书在硬红线第 1 条写明先读这三份并照做，评审实例的任务书同样写明；塔台读预检、审源码、写任务书时也照这三份执行。
 - **冲突时的优先序**：本文件（含下面「本仓边界」）> 任务书 > 技能。技能与本仓规矩冲突时以本仓为准，并在报告的「偏差」节记一笔「技能建议 X，本仓 Y，按 Y」——不改配置，也不静默忽略。
@@ -127,12 +127,12 @@ ohmyrust 是通用工具包，几条默认做法撞在本仓既有的用户裁�
 3. **不装、不配**：`kache` / `sccache` / `cargo-steward` / `cargo-gc` / `mold` / `lld` / Cranelift / `blaze` / `relax` / `nextest` / `llvm-cov` / `mutants` / `hakari` / `machete` / `rust-anything` / `fast-anything` 一概不安装，不写 `RUSTC_WRAPPER`，不换 codegen 后端——这些会改构建指纹，破坏 `CI=1` 与 `[build] incremental = true`（`fdb7a1bf`）钉下来的形态纪律。要用其中哪一个，先报用户裁。
 4. **默认 crate 栈不引入**：`thiserror` / `anyhow` / `clap` / `tokio` / `tracing` / `reqwest` / `blake3` / `rayon` / `camino` / `tempfile` / `rune` 只是参考；`Cargo.lock` 不许因技能而变。
 5. **移植方法不变**：上游算法进本仓走对照架（`crates/lightamer-oracle` 逐字片段）+ 逐位门，不用 `references/porting-to-rust.md` 的录制回放工具。
-6. **本机调用陷阱**：`~/.agents` 是软链（→ `~/Documents/Developments/agents/global`），ohmyrust 的脚本经软链路径**直接**调用时「是不是主模块」的判断失配——**什么都不做却返回 0**。一律经分发器调用：`node /Users/kamasylvia/.agents/skills/ohmyrust/scripts/ohmyrust.mjs <audit|doctor|clean|init> …`。塔台的 shell 有 Mimosa 钩子，个别 `node <脚本>` 命令会被拦：被拦就记「未跑 + 原因」，不换写法绕过。
+6. **本机调用陷阱**：`~/.agents` 是软链（→ `~/Documents/Developments/agents/global`），ohmyrust 的脚本经软链路径**直接**调用时「是不是主模块」的判断失配——**什么都不做却返回 0**。一律经分发器调用：`node ~/.agents/skills/ohmyrust/scripts/ohmyrust.mjs <audit|doctor|clean|init> …`。塔台的 shell 有 Mimosa 钩子，个别 `node <脚本>` 命令会被拦：被拦就记「未跑 + 原因」，不换写法绕过。
 7. **不建 `.ohmyrust/` 目录**：豁免与处置写进 lane 报告，不进仓库文件。
 
 ## 样张与测试供件（2026-10-26 用户登记）
 
-- **用户实拍 RAW 库（样张主源）**：`/Volumes/UNITEK/Cloud Drive/QSync/Medias/Photos/Workspace`——**3.7TB / 52,296 张 Sony ARW**（2026-10-26 实测），五类目录 = 摄影会/旅行/展会/约拍/扫街。用途映射：**约拍 ≈ 人脸/人像样张**（磨皮 pore-level 走查）·**展会/扫街 ≈ 高 ISO 暗光样张**（denoise torture）·**摄影会/展会 ≈ 多主体样张**（instance 浮层）。**隐私红线：用户个人照片——只读本机走查/golden 派生，永不入 git、永不外发、永不入 evidence 私仓**（README Sample images 政策同源）。
+- **用户实拍 RAW 库（样张主源）**：`<photo-library>`——**3.7TB / 52,296 张 Sony ARW**（2026-10-26 实测），五类目录 = 摄影会/旅行/展会/约拍/扫街。用途映射：**约拍 ≈ 人脸/人像样张**（磨皮 pore-level 走查）·**展会/扫街 ≈ 高 ISO 暗光样张**（denoise torture）·**摄影会/展会 ≈ 多主体样张**（instance 浮层）。**隐私红线：用户个人照片——只读本机走查/golden 派生，永不入 git、永不外发、永不入 evidence 私仓**（README Sample images 政策同源）。
 - **Rust 重写的演示样张（2026-12-07 用户指定）**：取 `旅行` 目录的实拍，只读。仓库里的演示脚本与 evidence 仍用 CC0 样张；实拍只在塔台本机跑，派生物落仓库外（`~/Pictures/Lightamer/`），不入 git、不发云端（omp / pi / vision 都不读，塔台自己也不看图）。做法先例 = `.work/gsd/phases/rust-core/waves/VERIFY.md`「B10 留问的用户裁决」。
 - **CC0 机器样张（Fixtures 套件腿）**：`~/Library/Application Support/Lightamer/TestRAW/`（首选腿，六样本全数在位）+ 回落腿 repo `.work/plans/01-05/samples/`；下载配方 = `phases/01-foundation-app-skeleton-capability-spikes/evidence/01-05/download.sh`（raw.pixls.us，13 URL）。选样规则 = `Tests/LightamerTests/Fixtures.swift`（`LIGHTAMER_RAW_SAMPLES_DIR` env 可覆盖；搜索序 env → AppSupport → repo）。
 - **仍缺**：ColorChecker 物理色卡实拍（采集路径登记 = `phases/evidence-legacy/plans/02-04/colorchecker-acquisition.md`）。
@@ -346,14 +346,14 @@ Lightamer 是一个 **macOS 独占的 Alcedo Studio 克隆**（**2026-09-27 用�
 
 ### Darktable reference sources inspected (local)
 
-- `/Volumes/external volume/Documents/Development/darktable/src/iop/` — 96 iop modules (counted). Key files for Metal porting: `demosaic.c`, `denoiseprofile.c`, `filmicrgb.c`, `sigmoid.c`, `colorbalancergb.c`, `colorzones.c`, `channelmixerrgb.c`, `toneequal.c`, `diffuse.c`, `lens.cc`, `cacorrect.c`, `cacorrectrgb.c`, `sharpen.c`, `rgbcurve.c`, `rgblevels.c`, `retouch.c`, `liquify.c`, `lut3d.c`.
-- `/Volumes/external volume/Documents/Development/darktable/data/kernels/` — OpenCL `.cl` kernels that port line-by-line to Metal Shading Language: `demosaic_rcd.cl`, `demosaic_ppg.cl`, `demosaic_markesteijn.cl`, `demosaic_vng.cl`, `denoiseprofile.cl`, `nlmeans.cl`, `filmic.cl`, `sigmoid.cl`, `colorbalancergb.cl` (in `extended.cl`), `locallaplacian.cl`, `guided_filter.cl`, `diffuse.cl`, `sharpen.cl`, `lut3d.cl`, `basic.cl` (CA, hot pixels), `atrous.cl`, `gaussian.cl`, `blendop.cl`.
-- `/Volumes/external volume/Documents/Development/darktable/src/common/colorspaces.c` — reference for ICC profile matrices (ProPhoto, Rec2020, Rec709 primaries) and ColorSync-equivalent conversions.
-- `/Volumes/external volume/Documents/Development/darktable/src/develop/pixelpipe.c` — reference for the iop pipeline order and cache/tile architecture (maps to a Metal command-buffer pipeline).
+- `<dev>/darktable/src/iop/` — 96 iop modules (counted). Key files for Metal porting: `demosaic.c`, `denoiseprofile.c`, `filmicrgb.c`, `sigmoid.c`, `colorbalancergb.c`, `colorzones.c`, `channelmixerrgb.c`, `toneequal.c`, `diffuse.c`, `lens.cc`, `cacorrect.c`, `cacorrectrgb.c`, `sharpen.c`, `rgbcurve.c`, `rgblevels.c`, `retouch.c`, `liquify.c`, `lut3d.c`.
+- `<dev>/darktable/data/kernels/` — OpenCL `.cl` kernels that port line-by-line to Metal Shading Language: `demosaic_rcd.cl`, `demosaic_ppg.cl`, `demosaic_markesteijn.cl`, `demosaic_vng.cl`, `denoiseprofile.cl`, `nlmeans.cl`, `filmic.cl`, `sigmoid.cl`, `colorbalancergb.cl` (in `extended.cl`), `locallaplacian.cl`, `guided_filter.cl`, `diffuse.cl`, `sharpen.cl`, `lut3d.cl`, `basic.cl` (CA, hot pixels), `atrous.cl`, `gaussian.cl`, `blendop.cl`.
+- `<dev>/darktable/src/common/colorspaces.c` — reference for ICC profile matrices (ProPhoto, Rec2020, Rec709 primaries) and ColorSync-equivalent conversions.
+- `<dev>/darktable/src/develop/pixelpipe.c` — reference for the iop pipeline order and cache/tile architecture (maps to a Metal command-buffer pipeline).
 
 ### Project context
 
-- `/Volumes/external volume/Documents/Development/Lightamer/.work/gsd/PROJECT.md`
+- `<repo>/.work/gsd/PROJECT.md`
 
 <!-- GSD:stack-end -->
 
@@ -365,6 +365,7 @@ Lightamer 是一个 **macOS 独占的 Alcedo Studio 克隆**（**2026-09-27 用�
 - 用户面向输出（问题、解释、状态总结）使用中文；代码、API 名称、文件路径、技术术语保持英文。
 - 每轮对话完成后，如有需要，更新 `.work/TODO.md` 和 AGENTS.md（继承自全局指南；TODO/LESSONS 真身在 `.work/` 下，**根目录不留垫片**——2026-09-28 用户裁决，引用一律写 `.work/` 真路径）。
 - **跟踪文件里不写本机绝对路径（2026-12-14 用户裁决：新旧文件都收紧）**：仓库是公开的，`/Volumes/<卷名>/…`、`/Users/<用户名>/…`、`/private/var/folders/…`、`/var/folders/…` 这类只对这一台机器成立的路径不进跟踪文件，新写的报告、任务书、日志一律用仓库相对路径或 `~/…`；读上游与参考项目写「钉版 `refs/dt-master` 的 `<路径>`」这种说法，不抄本机前缀。通用的前缀示例（`/Volumes/X/…`、`/Users/someone` 这种讲规则的占位）不算。存量按同一条规则清扫；清扫用的对照表与检查脚本由 lane 落地（B15 波前的 PATH 批）。
+- **路径占位符**：`<repo>`（本仓库根）、`<dev>`（开发目录）、`<spike>` / `<gpui-spike>`（两个 spike 工作区）、`<ext>`（外置卷）、`<ext-ssd>`（外置 SSD 卷）、`<photo-library>`（照片库根）、`<cloud-drive>`（云盘）、`<volume>`（任意挂载卷）与 `~`（家目录）是本机路径的占位符；真实位置记在未跟踪的 `.work/local-paths.toml`。检查门 = `Scripts/check-local-paths.sh`（例外 = `Scripts/local-paths-allow.txt`）。
 
 ### 项目台账 = GitHub issues（2026-11-24 用户指令）
 
@@ -391,13 +392,13 @@ Lightamer 是一个 **macOS 独占的 Alcedo Studio 克隆**（**2026-09-27 用�
 
 ### 参考项目（2026-10-21 瘦身：条目 = 路径/许可/定位/正本指针；增量细节在各 NOTES 正本）
 
-- **Darktable**（`/Volumes/UNITEK/Documents/Development/darktable`；GPL-3.0，同许可复制可用）— iop 算法 / OpenCL kernel→Metal 移植 / pixelpipe / 色彩管理源码参考。上游增量登记（2026-10-13 spektrafilm 族 16 commits = M8 FSIM 质量参考）见 `.work/gsd/phases/m3-2-fsim-research/RESEARCH-NOTES.md`。
-- **Alcedo Studio**（`/Volumes/UNITEK/Documents/Development/AlcedoStudio`；GPL-3.0，同许可复制可用）— **功能对标正本**（UI/QML `alcedo_studio/src/ui/`、解码算子 `src/decoders/`、实机对照 `/Applications/AlcedoStudio.app`）。parity 正本 = `.work/gsd/research/ALCEDO-PARITY-2026-10.md`。
-- **yiyin / 壹印**（`/Volumes/UNITEK/Documents/Development/yiyin`；GPL-3.0，自维护分叉 > 上游 ggchivalrous）— 印框/水印面板功能对齐参考。
-- **Lumen RAW**（`/Volumes/UNITEK/Documents/Development/lumen-raw`；MIT，可复制带归属）— 五采纳先例（深度/Mertens/全景/超分 UX/推理隔离）；1.7.0/2.0.x 增量 + UQ-LU1..LU5 正本 = `.work/gsd/research/LUMEN-RAW-NOTES.md`。
-- **SpektraLab**（`/Volumes/UNITEK/Documents/Development/SpektraLab`；GPL-3.0 代码 + CC BY-SA 4.0 资产）— 胶片模拟/宽容度 UX/CLI+MCP 三前门参考（M3/M8 基建来源）。正本 = `.work/gsd/research/SPEKTRALAB-NOTES.md`。
-- **LightCraft**（`/Volumes/UNITEK/Documents/Development/lightcraft`；MIT OR Apache-2.0）— LR clean-room Rust 复刻：MCP 单写者锁/UltraHDR 纯 Rust/量化对标方法论。正本 = `.work/gsd/research/LIGHTCRAFT-NOTES.md`。
-- **RawLab**（`/Volumes/UNITEK/Documents/Development/RawLab`；GPL-3.0，同许可复制可用）— 跨四平台 C++ 核 RAW 显影器（AI 辅助高频迭代）。UQ-R1..R6 正本 = `research/RAWLAB-NOTES.md`。
+- **Darktable**（`<dev>/darktable`；GPL-3.0，同许可复制可用）— iop 算法 / OpenCL kernel→Metal 移植 / pixelpipe / 色彩管理源码参考。上游增量登记（2026-10-13 spektrafilm 族 16 commits = M8 FSIM 质量参考）见 `.work/gsd/phases/m3-2-fsim-research/RESEARCH-NOTES.md`。
+- **Alcedo Studio**（`<dev>/AlcedoStudio`；GPL-3.0，同许可复制可用）— **功能对标正本**（UI/QML `alcedo_studio/src/ui/`、解码算子 `src/decoders/`、实机对照 `/Applications/AlcedoStudio.app`）。parity 正本 = `.work/gsd/research/ALCEDO-PARITY-2026-10.md`。
+- **yiyin / 壹印**（`<dev>/yiyin`；GPL-3.0，自维护分叉 > 上游 ggchivalrous）— 印框/水印面板功能对齐参考。
+- **Lumen RAW**（`<dev>/lumen-raw`；MIT，可复制带归属）— 五采纳先例（深度/Mertens/全景/超分 UX/推理隔离）；1.7.0/2.0.x 增量 + UQ-LU1..LU5 正本 = `.work/gsd/research/LUMEN-RAW-NOTES.md`。
+- **SpektraLab**（`<dev>/SpektraLab`；GPL-3.0 代码 + CC BY-SA 4.0 资产）— 胶片模拟/宽容度 UX/CLI+MCP 三前门参考（M3/M8 基建来源）。正本 = `.work/gsd/research/SPEKTRALAB-NOTES.md`。
+- **LightCraft**（`<dev>/lightcraft`；MIT OR Apache-2.0）— LR clean-room Rust 复刻：MCP 单写者锁/UltraHDR 纯 Rust/量化对标方法论。正本 = `.work/gsd/research/LIGHTCRAFT-NOTES.md`。
+- **RawLab**（`<dev>/RawLab`；GPL-3.0，同许可复制可用）— 跨四平台 C++ 核 RAW 显影器（AI 辅助高频迭代）。UQ-R1..R6 正本 = `research/RAWLAB-NOTES.md`。
 - **lensfun 子模块的钉子（2026-12-14 用户裁决：上游有更新就追）**：与 darktable 的「钉死不追」不同，`external/lensfun` 跟上游。12-14 读数：钉的是 `101c745e`（v0.3.4，2023-07-12；darktable 钉版自己不带 lensfun 子模块——它的 `src/external/` 下只有 rawspeed、LibRaw、OpenCL 等几项，对照架链接的是系统里的 lensfun，本机是 Homebrew 的、容器里是发行版的包，那份库数据与 v0.3.4 是否一致由 LF2-R 先核实）；上游最新的发布仍是 v0.3.4，但 `master` 已到 `f6becae1`（2026-12-07，库版本 0.3.99），比钉子多 3389 个提交，而且钉子不在 master 的历史上——`release_0.3.x` 维护线上有 62 个提交是 master 没有的；`libs/lensfun`（`database.cpp`、`lens.cpp`、`mod-coord.cpp`、新增 `mod-pc.cpp`）与库数据都大改。换钉作为一波来做：先研究（API、构建、库数据对样张镜头的影响），再换钉、重验 LF1 的进程级锁、重跑镜头门；对照二进制仍按 darktable 钉版子模块构建，两边库数据不同导致的门差要如实报，不放宽门。
 
 ### Phase 2 架构增量（2026-09-19，Plan 02-06 签核批）

@@ -6,7 +6,7 @@
 #
 # 生成/核对命令（2026-11-26）：
 #   cargo metadata --locked --offline --format-version 1 \
-#     --manifest-path /Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/Cargo.toml \
+#     --manifest-path <spike>/Cargo.toml \
 # 本清单 = 双 spike 并集 854 个 (name, version) 的 license 去重（36 种），
 # 减去例外清单覆盖的 1 种（Apache-2.0 OR GPL-2.0-only，见 licenses-exceptions.txt），
 # 加上 1 种已登记的未来依赖（(MIT OR Apache-2.0) AND IJG，jpeg-encoder，见审计表 §5）。

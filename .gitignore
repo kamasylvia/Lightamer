@@ -83,3 +83,6 @@ __pycache__/
 # Rust workspace (A2): build tree never enters git.
 /target/
 **/*.rs.bk
+
+# Local path table for the tracked-file rule (AGENTS.md Conventions); never commit.
+.work/local-paths.toml

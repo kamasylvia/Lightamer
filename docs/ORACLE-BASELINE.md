@@ -1,12 +1,14 @@
 # ORACLE-BASELINE — 官方对照包 5.6.2 与钉点 `679d594f5d` 的差异报告（A5）
 
+> 占位符：`<spike>` 指 spike 工作区（Lightamer-rust-spike），`<repo>` 指本仓库根；真实位置记在未跟踪的 `.work/local-paths.toml`。
+
 > **现状（2026-11-29，改法 A-29，收回 A-16）**：转写的钉子是 **`679d594f5d`**。四个头段模块（rawprepare、hotpixels、temperature、highlights）由 UP1-a/b/c 从 `release-5.7.0` 追到了这个提交，对照架的片段全部在它上面（`tools/extract.sh --pincheck`）；以后每个模块直接从它转写。用户定的规矩：上游的改动要跟，只跟影响像素和提交数据的，界面和 OpenCL 的不跟。
 >
 > **连带**：下面的结论（官方包 5.6.2 和 5.7.0 在 21 个模块上逐字节相同）只对夹具的写法成立。官方包 5.6.2 的行为和 `679d594f5d` 不一样了——temperature 和 highlights 的参数布局在 master 上变了（v5）。**整条管线对照用的 darktable 必须是用 `679d594f5d` 的源码自己构建的那一份**，B5 之前做；给那一份写夹具时按 `679d594f5d` 的参数布局写，不按下文 5.6.2 的布局写。
 >
-> **2026-12-02 追加（B5-0）**：已就位。基线源码（`679d594f5d93cde043703ba8ff26873d0e475905`，rawspeed `0c16fee777`）自建在本机内置盘，前缀 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-679d594f5d`，二进制 `bin/darktable-cli`；CMake `Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，OpenMP 走 `/opt/homebrew/opt/libomp`，系统 LibRaw 0.22.1（该提交关 `USE_LIBRAW` 编不过，见 `B50-REPORT.md`）。`darktable-cli --version` 输出 `darktable 679d594`。构建日期 2026-12-02；钉点写在 `Scripts/oracle-baseline.lock`。只当开发对照工具，不进产物、不分发。**浮点身份（A-32.1）**：这份二进制用的是上游 Release 的旗标——C 与 C++ 都是 `-O3 -ffast-math -fno-finite-math-only`，C 另带 `_DARKTABLE_RELEASE`（C++ 没有）；在这个提交上去马赛克没有按目标的例外。对照架则是严格编译加片段里的 pragma。**所以模块级门以对照架为准，整链门以这份二进制为准并走容差门；比的是像素，不是文件**（PNG 的 iCCP 块带当前时间，文件级比较永远不等）。跑它的写法：16 位 PNG 用 `--core --conf plugins/imageio/format/png/bpp=16`，线程数 `--threads N` 必须紧跟 `--core`。
+> **2026-12-02 追加（B5-0）**：已就位。基线源码（`679d594f5d93cde043703ba8ff26873d0e475905`，rawspeed `0c16fee777`）自建在本机内置盘，前缀 `<spike>/oracle/dt-679d594f5d`，二进制 `bin/darktable-cli`；CMake `Release`，`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`，OpenMP 走 `/opt/homebrew/opt/libomp`，系统 LibRaw 0.22.1（该提交关 `USE_LIBRAW` 编不过，见 `B50-REPORT.md`）。`darktable-cli --version` 输出 `darktable 679d594`。构建日期 2026-12-02；钉点写在 `Scripts/oracle-baseline.lock`。只当开发对照工具，不进产物、不分发。**浮点身份（A-32.1）**：这份二进制用的是上游 Release 的旗标——C 与 C++ 都是 `-O3 -ffast-math -fno-finite-math-only`，C 另带 `_DARKTABLE_RELEASE`（C++ 没有）；在这个提交上去马赛克没有按目标的例外。对照架则是严格编译加片段里的 pragma。**所以模块级门以对照架为准，整链门以这份二进制为准并走容差门；比的是像素，不是文件**（PNG 的 iCCP 块带当前时间，文件级比较永远不等）。跑它的写法：16 位 PNG 用 `--core --conf plugins/imageio/format/png/bpp=16`，线程数 `--threads N` 必须紧跟 `--core`。
 >
-> **2026-12-02 追加（UP2-b）**：整条管线对照的自建二进制已换钉到 **`0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`**（rawspeed `b94b92bf65996b7364b1f62950578fefea1fd299`），前缀 `/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/oracle/dt-0217b5f1d5`，`bin/darktable-cli --version` 输出 `darktable 0217b5f`。同一 Release 配方（`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、系统 LibRaw 0.22.1）；该提交把按目标严格浮点落了地：`colorin` / `demosaic` / `cacorrect` / `channelmixerrgb` 的编译行末尾带 `-fno-fast-math -ffp-contract=off`，`highlights` 带 `-fno-fast-math`，而 `colorout` / `gamma` 仍是全局 `-O3 -ffast-math -fno-finite-math-only`——B5-2 的整链门要按这个事实分模块定口径。`_DARKTABLE_RELEASE` 仍只进 C 编译行（C++ 0/105），`dt_fast_hypotf` 已收成单 `sqrtf` 腿。A7R5 主样张默认链、16 位 PNG、单线程对单线程：新钉 vs 旧钉 `679d594f5d` 共 61,005,568 像素，2,459,539 个像素有差（4.03%）；183,016,704 个样本里 2,499,883 个不同（1.37%），其中 99.97% 的差异样本恰为 ±1 LSB16（2,499,224 个），`mean_abs=0.0137 LSB16`，`max_abs=817 LSB16`（仅 133 个像素有任一通道 >16，散在边缘）——整链门必须走容差门，不能逐字节比。新钉自身多线程两跑与单线程一跑 IDAT 逐字节相同；旧钉输出与 B5-0 五跑逐字节可复现（IDAT 前缀 `1c1439daf64cff18`）。旧钉的构建/安装目录已在收尾删除。详见 `.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`。
+> **2026-12-02 追加（UP2-b）**：整条管线对照的自建二进制已换钉到 **`0217b5f1d5cf325ef68fbc29a9afe73fac4f09e2`**（rawspeed `b94b92bf65996b7364b1f62950578fefea1fd299`），前缀 `<spike>/oracle/dt-0217b5f1d5`，`bin/darktable-cli --version` 输出 `darktable 0217b5f`。同一 Release 配方（`USE_OPENCL=OFF`、`USE_LUA=OFF`、`USE_XCF=OFF`、系统 LibRaw 0.22.1）；该提交把按目标严格浮点落了地：`colorin` / `demosaic` / `cacorrect` / `channelmixerrgb` 的编译行末尾带 `-fno-fast-math -ffp-contract=off`，`highlights` 带 `-fno-fast-math`，而 `colorout` / `gamma` 仍是全局 `-O3 -ffast-math -fno-finite-math-only`——B5-2 的整链门要按这个事实分模块定口径。`_DARKTABLE_RELEASE` 仍只进 C 编译行（C++ 0/105），`dt_fast_hypotf` 已收成单 `sqrtf` 腿。A7R5 主样张默认链、16 位 PNG、单线程对单线程：新钉 vs 旧钉 `679d594f5d` 共 61,005,568 像素，2,459,539 个像素有差（4.03%）；183,016,704 个样本里 2,499,883 个不同（1.37%），其中 99.97% 的差异样本恰为 ±1 LSB16（2,499,224 个），`mean_abs=0.0137 LSB16`，`max_abs=817 LSB16`（仅 133 个像素有任一通道 >16，散在边缘）——整链门必须走容差门，不能逐字节比。新钉自身多线程两跑与单线程一跑 IDAT 逐字节相同；旧钉输出与 B5-0 五跑逐字节可复现（IDAT 前缀 `1c1439daf64cff18`）。旧钉的构建/安装目录已在收尾删除。详见 `.work/gsd/phases/rust-core/waves/UP2b-REPORT.md`。
 >
 > **2026-12-01 追加（A-31.1，效期标注，不改上面任何已发布结论）**：上游基线树已到 `bca8212f62`（+96 提交）。其中 `0b0c303c75` 删掉了 `src/iop/demosaicing/rcd.c` 与 `capture.c` 的 `#pragma GCC optimize ("fp-contract=fast","finite-math-only","no-math-errno")`，`5dda313b3c` 删掉了 `src/common/box_filters.cc` 的 `"fast-math"`；`src/common/math.h` 的 `mixf` 改成 `a==0→x / a==1→y / 否则 fmaf`，`scharr_gradient` 从 `hypotf(gx,gy)` 改成 `sqrt(gx*gx+gy*gy)`。**我们的对照架 `demosaic_rcd.inc` 与 `highlights_boxmean_tpl.inc` 是原样抽的、分数仍在开 fast-math，所以 B4-1 的「63 道门最大差 0」对 `679d594f5d` 成立、对上游当前 master 不成立。** 下次换钉子时：清零 `bca8212f62` 的 rawspeed 子模块（`b94b92bf6`），重抽这两条片段（行号下移 7/5 行，清单整批重算），并重跑 RCD 与 segbased 的门。rawspeed 换版只动 17 处相机数据（Hasselblad/Canon 老机型），A7R5 不受影响，但 `cameras.xml` 要重取。
 >
@@ -25,7 +27,7 @@
 | 5.7.0 | 源码标签（无官方 macOS 包） | `e5330da743` | 2026-06-19 |
 | master | 参数/顺序钉点（A-1） | `679d594f5d` | 2026-11-22 |
 
-源码树：`/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master`。
+源码树：`<spike>/refs/dt-master`。
 
 ## §2 21 模块总表（第 0 期，`CORE-DESIGN-TABLES.md` T2 口径去 `clipping`）
 
@@ -117,7 +119,7 @@
 ## §7 方法与命令（可重跑）
 
 ```bash
-DT=/Volumes/UNITEK/Documents/Development/Lightamer-rust-spike/refs/dt-master
+DT=<spike>/refs/dt-master
 # 版本号
 git -C $DT show release-5.6.2:src/iop/exposure.c | grep DT_MODULE_INTROSPECTION
 # 结构体对照（brace-matched 抽取 + 归一化哈希，脚本 /tmp/abl_parse.py）
