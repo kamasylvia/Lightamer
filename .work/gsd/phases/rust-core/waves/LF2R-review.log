@@ -1,0 +1,33 @@
+PASS / 1 error + 4 minor
+
+复审对象：`.work/gsd/phases/rust-core/waves/LF2-RESEARCH.md`（293 行）· 基线 `9119c515` · 子模块 `external/lensfun` @ `101c745e`（工作树干净）· 上游 `origin/master` = `f6becae1`
+
+[已修] error-1（§4）：master `include/lensfun/lensfun.h.in:2445-2452` 是内联 `struct lfCallbackData`，2447 行 `virtual ~lfCallbackData() {}`，2450-2451 是两个比较算子；§4 已改为「master 把该类收进头文件内联定义，已带虚析构，修复在场」。
+[ERROR] error-1 残留（§0 Q4，第 16 行）：摘要仍写「`3226f758` 的 `lfCallbackData` 类在 master 已不存在」——与 §4 新正文及源码（2445 行有该 struct）直接矛盾。§4 已改对，摘要未同步；应改为「内联且带虚析构」。
+[已修] error-2（§4 路径账目）：自跑 `rev-list --count origin/master..101c745e -- <path>` 得 data/db 34、libs 1 + include 1、apps 4、cmake/ 2、根 `CMakeLists.txt` 10、tools 1、docs 2、tests 2、ChangeLog 6（其中 `65050965` 同改根 CMakeLists，已归入构建类）；互斥归类 34+2+1+4+12+2+1+5+1 = 62，merge 1 条（`60d94578`），与报告逐项一致，无漏项。
+[已修] error-3（§2.3 内插位置）：master `libs/lensfun/mod-coord.cpp:152` 是 `InterpolateDistortion`、`mod-subpix.cpp:102` 是 `InterpolateTCA`、`mod-color.cpp:146` 是 `InterpolateVignetting`，构造期另有 `modifier.cpp:72-75`（`RealFocal`）；原「`modifier.cpp:125-260`」已删（master 该文件全文仅 154 行）。
+[已修] error-4（§2.3/§10 priority）：比较器在 `include/lensfun/lensfun.h.in:2454-2461`，容器是 `:2571-2575` 的三个 `std::multiset`；§10 已写明「同 priority 的回调按插入序，所以『顺序不影响结果』只在 priority 各不相同时成立」；旧引 `modifier.cpp:146-160` 已删（grep 零命中）。
+[已修] error-5（§6.1/§6.2(b) dt 重建）：`0217b5f1d5:src/iop/lens.cc:60-63` 确为 `#if LF_VERSION >= 0.3.95` / `#define LF_0395` / `#error ...`；`:1025-1046` 是 LF_0395 的 0.3.95 API 分支（`new lfModifier(crop,w,h,format,reverse)` + `Enable*(lens,focal,…)`）；`:1049` 的 `mod->Initialize(...)` 在 `#else`（当前 0.3.4 走的路）；(b) 已改成「去掉 `#error` + 把 LF_0395 分支迁到 0.3.99 API」，与 master ctor 7 参（`lensfun.h.in:2138`）、无参 `EnableDistortionCorrection()`/`EnableTCACorrection()`（`mod-coord.cpp:149`、`mod-subpix.cpp:99`）一致。
+[已修] error-6（§4 脚本路径）：`apps/lensfun-update-data` 在 pin 与 master 都存在（`ls-tree`：pin `01de313a`、master `b363c3f9`），master `apps/CMakeLists.txt:15-18` 仍安装它；master 缺的是 `tools/lensfun_convert_db_v2_to_v1.py`（仅 pin 有）。报告已按此改写。
+
+[已修] minor-1 const 签名：pin:154 与 master:169 同为 `const char *lf_mlstr_get (const lfMLstr str)`，逐字相同；报告已改为「签名逐字相同」。
+[已修] minor-2 enable 返回类型：master:2713/2716/2719/2722 均为 `int`，2726 `lf_modifier_enable_projection_transform` 为 `cbool`；报告已按「前四 int、projection cbool」写。
+[已修] minor-3 单层目录：`database.cpp:104-157` 是 `g_dir_open` + `g_pattern_match("*.xml")` 的单层遍历，不递归；报告已写「单层、不递归」。
+[已修] minor-4 1586/1623：`lf_db_load_data` 定义在 `database.cpp:1586`、`lf_db_find_lenses_hd` 在 1623；§1.1 表与 §2.1 均已是这两个数。
+[已修] minor-5 mod-pc 行号：`libs/lensfun/CMakeLists.txt:5`（`mod-coord-sse.cpp mod-coord.cpp mod-pc.cpp`）；报告已改 :5。
+[已修] minor-6 Q1 计数：§0 现写「21 个 extern + 3 个只读 entry 结构 + 1 个我方构造的 `lfLensCalibTCA` 镜像 + 6 组常量」，与 §1.1（21 行）/§1.2（3 只读 + 1 镜像）/§1.3（lfError、lfTCAModel、lfPixelFormat、lfLensType、LF_MODIFY、LF_SEARCH 共 6 组）一致。
+[已修] minor-7 glib 出处：报告不再写「2.26 起」；两版根 `CMakeLists.txt` 都是 `FIND_PACKAGE(GLIB2 REQUIRED)`，`cmake/modules/FindGLIB2.cmake` 走 `PKG_SEARCH_MODULE(GLIB2 glib-2.0)`，已改为「版本由 pkg-config 决定」。
+[MINOR] minor-8 14 个编译单元：数字 14 已写上，但解释「13 个 `.cpp` + 生成头触发的同一目标」不成立——master `libs/lensfun/CMakeLists.txt:2-7` 列了 14 个 `.cpp`（含 `mod-pc.cpp`），lane 构建目录恰有 14 个 `*.cpp.o`，没有额外的「生成头目标」。
+[已修] minor-9 樱桃摘计数：显式写 “Cherry picked” 的只有 `8b019d76`、`99f636a7`；`843b75ad` 是 “Pull in converted database files from master commit 75f41548…” 的第三条数据来源；报告已点名，不再笼统写「3 条」。
+[已修] minor-10 numeric_limits 行号：master `lens.cpp:173-174`（`GuessParameters` 内两行 `std::numeric_limits`，171 是函数签名、172 是 `{`）。
+[MINOR] minor-11 ci-setup 行号：包清单在 `Scripts/ci-setup.sh:30-32`（29 是 `apt-get update`）。§6.1 已改成 29-32（起点仍是 update），但 §8 Lane C 与 §9 第 2 条仍写 23-29——该区间只有 echo/注释/update，不含包清单；三处应统一为 30-32。
+[MINOR] minor-12 lens_link 行号：文件共 93 行；`notices` 断言在 79-82，`assert_ne!(output, input)` 在 92；报告引 `:83-86/113-114`（83-86 是输入构造，113-114 已超出文件尾）。口径（不是 oracle 门、不重记 golden）已改对，只差行号。
+[已修] minor-13 cpuid g_mutex 措辞：两版 lock 行同号（16/18/20/22/68/70/109/111/113/115/183/185），pin→master 的 diff 只有 `#if defined (_MSC_VER)` 加 `&& !defined(_M_ARM64)` 一行；报告已改为「`g_mutex` 在 pin 就有」，不再说「新增」。
+
+[MINOR]（新）§0 Q4 与 §4 末句仍写「11 条构建/打包」「11 条 CMake/打包」，而 §4 的按路径归类是「构建 12（根 CMakeLists 10 + cmake/ 2）」。62 的分解本身已自洽；若把 `65050965`（版本号 + ChangeLog）归「发布簿记」，则应写成 11+6，否则两处 11 应为 12——同一批提交在同一节里出现 11/12 两个数，需统一或注明差异。
+
+[核过] §0 其余摘要与正文一致：Q1（21/3/1/6）、Q2（120→112、TCA 32→64）、Q3（configure 2.3 s、make 4.89 s、172 MB）、Q5（22 MP ~9.7 px、61 MP ~19.8 px，与 §5.3 的 9.73/19.77 同量级）、Q6（lens.cc:1049）、Q7（auxfun.cpp:20-22）均与 §1-§10 对应。
+[核过] 路径卫生：`grep -nE '/(Volumes|Users|private/var|var/folders)/'` 对报告 rc=1（零命中）。
+[核过] 改稿未再引入旧引用：`9 组`、`4 个只读`、`modifier.cpp:146`、`modifier.cpp:125-260`、`2.26`、`13 个 TU`、`171-172` 均已零命中。
+
+收工：2026-12-14 13:49。跑过的命令：`git -C external/lensfun show|log|rev-list --count|ls-tree|diff`（头文件 2445-2580、mod-coord/mod-subpix/mod-color/modifier/database/lens/cpuid、apps/CMakeLists、libs/CMakeLists）、`git -C ../darktable show 0217b5f1d5:src/iop/lens.cc`（55-70/1018-1055）、`nl|sed` 读 `Scripts/ci-setup.sh`、`crates/lightamer-iop-geom/src/modules/lens/{mod.rs,params.rs}`、`apps/lightamer-cli/tests/lens_link.rs`、`ls /tmp/lf2r-build/master/build/libs/lensfun/CMakeFiles/lensfun.dir/*.o`、`grep` 查报告残留引用与绝对路径、`git status` 核子模块与报告状态。
