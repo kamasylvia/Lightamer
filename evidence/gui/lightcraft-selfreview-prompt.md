@@ -4,8 +4,8 @@
 
 ## 输入（只准读这些）
 
-- 报告：`/Volumes/UNITEK/Documents/Development/Lightamer/.work/gsd/phases/rawspeed-backend/GUI-lightcraft.md`
-- CSV：`/Volumes/UNITEK/Documents/Development/Lightamer/evidence/gui/lightcraft-m1m2.csv`、`.../lightcraft-m3.csv`
+- 报告：`<repo>/.work/gsd/phases/rawspeed-backend/GUI-lightcraft.md`
+- CSV：`<repo>/evidence/gui/lightcraft-m1m2.csv`、`.../lightcraft-m3.csv`
 - 存证帧：`/Users/Shared/lightamer-gui-test/lightcraft/frames/`（`cold-<id>-<epoch>.png` 冷开就绪帧、`thumb-before.png`/`thumb-after.png`/`thumb-diff.png` 单格刷新证明、若干 debug 图）
 - 源码（只读）：`/Users/Shared/lightamer-gui-test/lightcraft/src/lightcraft-0.21.1/`（官方 v0.21.1 源码，用于核对报告里的代码路径引用）
 
@@ -21,7 +21,7 @@
 
 ## 输出
 
-写到 `/Volumes/UNITEK/Documents/Development/Lightamer/evidence/gui/lightcraft-SELFREVIEW.md`：
+写到 `<repo>/evidence/gui/lightcraft-SELFREVIEW.md`：
 
 - 第一行结论头：`PASS` 或 `N error + N minor`
 - 逐项：核对项、方法（命令/文件）、结果、若有问题给 `file:line` 或数字证据

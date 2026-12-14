@@ -1,4 +1,4 @@
-你是 Alcedo GUI 计时 lane 的**第三轮（最终）**自审。只读/只写结论文件。工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。
+你是 Alcedo GUI 计时 lane 的**第三轮（最终）**自审。只读/只写结论文件。工作目录 `<repo>`。
 第二轮结论 = 1 error（称 evidence 下无 alcedo CSV/_harness）+ 5 minor；实际文件均在（`ls evidence/gui/alcedo-*` 6 个 CSV + `_harness/`），第二轮可能误用了 `git ls-files`（文件尚未提交）。请用文件系统核，不要用 git。
 核 6 件事即可：
 1. `ls -l evidence/gui/alcedo-*.csv evidence/gui/_harness/{alcedo.py,measure_zoom.py,measure1b.py,measure3.py,cap_shot.py}` —— 必须存在，且 CSV 头/行数与报告引用名一致。

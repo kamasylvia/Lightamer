@@ -5,7 +5,7 @@ the live temp dir if present. Prints PASS / N error + M minor.
 """
 import csv, os, re, sqlite3, subprocess, sys
 
-R = '/Volumes/UNITEK/Documents/Development/Lightamer'
+R = '<repo>'
 E = f'{R}/evidence/gui'
 G = '/Users/Shared/lightamer-gui-test/darktable'
 err, minor = [], []

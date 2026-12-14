@@ -1,7 +1,7 @@
 # 复审（窄口径）· RawLab GUI 计时 E1–E4 回修核验
 
 只核验四条 error 的回修是否落地，不做全面重审。只读，不改任何文件。
-工作区 `/Volumes/UNITEK/Documents/Development/Lightamer`。
+工作区 `<repo>`。
 报告 `.work/gsd/phases/rawspeed-backend/GUI-rawlab.md`；原自审 `evidence/gui/rawlab-SELFREVIEW.md`；资源采样 `/Users/Shared/lightamer-gui-test/rawlab/logs/resource-sample.txt`；重测日志 `logs/m1hot.json`、`logs/hot-raf-probe2.log`。
 
 逐条核：

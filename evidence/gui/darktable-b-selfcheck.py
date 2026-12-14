@@ -1,5 +1,5 @@
 import csv, re, subprocess, sys
-repo='/Volumes/UNITEK/Documents/Development/Lightamer'
+repo='<repo>'
 rep=open(f'{repo}/.work/gsd/phases/rawspeed-backend/GUI-darktable.md').read()
 errs=[]
 # 1. CSV arithmetic
@@ -17,7 +17,7 @@ if ir['window_s'] not in rep: errs.append('window_s 4.736 not in report')
 # 3. block claims vs source tag
 def sh(c):
     return subprocess.run(c, shell=True, capture_output=True, text=True).stdout
-dt='/Volumes/UNITEK/Documents/Development/darktable'
+dt='<dev>/darktable'
 out=sh(f'cd {dt} && git grep -n "paste_history" release-5.6.2 -- src/lua | wc -l')
 if out.strip()!='0': errs.append('paste_history unexpectedly present in release-5.6.2 lua')
 out=sh(f'cd {dt} && sed -n "660,670p" release-5.6.2:src/lua/events.c 2>/dev/null | grep -c "dt_action_register"')

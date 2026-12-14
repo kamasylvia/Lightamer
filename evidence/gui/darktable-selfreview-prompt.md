@@ -1,6 +1,6 @@
 # 域内自审任务书 — darktable GUI 计时（#26）
 
-你是独立自审实例。工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。只读，不改产物（发现 error 写进报告由主执行者回修）。
+你是独立自审实例。工作目录 `<repo>`。只读，不改产物（发现 error 写进报告由主执行者回修）。
 
 ## 输入
 

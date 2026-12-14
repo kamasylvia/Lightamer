@@ -1,10 +1,10 @@
-你是 Alcedo Studio GUI 计时 lane（Lightamer issue #26）的独立域内自审。只读，不改报告/CSV/帧。工作目录 `/Volumes/UNITEK/Documents/Development/Lightamer`。
+你是 Alcedo Studio GUI 计时 lane（Lightamer issue #26）的独立域内自审。只读，不改报告/CSV/帧。工作目录 `<repo>`。
 
 # 输入（只读这些）
 - 报告：`.work/gsd/phases/rawspeed-backend/GUI-alcedo.md`
 - CSV：`evidence/gui/alcedo-m1m2.csv`、`alcedo-hot-zoom.csv`、`alcedo-zoom.csv`、`alcedo-m3-100.csv`、`alcedo-m3-1000.csv`、`alcedo-m3-10000.csv`
 - 帧：`/Users/Shared/lightamer-gui-test/alcedo/frames/`（约 270 张；抽 3 张：`cold-1-2-ready.png`、`hot-2-10-ready.png`、`zoomx-2-after.png`）
-- 源码参考：`/Volumes/UNITEK/Documents/Development/AlcedoStudio/alcedo_studio/src/renderer/pipeline_scheduler.cpp`、`.../src/ui/alcedo_main/album_backend/adjustment_transfer_apply_coordinator.cpp`、`.../thumbnail_manager.cpp`
+- 源码参考：`<dev>/AlcedoStudio/alcedo_studio/src/renderer/pipeline_scheduler.cpp`、`.../src/ui/alcedo_main/album_backend/adjustment_transfer_apply_coordinator.cpp`、`.../thumbnail_manager.cpp`
 - 脚本：`evidence/gui/_harness/{alcedo.py,measure1.py,measure1b.py,measure3.py,cap_shot.py}`
 
 # 检查项（逐项给证据）

@@ -2,7 +2,7 @@
 
 你是独立自审 lane。只读，不改任何产品/报告文件，只在指定路径写一份自审结论。
 
-工作区：`/Volumes/UNITEK/Documents/Development/Lightamer`
+工作区：`<repo>`
 被测报告：`.work/gsd/phases/rawspeed-backend/GUI-rawlab.md`
 数据：`evidence/gui/rawlab-cold.csv`、`rawlab-hot.csv`、`rawlab-m2.csv`、`rawlab-m3.csv`
 存证帧：`/Users/Shared/lightamer-gui-test/rawlab/frames/`（仓外；若目录已被删除，注明「帧已按收尾纪律删除」并跳过帧复核）
@@ -18,7 +18,7 @@
 
 ## 输出
 
-写 `/Volumes/UNITEK/Documents/Development/Lightamer/evidence/gui/rawlab-SELFREVIEW.md`：
+写 `<repo>/evidence/gui/rawlab-SELFREVIEW.md`：
 - 第一行结论头：`PASS / N error + N minor`
 - 逐项列：检查项、结论、证据（数字/帧名/源码行）
 - error 必须给出可回修的具体句子/数字；minor 列不改也可交付的瑕疵。
