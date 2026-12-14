@@ -25,7 +25,7 @@
 | L1 | `lightamer-color` | 色彩管理：lcms2 薄封装（`white_point_from_temp`）+ `matrix`/`lab`/`profile`（填充 3×3、Lab/XYZ/ProPhoto/HSV、ICC 档案机器；UP1-colorin 首填） | B3-2a 首填 / UP1-colorin |
 | L1 | `lightamer-lensfun` | lensfun 0.3.4 库座位：子模块钉 `101c745e` 的静态库构建 + C API 安全封装（`LensfunDb` 装载/查找 + `Modifier` 三校正；FFI `unsafe` 限本 crate 内） | B8-0 已填 |
 | L1 | `lightamer-blend` | 均匀不透明度混合（B14-0）：`BlendSettings`（0–100）+ 显示 RGB / Lab 两条 normal 原位混合（上游 `_blend_normal_unbounded` 双文件逐字转写，对照架 `blend` 3 段）；栅格化与成形蒙版归 B14-1 | B14-0 已填 |
-| L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `b94b92bf6`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除；B8-1 已填：`exif.cc` 判定树纯函数 `facts` + 扩展 `read_exif` + `pipe_image`/`pipe_image_for_raster` 事实装配） | B2-a 已填 / B2-b 已填 / B8-1 事实已填 |
+| L1 | `lightamer-decode` | rawspeed C ABI shim + 安全包装（B2-a 已填：子模块钉 `0247e2382`、薄 C 接口、单例相机库、9 码错误表；B2-b 已填：纯 Rust 栅格解码 JPEG/PNG/TIFF + EXIF 光学参数 + 内嵌缩略图，10 码错误表，`rs_thumb` 占位移除；B8-1 已填：`exif.cc` 判定树纯函数 `facts` + 扩展 `read_exif` + `pipe_image`/`pipe_image_for_raster` 事实装配） | B2-a 已填 / B2-b 已填 / B8-1 事实已填 |
 | L1 | `lightamer-scenes` | 成像测试共用的确定性测试场景 | A5 |
 | L2 | `lightamer-registry` | 描述聚合 + 按标识查找 + raw/jpg 默认顺序链（`(prio,tie)` 排序）；夹具 `lightamer-registry/fixtures/dt-order-*.json` | A3 已填 |
 | L2 | `lightamer-history` | 照片设置（宽容 serde + 规范 JSON + FNV 缓存键）+ 快照历史栈 + 处理版本号（`HISTORY_LIMIT` 200）+ B13′-b1 栈重建（`from_steps`）/ 调整合并（`merge_adjustments`，模块/参数两档）/ `INITIAL_LABEL` 公开 | A4b 已填 / B13′-b1 落库接口 |
@@ -52,17 +52,17 @@
 
 | 在哪 | 是什么 | 进不进出厂程序 |
 |---|---|---|
-| `lightamer-decode` 的 `csrc/` | 包着 rawspeed 的一层薄 C++ 接口（约 1000 行）。rawspeed 本身是 C++，按钉住的提交 `b94b92bf6` 从源码编进来 | 进。解码后端（B2 定的） |
+| `lightamer-decode` 的 `csrc/` | 包着 rawspeed 的一层薄 C++ 接口（约 1000 行）。rawspeed 本身是 C++，按钉住的提交 `0247e2382` 从源码编进来 | 进。解码后端（B2 定的） |
 | `lightamer-lensfun`（外部库） | lensfun 0.3.4（C++ 库，只用它的 C API），按钉住的提交 `101c745e` 从源码编成静态库链入；Rust 侧只有 FFI 声明与安全封装 | 进。镜头校正后端（B8-0 定的座位，B8-4 起用） |
 | `lcms2`（外部库） | 色温换算用的系统库，经 `lcms2-sys` 调用；`lightamer-color` 里只有一层薄封装 | 进 |
 | SQLite（外部库） | 会话库，经 `rusqlite` | 进 |
-| `lightamer-oracle` | darktable 上游模块的 C 代码按基线 `0217b5f1d5`（master，2026-12-01）逐字抽进来，只给测试用：Rust 转写和它逐像素比 | **不进**。分层表登记为 testkit，别的 crate 只能当开发依赖用它 |
+| `lightamer-oracle` | darktable 上游模块的 C 代码按基线 `932be3daa`（master，2026-12-13）逐字抽进来，只给测试用：Rust 转写和它逐像素比 | **不进**。分层表登记为 testkit，别的 crate 只能当开发依赖用它 |
 
 所以「纯 Rust」的准确说法是：我们自己写的功能代码是 Rust；C 和 C++ 只作为外部库，和只给测试用的对照架。出处和许可见 `NOTICE`。
 
 ## A3：模块发现与分域规则
 
-基线 = darktable 上游 `master` 提交 `0217b5f1d5`（UP2-a 换钉；顺序表夹具仍为 `dt-order-679d594f5d.json`，其内容两钉之间零改动），
+基线 = darktable 上游 `master` 提交 `932be3daa`（UP3-2 换钉；顺序表夹具仍为 `dt-order-679d594f5d.json`，其内容两钉之间零改动），
 具名模块 97 个（哨兵不计）。`cargo run -p xtask -- gen-iop-stubs` 从上游
 `src/common/iop_order.c` 解析两张表，生成夹具与全部桩；分域规则（按序，
 `xtask/src/gen_stubs.rs` 的 `assign`）：

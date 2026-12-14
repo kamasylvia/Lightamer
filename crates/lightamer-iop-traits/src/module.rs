@@ -50,7 +50,7 @@ pub type ImplementedModule = (&'static str, fn() -> SharedModule);
 /// (`iop_api.h:97-110`, defaulting to `default_colorspace` per
 /// `src/develop/format.c:81-93`); `commit` → `commit_params` (`:199`);
 /// `image_defaults` → `reload_defaults` via `dt_iop_reload_defaults`
-/// (`src/develop/imageop.c:1551-1582`, empty params + not enabled by default);
+/// (`src/develop/imageop.c:1558-1589`, empty params + not enabled by default);
 /// `output_format` → no upstream counterpart (our declaration: per-node
 /// plane formats, like `stats` below); `prepare_full_stats` → no upstream
 /// counterpart (our scheduling: whole-chain-input statistics once per run,
@@ -124,7 +124,7 @@ pub trait IopModule: Send + Sync {
     /// Per-image default parameters and default-enabled state.
     ///
     /// Upstream counterpart: `dt_iop_reload_defaults` plus the module's
-    /// `reload_defaults` (`src/develop/imageop.c:1551-1582` in
+    /// `reload_defaults` (`src/develop/imageop.c:1558-1589` in
     /// `refs/dt-master`), which refills `default_params` from the current
     /// image and copies them over the instance params. Here the same
     /// decision is a pure function: `image` carries the capture facts,

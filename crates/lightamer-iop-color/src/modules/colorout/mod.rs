@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/colorout.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/colorout.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-02 transcribed to Rust (v5 params, the CPU process arms: Lab
 // passthrough, leave-out passthrough, the matrix fast path with the
@@ -8,7 +8,7 @@
 // transcribed — see the module docs for the typed refusals).
 //! `colorout`: convert the pipeline reference to the output's RGB.
 //!
-//! Upstream anchors (`src/iop/colorout.c` @ `0217b5f1d5`): params `:89-94`,
+//! Upstream anchors (`src/iop/colorout.c` @ `932be3daa`): params `:89-94`,
 //! data `:51-81`, `default_colorspace`/`input_colorspace`/
 //! `output_colorspace` `:129-159`, `_lerp_u_lut` `:307-316`, `_lerp_lut`
 //! `:319-331`, `_process_fastpath_apply_tonecurves` `:457-494`,
@@ -184,7 +184,7 @@ fn lerp_lut(lut: &[f32], v: f32) -> f32 {
     mixf(lut[t], lut[t + 1], ft - t as f32)
 }
 
-/// `mixf` (`math.h:143-150`): endpoint early exits keep `a == 0`/`a == 1`
+/// `mixf` (`math.h:154-161`): endpoint early exits keep `a == 0`/`a == 1`
 /// bit-exact.
 fn mixf(x: f32, y: f32, a: f32) -> f32 {
     if a == 0.0 {

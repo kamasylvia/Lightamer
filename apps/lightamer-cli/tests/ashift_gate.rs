@@ -682,7 +682,7 @@ fn assert_cross_discriminant(
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 22 MP DNG, and minutes of rendering"]
 fn ashift_22mp_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -887,7 +887,7 @@ fn run_roi_variant(
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of -d pipe rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 22 MP DNG, and minutes of -d pipe rendering"]
 fn ashift_roi_log_matches_forward() {
     let binary = baseline_binary();
     assert!(

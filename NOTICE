@@ -404,7 +404,7 @@ legal advice). Policy summary:
 
 darktable attribution method (source-level porting):
 
-  Upstream: darktable master @ 0217b5f1d5 (release-5.7.0-2346; UP2-a re-pin)
+  Upstream: darktable master @ 932be3daa (nightly-45-g932be3daa; UP3-2 re-pin)
   License: GPL-3.0-or-later (LICENSE = GPLv3 text; per-file headers grant
     "either version 3 ... or (at your option) any later version").
   Every ported file keeps the original copyright header verbatim, appends
@@ -412,9 +412,9 @@ darktable attribution method (source-level porting):
 
 rawspeed entry:
 
-  Pinned commit: b94b92bf65996b7364b1f62950578fefea1fd299
-    (darktable 0217b5f1d5 gitlink src/external/rawspeed; UP2-a, 2026-12-02)
-  Submodule: external/rawspeed @ b94b92bf65996b7364b1f62950578fefea1fd299
+  Pinned commit: 0247e2382cabbb3bb3f74b482e208e027a6c41b8
+    (darktable 932be3daa gitlink src/external/rawspeed; UP3-2, 2026-12-14)
+  Submodule: external/rawspeed @ 0247e2382cabbb3bb3f74b482e208e027a6c41b8
     (B2-a, 2026-11-27; data/cameras.xml copied into the build output)
   License: LGPL-2.1-or-later (LICENSE file = LGPL-2.1 text; 244 source
     headers "version 2 ... or any later", 8 headers "version 2.1 ... or

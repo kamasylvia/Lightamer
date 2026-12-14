@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/colorin.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/colorin.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-02 transcribed to Rust (v8 params,
 // commit_params profile resolution and matrix/TRC preparation, the CPU
@@ -9,7 +9,7 @@
 // transcribed).
 //! `colorin`: convert the camera RGB input into the pipeline working space.
 //!
-//! Upstream anchors (`src/iop/colorin.c` @ `0217b5f1d5`): params `:83-94`,
+//! Upstream anchors (`src/iop/colorin.c` @ `932be3daa`): params `:83-94`,
 //! data `:111-141`, `commit_params` `:1645-2042`, `process` `:1550-1643`,
 //! `_process_rgb_matrix` `:1516-1547`, `_process_cmatrix_bm`
 //! `:1085-1147`, the fast/proper cmatrix legs `:1148-1515`, the lcms2
@@ -314,7 +314,7 @@ fn open_file_profile(filename: &str) -> Option<profile::Profile> {
 }
 
 /// Resolves the input profile exactly like `commit_params`' fallback chain
-/// (`colorin.c:1744-1888`). Returns the profile and the type that produced
+/// (`colorin.c:1745-1889`). Returns the profile and the type that produced
 /// it; [`None`] only for arms this pipe refuses outright.
 fn resolve_input_profile(
     requested: i32,
@@ -630,7 +630,7 @@ fn resolve_commit(
     }
 
     // Unsupported input profile: replace with linear Rec709 and retry once
-    // (`colorin.c:1957-1975`). A missing matrix *and* transform means lcms2
+    // (`colorin.c:1958-1976`). A missing matrix *and* transform means lcms2
     // could not link the profile either.
     if !matrix::is_valid(&cmatrix) && xforms.is_none() {
         let lin709 = profile::builtin_profile(BuiltinProfile::LinearRec709)
@@ -703,7 +703,7 @@ impl IopModule for ColorinModule {
     }
 
     fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
-        // `reload_defaults` (`colorin.c:2161-2412`): always enabled (`:2163`)
+        // `reload_defaults` (`colorin.c:2162-2413`): always enabled (`:2163`)
         // with the input profile off the image ladder. Only two arms need
         // listing: raster captures read sRGB — absent would fall through to
         // linear Rec709 — and four-color Bayer reads linear Rec2020, which
@@ -1001,7 +1001,7 @@ fn rows_of(matrix: &Mat3) -> &[[f32; 4]] {
     &matrix[..3]
 }
 
-/// `_apply_blue_mapping` (`colorin.c:1063-1084`): a legacy blue-channel
+/// `_apply_blue_mapping` (`colorin.c:1064-1085`): a legacy blue-channel
 /// correction applied before the matrix.
 fn blue_map(pixel: [f32; 4]) -> [f32; 4] {
     let mut out = pixel;

@@ -11,7 +11,7 @@
 //! `_ellipse_get_mask_roi`, `src/develop/masks/ellipse.c:1790` with
 //! `_fill_mask`, `:1472`; `_gradient_get_mask_roi`,
 //! `src/develop/masks/gradient.c:1238`; `_path_get_mask_roi`,
-//! `src/develop/masks/path.c:5467`). Shapes are
+//! `src/develop/masks/path.c:5466`). Shapes are
 //! stored in input-image normalized coordinates, darktable's unit: centers and
 //! anchors are fractions of width/height, radii and borders fractions of
 //! `min(width, height)`, rotations in degrees.
@@ -674,7 +674,7 @@ pub struct RoiGeometry {
 ///
 /// Upstream's `dt_dev_distort_transform_plus` / `_backtransform_plus` chain
 /// every distortion module up to and including the blended one
-/// (`DT_DEV_TRANSFORM_DIR_BACK_INCL`; kernel `develop.c:3151-3221`).
+/// (`DT_DEV_TRANSFORM_DIR_BACK_INCL`; kernel `develop.c:3229-3299`).
 /// Both hook points work in full-resolution input pixels: the rasterizer
 /// divides region pixels by `RoiGeometry::scale` before calling this trait,
 /// exactly like the C rasterizers (`(grid * i + px) * iscale`).
@@ -686,7 +686,7 @@ pub trait MaskSpace {
 
     /// Batch [`MaskSpace::roi_to_input`] over flat xy pairs
     /// (upstream `dt_dev_distort_backtransform_plus`,
-    /// `src/develop/develop.c:4115-4127`).
+    /// `src/develop/develop.c:4227-4239`).
     ///
     /// The rasterizers hand every point array over once, like the C call
     /// sites (`src/develop/masks/circle.c:1305-1307`): a chain walks each
@@ -701,7 +701,7 @@ pub trait MaskSpace {
     }
 
     /// Batch [`MaskSpace::input_to_roi`] over flat xy pairs
-    /// (upstream `dt_dev_distort_transform_plus`, `develop.c:4100-4112`).
+    /// (upstream `dt_dev_distort_transform_plus`, `develop.c:4212-4224`).
     ///
     /// Same contract as [`MaskSpace::roi_to_input_points`]: one call per
     /// point array, the default point by point, a trailing odd value stays
@@ -732,7 +732,7 @@ impl MaskSpace for IdentitySpace {
 ///
 /// The offsets are whole input pixels. Upstream scales them by
 /// `piece->buf_in.scale / piece->iscale`, which is 1 for this pipeline: the
-/// theoretical full buffer starts at scale 1 (`pixelpipe_hb.c:4061`) and the
+/// theoretical full buffer starts at scale 1 (`pixelpipe_hb.c:4060`) and the
 /// pipe input is the uncropped frame at full resolution. Subtracting on the
 /// way into the pipe and adding back on the way out keeps the mask in the
 /// uncropped frame the shapes normalize against.
@@ -806,7 +806,7 @@ fn clamp_i(x: i32, low: i32, high: i32) -> i32 {
     }
 }
 
-/// Upstream `CLIP` (`common/math.h:75-76`): NaN compares false and lands on
+/// Upstream `CLIP` (`common/math.h:86-87`): NaN compares false and lands on
 /// `0.0`. Deliberately not [`clamp_c`]: glib's `CLAMP` passes NaN through,
 /// which the circle's rim ratio needs; the ellipse's `0/0` feather ratio
 /// must give zero instead.
@@ -828,7 +828,7 @@ fn grid_of(scale: f32) -> i32 {
     value.clamp(1.0, 4.0) as i32
 }
 
-/// `dt_masks_roundup` (`masks.h:1845-1850`).
+/// `dt_masks_roundup` (`masks.h:1846-1851`).
 fn roundup(num: i32, mult: i32) -> i32 {
     let rem = num % mult;
     if rem == 0 { num } else { num + mult - rem }

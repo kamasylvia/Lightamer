@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/cacorrect.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/cacorrect.c @ 932be3daa
 // (Copyright (C) 2010-2026 darktable developers; the raw-therapee CA
 // correction by Emil Martinec, speedups/iterated correction/avoidshift by
 // Ingo Weyrich).
@@ -9,12 +9,12 @@
 // the GUI are not transcribed).
 //! `cacorrect`: raw-domain chromatic aberration correction for Bayer CFA.
 //!
-//! Upstream anchors (`src/iop/cacorrect.c` @ `0217b5f1d5`): params `:49-53`,
+//! Upstream anchors (`src/iop/cacorrect.c` @ `932be3daa`): params `:49-53`,
 //! `flags()` `:102-105`, `_LinEqSolve` `:170-253`, `process` `:257-1222`,
 //! `modify_roi_out` `:1692-1700`, `modify_roi_in` `:1701-1712`,
 //! `reload_defaults` `:1724-1732`, `commit_params` `:1735-1745`,
-//! `median9f` (`src/common/math.h:349-382`), `FC` and
-//! `dt_iop_get_processed_maximum` (`src/develop/imageop_math.h:162-180`).
+//! `median9f` (`src/common/math.h:360-393`), `FC` and
+//! `dt_iop_get_processed_maximum` (`src/develop/imageop_math.h:173-191`).
 //!
 //! Three structural notes for readers:
 //!
@@ -176,17 +176,17 @@ struct CacorrectCommit {
 }
 
 /// Bayer color at `(row, col)`: `filters` nibble select, verbatim `FC`
-/// (`imageop_math.h:162-165`).
+/// (`imageop_math.h:173-176`).
 fn fc(row: u32, col: u32, filters: u32) -> u32 {
     (filters >> ((((row << 1) & 0xE) + (col & 0x1)) << 1)) & 0x3
 }
 
-/// Square, verbatim `sqrf` (`math.h:138-141`).
+/// Square, verbatim `sqrf` (`math.h:149-152`).
 fn sqrf(a: f32) -> f32 {
     a * a
 }
 
-/// Mix, verbatim `mixf` (`math.h:143-150`): the endpoint early exits make
+/// Mix, verbatim `mixf` (`math.h:154-161`): the endpoint early exits make
 /// `a == 0`/`a == 1` bit-exact, everything else is one fused multiply-add.
 fn mixf(x: f32, y: f32, a: f32) -> f32 {
     if a == 0.0 {
@@ -198,7 +198,7 @@ fn mixf(x: f32, y: f32, a: f32) -> f32 {
     a.mul_add(y - x, x)
 }
 
-/// Clamp, verbatim `CLAMPF` (`math.h:83`): NaN reads false and lands on `min`.
+/// Clamp, verbatim `CLAMPF` (`math.h:94`): NaN reads false and lands on `min`.
 fn clampf(v: f32, min: f32, max: f32) -> f32 {
     if v >= min {
         if v <= max { v } else { max }
@@ -226,7 +226,7 @@ fn gmax(a: f32, b: f32) -> f32 {
     if a > b { a } else { b }
 }
 
-/// Median of nine, verbatim `median9f` (`math.h:349-382`): the same
+/// Median of nine, verbatim `median9f` (`math.h:360-393`): the same
 /// compare-exchange ladder over the caller's nine values.
 fn median9(p: &[f32; 9]) -> f32 {
     let mut p1 = gmin(p[1], p[2]);
@@ -262,7 +262,7 @@ fn median9(p: &[f32; 9]) -> f32 {
 }
 
 /// Processed maximum, verbatim `dt_iop_get_processed_maximum`
-/// (`imageop_math.h:172-175`): `fmaxf(1.0, max3f(...))` in that order.
+/// (`imageop_math.h:183-186`): `fmaxf(1.0, max3f(...))` in that order.
 fn processed_maximum(max: [f32; 4]) -> f32 {
     1.0f32.max(max[0].max(max[1]).max(max[2]))
 }

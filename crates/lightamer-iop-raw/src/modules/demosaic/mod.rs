@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/demosaic.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/demosaic.c @ 932be3daa
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (method commit,
 // RCD + passthrough + monochrome legs, green equilibration, color
@@ -7,7 +7,7 @@
 // X-Trans algorithms/capture/GUI/OpenCL not transcribed).
 //! `demosaic`: reconstruct full RGB pixels from the sensor mosaic.
 //!
-//! Upstream anchors (`src/iop/demosaic.c` @ `0217b5f1d5`): `process`
+//! Upstream anchors (`src/iop/demosaic.c` @ `932be3daa`): `process`
 //! `:811-1133`, `commit_params` `:1736-1829`, `reload_defaults`
 //! `:1842-1873` (method defaults only; the threshold helper lives in the
 //! oracle), `modify_roi_out`/`modify_roi_in` `:612-634`,
@@ -504,7 +504,7 @@ fn xtrans_table(cells: [CfaColor; 36], ox: usize, oy: usize) -> [[u8; 6]; 6] {
 }
 
 /// Processed maximum, verbatim `dt_iop_get_processed_maximum`
-/// (`imageop_math.h:172-175`): `fmaxf(1.0, max3f(...))` in that order.
+/// (`imageop_math.h:183-186`): `fmaxf(1.0, max3f(...))` in that order.
 fn processed_maximum(max: [f32; 4]) -> f32 {
     1.0f32.max(max[0].max(max[1]).max(max[2]))
 }
@@ -650,7 +650,7 @@ impl IopModule for DemosaicModule {
     }
 
     fn image_defaults(&self, image: &ImageInfo, _first_instance: bool, _kind: PipeKind) -> ImageDefaults {
-        // `reload_defaults` (`demosaic.c:1842-1873`): per-sensor method +
+        // `reload_defaults` (`demosaic.c:1829-1860`): per-sensor method +
         // enabled for RAW or monochrome small-RAW (`:1860`). Only the
         // monochrome arms need listing (mono small-RAW reads MONO, other
         // monochrome reads passthrough): Bayer falls back to RCD, and the

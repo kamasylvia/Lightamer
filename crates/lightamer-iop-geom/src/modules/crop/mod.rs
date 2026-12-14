@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/crop.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/crop.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-05 transcribed to Rust (the params,
 // commit, roi pair, distort pair, and CPU process; legacy params, OpenCL,
@@ -7,13 +7,13 @@
 // transcribed).
 //! `crop`: change the framing (unit-box crop + export alignment).
 //!
-//! Upstream anchors (`src/iop/crop.c` @ `0217b5f1d5`): params `:60-68`,
+//! Upstream anchors (`src/iop/crop.c` @ `932be3daa`): params `:60-68`,
 //! `flags()`/`operation_tags()` `:144-154`, `_reduce_aligners`
 //! `:304-321`, `_get_crop_offset` `:454-464`, the distort pair `:466-508`,
 //! `modify_roi_out` `:520-577`, `modify_roi_in` `:579-595`, `process`
 //! `:597-605`, `commit_params` `:620-659`, `init/cleanup_pipe` `:716-729`.
 //! The sensor ratio is `dt_image_get_sensor_ratio`
-//! (`src/common/image.c:1505-1510`); pixels come from the ported
+//! (`src/common/image.c:1510-1515`); pixels come from the ported
 //! `dt_iop_copy_image_roi` (`src/common/imagebuf.c:188-242`).
 //!
 //! Documented deviations: (1) the focus + basic-pipe shortcut
@@ -144,7 +144,7 @@ pub struct CropCommit {
     pub exporting: bool,
 }
 
-/// Float clamp (`CLAMPF`, `src/common/math.h:83`): pure ternary, no
+/// Float clamp (`CLAMPF`, `src/common/math.h:94`): pure ternary, no
 /// assignment. NaN falls to `mn`, like the C comparison chain
 /// (`f32::clamp` would panic instead).
 fn clampf(value: f32, mn: f32, mx: f32) -> f32 {
@@ -183,7 +183,7 @@ fn reduce_aligners(align_w: &mut i32, align_h: &mut i32) -> bool {
     w <= 16 && h <= 16 && (w > 1 || h > 1)
 }
 
-/// `dt_image_get_sensor_ratio` (`src/common/image.c:1505-1510`).
+/// `dt_image_get_sensor_ratio` (`src/common/image.c:1510-1515`).
 fn sensor_ratio(p_width: i32, p_height: i32) -> f32 {
     let sw = p_width.max(1) as f32;
     let sh = p_height.max(1) as f32;

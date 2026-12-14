@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-//! Upstream `exif.cc` decision trees as pure functions (`0217b5f1d5`).
+//! Upstream `exif.cc` decision trees as pure functions (`932be3daa`).
 //!
 //! Extraction ([`crate::exif`]) feeds these what `kamadak-exif` can read
 //! (standard tags); makernote-sourced slots always arrive [`None`] (the
@@ -24,7 +24,7 @@ pub const CROP_FACTORS: [(&str, f32); 7] = [
 ];
 
 /// Full-frame reference diagonal in mm, computed exactly like upstream's
-/// `dt_fast_hypotf(36.0f, 24.0f)` (`sqrtf(x*x + y*y)`, `math.h:435`).
+/// `dt_fast_hypotf(36.0f, 24.0f)` (`sqrtf(x*x + y*y)`, `math.h:446`).
 fn fullframe_diagonal_mm() -> f32 {
     (36.0f32 * 36.0 + 24.0 * 24.0).sqrt()
 }

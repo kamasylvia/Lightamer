@@ -39,7 +39,7 @@ impl Roi {
 
 /// The dimensions row's record for one node: what upstream stores as
 /// `piece->buf_in` / `piece->buf_out` in `dt_dev_pixelpipe_get_dimensions`
-/// (`src/develop/pixelpipe_hb.c:4061-4099`). The pipe walks the row once per
+/// (`src/develop/pixelpipe_hb.c:4060-4098`). The pipe walks the row once per
 /// render and hands each node its own record wherever the module needs the
 /// full-frame anchors (`roi_in`, the distort pair) instead of the render's
 /// own regions.

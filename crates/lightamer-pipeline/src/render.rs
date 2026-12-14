@@ -596,7 +596,7 @@ impl Pipe {
             // Tiling needs the module's blessing first (`_piece_may_tile`,
             // `src/develop/pixelpipe_hb.c:1496-1501`): only a node carrying
             // `ModuleFlags::TILING` (upstream `IOP_FLAGS_ALLOW_TILING`,
-            // `src/develop/imageop.c:2542-2544`) enters the budget decision.
+            // `src/develop/imageop.c:2549-2551`) enters the budget decision.
             // The detail-mask half of `_piece_may_tile` has no counterpart
             // here (no detail masks), and `commit_params` legs that switch
             // tiling off per mode (e.g. highlights opposed/segments) live

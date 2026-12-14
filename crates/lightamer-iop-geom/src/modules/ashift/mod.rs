@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/ashift.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/ashift.c @ 932be3daa
 // (Copyright (C) 2013-2026 darktable developers).
 // Modified for Lightamer: 2026-12-06 transcribed to Rust (the manual path:
 // params, commit, roi pair, distort pair, and the CPU process; the LSD/NMS
@@ -7,7 +7,7 @@
 // OpenCL, and the GUI are not transcribed).
 //! `ashift`: rotate and correct perspective (manual controls only).
 //!
-//! Upstream anchors (`src/iop/ashift.c` @ `0217b5f1d5`): range constants
+//! Upstream anchors (`src/iop/ashift.c` @ `932be3daa`): range constants
 //! `:54-59`, `DEFAULT_F_LENGTH` `:87`, enums `:161-253`, params `:272-291`,
 //! commit data `:431-444`, `_mat3mulv_fma` `:652-662`, `_homography`
 //! `:806-1032`, `_isneutral` `:1037-1051`, the distort pair `:1054-1127`,
@@ -205,7 +205,7 @@ pub struct AshiftCommit {
     pub bypass: bool,
 }
 
-/// `deg2radf` (`src/common/math.h:842-845`): same float order.
+/// `deg2radf` (`src/common/math.h:834-837`): same float order.
 fn deg2radf(deg: f32) -> f32 {
     deg * std::f32::consts::PI / 180.0
 }
@@ -233,12 +233,12 @@ fn clamp_i(value: i32, low: i32, high: i32) -> i32 {
     }
 }
 
-/// `feqf` (`src/common/math.h:130-135`).
+/// `feqf` (`src/common/math.h:141-146`).
 fn feqf(v1: f32, v2: f32, eps: f32) -> bool {
     (v1 - v2).abs() < eps
 }
 
-/// `mat3mulv` (`math.h:244-257`): dest = mat * v, plain multiply-add.
+/// `mat3mulv` (`math.h:255-268`): dest = mat * v, plain multiply-add.
 #[allow(clippy::needless_range_loop)] // The index order mirrors the C loops.
 fn mat3mulv(dest: &mut [f32; 3], mat: &[f32; 9], v: &[f32; 3]) {
     for k in 0..3 {
@@ -250,7 +250,7 @@ fn mat3mulv(dest: &mut [f32; 3], mat: &[f32; 9], v: &[f32; 3]) {
     }
 }
 
-/// `mat3mul` (`math.h:258-277`): dest = m1 * m2, plain multiply-add.
+/// `mat3mul` (`math.h:269-288`): dest = m1 * m2, plain multiply-add.
 fn mat3mul(dest: &mut [f32; 9], m1: &[f32; 9], m2: &[f32; 9]) {
     for k in 0..3 {
         for i in 0..3 {
@@ -307,7 +307,7 @@ fn corners(extent: i32) -> [i32; 2] {
     if extent > 1 { [0, extent - 1] } else { [0, 0] }
 }
 
-/// `_homography` (`ashift.c:806-1032`): the ten-step matrix product, row
+/// `_homography` (`ashift.c:811-1037`): the ten-step matrix product, row
 /// major. `inverted` selects `mat3inv` on the result (identity on a
 /// determinant below `1e-7`).
 ///
@@ -479,7 +479,7 @@ pub fn homography(
     }
 }
 
-/// `_isneutral` (`ashift.c:1037-1051`).
+/// `_isneutral` (`ashift.c:1042-1056`).
 fn is_neutral(c: &AshiftCommit) -> bool {
     feqf(c.rotation, 0.0, NEUTRAL_EPS)
         && feqf(c.lensshift_v, 0.0, NEUTRAL_EPS)
@@ -517,7 +517,7 @@ pub fn resolve_crop_box(cl: f32, cr: f32, ct: f32, cb: f32) -> (f32, f32, f32, f
     }
 }
 
-/// `modify_roi_out` (`ashift.c:1194-1262`): the warped bounding box scaled by
+/// `modify_roi_out` (`ashift.c:1199-1267`): the warped bounding box scaled by
 /// the crop box. The second value is the upstream `width < 4 || height < 4`
 /// bypass signal.
 fn compute_roi_out(c: &AshiftCommit, rin: Roi) -> (Roi, bool) {
@@ -568,7 +568,7 @@ fn compute_roi_out(c: &AshiftCommit, rin: Roi) -> (Roi, bool) {
     (Roi::new(rin.x, rin.y, width as i32, height as i32, rin.scale), false)
 }
 
-/// `modify_roi_in` (`ashift.c:1265-1337`): the inverse-warped box of the
+/// `modify_roi_in` (`ashift.c:1270-1342`): the inverse-warped box of the
 /// output region plus the two warp-filter widths, clamped to the frame.
 fn compute_roi_in(c: &AshiftCommit, buf_in: Roi, buf_out: Roi, rout: Roi) -> Roi {
     if is_neutral(c) {
@@ -742,7 +742,7 @@ fn copy_rows(input: &Plane<'_>, output: &mut PlaneMut<'_>, dims: &ProcessDims) {
     }
 }
 
-/// `process` (`ashift.c:3491-3623`, CPU path): inverse-warp each output
+/// `process` (`ashift.c:3496-3603`, CPU path): inverse-warp each output
 /// pixel and resample the input with the warp filter.
 fn process_pixels(
     c: &AshiftCommit,
@@ -830,7 +830,7 @@ impl IopModule for AshiftModule {
         _state: &mut PipeState,
         _kind: PipeKind,
     ) -> Result<CommitData, PipeError> {
-        // `commit_params` (`ashift.c:5668-5706`). Missing cells default like
+        // `commit_params` (`ashift.c:5617-5655`). Missing cells default like
         // upstream's struct init; GENERIC zeroes the focal/lens/aspect cells.
         let mode = get_param_int(params, "mode", 0)?;
         let generic = mode == 0;
@@ -892,7 +892,7 @@ impl IopModule for AshiftModule {
         _first_instance: bool,
         _kind: PipeKind,
     ) -> ImageDefaults {
-        // `reload_defaults` (`ashift.c:5737-5770`): EXIF focal length and crop
+        // `reload_defaults` (`ashift.c:5686-5719`): EXIF focal length and crop
         // factor when sane, else the constants; the module stays disabled.
         let focal = image.exif.focal_length;
         let f_length = if focal > 0.0 && focal <= 1_000_000.0 {

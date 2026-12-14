@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/rgblevels.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/rgblevels.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-07 transcribed to Rust (params, the commit-time `_compute_lut`
 // with its double `pow`, the three process arms with `powf` extrapolation;
@@ -7,7 +7,7 @@
 // transcribed).
 //! `rgblevels`: black/grey/white levels with linked/independent arms.
 //!
-//! Upstream anchors (`src/iop/rgblevels.c` @ `0217b5f1d5`): params `:40-59`,
+//! Upstream anchors (`src/iop/rgblevels.c` @ `932be3daa`): params `:40-59`,
 //! data `:86-91`, `_compute_lut` `:181-216`, `commit_params` `:834-863`,
 //! `init` (`:909-923`), `process` (`:1239-1369`).
 //!

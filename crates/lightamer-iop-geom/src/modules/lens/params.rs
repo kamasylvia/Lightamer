@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/lens.cc @ 0217b5f1d5
+// Transcribed from darktable src/iop/lens.cc @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-04 transcribed to Rust (parameter reading,
 // `_lens_sanitize`, `reload_defaults`, the autoscale probe; the embedded
 // path, OpenCL, legacy params, and the GUI are not transcribed).
 //! Parameter reading, name sanitizing, and per-image defaults for `lens`.
 //!
-//! Upstream anchors (`src/iop/lens.cc` @ `0217b5f1d5`): params `:54-96`,
+//! Upstream anchors (`src/iop/lens.cc` @ `932be3daa`): params `:54-96`,
 //! `_lens_sanitize` `:3782-3811`, `reload_defaults` `:3813-3931`,
 //! `_get_autoscale_lf` `:1059-1102`, `_modflags_to_lensfun_mods` and the
 //! projection maps `:330-380`.

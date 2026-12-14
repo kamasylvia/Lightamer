@@ -192,10 +192,10 @@ pub(crate) fn has_drawn_members(spec: &lightamer_blend::MaskSpec) -> bool {
 /// The point transform chain a drawn mask rides: the chain head through the
 /// masked node, inclusive (`DT_DEV_TRANSFORM_DIR_BACK_INCL`,
 /// `src/develop/develop.h:87`; kernel `_dev_distort_transform_locked`,
-/// `develop.c:3151-3221`).
+/// `develop.c:3229-3299`).
 ///
 /// [`MaskSpace::roi_to_input`] is upstream's
-/// `dt_dev_distort_backtransform_plus` (`develop.c:4115-4127`): the masked
+/// `dt_dev_distort_backtransform_plus` (`develop.c:4227-4239`): the masked
 /// module's hook first, the chain head last, then the loader crop outermost
 /// (upstream's rawprepare is the first transform module; this pipe models
 /// the loader crop in the decoder, so it has no node here).
@@ -267,7 +267,7 @@ impl MaskSpace for ChainSpace<'_> {
         let points = Self::pairs(points);
         for (node, dim) in self.chain.iter().zip(self.dims.iter()).rev() {
             let ctx = WireCtx::new(to_wire(&dim.buf_in), to_wire(&dim.buf_out));
-            // Upstream ignores the per-module result (`develop.c:3199`).
+            // Upstream ignores the per-module result (`develop.c:3277`).
             node.module.distort_backtransform(&node.data, points, ctx);
         }
         self.crop.roi_to_input_points(points);
@@ -278,7 +278,7 @@ impl MaskSpace for ChainSpace<'_> {
         self.crop.input_to_roi_points(points);
         for (node, dim) in self.chain.iter().zip(self.dims.iter()) {
             let ctx = WireCtx::new(to_wire(&dim.buf_in), to_wire(&dim.buf_out));
-            // Upstream ignores the per-module result (`develop.c:3215`).
+            // Upstream ignores the per-module result (`develop.c:3293`).
             node.module.distort_transform(&node.data, points, ctx);
         }
     }
@@ -349,7 +349,7 @@ pub fn build_chain<L: ModuleLookup>(
 /// Dimensions row: from the whole input frame, down execution order, each
 /// node's full-frame anchors — the shape of `dt_dev_pixelpipe_get_dimensions`
 /// calling `modify_roi_out` down the list
-/// (`src/develop/pixelpipe_hb.c:4061-4099`).
+/// (`src/develop/pixelpipe_hb.c:4060-4098`).
 ///
 /// `base` is the whole input frame (its extent, at scale 1.0); each record's
 /// `buf_in` is the row value the node saw and `buf_out` what its `roi_out`

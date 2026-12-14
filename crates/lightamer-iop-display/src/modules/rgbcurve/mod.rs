@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/rgbcurve.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/rgbcurve.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-07 transcribed to Rust (params, commit incl. the middle-grey
 // compensation and the right-side extrapolation, the three process arms;
@@ -7,7 +7,7 @@
 // transcribed).
 //! `rgbcurve`: per-channel tone curves with linked/independent arms.
 //!
-//! Upstream anchors (`src/iop/rgbcurve.c` @ `0217b5f1d5`): params `:63-72`,
+//! Upstream anchors (`src/iop/rgbcurve.c` @ `932be3daa`): params `:63-72`,
 //! `_rgbcurve_nodes` `:358-362`, `init_pipe` `:1600-1626`, `init`
 //! `:1640-1653`, `_generate_curve_lut` `:1673-1744`, `commit_params`
 //! `:1746-1774`, `process` `:1872-1946`.

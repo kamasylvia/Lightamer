@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/common/interpolation.c @ 0217b5f1d5
+// Transcribed from darktable src/common/interpolation.c @ 932be3daa
 // (Copyright (C) 2012-2026 darktable developers). Modified for Lightamer:
 // 2026-12-03 transcribed to Rust (the CPU scalar path: `_maketaps_*`,
 // `_compute_upsampling_kernel`, `_compute_downsampling_kernel`,
@@ -9,7 +9,7 @@
 // `dt_interpolation_compute_sample` are not transcribed).
 //! CPU image resampling: the shared scaling engine.
 //!
-//! Upstream anchors (`src/common/interpolation.c` @ `0217b5f1d5`):
+//! Upstream anchors (`src/common/interpolation.c` @ `932be3daa`):
 //! `_maketaps_bilinear` `:161-187`, `_maketaps_bicubic` `:193-258`,
 //! `_maketaps_lanczos` `:304-374`, `dt_interpolator[]` `:387-408`,
 //! `_compute_upsampling_kernel` `:414-436`,
@@ -44,7 +44,7 @@ use rayon::prelude::*;
 use lightamer_geom::Roi;
 
 /// Resampling filter, mirroring `dt_interpolation_type`
-/// (`src/common/interpolation.h:32-44` @ `0217b5f1d5`).
+/// (`src/common/interpolation.h:32-44` @ `932be3daa`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum InterpolatorKind {
     /// `bilinear` (tent filter, half width 1).
@@ -216,7 +216,7 @@ fn tap_bicubic(v: f32) -> f32 {
     if vt_abs <= 1.0 { r01 } else { r12 }
 }
 
-/// `dt_vector_sin` (`src/common/math.h:813-838` @ `0217b5f1d5`), scalar: the
+/// `dt_vector_sin` (`src/common/math.h:809-830` @ `932be3daa`), scalar: the
 /// `[-pi, pi]` rational sine approximation, same operation order.
 fn vector_sin(arg: f32) -> f32 {
     // `4 / (M_PI_F * M_PI_F)` in f32, like the C static const.
@@ -835,7 +835,7 @@ impl fmt::Display for BilinearError {
 impl std::error::Error for BilinearError {}
 
 /// Bilinear resampling (`interpolate_bilinear`,
-/// `src/common/fast_guided_filter.h:91-150` @ `0217b5f1d5`): `input` is a
+/// `src/common/fast_guided_filter.h:91-150` @ `932be3daa`): `input` is a
 /// tight `width_in * height_in` image of `channels` floats per pixel,
 /// `output` the tight `width_out * height_out` image. Output rows are
 /// independent, so they run over `rayon` with bitwise-identical results at

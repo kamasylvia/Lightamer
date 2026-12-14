@@ -346,7 +346,7 @@ fn raw_facts_compare_and_hash_the_uncropped_size() {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (four baseline renders)"]
+#[ignore = "needs the pinned dt-932be3daa binary and the CC0 22 MP DNG (four baseline renders)"]
 fn mask_probe_baseline_reads_the_group() {
     let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
     let sample = sample_path(&DNG22).expect("missing CC0 sample");
@@ -777,7 +777,7 @@ fn run_masked_variant(
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two baseline + two probe renders)"]
+#[ignore = "needs the pinned dt-932be3daa binary and the CC0 22 MP DNG (two baseline + two probe renders)"]
 fn mask_shapes_match_baseline() {
     let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
     let work = temp_dir("shapes");
@@ -945,7 +945,7 @@ fn ellipse_variant(
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + four masked renders)"]
+#[ignore = "needs the pinned dt-932be3daa binary and the CC0 22 MP DNG (two reference + four masked renders)"]
 fn ellipse_matches_baseline() {
     let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
     let sample = sample_path(&DNG22).expect("missing CC0 sample");
@@ -1316,7 +1316,7 @@ fn path_two_sided_controls(
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + six masked renders)"]
+#[ignore = "needs the pinned dt-932be3daa binary and the CC0 22 MP DNG (two reference + six masked renders)"]
 fn path_matches_baseline() {
     let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
     let sample = sample_path(&DNG22).expect("missing CC0 sample");
@@ -1782,7 +1782,7 @@ fn operator_cases() -> [(&'static str, GroupSettings, [Region; 3]); 8] {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + sixteen masked renders)"]
+#[ignore = "needs the pinned dt-932be3daa binary and the CC0 22 MP DNG (two reference + sixteen masked renders)"]
 fn operators_match_baseline() {
     let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
     let sample = sample_path(&DNG22).expect("missing CC0 sample");
@@ -2456,7 +2456,7 @@ fn run_parametric_variant(
 /// 14.88% / 46.27% and outside 99.63%; the thresholds are 5% / 5% and
 /// 99%, so a drifting sample or curve trips the gate rather than the mask.
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two reference + six masked renders)"]
+#[ignore = "needs the pinned dt-932be3daa binary and the CC0 22 MP DNG (two reference + six masked renders)"]
 fn parametric_matches_baseline() {
     let binary = baseline_binary().expect("Scripts/oracle-baseline.lock names a binary");
     let sample = sample_path(&DNG22).expect("missing CC0 sample");

@@ -439,7 +439,7 @@ fn roi_pair_matches_oracle_bitwise() {
 fn insane_roi_bypasses_like_upstream_disabled_piece() {
     let img = image(64, 48);
     // A crop box narrower than four pixels triggers the upstream bypass
-    // (`ashift.c:1249`); rotation alone keeps the box large.
+    // (`ashift.c:1254`); rotation alone keeps the box large.
     let p = AshiftParams {
         cl: 0.0,
         cr: 0.03,

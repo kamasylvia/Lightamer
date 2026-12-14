@@ -92,7 +92,7 @@ pub struct TemperatureState {
 }
 
 /// Output channel layout (`pipe->levels & IMAGEIO_CHANNEL_MASK`,
-/// `src/imageio/imageio_common.h:54-56` @ `0217b5f1d5`): what the export
+/// `src/imageio/imageio_common.h:54-56` @ `932be3daa`): what the export
 /// target stores per pixel.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum OutputChannels {
@@ -133,7 +133,7 @@ pub struct LinearPass {
 }
 
 /// Output bit depth (`pipe->levels & IMAGEIO_PREC_MASK`,
-/// `src/imageio/imageio_common.h:45-52` @ `0217b5f1d5`): what the export
+/// `src/imageio/imageio_common.h:45-52` @ `932be3daa`): what the export
 /// target quantizes to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum OutputPrecision {

@@ -8,7 +8,7 @@
 //! bitwise). That mirrors darktable's
 //! `_dev_pixelpipe_cache_basichash` + roi fold
 //! (`src/develop/pixelpipe_cache.c:99-184`): image id, pipe type, per-piece
-//! `piece->hash` (op + instance + params, `imageop.c:2562-2595`), folded roi.
+//! `piece->hash` (op + instance + params, `imageop.c:2569-2602`), folded roi.
 //!
 //! The hash is FNV-1a over a domain tag plus little-endian fields — the same
 //! algorithm history's `hash64` uses, reimplemented here so the pipeline takes

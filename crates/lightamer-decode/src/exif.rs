@@ -241,9 +241,9 @@ fn first_ascii_trim_end(parsed: &exif::Exif, tag: exif::Tag) -> Option<String> {
 
 /// Raw EXIF `Orientation` (1..8) to upstream flip bits (`0..=7`):
 /// `dt_image_orientation_to_flip_bits` (`src/common/image.h:650-673` @
-/// `0217b5f1d5`), transcribed value for value. No tag reads `-1`
+/// `932be3daa`), transcribed value for value. No tag reads `-1`
 /// (`ORIENTATION_NULL`): upstream only overwrites the init value when a
-/// tag is present (`src/common/image.c:2567`, `src/exif.cc:2577-2591`).
+/// tag is present (`src/common/image.c:2572`, `src/exif.cc:2577-2591`).
 #[must_use]
 pub const fn orientation_to_flip_bits(orientation: Option<u16>) -> i32 {
     match orientation {

@@ -3,7 +3,7 @@
 //! single-channel float frame and [`ImageInfo`] the pipe renders from.
 //!
 //! The field mapping mirrors `dt_imageio_open_rawspeed`
-//! (`src/imageio/imageio_rawspeed.cc @ 0217b5f1d5`); each fill cites its
+//! (`src/imageio/imageio_rawspeed.cc @ 932be3daa`); each fill cites its
 //! upstream line. Anything upstream derives at use time (temperature's WB
 //! normalization, the colorspace module's matrix pick) stays at use time:
 //! this entry only transcribes load-time facts.
@@ -44,7 +44,7 @@ const DEFAULT_WHITE: i32 = 65535;
 const UNIT_WHITE_BITS: u32 = 0x3F80_0000;
 
 // Upstream's default linearity ceiling (`dt_image_init`,
-// `src/common/image.c:2628`). The EXIF override (`exif.cc:1063`,
+// `src/common/image.c:2633`). The EXIF override (`exif.cc:1063`,
 // `LinearResponseLimit`) is unread: no consumer in this wave, and Sony ARW
 // carries no such tag.
 const DEFAULT_LINEAR_RESPONSE_LIMIT: f32 = 1.0;
@@ -137,7 +137,7 @@ fn fill_cfa(
 // Sensor facts for one decoded capture, transcribed per the upstream loader.
 // See the module docs for what stays at use time.
 fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError> {
-    // EXIF ISO, 0 when the file reports none (`image.c:2609` inits
+    // EXIF ISO, 0 when the file reports none (`image.c:2614` inits
     // `exif_iso` to 0; the demosaic green equilibration reads it).
     // ISO speeds stay far below 2^24, so the float holds them exactly.
     #[expect(clippy::cast_precision_loss)]
@@ -173,7 +173,7 @@ fn fill_facts(meta: &RawMetadata, is_hdr: bool) -> Result<RawFacts, DecodeError>
         // which a mono entry cannot represent.
         s_raw: false,
         monochrome: false,
-        // Set only by demosaic at runtime (`demosaic.c:1967`), never by any
+        // Set only by demosaic at runtime (`demosaic.c:1954`), never by any
         // loader: always false at fill time.
         monochrome_bayer: false,
         // The decode succeeded; upstream treats OK and CACHE_FULL alike as

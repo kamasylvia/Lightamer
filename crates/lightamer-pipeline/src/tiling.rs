@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/develop/tiling.c @ 0217b5f1d5
+// Transcribed from darktable src/develop/tiling.c @ 932be3daa
 // (Copyright (C) 2011-2026 darktable developers).
 // Modified for Lightamer: 2026-12-05 transcribed the roi-variant tiling
 // path (fit + Nelder-Mead simplex + roi grid) next to the existing ptp port.

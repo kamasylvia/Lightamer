@@ -408,7 +408,7 @@ fn stderr_tail(stderr: &str) -> &str {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 GFX100S sample, and minutes of 100 MP rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 GFX100S sample, and minutes of 100 MP rendering"]
 fn lens_gate_gfx100s() {
     gate_one_sample(&GFX100S, "gfx100s");
 }

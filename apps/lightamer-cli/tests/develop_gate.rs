@@ -86,7 +86,7 @@ fn export_prefs(path: &Path) {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 A7R5 sample, and minutes of 61 MP rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 A7R5 sample, and minutes of 61 MP rendering"]
 #[allow(clippy::too_many_lines)] // one end-to-end gate: probe, dt-cli, prefs guard, comparison
 fn develop_probe_matches_dt_whole_chain() {
     let binary = baseline_binary();

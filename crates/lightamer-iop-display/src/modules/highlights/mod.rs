@@ -6,7 +6,7 @@
 // interpolate_bilinear from src/common/fast_guided_filter.h, the poisson
 // noise leg from src/develop/noise_generator.h, dt_box_mean from
 // src/common/box_filters.cc, and _calc_refavg from
-// src/iop/hlreconstruct/segbased.c @ 0217b5f1d5
+// src/iop/hlreconstruct/segbased.c @ 932be3daa
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-28 transcribed to Rust (clip/LCH/opposed
 // methods incl. commit, roi pair, tiling; inpaint/laplacian/segmentation
@@ -24,7 +24,7 @@
 // drops the blend weights, commit falls back to clip on 4Bayer, late legs
 // read pipe->wb via the enabled gate; opposed/segmentation follow the
 // reworked mask, double-sum, and candidate code).
-//! Upstream anchors (`src/iop/highlights.c` @ `0217b5f1d5`): `process`
+//! Upstream anchors (`src/iop/highlights.c` @ `932be3daa`): `process`
 //! `:859-1049`, `process_clip` `:751-802`, `commit_params` `:1051-1099`,
 //! `modify_roi_out` `:371-380`, `modify_roi_in` `:385-417`, `tiling_callback`
 //! `:419-490`, `init_pipe`/`cleanup_pipe` `:1182-1191`. The LCH legs come
@@ -467,7 +467,7 @@ fn shift_bayer_cells(cells: [CfaColor; 4], ox: usize, oy: usize) -> [CfaColor; 4
 }
 
 /// Bayer color at tile `(row, col)`: upstream `FC`
-/// (`imageop_math.h:162-165`), same shift shape.
+/// (`imageop_math.h:173-176`), same shift shape.
 fn bayer_color(row: usize, col: usize, filters: u32) -> usize {
     // `0xE` is upstream's decimal `14`, same value (`FC` masks row parity).
     let shift = (((row << 1) & 0xE) + (col & 1)) << 1;
@@ -490,7 +490,7 @@ fn xtrans_lane(cell: CfaColor) -> u8 {
     }
 }
 
-/// Tile-local CFA lookup: upstream `fcol` (`imageop_math.h:218-225`) over the
+/// Tile-local CFA lookup: upstream `fcol` (`imageop_math.h:229-236`) over the
 /// region-shifted table (`dt_dev_prepare_piece_cfa` derives it per tile, so
 /// tile pixel `(r, c)` sees `cells[((r + oy) % 6, (c + ox) % 6)]`). Built
 /// once per `process` call from the process-time pattern plus the tile origin.

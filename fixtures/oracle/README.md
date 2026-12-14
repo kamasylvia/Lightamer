@@ -52,7 +52,7 @@
 
 ## lens：`dt_iop_lens_params_t`，modversion 10，356 字节 LE
 
-出自上游 `src/iop/lens.cc` @ 钉点 `0217b5f1d5`（只此一版，全 4 字节对齐无填充）；
+出自上游 `src/iop/lens.cc` @ 钉点 `932be3daa`（只此一版，全 4 字节对齐无填充）；
 unset 夹具（`auto_lensfun`：method=1 其余零，基线走自动识别）：
 
 | 偏移 | 字段 | C 类型 | 字节 | 夹具值 |
@@ -86,7 +86,7 @@ unset 夹具（`auto_lensfun`：method=1 其余零，基线走自动识别）：
 
 ## ashift：`dt_iop_ashift_params_t`，modversion 5，892 字节 LE
 
-出自上游 `src/iop/ashift.c` @ 钉点 `0217b5f1d5`（`MAX_SAVED_LINES=50`；全 4 字节对齐无填充）；
+出自上游 `src/iop/ashift.c` @ 钉点 `932be3daa`（`MAX_SAVED_LINES=50`；全 4 字节对齐无填充）；
 夹具值 = `rotation 3.0, lensshift_v 0.2, lensshift_h -0.15, shear 0.05, f_length 50.0,
 crop_factor 1.5, orthocorr 80.0, aspect 1.25, mode 1, cl 0.05, cr 0.95, ct 0.1, cb 0.9`：
 
@@ -127,7 +127,7 @@ B10-3 演示（`apps/lightamer-cli/src/ashift_demo.rs`）只用 13 个手动 cel
 
 ## rgbcurve：`dt_iop_rgbcurve_params_t`，modversion 1，516 字节 LE
 
-出自上游 `src/iop/rgbcurve.c` @ 钉点 `0217b5f1d5`（三通道 × 20 节点对，全 4
+出自上游 `src/iop/rgbcurve.c` @ 钉点 `932be3daa`（三通道 × 20 节点对，全 4
 字节对齐无填充）；`sizeof`/`offsetof` 经 clang 实测（`dt_iop_rgbcurve_node_t`
 按上游原文，`gboolean`/枚举按 int；LP64）。
 
@@ -148,7 +148,7 @@ B10-3 演示（`apps/lightamer-cli/src/ashift_demo.rs`）只用 13 个手动 cel
 
 ## rgblevels：`dt_iop_rgblevels_params_t`，modversion 1，44 字节 LE
 
-出自上游 `src/iop/rgblevels.c` @ 钉点 `0217b5f1d5`（两开关 + 三通道 ×
+出自上游 `src/iop/rgblevels.c` @ 钉点 `932be3daa`（两开关 + 三通道 ×
 `[black, grey, white]` 三元组，全 4 字节对齐无填充）；`sizeof`/`offsetof`
 经 clang 实测（枚举按 int；LP64）。
 
@@ -166,7 +166,7 @@ B10-3 演示（`apps/lightamer-cli/src/ashift_demo.rs`）只用 13 个手动 cel
 
 ## tonecurve：`dt_iop_tonecurve_params_t`，modversion 5，520 字节 LE
 
-出自上游 `src/iop/tonecurve.c` @ 钉点 `0217b5f1d5`（三通道 × 20 节点对 +
+出自上游 `src/iop/tonecurve.c` @ 钉点 `932be3daa`（三通道 × 20 节点对 +
 三计数 + 三类型码 + 联动/预设/unbound/保持色；`sizeof`/`offsetof`
 经 clang 实测：通道步幅 160；num 480，types 492，autoscale 504，
 preset 508，unbound 512，preserve 516）。
@@ -188,7 +188,7 @@ preset 508，unbound 512，preserve 516）。
 
 ## blend：`dt_develop_blend_params_t`，version 15，420 字节 LE（B14-0b）
 
-出自上游 `src/develop/blend.h:187-236`（钉子 `0217b5f1d5`；对照架 `blend-params` 条目逐字抽取，
+出自上游 `src/develop/blend.h:187-236`（钉子 `932be3daa`；对照架 `blend-params` 条目逐字抽取，
 `csrc/blend_params_tu.c` 以 `_Static_assert` 钉死 `sizeof == 420` 与全部 23 个 `offsetof`）。
 本批只写裸结构体（无 `dtmf` 尾巴；`blend_blob.c:21-47`）：`mask_mode = 1`（均匀）、
 `blend_cst`（模块自己的混合空间）与 `opacity` 可设，其余取 `_default_blendop_params`

@@ -18,7 +18,7 @@
 // loops and the casts are the exact ones the C code makes.
 // Shared curve sampler, transcribed from darktable's
 // `src/common/curve_tools.c` + the `dt_draw_curve_*` inline helpers in
-// `src/gui/draw.h` @ 0217b5f1d5 (Copyright (C) 2011-2020 darktable
+// `src/gui/draw.h` @ 932be3daa (Copyright (C) 2011-2020 darktable
 // developers). Modified for Lightamer: 2026-12-07 transcribed to Rust for
 // the B11 curve modules (`rgbcurve` / `rgblevels` / `tonecurve`), which all
 // sample their tone curves through this evaluator.

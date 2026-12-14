@@ -981,7 +981,7 @@ fn selected(variants: Vec<Variant>, filter: Option<&str>) -> Vec<Variant> {
 /// Renders, compares, and (when unfiltered) runs the discriminant matrix of
 /// the two RGB-leg groups plus the darken/difference2 cross cells.
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 22 MP DNG, and minutes of rendering"]
 fn blend_modes_rgb_match_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -1076,7 +1076,7 @@ fn blend_modes_rgb_match_baseline() {
 /// Renders, compares, and (when unfiltered) runs the discriminant matrix of
 /// the two Lab-leg groups.
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 22 MP DNG, and minutes of rendering"]
 fn blend_modes_lab_match_baseline() {
     let binary = baseline_binary();
     assert!(

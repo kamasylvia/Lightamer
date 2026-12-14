@@ -7,7 +7,7 @@ B1-a 落的是管线内核的地基：画面与区域的数据类型、模块接
 写明上限并前置拒绝。B1-c 把渲染接到引擎的作业池上：命令登记启动就返回，
 作业去渲，同一对（照片，实例）只留最新一代（见末节「渲染作业」）。B1d-a 落的是整链行带流式：`render_stream` 新入口、双模式规划与执行、输出帧落盘（见「行带流式」）。
 
-darktable 源码引用皆指 `refs/dt-master @ 0217b5f1d5`（只读上游；UP2-a 换钉，rawspeed 子模块 `b94b92bf6`）。
+darktable 源码引用皆指 `refs/dt-master @ 932be3daa`（只读上游；UP3-2 换钉，rawspeed 子模块 `0247e2382`）。
 规则是读源码移植的，代码没有抄一行 C。
 
 ## 区域（Roi）
@@ -70,7 +70,7 @@ L0 的四个 crate 互相不依赖，所以缓冲和预算的配对住在管线�
 缓冲是 RGBA；darktable 那边 `input/output` 默认回落到
 `default_colorspace`，见 `src/develop/format.c:81-93`）；
 `commit` → `commit_params`（`:199`）；`image_defaults` → `reload_defaults`
-（B8-1 起：经 `dt_iop_reload_defaults` 的纯函数版，`src/develop/imageop.c:1552-1575`；默认空表 + 不启用，暂无引擎消费点）；`roi_out`/`roi_in` →
+（B8-1 起：经 `dt_iop_reload_defaults` 的纯函数版，`src/develop/imageop.c:1559-1582`；默认空表 + 不启用，暂无引擎消费点）；`roi_out`/`roi_in` →
 `modify_roi_out`/`modify_roi_in`（`:213-243`，默认恒等）；
 `tiling` → `tiling_callback`（`:119-124`，默认见下）；
 `process` → `process`；`stats` → 无上游对应（我们的声明：默认 `Local`，`WholeImage` 走整幅预处理后流式、`Proxy` 在流式下拒绝，见「行带流式」）；`prepare_full_stats` → 无上游对应（B8-2 起：链输入整幅统计，两入口各调一次，默认空实现）；`output_format` → 无上游对应（我们的声明：默认输出格式 = 输入格式，管线按它给每个节点分配输出平面）；`notices` → 无上游对应（B4-1 起：提交产物里带分了类型的提示，管线收进每节点的 `NodeReport`，随渲染结果带出来，首个用途是去马赛克在 X-Trans 上的回退提示）。
@@ -157,7 +157,7 @@ XYZ→Lab；取不到矩阵时退回 lcms2，`cmsFLAGS_COPY_ALPHA`，与上游
 `out>0/in=0` 得 `inf`、`0/0` 得 `NaN`；决策在空 ROI 处先回落整幅）。
 
 决策的前提是节点带 `ModuleFlags::TILING`（上游 `IOP_FLAGS_ALLOW_TILING`
-→ `process_tiling_ready`（`src/develop/imageop.c:2542-2544`）→
+→ `process_tiling_ready`（`src/develop/imageop.c:2549-2551`）→
 `_piece_may_tile`（`src/develop/pixelpipe_hb.c:1496-1501`））：不带该标志
 的节点恒不分块，再吃紧的预算也不进决策。上游 `commit_params`
 里按模式关闭分块（如 highlights 的 opposed/segments 段）在我方对应
@@ -339,7 +339,7 @@ B1-b2 删掉了：块大小已经由活预算定死（`可用 / factor` 再夹�
 同为 FNV-1a（`settings.rs:492`），在这个 crate 里另算一份，不添依赖；
 标准向量（空串、`foobar`）钉死。形状照上游 `_dev_pixelpipe_cache_basichash`
 加区域折叠（`pixelpipe_cache.c:99-184`：图像 id、管线类型、逐 piece 的
-`piece->hash` 即操作名＋实例＋参数 `imageop.c:2562-2595`）。同样的请求第二
+`piece->hash` 即操作名＋实例＋参数 `imageop.c:2569-2602`）。同样的请求第二
 次零 `process`；改一个参数只重算它及下游（上游键不变）；实例、处理版本号、
 输入标识任一不同即互不命中。成功收尾时按上游优先的顺序 touch
 （B1-b 规则：下游改参数复用上游，反之不成立）。
@@ -699,7 +699,7 @@ ROI 路不交换长短轴、角度不减 90°，`proportional` 只改外沿（`r
 通道值、组算子/组输出反转/组不透明度（非缺省才折）），没有蒙版的节点键逐位不变。
 
 **坐标变换（B14-3a-1 起）**：画出来的蒙版经管线侧的变换链穿过 `flip` / `crop` / `ashift` /
-`lens`（开了校正）。上游对应 = `_dev_distort_transform_locked`（`src/develop/develop.c:3151-3221`）
+`lens`（开了校正）。上游对应 = `_dev_distort_transform_locked`（`src/develop/develop.c:3229-3299`）
 与两个包装（`:4100-4127`），方向 `DT_DEV_TRANSFORM_DIR_BACK_INCL`（`develop.h:87`）：链头到
 带蒙版节点（含）的每个模块各调一次。管线坐标 → 输入坐标 = 这些模块的 `distort_backtransform`
 逆链序逐个施加、装载器裁剪最后加；输入坐标 → 管线坐标 = 裁剪先减、`distort_transform` 正链序。

@@ -188,7 +188,7 @@ fn path_get_xy(
     *y = p0y * a + p1y * b + p2y * c + p3y * d;
 }
 
-/// `dt_fast_hypotf` (`common/math.h:432-438`).
+/// `dt_fast_hypotf` (`common/math.h:443-449`).
 #[inline]
 fn fast_hypot(x: f32, y: f32) -> f32 {
     (x * x + y * y).sqrt()
@@ -1478,7 +1478,7 @@ pub enum PathRoiOutcome {
 }
 
 /// Rasterizes one path form over `roi` into `buffer` (row-major, one value
-/// per pixel): `_path_get_mask_roi` (`path.c:5467-5827`).
+/// per pixel): `_path_get_mask_roi` (`path.c:5466-5826`).
 ///
 /// `buffer` must be `roi.width * roi.height` long; its initial content is the
 /// caller's (upstream's contract is an all-zero buffer, unless `extent` is
@@ -1522,7 +1522,7 @@ pub fn path_mask_roi(
     Ok(path_get_mask_roi(nodes, roi, space, buffer, extent))
 }
 
-/// `_path_get_mask_roi` (`path.c:5467-5827`).
+/// `_path_get_mask_roi` (`path.c:5466-5826`).
 fn path_get_mask_roi(
     nodes: &[PathNode],
     roi: &RoiGeometry,
@@ -2008,7 +2008,7 @@ fn path_crop_to_roi(
     true
 }
 
-/// `_path_falloff_roi` (`path.c:5431-5463`): one falloff segment, clipped to
+/// `_path_falloff_roi` (`path.c:5431-5462`): one falloff segment, clipped to
 /// the buffer. The two extra writes offset by one pixel close the gaps
 /// integer rounding leaves.
 fn path_falloff_roi(buffer: &mut [f32], p0: [i32; 2], p1: [i32; 2], bw: i32, bh: i32) {

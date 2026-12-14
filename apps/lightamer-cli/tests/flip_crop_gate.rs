@@ -449,7 +449,7 @@ fn run_pixel_variant(
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 22 MP DNG, and minutes of rendering"]
 fn flip_crop_22mp_matches_baseline() {
     pin_lensfun_db();
     let binary = baseline_binary();
@@ -758,7 +758,7 @@ fn run_roi_variant(
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of -d pipe rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 22 MP DNG, and minutes of -d pipe rendering"]
 fn flip_crop_roi_log_matches_forward() {
     pin_lensfun_db();
     let binary = baseline_binary();
@@ -795,7 +795,7 @@ fn flip_crop_roi_log_matches_forward() {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 A7R5 sample, and minutes of 61 MP rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 A7R5 sample, and minutes of 61 MP rendering"]
 fn flip_crop_61mp_matches_baseline() {
     pin_lensfun_db();
     let binary = baseline_binary();
@@ -829,7 +829,7 @@ fn flip_crop_61mp_matches_baseline() {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 ColorChecker sample, and one 61 MP render each side"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 ColorChecker sample, and one 61 MP render each side"]
 fn flip_direction_renders_transposed() {
     let binary = baseline_binary();
     assert!(

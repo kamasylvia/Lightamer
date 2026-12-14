@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/gamma.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/gamma.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-02 transcribed to Rust (v1 params, flags, the RGB colorspace
 // declaration, the `_copy_output` normal path and its 4-lane check; the
@@ -7,7 +7,7 @@
 // not transcribed — mask display belongs to B14).
 //! `gamma`: the display-encoding terminator.
 //!
-//! Upstream anchors (`src/iop/gamma.c` @ `0217b5f1d5`): params `:34-37`,
+//! Upstream anchors (`src/iop/gamma.c` @ `932be3daa`): params `:34-37`,
 //! `flags()` `:50-53`, `default_colorspace` `:59-64`, `_copy_output`
 //! `:198-210`, `process` `:212-266`. Normal mode copies channels 0..3 and
 //! writes lane 3 = 1.0; `mask_display` overlay arms are B14 and return the

@@ -4,19 +4,19 @@
 // dwt_interleave_rows from src/common/dwt.h, interpolate_bilinear from
 // src/common/fast_guided_filter.h, the poisson noise leg from
 // src/develop/noise_generator.h, and dt_box_mean from
-// src/common/box_filters.cc @ 0217b5f1d5
+// src/common/box_filters.cc @ 932be3daa
 // (Copyright (C) 2010-2026 darktable developers).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (guided-laplacian
 // wavelet leg with its bspline/dwt/bilinear/noise/box-mean dependencies).
 // Modified for Lightamer: 2026-11-29 re-pinned to 679d594f5d (loop-constant
 // hoist needs no code change: pure-function values, identical; the gates
 // prove it).
-// Modified for Lightamer: 2026-12-02 re-pinned to 0217b5f1d5 (`_remosaic_and_replace`
+// Modified for Lightamer: 2026-12-02 re-pinned to 932be3daa (`_remosaic_and_replace`
 // blends through `mixf` with endpoint early exits; upstream box-mean/blur
 // pragmas are gone, so the oracle compiles them with its strict flags).
 //! Guided-laplacian highlight reconstruction: the Bayer wavelet leg.
 //!
-//! Anchors (`src/iop/hlreconstruct/laplacian.c` @ `0217b5f1d5`):
+//! Anchors (`src/iop/hlreconstruct/laplacian.c` @ `932be3daa`):
 //! `process_laplacian_bayer` `:591-690`, `_interpolate_and_mask` `:43-177`,
 //! `_remosaic_and_replace` `:179-199`, `guide_laplacians` `:201-381`,
 //! `heat_PDE_diffusion` `:384-516`, `wavelets_process` `:518-588`,
@@ -68,7 +68,7 @@ const B_SPLINE_TO_LAPLACIAN: f32 = 3.182727439285017;
 /// B-spline 5-tap filter (`bspline.h:73-77`): exact binary fractions, so the
 /// quotients equal the compiler-folded C constants.
 const BSPLINE_TAPS: [f32; 5] = [1.0 / 16.0, 4.0 / 16.0, 6.0 / 16.0, 4.0 / 16.0, 1.0 / 16.0];
-/// 2π float (`math.h:61`, all digits).
+/// 2π float (`math.h:72`, all digits).
 #[allow(clippy::unreadable_literal, clippy::excessive_precision, clippy::approx_constant)]
 // Verbatim upstream decimals (see above); not folded to `TAU` so the text
 // matches the C header digit for digit.
@@ -895,7 +895,7 @@ fn interpolate_and_mask(
         });
 }
 
-/// Mix, verbatim `mixf` (`math.h:143-150`): the endpoint early exits make
+/// Mix, verbatim `mixf` (`math.h:154-161`): the endpoint early exits make
 /// `a == 0`/`a == 1` bit-exact, everything else is one fused multiply-add.
 #[expect(clippy::float_cmp)] // Exact endpoint tests are the upstream semantics.
 fn mixf(x: f32, y: f32, a: f32) -> f32 {
@@ -934,7 +934,7 @@ fn remosaic_and_replace(
                 let pixel = row.saturating_mul(width).saturating_add(col);
                 let mask_px = read_pixel(mask, pixel);
                 let interp_px = read_pixel(interpolated, pixel);
-                // The `CLIP` macro (`math.h:76`), explicit: NaN reads 0.
+                // The `CLIP` macro (`math.h:87`), explicit: NaN reads 0.
                 let opacity = if mask_px.get(3).copied().unwrap_or(0.0) >= 0.0 {
                     if mask_px.get(3).copied().unwrap_or(0.0) <= 1.0 {
                         mask_px.get(3).copied().unwrap_or(0.0)

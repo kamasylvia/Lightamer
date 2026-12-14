@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/dither.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/dither.c @ 932be3daa
 // (Copyright (C) 2012-2026 darktable developers) and src/common/tea.h
 // (Copyright (C) 2010-2024 darktable developers). Modified for Lightamer:
 // 2026-12-03 transcribed to Rust (the v2 params, flags, the RGB colorspace
@@ -9,7 +9,7 @@
 // `process_cl_ready` clear, presets, and the GUI are not transcribed).
 //! `dither`: random, Floyd-Steinberg, and posterize bit-depth reduction.
 //!
-//! Upstream anchors (`src/iop/dither.c` @ `0217b5f1d5`): the type enum
+//! Upstream anchors (`src/iop/dither.c` @ `932be3daa`): the type enum
 //! `:46-65`, params `:69-82`, `_quantize` `:189-196`, `_rgb_to_gray`
 //! `:199-202`, `_nearest_color` `:205-235`, `_diffuse_error` `:237-246`,
 //! `_clipnan` `:249-257`, `_get_posterize_levels` `:267-299`,
@@ -264,7 +264,7 @@ fn get_opt_enum(params: &Map<String, Value>, name: &str) -> Result<Option<String
     }
 }
 
-/// `encrypt_tea` (`src/common/tea.h:54-68` @ `0217b5f1d5`): 8 rounds of Tiny
+/// `encrypt_tea` (`src/common/tea.h:54-68` @ `932be3daa`): 8 rounds of Tiny
 /// Encryption Algorithm mixing over the two-word state, wrapping arithmetic.
 fn encrypt_tea(arg: &mut [u32; 2]) {
     const KEY: [u32; 4] = [0xa341_316c, 0xc801_3ea4, 0xad90_777d, 0x7e95_761e];
@@ -296,7 +296,7 @@ fn tpdf(urandom: u32) -> f32 {
     }
 }
 
-/// `CLIP` (`src/common/math.h:76`): clamp into `[0, 1]`; NaN reads 0.
+/// `CLIP` (`src/common/math.h:87`): clamp into `[0, 1]`; NaN reads 0.
 fn clip(x: f32) -> f32 {
     if x >= 0.0 {
         if x <= 1.0 { x } else { 1.0 }
@@ -361,7 +361,7 @@ fn dither_parameters(
     scale: f32,
 ) -> (i32, u32) {
     // `dt_log2f` is `log2f` on glibc, `logf/logf(2)` on macOS
-    // (`math.h:413-421`): both libm spellings round identically here, so
+    // (`math.h:424-432`): both libm spellings round identically here, so
     // `f32::log2` computes the same value (the FS gate covers exact and
     // inexact scales, including Full x 0.7). `i64` headroom: upstream
     // multiplies in `int` (undefined past 2^31), while every defined

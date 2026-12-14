@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/lens.cc @ 0217b5f1d5
+// Transcribed from darktable src/iop/lens.cc @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-04 transcribed to Rust (the manual
 // vignette spline and its preprocessing pass).
 //! Manual vignette for `lens`: the 512-tap spline and its preprocess.
 //!
-//! Upstream anchors (`src/iop/lens.cc` @ `0217b5f1d5`):
+//! Upstream anchors (`src/iop/lens.cc` @ `932be3daa`):
 //! `_init_vignette_spline`/`_calc_vignette_spline`/`_preprocess_vignette`
 //! (`:2240-2305`).
 

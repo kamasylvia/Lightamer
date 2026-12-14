@@ -1,24 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/demosaicing/rcd.c + ppg.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/demosaicing/rcd.c + ppg.c @ 932be3daa
 // (Copyright (C) 2010-2026 darktable developers; RCD by Luis Sanz Rodriguez,
 // GPL-3.0; tiling by Ingo Weyrich).
 // Modified for Lightamer: 2026-11-29 transcribed to Rust (rcd_demosaic,
 // demosaic_ppg sans the median leg, passthrough pair, green equilibration,
 // color smoothing; X-Trans/VNG/LMMSE/AMaZE/dual/capture, GUI, OpenCL not
 // transcribed).
-// Modified for Lightamer: 2026-12-02 re-pinned to 0217b5f1d5 (`mixf` gained
+// Modified for Lightamer: 2026-12-02 re-pinned to 932be3daa (`mixf` gained
 // endpoint early exits; upstream dropped `DT_FMA` and the file-local pragmas).
 //! Ratio-corrected demosaicing and its helpers: the RCD tiles, the PPG
 //! pre-pass, the passthrough pair, green equilibration, color smoothing.
 //!
-//! Upstream anchors (`src/iop/demosaicing/` @ `0217b5f1d5`): `rcd_demosaic`
+//! Upstream anchors (`src/iop/demosaicing/` @ `932be3daa`): `rcd_demosaic`
 //! (`rcd.c:122-396`, tile geometry `:47-56`, `_safe_in` `:59-62`,
 //! `_cardinal_eps` `:109-119`), `demosaic_ppg` (`ppg.c:20-225`),
 //! `passthrough_monochrome`/`passthrough_color` (`passthrough.c:20-59`),
 //! `green_equilibration_lavg`/`favg` (`basics.c:149-234`),
 //! `color_smoothing` (`basics.c:91-146`), `FC`/`fcol`
-//! (`develop/imageop_math.h:162-165,219-226`), `sqrf`/`mixf`
-//! (`common/math.h:137-150`), `DT_RCD_TILESIZE` (`common/darktable.h:286`).
+//! (`develop/imageop_math.h:173-176,219-226`), `sqrf`/`mixf`
+//! (`common/math.h:148-161`), `DT_RCD_TILESIZE` (`common/darktable.h:302`).
 use rayon::prelude::*;
 
 /// RCD tile edge (`DT_RCD_TILESIZE`).
@@ -44,7 +44,7 @@ fn sqrf(a: f32) -> f32 {
     a * a
 }
 
-/// Mix, verbatim `mixf` (`math.h:143-150`): the endpoint early exits make
+/// Mix, verbatim `mixf` (`math.h:154-161`): the endpoint early exits make
 /// `a == 0`/`a == 1` bit-exact, everything else is one fused multiply-add.
 #[expect(clippy::float_cmp)] // Exact endpoint tests are the upstream semantics.
 fn mixf(x: f32, y: f32, a: f32) -> f32 {

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/exposure.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/exposure.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-04 transcribed to Rust (manual mode, deflicker histogram +
 // correction, black level, both compensation switches, commit incl. the
@@ -7,7 +7,7 @@
 // color picker, and the GUI are not transcribed).
 //! `exposure`: manual exposure, black level, and automatic deflicker.
 //!
-//! Upstream anchors (`src/iop/exposure.c` @ `0217b5f1d5`): params `:66-75`,
+//! Upstream anchors (`src/iop/exposure.c` @ `932be3daa`): params `:66-75`,
 //! `reload_defaults` `:346-384`, `_deflicker_prepare_histogram` `:387-424`,
 //! `_raw_to_ev` `:428-441`, `_compute_deflicker_correction` `:443-475`,
 //! `_black_and_scale` `:480-486`, `_process_common_setup` `:488-518`,

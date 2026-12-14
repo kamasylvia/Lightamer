@@ -556,7 +556,7 @@ fn run_order_probe(sample_file: &Path, work: &Path) {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 22 MP DNG, and minutes of rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 22 MP DNG, and minutes of rendering"]
 fn rgblevels_22mp_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -590,7 +590,7 @@ fn rgblevels_22mp_matches_baseline() {
     std::fs::remove_dir_all(&work).ok();
 }
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the 61 MP ARW, and minutes of rendering; run only when the memory line allows"]
+#[ignore = "needs the pinned dt-932be3daa binary, the 61 MP ARW, and minutes of rendering; run only when the memory line allows"]
 fn rgblevels_61mp_matches_baseline() {
     let binary = baseline_binary();
     assert!(

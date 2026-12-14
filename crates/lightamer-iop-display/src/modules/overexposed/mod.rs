@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/overexposed.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/overexposed.c @ 932be3daa
 // (Copyright (C) 2010-2024 darktable developers). Modified for Lightamer:
 // 2026-12-03 transcribed to Rust (flags, the RGB colorspace declaration,
 // the Full-pipe enable gate, the CPU `process` clipping arms, the tiling
@@ -7,7 +7,7 @@
 // alpha copy, and the GUI are not transcribed — see the module docs).
 //! `overexposed`: the clipping indicator overlay.
 //!
-//! Upstream anchors (`src/iop/overexposed.c` @ `0217b5f1d5`): the indicator
+//! Upstream anchors (`src/iop/overexposed.c` @ `932be3daa`): the indicator
 //! table `:42-54`, `_indicator_colors` `:56-64`, `default_group` `:81-84`,
 //! `flags()` `:86-89`, `process` `:115-307`, the tiling callback `:382-393`,
 //! `commit_params` `:413-417`. Pixels first convert from the pipe's current

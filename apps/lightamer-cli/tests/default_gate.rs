@@ -271,7 +271,7 @@ fn run_engine_export(sample: &Path, setup: impl FnOnce(&mut Engine), out: &Path)
 /// Empty settings through the engine (Export) against the baseline's
 /// sidecar-free default export, over the direction-1 A7R5 frame.
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 A7R5 sample, and minutes of 61 MP rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 A7R5 sample, and minutes of 61 MP rendering"]
 fn engine_default_export_matches_baseline() {
     let binary = baseline_binary();
     assert!(
@@ -314,7 +314,7 @@ fn engine_default_export_matches_baseline() {
 /// sidecar-free default export, over the EXIF-8 frame: the default flip
 /// instance resolves the orientation and both sides transpose.
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary, the CC0 ColorChecker sample, and minutes of 61 MP rendering"]
+#[ignore = "needs the pinned dt-932be3daa binary, the CC0 ColorChecker sample, and minutes of 61 MP rendering"]
 fn engine_default_export_transposes_for_exif8() {
     let binary = baseline_binary();
     assert!(

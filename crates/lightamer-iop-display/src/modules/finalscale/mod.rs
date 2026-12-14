@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/finalscale.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/finalscale.c @ 932be3daa
 // (Copyright (C) 2015-2025 darktable developers). Modified for Lightamer:
 // 2026-12-03 transcribed to Rust (flags, the RGB colorspace declaration,
 // `modify_roi_in`, the tiling callback, the CPU `process` dispatch, and the
@@ -7,7 +7,7 @@
 // GUI-fullpipe branch have no counterpart here — see the module docs).
 //! `finalscale`: resample into the requested final size.
 //!
-//! Upstream anchors (`src/iop/finalscale.c` @ `0217b5f1d5`): `flags()`
+//! Upstream anchors (`src/iop/finalscale.c` @ `932be3daa`): `flags()`
 //! `:40-45`, `default_group()` `:47-50`, `modify_roi_in` `:96-157`, the
 //! tiling callback `:159-173`, `process` `:210-229`, `commit_params`
 //! `:231-239`. Pixels come from the shared engine

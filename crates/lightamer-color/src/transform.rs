@@ -9,7 +9,7 @@
 // comparisons are the exact ones the C code makes.
 //! Working-space RGB <-> Lab conversion, transcribed from darktable's
 //! `dt_ioppr_transform_image_colorspace` CPU path
-//! (`src/common/iop_profile.c:345-436, 1135-1210` @ 0217b5f1d5).
+//! (`src/common/iop_profile.c:345-436, 1148-1223` @ 932be3daa).
 //!
 //! The matrix arm is upstream's `_transform_rgb_to_lab_matrix` /
 //! `_transform_lab_to_rgb_matrix` (decode the input TRC, one transposed
@@ -290,7 +290,7 @@ fn rows_of(matrix: &Mat3) -> &[[f32; 4]] {
 }
 
 /// Identity of one RGB conversion endpoint, mirroring `_same_content`
-/// (`iop_profile.c:1219-1229`): a built-in `dt_colorspaces_color_profile_type_t`
+/// (`iop_profile.c:1232-1242`): a built-in `dt_colorspaces_color_profile_type_t`
 /// value or an ICC file path. The key decides the copy fast path only; the
 /// conversion itself reads the built profiles. Narrower than upstream
 /// (pointer equality): same type and path always copy here, even across
@@ -326,7 +326,7 @@ impl std::error::Error for RgbConvertError {}
 
 /// An RGB <-> RGB converter: copy, matrix, or lcms2, picked the way
 /// `dt_ioppr_transform_image_colorspace_rgb` picks its arm
-/// (`iop_profile.c:1230-1284`).
+/// (`iop_profile.c:1243-1297`).
 pub struct RgbConverter {
     kind: RgbKind,
 }
@@ -489,7 +489,7 @@ fn convert_row_rgb_matrix(from: &ProfileInfo, product: &Mat3, to: &ProfileInfo, 
     }
 }
 
-/// `dt_ioppr_rgb_luminance` (`iop_profile.h:416-424`): decode the profile
+/// `dt_ioppr_rgb_luminance` (`iop_profile.h:423-431`): decode the profile
 /// TRC, then the second matrix row times the linear RGB.
 #[must_use]
 pub fn rgb_luminance(rgb: [f32; 4], info: &ProfileInfo) -> f32 {

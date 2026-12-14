@@ -185,7 +185,7 @@ git -C $DT diff release-5.7.0 679d594f5d -- src/iop/ | grep -E '^[+-].*(DEFAULT|
 ## §11 crop 对照面（B9-1）
 
 1. 逐字面：`src/iop/crop.c` 十段（类型、`_reduce_aligners`、偏移帮手、distort 对、roi 对、`process`、
-   `commit`、pipe）+ `dt_image_get_sensor_ratio`（`src/common/image.c:1505-1510`），清单见
+   `commit`、pipe）+ `dt_image_get_sensor_ratio`（`src/common/image.c:1510-1515`），清单见
    `extract.sh` 的 `cropgeom` case（10 行）与 `MANIFEST.md` 的 `cropgeom` 节；像素拷贝复用已在册的
    `highlights_copy.inc`（`imagebuf.c:143-242`），零新行。尺寸行另见 `dims` case
    （`dt_dev_pixelpipe_get_dimensions` + `_skip_piece_on_tags`，2 行）。
@@ -622,7 +622,7 @@ DNG 上声明形状（0.5/0.5，r 0.25，b 0.05）→ 圆心 **(2820, 1879)**、
 轮廓点数 `l = (int)(M_PI * (ta + tb) * (1 + (3λ²)/(10 + sqrtf(4 - 3λ²))))`（double 参与、
 `λ = (ta - tb)/(ta + tb)`），`ellpts = MIN(360, l)`；轮廓经 `distort_transform_plus`、
 网格点经 `distort_backtransform_plus`（rawprepare 的装载器裁剪，与我方 `CropSpace` 同构）；
-外沿比值 `ratio = (total2 - l2)/(total2 - radius2)` 用 **`CLIP`**（`math.h:75-76`，NaN → 0，
+外沿比值 `ratio = (total2 - l2)/(total2 - radius2)` 用 **`CLIP`**（`math.h:86-87`，NaN → 0，
 与圆的 `CLAMP` NaN 穿透相反）。
 
 **逐字片段（append 4，`mask` 条目 20 行，manifest 405 → 409）**：

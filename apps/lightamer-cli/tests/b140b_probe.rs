@@ -139,7 +139,7 @@ fn export_prefs(path: &Path) {
 }
 
 #[test]
-#[ignore = "needs the pinned dt-0217b5f1d5 binary and the CC0 22 MP DNG (two baseline renders)"]
+#[ignore = "needs the pinned dt-932be3daa binary and the CC0 22 MP DNG (two baseline renders)"]
 fn probe_uniform_blend_pipe_leg() {
     let binary = baseline_binary();
     assert!(binary.is_some(), "no baseline binary");

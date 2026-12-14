@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/lens.cc @ 0217b5f1d5
+// Transcribed from darktable src/iop/lens.cc @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers).
 // Modified for Lightamer: 2026-12-04 transcribed to Rust (the Lensfun
 // correction path, manual vignette preprocessing, dispatch, and the
@@ -7,7 +7,7 @@
 // the GUI are not transcribed).
 //! `lens`: lensfun geometric/TCA/vignetting correction + manual vignette.
 //!
-//! Upstream anchors (`src/iop/lens.cc` @ `0217b5f1d5`): params `:54-96`,
+//! Upstream anchors (`src/iop/lens.cc` @ `932be3daa`): params `:54-96`,
 //! `flags()`/`operation_tags()` `:311-320`, `_get_modifier` `:1012-1057`,
 //! `_get_autoscale_lf` `:1059-1102`, the grid family `:1104-1392`,
 //! `_process_lf` `:1394-1643`, `_tiling_callback_lf` `:1833-1846`,
@@ -274,7 +274,7 @@ pub struct LensCommit {
     /// Manual vignette steepness.
     pub v_steepness: f32,
     /// Full-frame width/height (the `orig_*` base): the decoded size, sealed
-    /// at commit. Upstream reads `piece->buf_in` instead (`lens.cc:2023-2024`
+    /// at commit. Upstream reads `piece->buf_in` instead (`lens.cc:2026-2027`
     /// etc.); B9-1 keeps the sealed size because this module orders 13.0,
     /// ahead of flip 16.0 / crop 24.5, so no geometry module can change the
     /// frame before it (revisit with the pre-crop gap, B).

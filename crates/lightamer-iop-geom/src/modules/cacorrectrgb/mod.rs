@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/cacorrectrgb.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/cacorrectrgb.c @ 932be3daa
 // (Copyright (C) 2021-2024 darktable developers).
 // Modified for Lightamer: 2026-12-04 transcribed to Rust (params, commit,
 // the CPU `process`, and `tiling_callback`; the OpenCL path, presets, and
 // the GUI are not transcribed).
 //! `cacorrectrgb`: RGB-domain chromatic aberration correction.
 //!
-//! Upstream anchors (`src/iop/cacorrectrgb.c` @ `0217b5f1d5`): the guide
+//! Upstream anchors (`src/iop/cacorrectrgb.c` @ `932be3daa`): the guide
 //! and mode enums plus params `:133-154`, `flags()` `:185-188`,
 //! `commit_params` `:202-205`, `normalize_manifolds` `:207-261`,
 //! `get_manifolds` `:264-507`, `apply_correction` `:510-577`,

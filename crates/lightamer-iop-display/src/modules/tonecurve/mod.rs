@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/iop/tonecurve.c @ 0217b5f1d5
+// Transcribed from darktable src/iop/tonecurve.c @ 932be3daa
 // (Copyright (C) 2009-2026 darktable developers). Modified for Lightamer:
 // 2026-12-07 transcribed to Rust (params, the commit-time 16-bit tables with
 // Lab scaling, the XYZ/RGB L-table rewrites, the five power-law fits, and
@@ -7,7 +7,7 @@
 // and the GUI are not transcribed).
 //! `tonecurve`: Lab tone curves with four saturation-handling arms.
 //!
-//! Upstream anchors (`src/iop/tonecurve.c` @ `0217b5f1d5`): params `:73-112`,
+//! Upstream anchors (`src/iop/tonecurve.c` @ `932be3daa`): params `:73-112`,
 //! data `:137-148`, `legacy_params` `:191-303`, `process` `:384-506`,
 //! `_tonecurve_nodes` `:727-731`, `commit_params` `:733-852`,
 //! `init_pipe` `:861-887`, `init` `:932-949`.

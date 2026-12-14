@@ -1,8 +1,8 @@
 # DECODE — RAW + raster decoding (B2)
 
 > Owner: `lightamer-decode` (L1). CLI probe: `lightamer-cli decode --dump`.
-> Pinned source: `external/rawspeed` @ `b94b92bf65996b7364b1f62950578fefea1fd299`
-> (= darktable `0217b5f1d5`'s gitlink). License: LGPL-2.1-or-later, statically
+> Pinned source: `external/rawspeed` @ `0247e2382cabbb3bb3f74b482e208e027a6c41b8`
+> (= darktable `932be3daa`'s gitlink). License: LGPL-2.1-or-later, statically
 > linked, distributed as part of the whole under GPL-3.0-or-later — see
 > `docs/LICENSE-AUDIT.md` §3 and §B2-a.
 >

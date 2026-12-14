@@ -1,12 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/common/histogram.c @ 0217b5f1d5
+// Transcribed from darktable src/common/histogram.c @ 932be3daa
 // (Copyright (C) 2014-2026 darktable developers). Modified for Lightamer:
 // 2026-12-04 transcribed to Rust (the RAW arm: `_bin_raw`, `_hist_worker`
 // row loop and pixel count, `_histogram_max` skipped like its NULL-maximum
 // callers; the RGB/Lab/LCh arms and the OpenCL path are not transcribed).
 //! Raw histograms: one bin per u16 value over the cropped mosaic.
 //!
-//! Upstream anchors (`src/common/histogram.c` @ `0217b5f1d5`): `_bin_raw`
+//! Upstream anchors (`src/common/histogram.c` @ `932be3daa`): `_bin_raw`
 //! `:54-70`, `_hist_worker` `:164-199` (allocation, zeroing, row loop, pixel
 //! count), `dt_histogram_helper` `:243-266` (the `IOP_CS_RAW` arm).
 //!
@@ -27,7 +27,7 @@
 use super::frame::RasterError;
 
 /// Count of bins in a raw histogram: every u16 value gets one bin
-/// (`DEFLICKER_BINS_COUNT`, `src/iop/exposure.c:64` @ `0217b5f1d5`).
+/// (`DEFLICKER_BINS_COUNT`, `src/iop/exposure.c:64` @ `932be3daa`).
 pub const RAW_HISTOGRAM_BINS: usize = 65536;
 
 /// A raw histogram: per-value counts plus the sampled pixel count (upstream's

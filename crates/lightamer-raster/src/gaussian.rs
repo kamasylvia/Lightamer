@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-// Transcribed from darktable src/common/gaussian.c @ 0217b5f1d5
+// Transcribed from darktable src/common/gaussian.c @ 932be3daa
 // (Copyright (C) 2012-2026 darktable developers). Modified for Lightamer:
 // 2026-12-03 transcribed to Rust (the Deriche IIR path:
 // `_compute_gauss_params`, `dt_gaussian_init`, `dt_gaussian_blur`,
@@ -7,7 +7,7 @@
 // the Young-van Vliet helpers, and the OpenCL path are not transcribed).
 //! Recursive Gaussian (IIR) blur: the shared Deriche smoothing engine.
 //!
-//! Upstream anchors (`src/common/gaussian.c` @ `0217b5f1d5`):
+//! Upstream anchors (`src/common/gaussian.c` @ `932be3daa`):
 //! `_compute_gauss_params` `:29-88`, `dt_gaussian_init` `:157-196`,
 //! `dt_gaussian_blur` `:199-351`, `dt_gaussian_blur_4c` `:353-502`,
 //! `dt_gaussian_free` `:541-548`.
@@ -42,7 +42,7 @@ use std::fmt;
 use rayon::prelude::*;
 
 /// Deriche filter order, mirroring `dt_gaussian_order_t`
-/// (`src/common/gaussian.h:24-29` @ `0217b5f1d5`). Discriminants match the C
+/// (`src/common/gaussian.h:24-29` @ `932be3daa`). Discriminants match the C
 /// enumerators, so `order as i32` crosses the oracle boundary directly.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 #[repr(i32)]
@@ -153,7 +153,7 @@ pub(crate) fn plane_floats(channels: u32, width: u32, height: u32) -> Option<u64
         .and_then(|v| v.checked_mul(u64::from(height)))
 }
 
-/// `CLAMPF` (`src/common/math.h:83` @ `0217b5f1d5`): the same two-comparison
+/// `CLAMPF` (`src/common/math.h:94` @ `932be3daa`): the same two-comparison
 /// shape, so NaN input still falls through to `min`.
 #[inline]
 fn clampf(v: f32, min: f32, max: f32) -> f32 {
@@ -208,7 +208,7 @@ pub fn gauss_coeffs(sigma: f32, order: GaussianOrder) -> [f32; 8] {
 }
 
 /// One recursive Gaussian blur: geometry plus its scratch plane
-/// (`dt_gaussian_t`, `src/common/gaussian.h:32-40` @ `0217b5f1d5`).
+/// (`dt_gaussian_t`, `src/common/gaussian.h:32-40` @ `932be3daa`).
 ///
 /// Built once per geometry, blurred as often as needed; each [`blur`](Self::blur)
 /// overwrites the scratch, so overlapping blurs need separate blurs.
@@ -336,7 +336,7 @@ impl GaussianBlur {
     /// Blurs `buf` in place: the vertical pass reads the input while writing
     /// only the scratch, so reading and writing one buffer matches upstream's
     /// `dt_gaussian_blur(red, redfactor, redfactor)`
-    /// (`src/iop/cacorrect.c:1178-1179` @ `0217b5f1d5`).
+    /// (`src/iop/cacorrect.c:1178-1179` @ `932be3daa`).
     ///
     /// # Errors
     ///
