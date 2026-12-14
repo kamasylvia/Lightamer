@@ -23,6 +23,7 @@
 #     不当起跑线：任何一次重活之后被挤压的页留在压缩器里不回来，它会长期低着，而 vm_stat
 #     口径的可用内存没变。Rust 门自己的起跑线在测试里（ashift_gate.rs 走 vm_stat 可用内存）。
 #   - 兼容 macOS 自带的 /bin/bash 3.2：无关联数组、无 mapfile、无 ${var,,}。
+#   - 看门狗规则在自测里按 WATCH-AWK-BEGIN/END 哨兵原样抽出、喂合成 ps 行核阈值（改规则别删哨兵）。
 # 判据（全部满足才放行）：
 #   G1 无其它 xcodebuild / test-direct 宿主 / cargo / rustc / Rust 测试脚本 / Lightamer 测试宿主在跑（机器级单重活）
 #   G2 系统可用内存 ≥ 30%（memory_pressure 口径，只作下限）
@@ -89,6 +90,7 @@ watch_sample() {
     fi
     WATCH_COUNT=$((WATCH_COUNT + 1))
   done < <(ps -axo pid=,ppid=,rss=,command= | awk -v limit="$limit_kb" '
+    # WATCH-AWK-BEGIN — 自测按这两个哨兵把规则原样抽出来喂合成 ps 行（改规则别删）。
     function argv0(line,   w) { split(line, w, /[[:space:]]+/); return w[1] }
     function argv1(line,   w) { split(line, w, /[[:space:]]+/); return w[2] }
     function base(path,   b) { b = path; sub(/.*\//, "", b); return b }
@@ -107,7 +109,7 @@ watch_sample() {
         if (command[p] ~ /machine-guard/) continue
         a0 = argv0(command[p])
         target = is_shell(a0) ? argv1(command[p]) : a0
-        if (target ~ /(^|\/)target\/(debug|release)\//) {
+        if (target ~ /(^|\/)target\/(debug|release)\// && base(target) != "darktable-cli" && base(target) != "darktable-bin") {
           tree = mem[p]; kids = 0
           for (j = 1; j <= n; j++) {
             q = order[j]
@@ -118,10 +120,12 @@ watch_sample() {
           }
           if (tree >= limit) print p, int(tree / 1024), kids
         } else if (a0 ~ /Lightamer\.app\/Contents\/MacOS\/Lightamer/ || base(a0) == "xctest") {
-          if (mem[p] >= 9216) print p, int(mem[p] / 1024), 0
+          if (mem[p] >= 9216 * 1024) print p, int(mem[p] / 1024), 0
         }
       }
-    }')
+    }
+    # WATCH-AWK-END
+    ')
 }
 
 monitor_loop() {

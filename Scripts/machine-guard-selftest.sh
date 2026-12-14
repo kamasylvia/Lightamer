@@ -4,8 +4,10 @@
 # 用临时目录里的脚本文件当假进程（在 macOS 上复制系统二进制到别处再运行不可靠）：
 #   * <tmp>/target/release/dummy-gate：启动 <tmp>/bin/darktable-cli 作子进程，再自己 sleep；
 #   * <tmp>/bin/darktable-cli 另起一个不是 dummy-gate 子进程的实例（模拟用户自己的进程）。
-# 验三件事：dry-run 的名单认得出 Rust 测试二进制（children=1）且不含独立的 darktable-cli、
-# 不杀任何进程；G1 认得出名叫 cargo 的进程，它退出后守卫放行且 PASS 行的 swap/disk 是真读数。
+# 验四件事：规则级合成 ps 行（旧名字按 9 GiB 判、target 下的 darktable-cli 不进名单、shell
+# 脚本取 argv1）；dry-run 的名单认得出 Rust 测试二进制（children=1）且不含独立的 darktable-cli、
+# 不杀任何进程；G1 认得出名叫 cargo 的进程，它退出后守卫放行且 PASS 行的 swap/disk 是真读数；
+# 清理只打自己起的进程树。
 #
 # 只清自己建的临时目录与自己起的进程。用法：bash Scripts/machine-guard-selftest.sh
 set -u
@@ -16,12 +18,15 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/mgd1-guard-selftest.XXXXXX") || exit 2
 pids=""
 FAILS=0
 
+kill_tree() {
+  local p="$1" c
+  for c in $(pgrep -P "$p" 2>/dev/null); do kill_tree "$c"; done
+  kill -9 "$p" 2>/dev/null
+  disown "$p" 2>/dev/null
+  wait "$p" 2>/dev/null
+}
 cleanup() {
-  for p in $pids; do
-    kill -9 "$p" 2>/dev/null
-    disown "$p" 2>/dev/null
-    wait "$p" 2>/dev/null
-  done
+  for p in $pids; do kill_tree "$p"; done
   rm -rf "$tmp"
 }
 trap cleanup EXIT
@@ -90,6 +95,48 @@ if [ "$code" -eq 0 ] && printf '%s\n' "$ancestor" | grep -q 'GUARD PASS'; then
   ok "a cargo ancestor of the guard is not counted as heavy: $ancestor"
 else
   bad "a cargo ancestor of the guard was counted as heavy (exit $code): $ancestor"
+fi
+
+# 规则级用例：把 guard 里的 awk 规则原样抽出来，喂合成 ps 行——旧名字阈值按 9 GiB
+# 而不是 9 MiB、target 下的 darktable-cli 不进测试二进制名单、shell 脚本取 argv1。
+rule_awk=$(sed -n '/# WATCH-AWK-BEGIN/,/# WATCH-AWK-END/p' "$GUARD" | sed '1d;$d')
+if [ -z "$rule_awk" ]; then
+  bad "could not extract the watch rule from machine-guard.sh"
+else
+  synthetic=$(printf '%s\n' \
+    "908 1 100000 /Applications/Lightamer.app/Contents/MacOS/Lightamer" \
+    "903 1 9500000 /Applications/Lightamer.app/Contents/MacOS/Lightamer" \
+    "904 1 9500000 /usr/bin/darktable-cli" \
+    "905 1 9500000 $tmp/target/debug/tools/darktable-cli" \
+    "901 1 9437180 $tmp/target/debug/deps/gate-probe" \
+    "902 901 200000 /usr/bin/darktable-cli" \
+    "910 1 9437184 /bin/sh $tmp/target/release/dummy-big" \
+    | awk -v limit=9437184 "$rule_awk")
+  if printf '%s\n' "$synthetic" | grep -q '^908 '; then
+    bad "a 97 MB Lightamer.app instance is listed as over 9 GiB (KiB/MB mix-up)"
+  else
+    ok "a 97 MB Lightamer.app instance is not listed"
+  fi
+  if printf '%s\n' "$synthetic" | grep -q '^903 9277 0$'; then
+    ok "a 9277 MB Lightamer.app instance is listed"
+  else
+    bad "a 9277 MB Lightamer.app instance is not listed"
+  fi
+  if printf '%s\n' "$synthetic" | grep -Eq '^90[45] '; then
+    bad "an unrelated or target-local darktable-cli is listed as a test binary"
+  else
+    ok "darktable-cli processes outside the tree are not listed"
+  fi
+  if printf '%s\n' "$synthetic" | grep -q '^901 9411 1$'; then
+    ok "a test binary plus its darktable-cli child is summed (children=1)"
+  else
+    bad "the test binary tree is not summed as expected: $synthetic"
+  fi
+  if printf '%s\n' "$synthetic" | grep -q '^910 9216 0$'; then
+    ok "a shell-run script takes argv1 as the binary path"
+  else
+    bad "a shell-run script under target/ is not recognised: $synthetic"
+  fi
 fi
 
 cat > "$tmp/cargo" <<'EOF'
