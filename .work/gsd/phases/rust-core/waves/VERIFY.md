@@ -3146,7 +3146,7 @@ B14 队列外的一条 lane，为远程门而插（塔台自定）：不修这�
 - **提交的面**：`d72c625a` 路径门加日志一行（`refs #46`）；`50b1f0e8` 守卫加自测；`8acf6d18` 门内线加三处文档；`70fe9761` 自审修复；`c6ed8c30` 二轮的两条 minor；`bb1c5342` 报告 `waves/MGD1-REPORT.md` 与终审日志 `waves/MGD1-review.log`。合计 10 个文件 +582 / −60。
 - **塔台的独立核对**（不只读报告）：
   - `bash Scripts/machine-guard-selftest.sh` 在 bash 5.3 与 `/bin/bash` 3.2.57 下各一遍，14 项全过，跑完没有 `sleep` 残留；三个脚本 `bash -n` 与 `/bin/bash -n` 都干净。守卫现在印 `GUARD PASS (heavy=0 free=66% swap=6094M disk=27GB)`，`swap=` 与 `disk=` 是真读数；`--monitor-dry-run 1` 名单为空、exit 0。
-  - `ashift_gate.rs`：`git diff -U0 38313fbe..HEAD` 的 16 个 hunk 全落在允许的范围里（五条 ignore 字符串、分节注释、常量与文档注释、三个辅助函数、两处调用点的变量名）；别的测试与辅助函数零改动。`vm_stat` 的数字带千分位逗号，实现是取数字字符再解析，处理到了。
+  - `ashift_gate.rs`：`git diff -U0 38313fbe..HEAD` 的 16 个 hunk 全落在允许的范围里（五条 ignore 字符串、分节注释、常量与文档注释、三个辅助函数、两处调用点的变量名）；别的测试与辅助函数零改动。`vm_stat` 的数字在这台机器上不带千分位（12:55 实读：`Pages free: 233523.`）；门里的实现是取数字字符再解析，带不带千分位都吃得下。（勘误 12:57：这一句的初稿写成「数字带千分位逗号，实现处理到了」，是塔台没实读就写的；提交 `253d5352` 里带着这句错话，读数与结论不受影响。）
   - `apps` 与 `docs` 里 `GATE_FREE_PERCENT_MIN` / `free >=55` 零命中（带日期的历史台账 `ASH61-REPORT.md:243` 与本文件 `:3072` 按规矩不改）。
   - 路径门的反向对照（塔台自己做的）：在例外清单里临时加一行合成的 `(var/folders/<xx>/<id>/T/x)` → 门 exit 1、只列这一行、输出里 id 已打码 → 还原后 `git hash-object` 与 HEAD 相同，门 exit 0。真实的那段 id 在跟踪面 `git grep -F` 零命中；那一行日志只动了路径段。
   - 门内线的反向对照（塔台做的，两道都跑）：把 `GATE_AVAIL_GIB_MIN` 临时改成 `1000.0`，跑 `ashift_engine_export_61mp` 过滤出的两道，原文行 `61mp-chain-engine memory line before (avail=5.94 GiB swap_used=6078.75 MiB)` → `SKIPPED below memory line (avail=5.94 GiB swap_used=6078.75 MiB)`，另一道同样两行；`finished in 1.00s`（一次渲染都没发生；线关时测试函数按设计直接 `return`，harness 报 `ok`）。还原后 `RESTORED`。
