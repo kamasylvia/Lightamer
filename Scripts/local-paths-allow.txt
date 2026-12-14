@@ -1,0 +1,12 @@
+# Allow list for Scripts/check-local-paths.sh.
+#
+# One repository-relative path per line; blank lines are ignored. A line
+# starting with # is the reason (or general context) for the entry below it.
+# Add a file here only when its tracked content must keep a real machine
+# path to work — and write the reason above the entry. Everything else gets
+# a placeholder from .work/local-paths.toml instead.
+
+# Functional file, not documentation: dozens of gate tests read `prefix=`
+# and `binary=` out of this lock at run time, so replacing the paths breaks
+# them. Making the baseline root machine-independent is a later lane.
+Scripts/oracle-baseline.lock
